@@ -26,6 +26,8 @@ type LoginRules struct {
 	MaxSeconds *int64 `json:"maxSeconds,omitempty"`
 	// IdleSeconds é por quanto tempo ele vale sem ninguém usar; zero não limita.
 	IdleSeconds *int64 `json:"idleSeconds,omitempty"`
+	// SecondFactor diz de quem o segundo fator é exigido, entre as contas próprias.
+	SecondFactor SecondFactorRule `json:"secondFactor,omitempty"`
 }
 
 // Check confere os valores.
@@ -36,6 +38,9 @@ func (r LoginRules) Check() error {
 	if v := r.IdleSeconds; v != nil && *v != 0 && (*v < MinIdleSeconds || *v > MaxIdleSeconds) {
 		return fmt.Errorf("%w: o tempo sem uso do login vai de 5 minutos a 30 dias; 0 não limita", ErrInvalidInput)
 	}
+	if r.SecondFactor != "" && r.SecondFactor.rank() == 0 {
+		return fmt.Errorf("%w: a exigência do segundo fator é optional, admins ou everyone", ErrInvalidInput)
+	}
 	return nil
 }
 
@@ -43,6 +48,8 @@ func (r LoginRules) Check() error {
 type LoginPolicy struct {
 	MaxSeconds  Setting `json:"maxSeconds"`
 	IdleSeconds Setting `json:"idleSeconds"`
+	// SecondFactor diz de quem o segundo fator é exigido.
+	SecondFactor SecondFactorSetting `json:"secondFactor"`
 }
 
 // EffectiveLogin é a escolha da organização, com os padrões no que ela não escolheu.
@@ -51,7 +58,7 @@ func EffectiveLogin(org LoginRules) LoginPolicy {
 		value, origin := effective(standard, org, nil)
 		return Setting{value, origin}
 	}
-	return LoginPolicy{MaxSeconds: limit(defaultLoginSeconds, org.MaxSeconds), IdleSeconds: limit(0, org.IdleSeconds)}
+	return LoginPolicy{MaxSeconds: limit(defaultLoginSeconds, org.MaxSeconds), IdleSeconds: limit(0, org.IdleSeconds), SecondFactor: secondFactorRule(org.SecondFactor)}
 }
 
 // WebLogin é um login em andamento no navegador. É tudo o que se guarda do dispositivo.
@@ -65,6 +72,8 @@ type WebLogin struct {
 	LastSeenAt time.Time `json:"lastSeenAt"`
 	// ExpiresAt é o prazo de quando ela entrou: aumentar a regra depois não o estica.
 	ExpiresAt time.Time `json:"-"`
+	// SecondFactor diz que a pessoa provou o segundo fator ao entrar.
+	SecondFactor bool `json:"-"`
 }
 
 // SignedIn é um login com o que decide se ele vale: de quem é, e as regras de agora.

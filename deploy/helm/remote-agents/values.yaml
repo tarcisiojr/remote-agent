@@ -61,6 +61,10 @@ oidc:
   discoveryURL: "" # se o control plane alcança o provedor por outro endereço
   clientID: remote-agents
   adminRole: admin
+  # O segundo fator que o ID token precisa provar: valores de acr e de amr, separados por
+  # vírgula. De cada lista preenchida, o token traz ao menos um. Vazios, nada é exigido.
+  requireACR: ""
+  requireAMR: ""
 
 openbaoURL: ""
 gitlabURL: https://gitlab.com

@@ -234,6 +234,9 @@ var ruleLoosens = map[string]loosens{
 	"login.maxSeconds": func(from, to TeamPolicy, _ bool) bool {
 		return EffectiveLogin(to.Login).MaxSeconds.Value > EffectiveLogin(from.Login).MaxSeconds.Value
 	},
+	"login.secondFactor": func(from, to TeamPolicy, _ bool) bool {
+		return EffectiveLogin(to.Login).SecondFactor.Value.rank() < EffectiveLogin(from.Login).SecondFactor.Value.rank()
+	},
 	"login.idleSeconds": func(from, to TeamPolicy, _ bool) bool {
 		size := func(p TeamPolicy) int64 {
 			if v := EffectiveLogin(p.Login).IdleSeconds.Value; v > 0 {

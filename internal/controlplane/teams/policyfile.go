@@ -93,6 +93,9 @@ func (s *Service) ApplyPolicy(ctx context.Context, user cp.User, from PolicySour
 	case len(out.Changes) == 0:
 		return out, nil
 	}
+	if err := cp.CheckSecondFactorRule(user, now.Login, next.Login); err != nil {
+		return policyfile.Comparison{}, err
+	}
 	parts := make([]string, 0, len(out.Changes))
 	for _, change := range out.Audit() {
 		parts = append(parts, change.String())

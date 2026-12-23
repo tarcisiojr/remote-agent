@@ -61,6 +61,32 @@
           "loginDays"
         ]
       },
+      "AccessFactorStatus": {
+        "type": "object",
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          },
+          "since": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "recoveryLeft": {
+            "type": "integer"
+          },
+          "required": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "enabled",
+          "recoveryLeft",
+          "required"
+        ]
+      },
       "AccessLoginTime": {
         "type": "object",
         "properties": {
@@ -80,6 +106,21 @@
         "required": [
           "endsIn",
           "idleSeconds"
+        ]
+      },
+      "AccessNewFactor": {
+        "type": "object",
+        "properties": {
+          "secret": {
+            "type": "string"
+          },
+          "uri": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "secret",
+          "uri"
         ]
       },
       "AccessPlace": {
@@ -3494,6 +3535,30 @@
           "name"
         ]
       },
+      "FactorConfirmationInput": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "revokeTokens": {
+            "type": "boolean"
+          }
+        },
+        "additionalProperties": false
+      },
+      "FactorProofInput": {
+        "type": "object",
+        "properties": {
+          "password": {
+            "type": "string"
+          },
+          "code": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
       "FileChange": {
         "type": "object",
         "properties": {
@@ -4660,11 +4725,15 @@
           },
           "idleSeconds": {
             "$ref": "#/components/schemas/Setting"
+          },
+          "secondFactor": {
+            "$ref": "#/components/schemas/SecondFactorSetting"
           }
         },
         "required": [
           "maxSeconds",
-          "idleSeconds"
+          "idleSeconds",
+          "secondFactor"
         ]
       },
       "LoginProvider": {
@@ -4694,6 +4763,18 @@
           "adminRole": {
             "type": "string"
           },
+          "requireAcr": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "requireAmr": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
           "enabled": {
             "type": "boolean"
           }
@@ -4706,6 +4787,8 @@
           "clientId",
           "allowed",
           "adminRole",
+          "requireAcr",
+          "requireAmr",
           "enabled"
         ]
       },
@@ -4723,6 +4806,9 @@
               "null",
               "integer"
             ]
+          },
+          "secondFactor": {
+            "type": "string"
           }
         }
       },
@@ -4740,6 +4826,9 @@
               "null",
               "integer"
             ]
+          },
+          "secondFactor": {
+            "type": "string"
           }
         },
         "additionalProperties": false
@@ -6132,6 +6221,9 @@
           "createdAt": {
             "type": "string",
             "format": "date-time"
+          },
+          "secondFactor": {
+            "type": "boolean"
           }
         },
         "required": [
@@ -6142,7 +6234,8 @@
           "origin",
           "roleFixed",
           "disabled",
-          "createdAt"
+          "createdAt",
+          "secondFactor"
         ]
       },
       "PingEventData": {
@@ -7522,6 +7615,18 @@
           "adminRole": {
             "type": "string"
           },
+          "requireAcr": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "requireAmr": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
           "enabled": {
             "type": "boolean"
           },
@@ -7629,6 +7734,20 @@
           "since",
           "can",
           "ownerName"
+        ]
+      },
+      "RecoveryCodes": {
+        "type": "object",
+        "properties": {
+          "recoveryCodes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "recoveryCodes"
         ]
       },
       "RenderedPlaybook": {
@@ -8863,6 +8982,21 @@
         "required": [
           "kind",
           "permissions"
+        ]
+      },
+      "SecondFactorSetting": {
+        "type": "object",
+        "properties": {
+          "value": {
+            "type": "string"
+          },
+          "origin": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "value",
+          "origin"
         ]
       },
       "SecretName": {
@@ -12508,6 +12642,42 @@
           }
         ],
         "summary": "Gera outra senha provisória",
+        "tags": [
+          "access"
+        ]
+      }
+    },
+    "/api/v1/access/people/{id}/second-factor": {
+      "delete": {
+        "description": "Para quem perdeu o celular e os códigos de recuperação. Encerra os logins dela. O próprio não se zera por aqui.\n\nSó pelo navegador: não aceita token de API.",
+        "operationId": "deleteAccessPeopleByIdSecondFactor",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Zera o segundo fator de uma pessoa",
         "tags": [
           "access"
         ]
@@ -18636,6 +18806,240 @@
           }
         ],
         "summary": "Troca a própria senha",
+        "tags": [
+          "me"
+        ]
+      }
+    },
+    "/api/v1/me/second-factor": {
+      "get": {
+        "description": "Só pelo navegador: não aceita token de API.",
+        "operationId": "getMeSecondFactor",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccessFactorStatus"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Mostra o seu segundo fator",
+        "tags": [
+          "me"
+        ]
+      },
+      "post": {
+        "description": "Só para contas com senha. `code` é um código do segundo fator atual, se houver um. A chave só aparece aqui, e só vale depois de confirmada, em até 15 minutos.\n\nSó pelo navegador: não aceita token de API.",
+        "operationId": "postMeSecondFactor",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "allOf": [
+                  {
+                    "$ref": "#/components/schemas/FactorProofInput"
+                  },
+                  {
+                    "required": [
+                      "password"
+                    ]
+                  }
+                ]
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccessNewFactor"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Começa a ligar o segundo fator, ou a trocá-lo",
+        "tags": [
+          "me"
+        ]
+      }
+    },
+    "/api/v1/me/second-factor/confirm": {
+      "post": {
+        "description": "Encerra os seus outros logins. Os códigos de recuperação só aparecem aqui.\n\nSó pelo navegador: não aceita token de API.",
+        "operationId": "postMeSecondFactorConfirm",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "allOf": [
+                  {
+                    "$ref": "#/components/schemas/FactorConfirmationInput"
+                  },
+                  {
+                    "required": [
+                      "code"
+                    ]
+                  }
+                ]
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecoveryCodes"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Confirma o segundo fator com um código",
+        "tags": [
+          "me"
+        ]
+      }
+    },
+    "/api/v1/me/second-factor/disable": {
+      "post": {
+        "description": "Recusado se a organização o exige de você.\n\nSó pelo navegador: não aceita token de API.",
+        "operationId": "postMeSecondFactorDisable",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "allOf": [
+                  {
+                    "$ref": "#/components/schemas/FactorProofInput"
+                  },
+                  {
+                    "required": [
+                      "password",
+                      "code"
+                    ]
+                  }
+                ]
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Desliga o segundo fator",
+        "tags": [
+          "me"
+        ]
+      }
+    },
+    "/api/v1/me/second-factor/recovery-codes": {
+      "post": {
+        "description": "Os de antes param de valer.\n\nSó pelo navegador: não aceita token de API.",
+        "operationId": "postMeSecondFactorRecoveryCodes",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "allOf": [
+                  {
+                    "$ref": "#/components/schemas/FactorProofInput"
+                  },
+                  {
+                    "required": [
+                      "password",
+                      "code"
+                    ]
+                  }
+                ]
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecoveryCodes"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Troca os códigos de recuperação",
         "tags": [
           "me"
         ]

@@ -3,6 +3,7 @@ package memstore
 import (
 	"cmp"
 	"context"
+	"maps"
 	"slices"
 	"strings"
 
@@ -107,6 +108,7 @@ func (s *Store) dropSessions(userID string) {
 			delete(s.sessions, token)
 		}
 	}
+	maps.DeleteFunc(s.loginSteps, func(_ string, l loginStep) bool { return l.UserID == userID })
 }
 
 func (s *Store) LocalLogin(context.Context) (bool, error) {
@@ -125,6 +127,7 @@ func (s *Store) SetLocalLogin(_ context.Context, on bool) error {
 func (s *Store) PutLoginProvider(_ context.Context, p cp.LoginProvider) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	p.RequireACR, p.RequireAMR = append([]string{}, p.RequireACR...), append([]string{}, p.RequireAMR...)
 	if i := slices.IndexFunc(s.logins, func(o cp.LoginProvider) bool { return o.ID == p.ID }); i >= 0 {
 		s.logins[i] = p
 	} else {

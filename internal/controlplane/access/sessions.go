@@ -26,6 +26,7 @@ const (
 // SessionStore é o que os logins em andamento guardam e consultam.
 type SessionStore interface {
 	cp.WebSessionStore
+	SweepLoginSteps(ctx context.Context, now time.Time) error
 	UpsertUser(ctx context.Context, u cp.User) (cp.User, error)
 	GetUser(ctx context.Context, id string) (cp.User, error)
 	Organization(ctx context.Context) (cp.Organization, error)
@@ -76,21 +77,25 @@ func (s *Sessions) policy(ctx context.Context) (cp.LoginPolicy, error) {
 }
 
 // Start começa um login. Devolve o valor do cookie e por quanto tempo ele vale.
-// userAgent é o do navegador; dele só fica o nome do navegador e do sistema. previous é o
-// cookie que ele tinha: o login que ainda vale é renovado, com outro cookie, e as outras
-// abas continuam; o de outra pessoa acaba.
-func (s *Sessions) Start(ctx context.Context, user cp.User, userAgent, previous string) (token string, ttl time.Duration, err error) {
+// proven diz que a pessoa provou o segundo fator. userAgent é o do navegador; dele só fica o
+// nome do navegador e do sistema. previous é o cookie que ele tinha: o login que ainda vale é
+// renovado, com outro cookie, e as outras abas continuam; o de outra pessoa acaba.
+func (s *Sessions) Start(ctx context.Context, user cp.User, proven bool, userAgent, previous string) (token string, ttl time.Duration, err error) {
 	policy, err := s.policy(ctx)
 	if err != nil {
 		return "", 0, err
 	}
 	token, ttl = ids.Hex(32), time.Duration(policy.MaxSeconds.Value)*time.Second
 	now := s.now().UTC()
-	l := cp.WebLogin{ID: ids.New("lgn-"), UserID: user.ID, Device: cp.DeviceName(userAgent[:min(len(userAgent), deviceMax)]), CreatedAt: now, LastSeenAt: now, ExpiresAt: now.Add(ttl)}
+	l := cp.WebLogin{ID: ids.New("lgn-"), UserID: user.ID, Device: cp.DeviceName(userAgent[:min(len(userAgent), deviceMax)]), CreatedAt: now, LastSeenAt: now, ExpiresAt: now.Add(ttl), SecondFactor: proven}
 	if err := s.replace(ctx, token, l, previous); err != nil {
 		return "", 0, err
 	}
-	s.audit.Audit(ctx, user, "auth.login", user.Email, "")
+	detail := ""
+	if proven {
+		detail = "com segundo fator"
+	}
+	s.audit.Audit(ctx, user, "auth.login", user.Email, detail)
 	return token, ttl, nil
 }
 
@@ -129,9 +134,16 @@ func (s *Sessions) Find(ctx context.Context, token string) (cp.User, cp.WebLogin
 	return got.User, got.WebLogin, err
 }
 
+// holds diz se o login vale: está no prazo e foi feito com o segundo fator de quem precisa
+// de um. É aqui que a regra passa a valer para quem já tinha entrado.
+func (s *Sessions) holds(got cp.SignedIn) bool {
+	policy := cp.EffectiveLogin(got.Rules)
+	return got.Valid(policy, s.now()) && got.Proven(policy, got.User)
+}
+
 // valid troca por ErrNotFound o login que não vale.
 func (s *Sessions) valid(got cp.SignedIn, err error) (cp.SignedIn, error) {
-	if err == nil && (got.User.Disabled || !got.Valid(cp.EffectiveLogin(got.Rules), s.now())) {
+	if err == nil && (got.User.Disabled || !s.holds(got)) {
 		err = cp.ErrNotFound
 	}
 	if err != nil {
@@ -219,7 +231,7 @@ func (s *Sessions) Places(ctx context.Context, user cp.User, token string) ([]Pl
 	}
 	out := []Place{}
 	for _, l := range list {
-		if l.Valid(policy, s.now()) {
+		if l.Valid(policy, s.now()) && l.Proven(policy, user) {
 			end, _ := l.Until(policy)
 			out = append(out, Place{l, end, l.ID == current.ID})
 		}
@@ -371,15 +383,15 @@ func (s *Sessions) Hold(ctx context.Context, userID, id string) (held context.Co
 	return held, func() { cancel(); watching.Wait() }
 }
 
-// Sweep apaga de vez em quando os logins vencidos, até ctx acabar. Sem isso, aumentar o
-// tempo sem uso reviveria um que já tinha caído.
+// Sweep apaga de vez em quando os logins vencidos e os que esperavam o segundo fator, até ctx
+// acabar. Sem isso, aumentar o tempo sem uso reviveria um que já tinha caído.
 func (s *Sessions) Sweep(ctx context.Context, every time.Duration) {
 	tick := time.NewTicker(every)
 	defer tick.Stop()
 	for {
 		policy, err := s.policy(ctx)
 		if err == nil {
-			err = s.store.SweepWebLogins(ctx, policy, s.now())
+			err = errors.Join(s.store.SweepWebLogins(ctx, policy, s.now()), s.store.SweepLoginSteps(ctx, s.now()))
 		}
 		if err != nil && ctx.Err() == nil {
 			s.log.WarnContext(ctx, "os logins vencidos não foram apagados", "erro", err)

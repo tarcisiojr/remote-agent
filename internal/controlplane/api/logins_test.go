@@ -102,7 +102,7 @@ func TestAcessoSoParaAdministrador(t *testing.T) {
 	dev := h.login(t, ana)
 	for _, c := range [][2]string{
 		{"GET", ""}, {"PATCH", ""}, {"GET", "/people"}, {"GET", "/providers"}, {"POST", "/providers"}, {"PUT", "/providers/x"}, {"DELETE", "/providers/x"},
-		{"POST", "/people"}, {"PUT", "/people/x"}, {"POST", "/people/x/password"},
+		{"POST", "/people"}, {"PUT", "/people/x"}, {"POST", "/people/x/password"}, {"DELETE", "/people/x/second-factor"},
 	} {
 		want(t, dev, c[0], h.ts.URL+"/api/v1/access"+c[1], "{}", 403)
 		want(t, http.DefaultClient, c[0], h.ts.URL+"/api/v1/access"+c[1], "{}", 401)

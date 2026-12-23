@@ -22,6 +22,9 @@ type Store struct {
 	mu             sync.Mutex
 	users          map[string]cp.User
 	sessions       map[string]cp.WebLogin
+	factors        []factor
+	recovery       map[string][]string // por pessoa
+	loginSteps     map[string]loginStep
 	sandboxes      map[string]cp.Sandbox
 	blueprints     map[string]cp.Blueprint
 	proposals      map[string]cp.BlueprintProposal // por sandbox
@@ -140,6 +143,8 @@ func New() *Store {
 		variables:     map[string]cp.Variable{},
 		mcpServers:    map[string]cp.MCPServer{},
 		loginGroups:   map[string]cp.LoginGroups{}, groupsNoticeAt: map[string]time.Time{},
+		recovery:   map[string][]string{},
+		loginSteps: map[string]loginStep{},
 	}
 }
 

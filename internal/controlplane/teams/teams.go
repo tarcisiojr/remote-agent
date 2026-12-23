@@ -248,6 +248,9 @@ func (s *Service) SetOrganization(ctx context.Context, user cp.User, name string
 	if o.Policy, err = policy.apply(o.Policy); err != nil {
 		return cp.Organization{}, err
 	}
+	if err := cp.CheckSecondFactorRule(user, old.Policy.Login, o.Policy.Login); err != nil {
+		return cp.Organization{}, err
+	}
 	variables := s.followVariables(ctx, "", old.Policy, o.Policy)
 	if err := s.store.SetOrganization(ctx, o); err != nil {
 		return cp.Organization{}, err

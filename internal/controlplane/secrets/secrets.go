@@ -377,6 +377,28 @@ func (s *Store) DeleteLoginSecret(ctx context.Context, providerID string) error 
 	return s.kv.Delete(ctx, loginPath(providerID))
 }
 
+func factorPath(id string) string { return "second-factor/" + id }
+
+// FactorSecret devolve a chave de um segundo fator. Ela é gravada com a pessoa: se não é a
+// dela, é como se não houvesse uma.
+func (s *Store) FactorSecret(ctx context.Context, f cp.SecondFactor) (string, error) {
+	data, err := s.kv.Read(ctx, factorPath(f.ID))
+	if err != nil || data["user"] != f.UserID {
+		return "", err
+	}
+	return data["secret"], nil
+}
+
+// SetFactorSecret grava a chave de um segundo fator.
+func (s *Store) SetFactorSecret(ctx context.Context, f cp.SecondFactor, secret string) error {
+	return s.kv.Write(ctx, factorPath(f.ID), map[string]string{"user": f.UserID, "secret": secret})
+}
+
+// DeleteFactorSecret apaga a chave de um segundo fator.
+func (s *Store) DeleteFactorSecret(ctx context.Context, id string) error {
+	return s.kv.Delete(ctx, factorPath(id))
+}
+
 func connectionPath(id string) string { return "connections/" + id }
 
 // ConnectionToken devolve o token da conta. Ele é gravado com o servidor e o

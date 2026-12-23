@@ -12,8 +12,8 @@ func TestRegrasDoLogin(t *testing.T) {
 		ok    bool
 	}{
 		"nada":               {LoginRules{}, true},
-		"os menores":         {LoginRules{new(int64(MinLoginSeconds)), new(int64(MinIdleSeconds))}, true},
-		"os maiores":         {LoginRules{new(int64(MaxLoginSeconds)), new(int64(MaxIdleSeconds))}, true},
+		"os menores":         {LoginRules{MaxSeconds: new(int64(MinLoginSeconds)), IdleSeconds: new(int64(MinIdleSeconds))}, true},
+		"os maiores":         {LoginRules{MaxSeconds: new(int64(MaxLoginSeconds)), IdleSeconds: new(int64(MaxIdleSeconds))}, true},
 		"sem limite de uso":  {LoginRules{IdleSeconds: new(int64(0))}, true},
 		"validade curta":     {LoginRules{MaxSeconds: new(int64(MinLoginSeconds - 1))}, false},
 		"validade longa":     {LoginRules{MaxSeconds: new(int64(MaxLoginSeconds + 1))}, false},
@@ -21,12 +21,14 @@ func TestRegrasDoLogin(t *testing.T) {
 		"pouco tempo de uso": {LoginRules{IdleSeconds: new(int64(MinIdleSeconds - 1))}, false},
 		"uso negativo":       {LoginRules{IdleSeconds: new(int64(-1))}, false},
 		"uso longo":          {LoginRules{IdleSeconds: new(int64(MaxIdleSeconds + 1))}, false},
+		"segundo fator":      {LoginRules{SecondFactor: SecondFactorAdmins}, true},
+		"fator desconhecido": {LoginRules{SecondFactor: "sim"}, false},
 	} {
 		if err := c.rules.Check(); (err == nil) != c.ok || err != nil && !errors.Is(err, ErrInvalidInput) {
 			t.Errorf("%s: %v", name, err)
 		}
 	}
-	if got, want := EffectiveLogin(LoginRules{}), (LoginPolicy{Setting{12 * 3600, FromInstallation}, Setting{0, FromInstallation}}); got != want {
+	if got, want := EffectiveLogin(LoginRules{}), (LoginPolicy{Setting{12 * 3600, FromInstallation}, Setting{0, FromInstallation}, SecondFactorSetting{SecondFactorOptional, FromInstallation}}); got != want {
 		t.Errorf("de fábrica: %+v", got)
 	}
 }
@@ -34,7 +36,10 @@ func TestRegrasDoLogin(t *testing.T) {
 // Zero é o tempo sem uso mais aberto: não limita.
 func TestSentidoDasRegrasDoLogin(t *testing.T) {
 	rules := func(maximum, idle int64) SecurityRules {
-		return SecurityRules{TeamPolicy: TeamPolicy{Login: LoginRules{&maximum, &idle}}}
+		return SecurityRules{TeamPolicy: TeamPolicy{Login: LoginRules{MaxSeconds: &maximum, IdleSeconds: &idle}}}
+	}
+	factor := func(r SecondFactorRule) SecurityRules {
+		return SecurityRules{TeamPolicy: TeamPolicy{Login: LoginRules{SecondFactor: r}}}
 	}
 	const hour = 3600
 	for name, c := range map[string]struct {
@@ -42,11 +47,14 @@ func TestSentidoDasRegrasDoLogin(t *testing.T) {
 		from, to SecurityRules
 		want     Direction
 	}{
-		"mais validade":     {"login.maxSeconds", rules(hour, 0), rules(2*hour, 0), Loosened},
-		"menos validade":    {"login.maxSeconds", rules(2*hour, 0), rules(hour, 0), Tightened},
-		"passa a limitar":   {"login.idleSeconds", rules(hour, 0), rules(hour, hour), Tightened},
-		"deixa de limitar":  {"login.idleSeconds", rules(hour, hour), rules(hour, 0), Loosened},
-		"mais tempo parado": {"login.idleSeconds", rules(hour, hour), rules(hour, 2*hour), Loosened},
+		"mais validade":        {"login.maxSeconds", rules(hour, 0), rules(2*hour, 0), Loosened},
+		"menos validade":       {"login.maxSeconds", rules(2*hour, 0), rules(hour, 0), Tightened},
+		"passa a limitar":      {"login.idleSeconds", rules(hour, 0), rules(hour, hour), Tightened},
+		"deixa de limitar":     {"login.idleSeconds", rules(hour, hour), rules(hour, 0), Loosened},
+		"mais tempo parado":    {"login.idleSeconds", rules(hour, hour), rules(hour, 2*hour), Loosened},
+		"exige de mais gente":  {"login.secondFactor", factor(""), factor(SecondFactorAdmins), Tightened},
+		"exige de menos gente": {"login.secondFactor", factor(SecondFactorEveryone), factor(SecondFactorAdmins), Loosened},
+		"deixa de exigir":      {"login.secondFactor", factor(SecondFactorAdmins), factor(SecondFactorOptional), Loosened},
 	} {
 		if got := DirectionOf(c.rule, c.from, c.to); got != c.want {
 			t.Errorf("%s: %s", name, got)
@@ -58,7 +66,7 @@ func TestValidadeDoLogin(t *testing.T) {
 	start := time.Unix(1_800_000_000, 0)
 	at := func(d time.Duration) time.Time { return start.Add(d) }
 	policy := func(maximum, idle time.Duration) LoginPolicy {
-		return LoginPolicy{Setting{Value: int64(maximum / time.Second)}, Setting{Value: int64(idle / time.Second)}}
+		return LoginPolicy{MaxSeconds: Setting{Value: int64(maximum / time.Second)}, IdleSeconds: Setting{Value: int64(idle / time.Second)}}
 	}
 	l := WebLogin{CreatedAt: start, LastSeenAt: at(time.Hour), ExpiresAt: at(12 * time.Hour)}
 	for name, c := range map[string]struct {

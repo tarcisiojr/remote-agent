@@ -35,7 +35,8 @@
     },
     "login": {
       "idleSeconds": 0,
-      "maxSeconds": 43200
+      "maxSeconds": 43200,
+      "secondFactor": "optional"
     },
     "maintainersEdit": false,
     "noWebhooks": false,

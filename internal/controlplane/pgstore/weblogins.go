@@ -9,10 +9,10 @@ import (
 	cp "remote-agents/internal/controlplane"
 )
 
-const webLoginCols = "l.id, l.user_id::text, l.device, l.created_at, l.last_seen_at, l.expires_at"
+const webLoginCols = "l.id, l.user_id::text, l.device, l.created_at, l.last_seen_at, l.expires_at, l.second_factor"
 
 func webLoginDest(l *cp.WebLogin) []any {
-	return []any{&l.ID, &l.UserID, &l.Device, &l.CreatedAt, &l.LastSeenAt, &l.ExpiresAt}
+	return []any{&l.ID, &l.UserID, &l.Device, &l.CreatedAt, &l.LastSeenAt, &l.ExpiresAt, &l.SecondFactor}
 }
 
 func scanWebLogin(row pgx.CollectableRow) (cp.WebLogin, error) {
@@ -31,15 +31,15 @@ func (a after) Scan(dest ...any) error { return a.Row.Scan(append(a.first, dest.
 
 // CreateWebLogin guarda o login, com o hash do cookie.
 func (s *Store) CreateWebLogin(ctx context.Context, token string, l cp.WebLogin) error {
-	_, err := s.pool.Exec(ctx, `INSERT INTO web_sessions (token_hash, id, user_id, device, created_at, last_seen_at, expires_at)
-		VALUES ($1, $2, $3, $4, $5, $6, $7)`, hashToken(token), l.ID, l.UserID, l.Device, l.CreatedAt, l.LastSeenAt, l.ExpiresAt)
+	_, err := s.pool.Exec(ctx, `INSERT INTO web_sessions (token_hash, id, user_id, device, created_at, last_seen_at, expires_at, second_factor)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`, hashToken(token), l.ID, l.UserID, l.Device, l.CreatedAt, l.LastSeenAt, l.ExpiresAt, l.SecondFactor)
 	return mapErr(err)
 }
 
 // RenewWebLogin troca o cookie e os prazos do login.
 func (s *Store) RenewWebLogin(ctx context.Context, token string, l cp.WebLogin) error {
-	return s.changeOne(ctx, `UPDATE web_sessions SET token_hash = $3, device = $4, created_at = $5, last_seen_at = $6, expires_at = $7
-		WHERE id = $1 AND user_id::text = $2`, l.ID, l.UserID, hashToken(token), l.Device, l.CreatedAt, l.LastSeenAt, l.ExpiresAt)
+	return s.changeOne(ctx, `UPDATE web_sessions SET token_hash = $3, device = $4, created_at = $5, last_seen_at = $6, expires_at = $7, second_factor = $8
+		WHERE id = $1 AND user_id::text = $2`, l.ID, l.UserID, hashToken(token), l.Device, l.CreatedAt, l.LastSeenAt, l.ExpiresAt, l.SecondFactor)
 }
 
 // FindWebLogin acha o login pelo valor do cookie.
@@ -82,7 +82,10 @@ func (s *Store) DeleteWebLogins(ctx context.Context, userID string, ids []string
 
 // SweepWebLogins apaga os que não valem mais.
 func (s *Store) SweepWebLogins(ctx context.Context, p cp.LoginPolicy, now time.Time) error {
-	_, err := s.pool.Exec(ctx, `DELETE FROM web_sessions WHERE expires_at <= $1 OR created_at + make_interval(secs => $2) <= $1
-		OR $3 > 0 AND last_seen_at + make_interval(secs => $3) <= $1`, now, float64(p.MaxSeconds.Value), float64(p.IdleSeconds.Value))
+	_, err := s.pool.Exec(ctx, `DELETE FROM web_sessions l USING users u WHERE u.id = l.user_id AND (
+		l.expires_at <= $1 OR l.created_at + make_interval(secs => $2) <= $1 OR $3 > 0 AND l.last_seen_at + make_interval(secs => $3) <= $1
+		OR NOT l.second_factor AND starts_with(u.subject, $4) AND ($5 = 'everyone' OR $5 = 'admins' AND u.role = 'admin'
+			OR EXISTS (SELECT 1 FROM second_factors f WHERE f.user_id = u.id AND f.confirmed_at IS NOT NULL)))`,
+		now, float64(p.MaxSeconds.Value), float64(p.IdleSeconds.Value), cp.LocalPrefix, string(p.SecondFactor.Value))
 	return err
 }

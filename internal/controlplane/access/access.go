@@ -3,6 +3,7 @@
 package access
 
 import (
+	"cmp"
 	"context"
 	"crypto/subtle"
 	"encoding/base64"
@@ -32,10 +33,13 @@ var (
 	ErrMustChangePassword = errors.New("escolha uma nova senha para continuar")
 )
 
-// Secrets guarda no cofre o segredo do client de cada provedor.
+// Secrets guarda no cofre o segredo do client de cada provedor e a chave de cada segundo fator.
 type Secrets interface {
 	SetLoginSecret(ctx context.Context, providerID, secret string) error
 	DeleteLoginSecret(ctx context.Context, providerID string) error
+	FactorSecret(ctx context.Context, f cp.SecondFactor) (string, error)
+	SetFactorSecret(ctx context.Context, f cp.SecondFactor, secret string) error
+	DeleteFactorSecret(ctx context.Context, id string) error
 }
 
 // Store é o que o acesso guarda e consulta.
@@ -43,6 +47,8 @@ type Store interface {
 	cp.UserStore
 	cp.LoginStore
 	cp.LoginGroupStore
+	cp.SecondFactorStore
+	Organization(ctx context.Context) (cp.Organization, error)
 }
 
 // Service administra as formas de entrar na plataforma e quem tem acesso.
@@ -58,6 +64,8 @@ type Service struct {
 	// LoginsEnded avisa que a troca de senha ou o bloqueio acabou com logins no
 	// navegador; nil espera as conexões abertas conferirem sozinhas.
 	LoginsEnded func(ctx context.Context)
+	// Notify avisa a pessoa do que mudou no segundo fator dela; nil não avisa.
+	Notify func(userID, text string)
 
 	now     func() time.Time
 	hashing chan struct{} // limita a memória gasta por quem tenta senhas
@@ -113,9 +121,45 @@ func (l *Service) SetLocalEnabled(ctx context.Context, actor cp.User, on bool) e
 	return nil
 }
 
-// CheckPassword confere e-mail e senha. Se a senha precisa ser trocada, exige
-// newPassword e já a grava.
-func (l *Service) CheckPassword(ctx context.Context, email, password, newPassword string) (cp.User, error) {
+// Entered é o que a senha certa dá: a pessoa, já dentro, ou o login à espera do segundo fator.
+type Entered struct {
+	User cp.User
+	// Step é o valor do cookie do login à espera; vazio, a pessoa já pode entrar.
+	Step string
+	// Setup diz que ela precisa ligar o segundo fator, porque a organização o exige.
+	Setup bool
+	// TTL é por quanto tempo o login espera.
+	TTL time.Duration
+}
+
+// CheckPassword confere e-mail e senha. Se a senha precisa ser trocada, exige newPassword; ela
+// só é gravada quando a pessoa entra, depois do segundo fator se houver.
+func (l *Service) CheckPassword(ctx context.Context, email, password, newPassword string) (Entered, error) {
+	user, err := l.checkPassword(ctx, email, password)
+	if err != nil {
+		return Entered{}, err
+	}
+	hash := ""
+	if user.MustChangePassword {
+		if newPassword == "" {
+			return Entered{}, ErrMustChangePassword
+		}
+		if err := checkNew(user, password, newPassword); err != nil {
+			return Entered{}, err
+		}
+		hash = l.hash(newPassword)
+	}
+	policy, err := l.policy(ctx)
+	if err != nil {
+		return Entered{}, err
+	}
+	if user.SecondFactor || policy.Demands(user) {
+		return l.wait(ctx, user, hash)
+	}
+	return Entered{User: user}, l.savePassword(ctx, user, hash, false)
+}
+
+func (l *Service) checkPassword(ctx context.Context, email, password string) (cp.User, error) {
 	on, err := l.LocalEnabled(ctx)
 	if err != nil {
 		return cp.User{}, err
@@ -136,18 +180,23 @@ func (l *Service) CheckPassword(ctx context.Context, email, password, newPasswor
 		return cp.User{}, ErrWrongPassword
 	}
 	l.forget(subject)
-	if !user.MustChangePassword {
-		return user, nil
-	}
-	if newPassword == "" {
-		return cp.User{}, ErrMustChangePassword
-	}
-	return user, l.replacePassword(ctx, user, password, newPassword, false)
+	return user, nil
 }
 
 // ChangePassword troca a senha da própria pessoa e encerra as sessões dela. Os
 // tokens de API ficam, a não ser que ela peça para apagá-los.
 func (l *Service) ChangePassword(ctx context.Context, user cp.User, current, next string, dropTokens bool) error {
+	if err := l.checkCurrent(ctx, user, current); err != nil {
+		return err
+	}
+	if err := checkNew(user, current, next); err != nil {
+		return err
+	}
+	return l.savePassword(ctx, user, l.hash(next), dropTokens)
+}
+
+// checkCurrent confere a senha de quem já entrou.
+func (l *Service) checkCurrent(ctx context.Context, user cp.User, current string) error {
 	if !l.attempt(user.Subject) {
 		return ErrTooManyAttempts
 	}
@@ -159,17 +208,26 @@ func (l *Service) ChangePassword(ctx context.Context, user cp.User, current, nex
 		return fmt.Errorf("%w: a senha atual não confere", cp.ErrInvalidInput)
 	}
 	l.forget(user.Subject)
-	return l.replacePassword(ctx, user, current, next, dropTokens)
+	return nil
 }
 
-func (l *Service) replacePassword(ctx context.Context, user cp.User, current, next string, dropTokens bool) error {
+// checkNew recusa uma senha nova fraca.
+func checkNew(user cp.User, current, next string) error {
 	if n := len([]rune(next)); n < minPassword || len(next) > maxPassword {
 		return fmt.Errorf("%w: a senha precisa ter de %d a %d caracteres", cp.ErrInvalidInput, minPassword, maxPassword)
 	}
 	if next == current || strings.EqualFold(next, user.Email) {
 		return fmt.Errorf("%w: escolha uma senha diferente da atual e do e-mail", cp.ErrInvalidInput)
 	}
-	dropped, err := l.store.SetPassword(ctx, user.ID, l.hash(next), false, dropTokens)
+	return nil
+}
+
+// savePassword grava a senha que a pessoa escolheu; hash vazio não a troca.
+func (l *Service) savePassword(ctx context.Context, user cp.User, hash string, dropTokens bool) error {
+	if hash == "" {
+		return nil
+	}
+	dropped, err := l.store.SetPassword(ctx, user.ID, hash, false, dropTokens)
 	if err != nil {
 		return err
 	}
@@ -411,23 +469,36 @@ func NormalizeProvider(p cp.LoginProvider) (cp.LoginProvider, error) {
 	if len(allowed) > 200 {
 		return p, fmt.Errorf("%w: domínios e e-mails demais", cp.ErrInvalidInput)
 	}
+	if p.RequireACR, err = cp.CleanFactorValues(p.RequireACR); err != nil {
+		return p, err
+	}
+	if p.RequireAMR, err = cp.CleanFactorValues(p.RequireAMR); err != nil {
+		return p, err
+	}
+	if p.Kind == cp.LoginGoogle && p.DemandsFactor() {
+		return p, fmt.Errorf("%w: o Google não diz no token se a pessoa usou um segundo fator, e ninguém entraria; exija a verificação em duas etapas no painel dele", cp.ErrInvalidInput)
+	}
 	return p, nil
 }
 
 // SaveProvider grava um provedor já conferido por NormalizeProvider; sem ID,
 // cria outro. secret vazio mantém o atual.
 func (l *Service) SaveProvider(ctx context.Context, actor cp.User, p cp.LoginProvider, secret string) (cp.LoginProvider, error) {
-	action, stopped := "login.provider_update", ""
+	action, stopped, before := "login.provider_update", "", ""
 	if p.ID == "" {
 		if secret == "" {
 			return p, fmt.Errorf("%w: informe o segredo do client", cp.ErrInvalidInput)
 		}
 		p.ID, action = ids.New(cp.LoginProviderPrefix), "login.provider_create"
 	} else {
-		var err error
-		if stopped, err = l.movedGroups(ctx, p); err != nil {
+		old, err := l.Provider(ctx, p.ID)
+		if err == nil {
+			stopped, err = l.movedGroups(ctx, old, p)
+		}
+		if err != nil {
 			return p, err
 		}
+		before = factorDemand(old)
 	}
 	if secret != "" {
 		if err := l.secrets.SetLoginSecret(ctx, p.ID, secret); err != nil {
@@ -437,16 +508,34 @@ func (l *Service) SaveProvider(ctx context.Context, actor cp.User, p cp.LoginPro
 	if err := l.store.PutLoginProvider(ctx, p); err != nil {
 		return p, err
 	}
-	l.audit.Audit(ctx, actor, action, p.Name, p.IssuerURL+stopped)
+	l.audit.Audit(ctx, actor, action, p.Name, p.IssuerURL+stopped+demandChange(before, factorDemand(p)))
 	return p, nil
+}
+
+// factorDemand escreve o que o provedor precisa provar, para a auditoria.
+func factorDemand(p cp.LoginProvider) string {
+	var parts []string
+	if len(p.RequireACR) > 0 {
+		parts = append(parts, "acr "+strings.Join(p.RequireACR, " ou "))
+	}
+	if len(p.RequireAMR) > 0 {
+		parts = append(parts, "amr "+strings.Join(p.RequireAMR, " ou "))
+	}
+	return strings.Join(parts, " e ")
+}
+
+func demandChange(before, now string) string {
+	if before == now {
+		return ""
+	}
+	return "; segundo fator exigido do provedor: de " + cmp.Or(before, "nenhum") + " para " + cmp.Or(now, "nenhum")
 }
 
 // movedGroups diz, para a auditoria, se a mudança do provedor para os grupos dele: um grupo de
 // mesmo nome em outro endereço não é o que alguém ligou a um time.
-func (l *Service) movedGroups(ctx context.Context, p cp.LoginProvider) (string, error) {
-	old, err := l.Provider(ctx, p.ID)
-	if err != nil || old.IssuerURL == p.IssuerURL {
-		return "", err
+func (l *Service) movedGroups(ctx context.Context, old, p cp.LoginProvider) (string, error) {
+	if old.IssuerURL == p.IssuerURL {
+		return "", nil
 	}
 	rules, err := l.store.LoginGroups(ctx, p.ID)
 	if err != nil || rules.Claim == "" || rules.Issuer == p.IssuerURL {

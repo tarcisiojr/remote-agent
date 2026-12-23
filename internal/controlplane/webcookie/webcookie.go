@@ -23,6 +23,8 @@ const (
 	OAuth = "ra_oauth"
 	// Preview abre o endereço de uma porta.
 	Preview = "ra_preview"
+	// LoginStep é o login à espera do segundo fator.
+	LoginStep = "ra_login_step"
 )
 
 const hostPrefix = "__Host-"
@@ -40,5 +42,5 @@ func Platform(name string) bool {
 	if len(name) > len(hostPrefix) && strings.EqualFold(name[:len(hostPrefix)], hostPrefix) {
 		name = name[len(hostPrefix):]
 	}
-	return slices.Contains([]string{Session, OAuth, Preview}, name)
+	return slices.Contains([]string{Session, OAuth, Preview, LoginStep}, name)
 }

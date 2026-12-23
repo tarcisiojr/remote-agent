@@ -110,6 +110,8 @@ func (s *Store) DeleteWebLogins(_ context.Context, userID string, ids []string) 
 func (s *Store) SweepWebLogins(_ context.Context, p cp.LoginPolicy, now time.Time) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	maps.DeleteFunc(s.sessions, func(_ string, l cp.WebLogin) bool { return !l.Valid(p, now) })
+	maps.DeleteFunc(s.sessions, func(_ string, l cp.WebLogin) bool {
+		return !l.Valid(p, now) || !l.Proven(p, s.withTeams(s.users[l.UserID]))
+	})
 	return nil
 }

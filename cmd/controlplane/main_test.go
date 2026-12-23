@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"net"
 	"net/http"
@@ -20,8 +21,10 @@ import (
 	"remote-agents/internal/controlplane/access"
 	"remote-agents/internal/controlplane/automation"
 	"remote-agents/internal/controlplane/cptest"
+	"remote-agents/internal/controlplane/memstore"
 	"remote-agents/internal/controlplane/preview"
 	"remote-agents/internal/controlplane/provider"
+	"remote-agents/internal/controlplane/secrets"
 	"remote-agents/internal/controlplane/sharing"
 	"remote-agents/internal/controlplane/teams"
 )
@@ -152,9 +155,61 @@ func TestLimiteDeRepeticoes(t *testing.T) {
 // conferência seguinte.
 func TestMudancasDeAcessoConferemOsConvites(t *testing.T) {
 	people, auto := &teams.Service{}, &automation.Service{}
-	recheckShares(&sharing.Service{}, people, auto)
+	recheckShares(&access.Sessions{}, &sharing.Service{}, people, auto)
 	if people.AccessChanged == nil || people.Leaving == nil || auto.TeamChanged == nil {
 		t.Error("alguém muda o acesso sem conferir os convites")
+	}
+}
+
+// É a saída do único administrador que perdeu o celular e os códigos de recuperação.
+func TestZerarOSegundoFatorPeloServidor(t *testing.T) {
+	ctx, store, vault := t.Context(), memstore.New(), secrets.NewStore(secrets.NewMemory())
+	log := cptest.QuietLog()
+	logins := access.New(storeAudit{store, log}, store, vault)
+	reset := func(email string) error { return resetSecondFactor(ctx, log, store, vault, email) }
+
+	if err := logins.SetLocalEnabled(ctx, cp.Platform, true); err != nil {
+		t.Fatal(err)
+	}
+	ana, password, err := logins.CreatePerson(ctx, cp.Platform, "ana@example.com", "Ana", cp.RoleAdmin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := reset("outra@example.com"); !errors.Is(err, cp.ErrNotFound) {
+		t.Errorf("conta que não existe: %v", err)
+	}
+	if err := reset(ana.Email); !errors.Is(err, cp.ErrConflict) {
+		t.Errorf("conta sem segundo fator: %v", err)
+	}
+
+	const chosen = "uma senha bem comprida"
+	if _, err := logins.CheckPassword(ctx, ana.Email, password, chosen); err != nil {
+		t.Fatal(err)
+	}
+	f, err := logins.SetupFactor(ctx, ana, chosen, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := logins.ConfirmFactor(ctx, ana, cptest.TOTP(t, f.Secret, time.Now()), false); err != nil {
+		t.Fatal(err)
+	}
+	if err := reset("Ana@Example.com"); err != nil {
+		t.Fatal(err)
+	}
+	if in, err := logins.CheckPassword(ctx, ana.Email, chosen, ""); err != nil || in.Step != "" {
+		t.Errorf("a senha devia bastar de novo: %+v, %v", in, err)
+	}
+	entries, err := store.TargetAudit(ctx, []string{ana.Email}, 1)
+	if err != nil || len(entries) != 1 || entries[0].Action != "person.second_factor_reset" || !strings.Contains(entries[0].Detail, "pelo servidor") {
+		t.Errorf("auditoria: %+v, %v", entries, err)
+	}
+}
+
+func TestComandoDesconhecido(t *testing.T) {
+	for _, args := range [][]string{{"second-factor-reset"}, {"outro", "ana@example.com"}} {
+		if err := command(slog.Default(), args); err == nil || !strings.Contains(err.Error(), "uso:") {
+			t.Errorf("%v: %v", args, err)
+		}
 	}
 }
 
@@ -199,7 +254,7 @@ func TestPreviewAbertoAcabaComOLogin(t *testing.T) {
 		"a pessoa sai":               {func(s scene) error { return s.sessions.End(ctx, s.token) }, true},
 		"a administração encerra":    {func(s scene) error { _, err := s.sessions.EndPerson(ctx, s.Admin, s.Ana.ID); return err }, true},
 		"a administração bloqueia":   {func(s scene) error { return s.logins.SetAccess(ctx, s.Admin, s.Ana.ID, cp.RoleDev, true) }, true},
-		"a pessoa renova o login":    {func(s scene) error { _, _, err := s.sessions.Start(ctx, s.Ana, firefox, s.token); return err }, false},
+		"a pessoa renova o login":    {func(s scene) error { _, _, err := s.sessions.Start(ctx, s.Ana, false, firefox, s.token); return err }, false},
 		"outra pessoa encerra o seu": {func(s scene) error { return s.sessions.EndPlaces(ctx, s.Bia, "") }, false},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -220,7 +275,7 @@ func TestPreviewAbertoAcabaComOLogin(t *testing.T) {
 			defer front.Close()
 
 			var err error
-			if s.token, _, err = s.sessions.Start(ctx, s.Ana, firefox, ""); err != nil {
+			if s.token, _, err = s.sessions.Start(ctx, s.Ana, false, firefox, ""); err != nil {
 				t.Fatal(err)
 			}
 			_, login, err := s.sessions.Find(ctx, s.token)

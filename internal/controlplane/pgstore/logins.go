@@ -44,7 +44,7 @@ func (s *Store) LocalUser(ctx context.Context, subject string) (cp.User, string,
 
 func (s *Store) SetPassword(ctx context.Context, userID, hash string, mustChange, dropTokens bool) (dropped int, err error) {
 	err = s.inTx(ctx, func(tx pgx.Tx) error {
-		tag, err := tx.Exec(ctx, `WITH out AS (DELETE FROM web_sessions WHERE user_id::text = $1)
+		tag, err := tx.Exec(ctx, `WITH out AS (DELETE FROM web_sessions WHERE user_id::text = $1), steps AS (DELETE FROM login_steps WHERE user_id::text = $1)
 			UPDATE users SET password_hash = $2, must_change_password = $3 WHERE id::text = $1 AND password_hash <> ''`, userID, hash, mustChange)
 		if err == nil && tag.RowsAffected() == 0 {
 			return cp.ErrNotFound
@@ -94,7 +94,7 @@ func (s *Store) SetUserAccess(ctx context.Context, userID string, role cp.Role, 
 		if (role != cp.RoleAdmin || disabled) && slices.Equal(admins, []string{userID}) {
 			return cp.ErrLastAdmin
 		}
-		tag, err := tx.Exec(ctx, `WITH out AS (DELETE FROM web_sessions WHERE $3 AND user_id::text = $1)
+		tag, err := tx.Exec(ctx, `WITH out AS (DELETE FROM web_sessions WHERE $3 AND user_id::text = $1), steps AS (DELETE FROM login_steps WHERE $3 AND user_id::text = $1)
 			UPDATE users SET role = $2, disabled = $3 WHERE id::text = $1`, userID, string(role), disabled)
 		if err == nil && tag.RowsAffected() == 0 {
 			return cp.ErrNotFound
@@ -115,15 +115,16 @@ func (s *Store) SetLocalLogin(ctx context.Context, on bool) error {
 
 func (s *Store) PutLoginProvider(ctx context.Context, p cp.LoginProvider) error {
 	_, err := s.pool.Exec(ctx, `
-		INSERT INTO login_providers (id, name, kind, issuer_url, client_id, allowed, admin_role, enabled)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
-		ON CONFLICT (id) DO UPDATE SET name = $2, kind = $3, issuer_url = $4, client_id = $5, allowed = $6, admin_role = $7, enabled = $8`,
-		p.ID, p.Name, p.Kind, p.IssuerURL, p.ClientID, p.Allowed, p.AdminRole, p.Enabled)
+		INSERT INTO login_providers (id, name, kind, issuer_url, client_id, allowed, admin_role, enabled, require_acr, require_amr)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, coalesce($9::text[], '{}'), coalesce($10::text[], '{}'))
+		ON CONFLICT (id) DO UPDATE SET name = $2, kind = $3, issuer_url = $4, client_id = $5, allowed = $6, admin_role = $7, enabled = $8,
+			require_acr = EXCLUDED.require_acr, require_amr = EXCLUDED.require_amr`,
+		p.ID, p.Name, p.Kind, p.IssuerURL, p.ClientID, p.Allowed, p.AdminRole, p.Enabled, p.RequireACR, p.RequireAMR)
 	return mapErr(err)
 }
 
 func (s *Store) ListLoginProviders(ctx context.Context) ([]cp.LoginProvider, error) {
-	rows, err := s.pool.Query(ctx, `SELECT id, name, kind, issuer_url, client_id, allowed, admin_role, enabled
+	rows, err := s.pool.Query(ctx, `SELECT id, name, kind, issuer_url, client_id, allowed, admin_role, enabled, require_acr, require_amr
 		FROM login_providers ORDER BY created_at, id`)
 	if err != nil {
 		return nil, err
@@ -132,7 +133,7 @@ func (s *Store) ListLoginProviders(ctx context.Context) ([]cp.LoginProvider, err
 	out := []cp.LoginProvider{}
 	for rows.Next() {
 		var p cp.LoginProvider
-		if err := rows.Scan(&p.ID, &p.Name, &p.Kind, &p.IssuerURL, &p.ClientID, &p.Allowed, &p.AdminRole, &p.Enabled); err != nil {
+		if err := rows.Scan(&p.ID, &p.Name, &p.Kind, &p.IssuerURL, &p.ClientID, &p.Allowed, &p.AdminRole, &p.Enabled, &p.RequireACR, &p.RequireAMR); err != nil {
 			return nil, err
 		}
 		out = append(out, p)

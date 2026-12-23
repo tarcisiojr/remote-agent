@@ -31,6 +31,7 @@ func (l *LoginRoutes) Register(mux *http.ServeMux, s *Server) {
 	l.server, s.logins = s, l
 	mux.HandleFunc("GET /api/auth/options", l.handleOptions)
 	mux.HandleFunc("POST /api/auth/password", l.handlePassword)
+	l.registerSecondFactor(mux, s)
 	s.routes(mux,
 		route{pattern: "PUT /api/v1/me/password", summary: "Troca a própria senha", handler: l.handleChangePassword, body: passwordChange{}, needs: []string{"current", "new"}},
 		route{pattern: "GET /api/v1/access", summary: "Mostra como se entra na plataforma", handler: l.handleAccess, action: cp.ManageAccess, out: accessView{}},
@@ -188,6 +189,10 @@ func writeLoginError(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusTooManyRequests, "too_many_attempts", err.Error())
 	case errors.Is(err, access.ErrMustChangePassword):
 		writeError(w, http.StatusForbidden, "password_change_required", err.Error())
+	case errors.Is(err, access.ErrWrongCode):
+		writeError(w, http.StatusUnauthorized, "wrong_code", err.Error())
+	case errors.Is(err, access.ErrLoginStep):
+		writeError(w, http.StatusUnauthorized, "login_step_ended", err.Error())
 	default:
 		writeDomainError(w, err)
 	}
@@ -207,9 +212,13 @@ func (l *LoginRoutes) handlePassword(w http.ResponseWriter, r *http.Request) {
 	if !DecodeJSON(w, r, &req) {
 		return
 	}
-	user, err := l.Logins.CheckPassword(r.Context(), req.Email, req.Password, req.NewPassword)
+	in, err := l.Logins.CheckPassword(r.Context(), req.Email, req.Password, req.NewPassword)
+	if err == nil && in.Step != "" {
+		l.waitForFactor(w, in)
+		return
+	}
 	if err == nil {
-		err = l.server.startSession(w, r, user)
+		err = l.server.startSession(w, r, in.User, false)
 	}
 	if err != nil {
 		writeLoginError(w, err)
@@ -227,7 +236,7 @@ func (l *LoginRoutes) handleChangePassword(w http.ResponseWriter, r *http.Reques
 	err := l.Logins.ChangePassword(r.Context(), user, req.Current, req.New, req.RevokeTokens)
 	if err == nil {
 		// A troca encerra as sessões; esta, de quem trocou, continua.
-		err = l.server.startSession(w, r, user)
+		err = l.server.startSession(w, r, user, loginFrom(r).SecondFactor)
 	}
 	if err != nil {
 		writeLoginError(w, err)
@@ -245,6 +254,8 @@ type personView struct {
 	RoleFixed bool      `json:"roleFixed"`
 	Disabled  bool      `json:"disabled"`
 	CreatedAt time.Time `json:"createdAt"`
+	// SecondFactor diz se a conta com senha tem segundo fator; o das outras é do provedor.
+	SecondFactor bool `json:"secondFactor"`
 }
 
 func toPersonView(u cp.User) personView {
@@ -254,7 +265,7 @@ func toPersonView(u cp.User) personView {
 	} else if id, _, ok := strings.Cut(u.Subject, "|"); ok && strings.HasPrefix(id, cp.LoginProviderPrefix) {
 		origin = id
 	}
-	return personView{ID: u.ID, Name: u.Name, Email: u.Email, Role: u.Role, Origin: origin, RoleFixed: u.ExternalRole, Disabled: u.Disabled, CreatedAt: u.CreatedAt}
+	return personView{ID: u.ID, Name: u.Name, Email: u.Email, Role: u.Role, Origin: origin, RoleFixed: u.ExternalRole, Disabled: u.Disabled, CreatedAt: u.CreatedAt, SecondFactor: u.SecondFactor}
 }
 
 func (l *LoginRoutes) handleAccess(w http.ResponseWriter, r *http.Request) {
@@ -324,6 +335,13 @@ func (l *LoginRoutes) handleSaveProvider(status int) http.HandlerFunc {
 			if err != nil {
 				writeDomainError(w, err)
 				return
+			}
+			// Quem não conhece a exigência de segundo fator não a desliga sem querer.
+			if req.RequireACR == nil && p.Kind == cp.LoginOIDC {
+				p.RequireACR = old.RequireACR
+			}
+			if req.RequireAMR == nil && p.Kind == cp.LoginOIDC {
+				p.RequireAMR = old.RequireAMR
 			}
 			// O segredo guardado não pode ser enviado a outro endereço.
 			if old.IssuerURL != p.IssuerURL && secret == "" {

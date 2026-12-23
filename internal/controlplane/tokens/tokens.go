@@ -33,6 +33,7 @@ var ErrRejected = errors.New("token recusado")
 type Store interface {
 	cp.APITokenStore
 	GetUser(ctx context.Context, id string) (cp.User, error)
+	Organization(ctx context.Context) (cp.Organization, error)
 }
 
 // Service administra os tokens e reconhece quem chega com um.
@@ -254,6 +255,9 @@ func (s *Service) User(ctx context.Context, secret string) (cp.User, error) {
 	if err != nil || user.Disabled || user.MustChangePassword {
 		return cp.User{}, rejected("o acesso de quem criou o token está bloqueado")
 	}
+	if err := s.checkFactor(ctx, user); err != nil {
+		return cp.User{}, err
+	}
 	if now.Sub(t.LastUsedAt) >= useEvery {
 		if err := s.store.SetAPITokenUsed(ctx, t.ID, now.UTC()); err != nil {
 			s.log.WarnContext(ctx, "último uso do token não gravado", "token", t.ID, "erro", err)
@@ -261,4 +265,17 @@ func (s *Service) User(ctx context.Context, secret string) (cp.User, error) {
 	}
 	user.Token = &cp.TokenUse{ID: t.ID, Name: t.Name, Scopes: t.Scopes}
 	return user, nil
+}
+
+// checkFactor para o token de quem ainda não ligou o segundo fator que a organização exige:
+// senão ele faria o que a pessoa já não pode fazer no navegador. Volta quando ela ligar.
+func (s *Service) checkFactor(ctx context.Context, user cp.User) error {
+	if user.SecondFactor || !user.IsLocal() {
+		return nil
+	}
+	org, err := s.store.Organization(ctx)
+	if err == nil && cp.EffectiveLogin(org.Policy.Login).Demands(user) {
+		err = rejected("a organização exige o segundo fator, e o dono do token ainda não o ligou; entre na plataforma para ligar")
+	}
+	return err
 }

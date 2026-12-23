@@ -33,6 +33,8 @@ func choices(t *testing.T, name string, kind reflect.Type) []any {
 		return []any{[]string{"release/*"}}
 	case *Level:
 		return []any{level(LevelOff), level(LevelTasks), level(LevelAll)}
+	case SecondFactorRule:
+		return []any{SecondFactorOptional, SecondFactorAdmins, SecondFactorEveryone}
 	case *Severity:
 		return []any{new(SeverityNever), new(SeverityHigh), new(SeverityMedium)}
 	}

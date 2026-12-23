@@ -12,6 +12,7 @@
 //	CP_HOOK_BASE_URL, CP_PREVIEW_DOMAIN (endereços das portas das sandboxes; vazio desliga),
 //	CP_OIDC_ISSUER_URL, CP_OIDC_DISCOVERY_URL, CP_OIDC_CLIENT_ID, OIDC_CLIENT_SECRET,
 //	CP_ADMIN_EMAIL, ADMIN_PASSWORD (primeira conta, com CP_AUTH_MODE=local),
+//	CP_OIDC_REQUIRE_ACR e CP_OIDC_REQUIRE_AMR (o que o ID token precisa provar, por vírgula),
 //	CP_OIDC_ADMIN_ROLE, CP_MAX_SANDBOXES_PER_USER, CP_IDLE_TIMEOUT, CP_PROVIDER,
 //	CP_AUDIT_MIN_DAYS (menor prazo que a tela aceita para guardar a auditoria, 180),
 //	CP_RELAY_CA_FILE (CA do Relay, repassada às sandboxes),
@@ -107,12 +108,59 @@ var version = "dev"
 func main() {
 	log, err := logging.New(os.Stderr, os.Getenv)
 	slog.SetDefault(log)
-	if err == nil {
+	if err == nil && len(os.Args) > 1 {
+		err = command(log, os.Args[1:])
+	} else if err == nil {
 		err = run(log)
 	}
 	if err != nil {
 		log.Error("control plane encerrado com erro", "erro", err)
 		os.Exit(1)
+	}
+}
+
+// command roda uma tarefa de quem cuida do servidor, em vez de atender a plataforma.
+func command(log *slog.Logger, args []string) error {
+	if len(args) != 2 || args[0] != "second-factor-reset" {
+		return errors.New("uso: controlplane second-factor-reset <e-mail>")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	store, err := pgstore.Open(ctx, must("CP_DATABASE_URL"))
+	if err != nil {
+		return err
+	}
+	defer store.Close()
+	vault := secrets.NewStore(secrets.NewVault(must("CP_OPENBAO_URL"), must("OPENBAO_TOKEN")))
+	return resetSecondFactor(ctx, log, store, vault, args[1])
+}
+
+// resetSecondFactor zera o segundo fator de uma conta com senha: é a saída de quem é o único
+// administrador e perdeu o celular e os códigos.
+func resetSecondFactor(ctx context.Context, log *slog.Logger, store cp.Store, vault *secrets.Store, email string) error {
+	logins := access.New(storeAudit{store, log}, store, vault)
+	chat := notify.New(vault)
+	logins.Notify = func(userID, text string) {
+		if err := chat.Notify(ctx, userID, text); err != nil {
+			log.Warn("aviso não entregue", "usuario", userID, "erro", err)
+		}
+	}
+	if err := logins.ResetFactorOnServer(ctx, email); err != nil {
+		return err
+	}
+	log.Info("segundo fator zerado; os logins da pessoa foram encerrados")
+	return nil
+}
+
+// storeAudit registra na auditoria sem o resto da plataforma no ar.
+type storeAudit struct {
+	store cp.Store
+	log   *slog.Logger
+}
+
+func (a storeAudit) Audit(ctx context.Context, actor cp.User, action, target, detail string) {
+	if err := a.store.AppendAudit(ctx, cp.NewAudit(actor, action, target, detail)); err != nil {
+		a.log.Error("falha ao registrar auditoria", "acao", action, "erro", err)
 	}
 }
 
@@ -303,6 +351,7 @@ func run(log *slog.Logger) error {
 		return err
 	}
 	logins := access.New(svc, store, userSecrets)
+	logins.Notify = svc.Notify
 	sessions := access.NewSessions(store, svc, log)
 	previews := wireLogins(sessions, logins, svc, shares, relay, preview.Config{
 		Domain:   os.Getenv("CP_PREVIEW_DOMAIN"),
@@ -332,7 +381,7 @@ func run(log *slog.Logger) error {
 		Keys: cfg.AgentKeys, Sandboxes: svc, Blueprints: library, Store: measures.AutomationStore(store), Sessions: relay, Typist: relay, Accounts: svc.Accounts(),
 		SCM: cfg.SCM, Log: log, PublicURL: publicURL, Profiles: profiles, Playbooks: profiles,
 	})
-	recheckShares(shares, people, automation)
+	recheckShares(sessions, shares, people, automation)
 	if err := automation.AdoptKeys(ctx); err != nil {
 		return fmt.Errorf("registrando a chave nova nos webhooks: %w", err)
 	}
@@ -596,6 +645,14 @@ func authenticator(ctx context.Context, log *slog.Logger, publicURL string) (aut
 	case "local":
 		return nil, nil
 	case "oidc":
+		acr, err := cp.CleanFactorValues(split(os.Getenv("CP_OIDC_REQUIRE_ACR")))
+		if err != nil {
+			return nil, fmt.Errorf("CP_OIDC_REQUIRE_ACR: %w", err)
+		}
+		amr, err := cp.CleanFactorValues(split(os.Getenv("CP_OIDC_REQUIRE_AMR")))
+		if err != nil {
+			return nil, fmt.Errorf("CP_OIDC_REQUIRE_AMR: %w", err)
+		}
 		return waitOIDC(ctx, log, auth.OIDCConfig{
 			IssuerURL:    must("CP_OIDC_ISSUER_URL"),
 			DiscoveryURL: os.Getenv("CP_OIDC_DISCOVERY_URL"),
@@ -603,6 +660,8 @@ func authenticator(ctx context.Context, log *slog.Logger, publicURL string) (aut
 			ClientSecret: must("OIDC_CLIENT_SECRET"),
 			RedirectURL:  strings.TrimRight(publicURL, "/") + callback,
 			AdminRole:    env("CP_OIDC_ADMIN_ROLE", "admin"),
+			RequireACR:   acr,
+			RequireAMR:   amr,
 		})
 	default:
 		return nil, fmt.Errorf("CP_AUTH_MODE precisa ser \"oidc\", \"local\" ou \"dev\", veio %q", mode)
@@ -702,8 +761,9 @@ func wireLogins(sessions *access.Sessions, logins *access.Service, svc *cp.Servi
 }
 
 // recheckShares faz quem muda pessoas, times e regras, ou leva sandboxes para outro time,
-// conferir na hora o que as sessões mostram a outras pessoas.
-func recheckShares(shares *sharing.Service, people *teams.Service, auto *automation.Service) {
-	people.AccessChanged, people.Leaving = shares.Recheck, shares.Leaving
+// conferir na hora o que as sessões mostram a outras pessoas. As regras valem também para os
+// logins, que avisam as sessões e os previews.
+func recheckShares(sessions *access.Sessions, shares *sharing.Service, people *teams.Service, auto *automation.Service) {
+	people.AccessChanged, people.Leaving = sessions.Recheck, shares.Leaving
 	auto.TeamChanged = shares.Recheck
 }

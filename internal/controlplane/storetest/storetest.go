@@ -23,6 +23,7 @@ func Run(t *testing.T, newStore func(t *testing.T) cp.Store) {
 	t.Run("formas de login", func(t *testing.T) { testLogins(t, newStore(t)) })
 	t.Run("grupos do login", func(t *testing.T) { testLoginGroups(t, newStore(t)) })
 	t.Run("último administrador que entra", func(t *testing.T) { testLastAdminWhoEnters(t, newStore(t)) })
+	t.Run("segundo fator", func(t *testing.T) { testSecondFactor(t, newStore(t)) })
 	t.Run("sessoes web", func(t *testing.T) { testWebLogins(t, newStore(t)) })
 	t.Run("tokens de api", func(t *testing.T) { testAPITokens(t, newStore(t)) })
 	t.Run("sandboxes", func(t *testing.T) { testSandboxes(t, newStore(t)) })
@@ -130,12 +131,16 @@ func testLogins(t *testing.T, s cp.Store) {
 	check("ligado", on)
 
 	p := cp.LoginProvider{ID: "idp-1", Name: "Google", Kind: cp.LoginGoogle, IssuerURL: "https://accounts.google.com", ClientID: "c", Allowed: []string{"x.com"}, Enabled: true}
-	q := cp.LoginProvider{ID: "idp-2", Name: "Okta", Kind: cp.LoginOIDC, IssuerURL: "https://o", ClientID: "d", Allowed: []string{}, AdminRole: "adm"}
+	q := cp.LoginProvider{ID: "idp-2", Name: "Okta", Kind: cp.LoginOIDC, IssuerURL: "https://o", ClientID: "d", Allowed: []string{}, AdminRole: "adm", RequireACR: []string{"gold"}, RequireAMR: []string{"mfa", "hwk"}}
 	check("provedores", s.PutLoginProvider(ctx, p) == nil && s.PutLoginProvider(ctx, q) == nil)
 	p.Name = "Google da empresa"
 	_ = s.PutLoginProvider(ctx, p)
 	list, err := s.ListLoginProviders(ctx)
-	check("lista de provedores", err == nil && fmt.Sprint(list) == fmt.Sprint([]cp.LoginProvider{p, q}))
+	check("lista de provedores", err == nil && fmt.Sprint(list) == fmt.Sprint([]cp.LoginProvider{p, q}) && list[0].RequireACR != nil && list[0].RequireAMR != nil)
+	q.RequireACR, q.RequireAMR = nil, []string{"otp"}
+	_ = s.PutLoginProvider(ctx, q)
+	list, err = s.ListLoginProviders(ctx)
+	check("trocar o que se exige do provedor", err == nil && len(list[1].RequireACR) == 0 && fmt.Sprint(list[1].RequireAMR) == "[otp]")
 	check("apagar provedor", s.DeleteLoginProvider(ctx, "idp-1") == nil && errors.Is(s.DeleteLoginProvider(ctx, "idp-1"), cp.ErrNotFound))
 }
 

@@ -335,6 +335,8 @@ func (s *Server) handleCallback(w http.ResponseWriter, r *http.Request) {
 		code := "failed"
 		if errors.Is(err, auth.ErrNotAllowed) {
 			code = "not_allowed"
+		} else if errors.Is(err, auth.ErrSecondFactor) {
+			code = "second_factor"
 		}
 		s.loginFailed(w, r, code)
 		return
@@ -357,16 +359,17 @@ func (s *Server) handleCallback(w http.ResponseWriter, r *http.Request) {
 		writeDomainError(w, err)
 		return
 	}
-	if err := s.startSession(w, r, user); err != nil {
+	if err := s.startSession(w, r, user, false); err != nil {
 		writeDomainError(w, err)
 		return
 	}
 	http.Redirect(w, r, s.cfg.PublicURL, http.StatusFound)
 }
 
-// startSession registra o login e entrega o cookie da sessão.
-func (s *Server) startSession(w http.ResponseWriter, r *http.Request, user cp.User) error {
-	token, ttl, err := s.sessions.Start(r.Context(), user, r.UserAgent(), s.loginToken(r))
+// startSession registra o login e entrega o cookie da sessão. proven diz que a pessoa provou
+// o segundo fator.
+func (s *Server) startSession(w http.ResponseWriter, r *http.Request, user cp.User, proven bool) error {
+	token, ttl, err := s.sessions.Start(r.Context(), user, proven, r.UserAgent(), s.loginToken(r))
 	if err != nil {
 		return err
 	}

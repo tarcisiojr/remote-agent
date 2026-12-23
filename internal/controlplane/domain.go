@@ -63,6 +63,8 @@ type User struct {
 	// LastLoginAt é a última vez que um provedor de login a reconheceu; zero, se
 	// a plataforma não sabe. Nas contas com senha, fica vazio.
 	LastLoginAt time.Time `json:"-"`
+	// SecondFactor diz que a conta própria tem um segundo fator valendo.
+	SecondFactor bool `json:"-"`
 	// Teams são os times da pessoa.
 	Teams []Membership `json:"-"`
 	// Token é o token de API com que ela fez este pedido; nil, entrou pelo

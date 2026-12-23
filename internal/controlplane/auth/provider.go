@@ -24,7 +24,7 @@ type Registered struct {
 func NewRegistered(ctx context.Context, p cp.LoginProvider, secret, redirectURL, discovery string) (*Registered, error) {
 	o, err := NewOIDC(ctx, OIDCConfig{
 		IssuerURL: p.IssuerURL, DiscoveryURL: discovery, ClientID: p.ClientID, ClientSecret: secret,
-		RedirectURL: redirectURL, AdminRole: p.AdminRole,
+		RedirectURL: redirectURL, AdminRole: p.AdminRole, RequireACR: p.RequireACR, RequireAMR: p.RequireAMR,
 	})
 	if err != nil {
 		return nil, err

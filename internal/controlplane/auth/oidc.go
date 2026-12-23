@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/url"
 	"slices"
+	"strings"
 
 	"github.com/coreos/go-oidc/v3/oidc"
 	"golang.org/x/oauth2"
@@ -25,6 +26,8 @@ type OIDCConfig struct {
 	RedirectURL  string
 	// AdminRole é o papel do IdP que dá acesso de administrador.
 	AdminRole string
+	// RequireACR e RequireAMR são como em controlplane.LoginProvider.
+	RequireACR, RequireAMR []string
 }
 
 // OIDC autentica pelo fluxo authorization code do OpenID Connect.
@@ -35,6 +38,7 @@ type OIDC struct {
 	endSession string
 	// groupsScope diz que o provedor anuncia o escopo dos grupos.
 	groupsScope bool
+	acr, amr    []string // o que o token precisa provar
 }
 
 // groupsScope é o nome que os provedores costumam dar ao escopo que traz os grupos.
@@ -69,6 +73,7 @@ func NewOIDC(ctx context.Context, cfg OIDCConfig) (*OIDC, error) {
 		verifier:   provider.Verifier(&oidc.Config{ClientID: cfg.ClientID}),
 		adminRole:  cfg.AdminRole,
 		endSession: meta.EndSession, groupsScope: slices.Contains(meta.Scopes, groupsScope),
+		acr: cfg.RequireACR, amr: cfg.RequireAMR,
 	}, nil
 }
 
@@ -79,7 +84,13 @@ func (o *OIDC) AuthCodeURL(state, nonce string, groups bool) string {
 	if groups && o.groupsScope {
 		ask.Scopes = append(slices.Clone(ask.Scopes), groupsScope)
 	}
-	return ask.AuthCodeURL(state, oidc.Nonce(nonce))
+	options := []oauth2.AuthCodeOption{oidc.Nonce(nonce)}
+	if len(o.acr) > 0 {
+		// Sem pedir, muitos provedores nem perguntam o segundo fator. É só um pedido: o que
+		// vale é o que vier no token.
+		options = append(options, oauth2.SetAuthURLParam("acr_values", strings.Join(o.acr, " ")))
+	}
+	return ask.AuthCodeURL(state, options...)
 }
 
 // Exchange troca o código pelo ID token e valida assinatura, emissor,
@@ -115,6 +126,9 @@ func (o *OIDC) Exchange(ctx context.Context, code, nonce string) (Identity, erro
 	if err := idToken.Claims(&all); err != nil {
 		return Identity{}, fmt.Errorf("%w: claims: %v", ErrAuth, err)
 	}
+	if err := o.checkFactor(all); err != nil {
+		return Identity{}, err
+	}
 	id := Identity{Claims: all, Subject: idToken.Subject, Email: claims.Email, Name: claims.Name, Role: cp.RoleDev,
 		EmailVerified: claims.Verified == true || claims.Verified == "true", HostedDomain: claims.Hosted}
 	if id.Name == "" {
@@ -124,6 +138,24 @@ func (o *OIDC) Exchange(ctx context.Context, code, nonce string) (Identity, erro
 		id.Role = cp.RoleAdmin
 	}
 	return id, nil
+}
+
+// ErrSecondFactor indica uma conta válida que entrou no provedor sem o segundo fator exigido.
+var ErrSecondFactor = fmt.Errorf("%w: o provedor não confirmou o segundo fator exigido", ErrAuth)
+
+// checkFactor confere o acr e o amr do token. O que vier num formato inesperado não prova
+// nada: amr é uma lista (RFC 8176), e acr, um texto.
+func (o *OIDC) checkFactor(claims map[string]any) error {
+	acr, _ := claims["acr"].(string)
+	methods, _ := claims["amr"].([]any)
+	used := slices.ContainsFunc(methods, func(m any) bool {
+		name, ok := m.(string)
+		return ok && slices.Contains(o.amr, name)
+	})
+	if len(o.acr) > 0 && !slices.Contains(o.acr, acr) || len(o.amr) > 0 && !used {
+		return fmt.Errorf("%w (acr %.60q, amr %.200q)", ErrSecondFactor, acr, fmt.Sprint(methods))
+	}
+	return nil
 }
 
 // LogoutURL encerra também a sessão no provedor, voltando para postLogout.

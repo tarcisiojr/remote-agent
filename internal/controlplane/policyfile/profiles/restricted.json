@@ -28,7 +28,8 @@
     },
     "login": {
       "idleSeconds": 1800,
-      "maxSeconds": 28800
+      "maxSeconds": 28800,
+      "secondFactor": "everyone"
     },
     "maintainersEdit": false,
     "noWebhooks": true,

@@ -65,6 +65,8 @@ spec:
             - { name: CP_OIDC_DISCOVERY_URL, value: {{ .Values.oidc.discoveryURL | quote }} }
             - { name: CP_OIDC_CLIENT_ID, value: {{ .Values.oidc.clientID | quote }} }
             - { name: CP_OIDC_ADMIN_ROLE, value: {{ .Values.oidc.adminRole | quote }} }
+            - { name: CP_OIDC_REQUIRE_ACR, value: {{ .Values.oidc.requireACR | quote }} }
+            - { name: CP_OIDC_REQUIRE_AMR, value: {{ .Values.oidc.requireAMR | quote }} }
             {{- end }}
             - { name: CP_SECURE_COOKIES, value: {{ .Values.auth.secureCookies | quote }} }
             - { name: CP_PUBLIC_URL, value: {{ .Values.publicURL | quote }} }

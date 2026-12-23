@@ -26,7 +26,12 @@ type LoginProvider struct {
 	// AdminRole é o papel do provedor que dá acesso de administrador; vazio
 	// deixa o papel por conta da lista de pessoas.
 	AdminRole string `json:"adminRole"`
-	Enabled   bool   `json:"enabled"`
+	// RequireACR e RequireAMR são os valores de acr e de amr que provam, no ID token, que a
+	// pessoa usou um segundo fator no provedor. De cada lista preenchida, o token precisa
+	// trazer ao menos um; vazias, nada é exigido.
+	RequireACR []string `json:"requireAcr"`
+	RequireAMR []string `json:"requireAmr"`
+	Enabled    bool     `json:"enabled"`
 }
 
 // IsLocal informa se a conta é da própria plataforma (com senha).

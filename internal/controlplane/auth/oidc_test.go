@@ -126,3 +126,50 @@ func TestOIDCDescoberta(t *testing.T) {
 		t.Fatal("emissor diferente do anunciado deveria falhar")
 	}
 }
+
+func TestOIDCExigeOSegundoFator(t *testing.T) {
+	enter := func(acr, amr []string, claims map[string]any) error {
+		f := authtest.New(t, publicIssuer)
+		for k, v := range claims {
+			f.Claims[k] = v
+		}
+		o, err := NewOIDC(context.Background(), OIDCConfig{
+			IssuerURL: publicIssuer, DiscoveryURL: f.URL, ClientID: "remote-agents", ClientSecret: "s", RedirectURL: "http://app/cb", RequireACR: acr, RequireAMR: amr,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		u, _ := url.Parse(o.AuthCodeURL("st", "n1", false))
+		if got := u.Query().Get("acr_values"); got != strings.Join(acr, " ") {
+			t.Errorf("acr_values = %q, exigido %q", got, acr)
+		}
+		_, err = o.Exchange(context.Background(), "bom", "n1")
+		return err
+	}
+	gold, mfa := []string{"silver", "gold"}, []string{"mfa", "otp"}
+	for name, c := range map[string]struct {
+		acr, amr []string
+		claims   map[string]any
+		ok       bool
+	}{
+		"nada exigido":            {nil, nil, nil, true},
+		"acr certo":               {gold, nil, map[string]any{"acr": "gold"}, true},
+		"acr de menos":            {gold, nil, map[string]any{"acr": "bronze"}, false},
+		"acr ausente":             {gold, nil, nil, false},
+		"acr em lista":            {gold, nil, map[string]any{"acr": []string{"gold"}}, false},
+		"acr com outro junto":     {gold, nil, map[string]any{"acr": "gold silver"}, false},
+		"amr com um deles":        {nil, mfa, map[string]any{"amr": []string{"pwd", "otp"}}, true},
+		"amr só com a senha":      {nil, mfa, map[string]any{"amr": []string{"pwd"}}, false},
+		"amr ausente":             {nil, mfa, nil, false},
+		"amr vazio":               {nil, mfa, map[string]any{"amr": []string{}}, false},
+		"amr em texto":            {nil, mfa, map[string]any{"amr": "mfa"}, false},
+		"amr com outras coisas":   {nil, mfa, map[string]any{"amr": []any{1, nil}}, false},
+		"os dois, e só veio um":   {gold, mfa, map[string]any{"acr": "gold"}, false},
+		"os dois":                 {gold, mfa, map[string]any{"acr": "gold", "amr": []string{"mfa"}}, true},
+		"o valor no campo errado": {gold, nil, map[string]any{"amr": []string{"gold"}}, false},
+	} {
+		if err := enter(c.acr, c.amr, c.claims); (err == nil) != c.ok || err != nil && !errors.Is(err, ErrSecondFactor) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+}

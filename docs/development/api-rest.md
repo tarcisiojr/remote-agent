@@ -216,6 +216,12 @@ Endereços relativos a `/api/v1`.
 | `DELETE /me/logins` | Sai de todos os lugares e devolve `logoutUrl`, onde sair também do SSO; com `?others=true`, este login continua, e `logoutUrl` vem vazio |
 | `GET /me/login` | Quanto falta para o login vencer. Consultar não conta como uso |
 | `POST /me/login/activity` | Avisa que a pessoa está usando a plataforma. É só isto que conta como uso |
+| `GET /me/second-factor` | Se a pessoa tem segundo fator, desde quando, quantos códigos de recuperação restam e se a organização o exige dela |
+| `POST /me/second-factor` | Começa a ligar o segundo fator de uma conta com senha, ou a trocá-lo: pede a senha e, se já houver um, um código (`password`, `code`). Devolve a chave e o endereço do QR code, só desta vez |
+| `POST /me/second-factor/confirm` | Confirma com um código (`code`), em até 15 minutos. Encerra os outros logins e devolve os códigos de recuperação, só desta vez. Com `revokeTokens`, apaga também os tokens de API |
+| `POST /me/second-factor/recovery-codes` | Troca os códigos de recuperação, com `password` e `code` |
+| `POST /me/second-factor/disable` | Desliga o segundo fator, com `password` e `code`. `409` se a organização o exige |
+| `DELETE /access/people/{id}/second-factor` | Zera o segundo fator de outra pessoa e encerra os logins dela. `409` se for o próprio, ou se a pessoa não tem um |
 | `DELETE /access/people/{id}/logins` | Encerra os logins de alguém no navegador. A pessoa pode entrar de novo; os tokens de API dela continuam |
 | `GET /openapi.json` | Esta API em OpenAPI 3.1; aceita login ou qualquer token |
 | `GET /tokens` | Tokens de API da pessoa, sem o valor. `expired` diz se venceu; `expiresAt` já conta a validade máxima da organização |

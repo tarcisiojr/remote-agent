@@ -420,3 +420,53 @@ func TestBancoForaDoAr(t *testing.T) {
 		t.Errorf("sem gravar o uso, o pedido segue: %v %s", err, e.logs)
 	}
 }
+
+// O token não faz o que a pessoa já não pode fazer no navegador.
+func TestTokenDeQuemPrecisaDoSegundoFator(t *testing.T) {
+	e := setup(t)
+	lia, err := e.db.CreateLocalUser(ctx, cp.User{Subject: cp.LocalPrefix + "lia@x.com", Email: "lia@x.com", Name: "Lia", Role: cp.RoleDev}, "h")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.db.SetPassword(ctx, lia.ID, "h2", false, false); err != nil {
+		t.Fatal(err)
+	}
+	_, sso := e.create(t, CreateRequest{Name: "SSO", ExpiresInDays: 60})
+	e.ana = lia
+	_, own := e.create(t, CreateRequest{Name: "CI", ExpiresInDays: 60})
+	works := func(secret string) error { _, err := e.User(ctx, secret); return err }
+
+	if err := works(own); err != nil {
+		t.Fatalf("sem a regra: %v", err)
+	}
+	org, _ := e.db.Organization(ctx)
+	org.Policy.Login.SecondFactor = cp.SecondFactorEveryone
+	if err := e.db.SetOrganization(ctx, org); err != nil {
+		t.Fatal(err)
+	}
+	if err := works(own); err == nil || !strings.Contains(err.Error(), "segundo fator") {
+		t.Errorf("sem o fator exigido: %v", err)
+	}
+	if err := works(sso); err != nil {
+		t.Errorf("quem entra por SSO: %v", err)
+	}
+	e.db.Fail("Organization")
+	if err := works(own); !errors.Is(err, storetest.ErrInjected) {
+		t.Errorf("sem saber a regra: %v", err)
+	}
+	e.db.Fail()
+
+	now := *e.clock
+	if _, err := e.db.PutPendingFactor(ctx, cp.SecondFactor{ID: "f", UserID: lia.ID, Kind: cp.FactorTOTP, CreatedAt: now}); err != nil {
+		t.Fatal(err)
+	}
+	if err := works(own); err == nil {
+		t.Error("um fator por confirmar não basta")
+	}
+	if _, err := e.db.ActivateFactor(ctx, cp.FactorActivation{UserID: lia.ID, ID: "f", Step: 1, At: now}); err != nil {
+		t.Fatal(err)
+	}
+	if err := works(own); err != nil {
+		t.Errorf("volta quando a pessoa liga: %v", err)
+	}
+}

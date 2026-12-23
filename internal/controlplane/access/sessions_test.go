@@ -49,7 +49,7 @@ func (s loginSetup) rules(maximum, idle time.Duration) {
 
 func (s loginSetup) start(u cp.User) string {
 	s.t.Helper()
-	token, _, err := s.Start(context.Background(), u, firefox, "")
+	token, _, err := s.Start(context.Background(), u, false, firefox, "")
 	if err != nil {
 		s.t.Fatal(err)
 	}
@@ -178,7 +178,7 @@ func TestEntrarDeNovoRenovaOLogin(t *testing.T) {
 		s := setupSessions(t)
 		again := func(u cp.User, previous string) string {
 			t.Helper()
-			token, _, err := s.Start(ctx, u, firefox, previous)
+			token, _, err := s.Start(ctx, u, false, firefox, previous)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -269,8 +269,8 @@ func TestConexaoAcabaComOLogin(t *testing.T) {
 		"nada acontece":                {func(loginSetup, string) {}, time.Hour, false},
 		"a pessoa saiu":                {func(s loginSetup, token string) { _ = s.End(t.Context(), token) }, 0, true},
 		"a administração a tira":       {func(s loginSetup, _ string) { _, _ = s.EndPerson(t.Context(), s.a.Admin, s.a.Ana.ID) }, 0, true},
-		"a pessoa entrou de novo aqui": {func(s loginSetup, token string) { _, _, _ = s.Start(t.Context(), s.a.Ana, firefox, token) }, time.Hour, false},
-		"outra pessoa entrou aqui":     {func(s loginSetup, token string) { _, _, _ = s.Start(t.Context(), s.a.Bia, firefox, token) }, 0, true},
+		"a pessoa entrou de novo aqui": {func(s loginSetup, token string) { _, _, _ = s.Start(t.Context(), s.a.Ana, false, firefox, token) }, time.Hour, false},
+		"outra pessoa entrou aqui":     {func(s loginSetup, token string) { _, _, _ = s.Start(t.Context(), s.a.Bia, false, firefox, token) }, 0, true},
 		"outra pessoa saiu":            {func(s loginSetup, _ string) { _ = s.End(t.Context(), s.start(s.a.Bia)) }, time.Hour, false},
 		"a senha mudou por fora": {func(s loginSetup, _ string) {
 			_ = s.a.Store.SetUserAccess(t.Context(), s.a.Ana.ID, cp.RoleDev, true)
@@ -323,8 +323,8 @@ func TestLoginsComOBancoFora(t *testing.T) {
 			list, _ := s.Places(ctx, s.a.Ana, token)
 			s.store.Fail(op)
 			calls := map[string]error{}
-			_, _, calls["Renew"] = s.Start(ctx, s.a.Bia, firefox, bia)
-			_, _, calls["Start"] = s.Start(ctx, s.a.Ana, strings.Repeat("x", 5000), "")
+			_, _, calls["Renew"] = s.Start(ctx, s.a.Bia, false, firefox, bia)
+			_, _, calls["Start"] = s.Start(ctx, s.a.Ana, false, strings.Repeat("x", 5000), "")
 			_, calls["User"] = s.User(ctx, token)
 			calls["Check"] = s.Check(ctx, s.a.Ana.ID, list[0].ID)
 			_, calls["Time"] = s.Time(ctx, token)

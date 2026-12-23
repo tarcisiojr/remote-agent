@@ -20,7 +20,7 @@ type UserStore interface {
 	CreateLocalUser(ctx context.Context, u User, hash string) (User, error)
 	// LocalUser devolve a conta própria e o hash da senha.
 	LocalUser(ctx context.Context, subject string) (User, string, error)
-	// SetPassword troca a senha de uma conta própria e encerra as sessões dela.
+	// SetPassword troca a senha de uma conta própria e encerra os logins dela, prontos ou não.
 	// dropTokens apaga também os tokens de API; devolve quantos eram.
 	SetPassword(ctx context.Context, userID, hash string, mustChange, dropTokens bool) (int, error)
 	// SetUserAccess muda papel e bloqueio; bloquear encerra as sessões. Devolve
@@ -119,6 +119,45 @@ type WebSessionStore interface {
 	DeleteWebLogins(ctx context.Context, userID string, ids []string) (int, error)
 	// SweepWebLogins apaga os que as regras não deixam mais valer, de todos.
 	SweepWebLogins(ctx context.Context, p LoginPolicy, now time.Time) error
+}
+
+// SecondFactorStore guarda o segundo fator das contas próprias e os logins à espera dele.
+type SecondFactorStore interface {
+	// SecondFactor devolve o fator que vale; ErrNotFound, a pessoa não tem.
+	SecondFactor(ctx context.Context, userID string) (SecondFactor, error)
+	// PendingFactor devolve o que a pessoa começou a ligar e ainda não confirmou.
+	PendingFactor(ctx context.Context, userID string) (SecondFactor, error)
+	// PutPendingFactor guarda um por confirmar, no lugar do anterior, e devolve o id deste.
+	PutPendingFactor(ctx context.Context, f SecondFactor) (replaced string, err error)
+	// TryFactor conta uma tentativa e diz quantas já houve desde o começo da janela. É uma
+	// coisa só: pedidos simultâneos contam cada um a sua.
+	TryFactor(ctx context.Context, id string, now time.Time, window time.Duration) (int, error)
+	// UseFactorStep gasta o código de um passo e zera as tentativas. Devolve ErrConflict se
+	// este passo, ou um depois dele, já foi usado.
+	UseFactorStep(ctx context.Context, id string, step int64) error
+	// ActivateFactor troca o fator da pessoa, os códigos de recuperação e, se pedido, apaga os
+	// tokens; encerra os logins dela, prontos ou não. Devolve quantos tokens eram, e
+	// ErrConflict se o fator que vale não é o que a pessoa provou ter (SecondFactor.Replaces).
+	ActivateFactor(ctx context.Context, a FactorActivation) (int, error)
+	// SetRecoveryCodes troca os códigos de recuperação de quem tem o fator.
+	SetRecoveryCodes(ctx context.Context, factorID string, hashes []string) error
+	// UseRecoveryCode gasta um código e diz quantos restam; ErrNotFound, ele não vale.
+	UseRecoveryCode(ctx context.Context, userID, hash string) (left int, err error)
+	// DeleteFactors apaga os fatores da pessoa e os códigos, e devolve os ids, para o cofre.
+	// Com endLogins, encerra também os logins dela.
+	DeleteFactors(ctx context.Context, userID string, endLogins bool) ([]string, error)
+
+	CreateLoginStep(ctx context.Context, token string, s LoginStep) error
+	// TryLoginStep conta uma tentativa no login à espera e o devolve; ErrNotFound, ele não
+	// existe, venceu ou já gastou as most tentativas.
+	TryLoginStep(ctx context.Context, token string, now time.Time, most int) (LoginStep, error)
+	// GetLoginStep é TryLoginStep sem contar.
+	GetLoginStep(ctx context.Context, token string, now time.Time) (LoginStep, error)
+	// EndLoginStep o gasta: só um de dois pedidos simultâneos consegue; o outro recebe
+	// ErrNotFound.
+	EndLoginStep(ctx context.Context, token string) error
+	// SweepLoginSteps apaga os vencidos.
+	SweepLoginSteps(ctx context.Context, now time.Time) error
 }
 
 // SandboxStore guarda as sandboxes.
@@ -518,6 +557,7 @@ type Store interface {
 	RepoRuleStore
 	LoginStore
 	LoginGroupStore
+	SecondFactorStore
 	WebSessionStore
 	APITokenStore
 	SandboxStore

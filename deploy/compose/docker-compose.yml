@@ -175,6 +175,9 @@ services:
       CP_AUTH_MODE: ${CP_AUTH_MODE:-oidc}
       CP_OIDC_ISSUER_URL: http://localhost:8081/realms/remote-agents
       CP_OIDC_DISCOVERY_URL: http://keycloak:8080/realms/remote-agents
+      # Segundo fator exigido do SSO (docs/operations/segundo-fator.md); vazio não exige.
+      CP_OIDC_REQUIRE_ACR: ${CP_OIDC_REQUIRE_ACR:-}
+      CP_OIDC_REQUIRE_AMR: ${CP_OIDC_REQUIRE_AMR:-}
       CP_OPENBAO_URL: http://openbao:8200
       CP_GITLAB_URL: https://gitlab.com
       CP_GITHUB_URL: https://github.com

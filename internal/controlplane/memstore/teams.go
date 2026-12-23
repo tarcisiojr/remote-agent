@@ -17,6 +17,7 @@ import (
 // withTeams devolve a pessoa com os times dela, por nome.
 func (s *Store) withTeams(u cp.User) cp.User {
 	u.Teams = []cp.Membership{}
+	u.SecondFactor = s.factor(u.ID, true) >= 0
 	for id, members := range s.members {
 		if m, ok := members[u.ID]; ok {
 			t := s.teams[id]
