@@ -41,11 +41,13 @@ export const queryKeys = {
   organization: ["organization"],
   organizationRepos: ["organization", "repositories"],
   /** Fora de "blueprints": salvar os arquivos não relê a rede. */
+  blueprintNetworks: ["blueprint-network"],
   blueprintNetwork: (id: string) => ["blueprint-network", id],
   /** Tudo da tela de rede de quem administra, e os pedidos. */
   network: ["network"],
   networkRequests: ["network", "requests"],
   networkGrants: ["network", "grants"],
+  teamNetwork: (id: string) => ["network", "team", id],
   networkIdentity: ["network", "identity"],
   sandboxNetworks: ["sandbox-network"],
   sandboxNetwork: (sandboxId: string) => ["sandbox-network", sandboxId],

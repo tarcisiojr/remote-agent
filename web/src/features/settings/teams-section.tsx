@@ -21,6 +21,7 @@ import { SettingsGroupBlock, SettingsSection } from "./settings-section"
 import { copyTeam } from "./teams/copy-team"
 import type { UsageLinks } from "./connections/usage-details"
 import { TeamAccounts } from "./teams/team-accounts"
+import { TeamNetwork } from "./teams/team-network"
 import { TeamMembers } from "./teams/team-members"
 import { OrganizationBlock, TeamSettings } from "./teams/team-policy"
 import { useRefreshTeams } from "./teams/use-refresh-teams"
@@ -191,6 +192,7 @@ function TeamRow({
           <div className="flex flex-col gap-5 pt-1 pb-5 pl-6">
             <TeamMembers team={team} />
             {allows(team, "team:accounts") && <TeamAccounts team={team} links={links} />}
+            {allows(team, "team:network") && <TeamNetwork team={team} />}
             {allows(team, "team:edit") && (
               <TeamSettings key={team.name} team={team} organization={organization} onDuplicate={onDuplicate} />
             )}

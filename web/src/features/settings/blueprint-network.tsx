@@ -1,6 +1,14 @@
 import { useEffect, useId, useRef, useState } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
-import { CircleAlertIcon, CircleCheckIcon, CircleDashedIcon, ClockIcon, TriangleAlertIcon, XIcon } from "lucide-react"
+import {
+  CircleAlertIcon,
+  CircleCheckIcon,
+  CircleDashedIcon,
+  ClockIcon,
+  TriangleAlertIcon,
+  UsersIcon,
+  XIcon,
+} from "lucide-react"
 import { toast } from "sonner"
 
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
@@ -254,6 +262,7 @@ function HostEditor({
   const [error, setError] = useState("")
   const available = network.available ?? []
   const left = available.filter((h) => !hosts.includes(h))
+  const ofTeams = network.teamHosts?.filter((t) => !hosts.includes(t.host)) ?? []
 
   const add = () => {
     const host = typedHost(typed)
@@ -297,6 +306,9 @@ function HostEditor({
           <datalist id={`${ids}-available`}>
             {left.map((h) => (
               <option key={h} value={h} />
+            ))}
+            {ofTeams.map((t) => (
+              <option key={`${t.team} ${t.host}`} value={t.host} label={`${t.host} (time ${t.team})`} />
             ))}
           </datalist>
           <Button variant="outline" className="pointer-coarse:h-11" disabled={disabled || !typed.trim()} onClick={add}>
@@ -370,21 +382,22 @@ function HostList({
             <span className="font-mono break-all">{host}</span>
             <HostStatus network={network} host={host} />
             {/* Só do que já foi salvo: o pedido é sobre a lista que vale. */}
-            {blueprint && asking !== host && network.hosts.some((h) => h.host === host && h.status === "outside") && (
-              <Button
-                variant="outline"
-                size="sm"
-                className="mt-1 self-start pointer-coarse:h-11"
-                aria-label={`Pedir liberação de ${host}`}
-                onClick={() => setAsking(host)}
-              >
-                Pedir liberação
-              </Button>
-            )}
+            {blueprint &&
+              asking !== host &&
+              network.hosts.some((h) => h.host === host && ["outside", "team"].includes(h.status)) && (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="mt-1 self-start pointer-coarse:h-11"
+                  aria-label={`Pedir liberação de ${host}`}
+                  onClick={() => setAsking(host)}
+                >
+                  Pedir liberação
+                </Button>
+              )}
             {blueprint && asking === host && (
               <RequestHost
-                blueprintId={blueprint.id}
-                blueprint={blueprint.name}
+                targets={[{ blueprintId: blueprint.id, name: blueprint.name }]}
                 host={host}
                 onClose={() => {
                   setAsking("")
@@ -417,15 +430,30 @@ function HostStatus({ network, host }: { network: Network; host: string }) {
   // O que acabou de entrar ainda não passou pelo servidor.
   const active = known ? known.status === "active" : reaches(network.available ?? [], host)
   const pending = known?.status === "pending"
-  const Icon = active ? CircleCheckIcon : pending ? ClockIcon : known ? CircleAlertIcon : CircleDashedIcon
+  const inTeams = active
+    ? []
+    : known
+      ? (known.teams ?? [])
+      : (network.teamHosts ?? []).filter((t) => reaches([t.host], host)).map((t) => t.team)
+  const Icon = active
+    ? CircleCheckIcon
+    : inTeams.length
+      ? UsersIcon
+      : pending
+        ? ClockIcon
+        : known
+          ? CircleAlertIcon
+          : CircleDashedIcon
   const grant = known ? known.granted && known : network.granted.find((g) => reaches([g.host], host))
   const text = grant
     ? `Liberado só aqui, ${untilText(grant.expiresAt)}`
     : active
       ? "Liberado pela organização"
-      : pending
-        ? "Aguardando quem administra"
-        : "A organização não libera este destino"
+      : inTeams.length
+        ? `Só nas sandboxes ${inTeams.length === 1 ? "do time" : "dos times"} ${inTeams.join(", ")}`
+        : pending
+          ? "Aguardando quem administra"
+          : "A organização não libera este destino"
   return (
     <span className="flex items-center gap-1 text-xs text-muted-foreground">
       <Icon aria-hidden className="size-3.5 shrink-0" />

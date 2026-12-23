@@ -4035,6 +4035,12 @@
             "items": {
               "type": "string"
             }
+          },
+          "teamHosts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/NetworkSharedHost"
+            }
           }
         },
         "required": [
@@ -4357,6 +4363,21 @@
           "blueprint",
           "for",
           "blocks"
+        ]
+      },
+      "NetworkSharedHost": {
+        "type": "object",
+        "properties": {
+          "host": {
+            "type": "string"
+          },
+          "team": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "host",
+          "team"
         ]
       },
       "NetworkTeamHost": {

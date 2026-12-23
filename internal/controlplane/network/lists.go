@@ -59,6 +59,12 @@ type GrantedHost struct {
 	ExpiresAt time.Time `json:"expiresAt,omitzero"`
 }
 
+// SharedHost é um destino liberado a um time que a pessoa vê.
+type SharedHost struct {
+	Host string `json:"host"`
+	Team string `json:"team"`
+}
+
 // BlueprintNetwork é a rede de um blueprint como a tela mostra.
 type BlueprintNetwork struct {
 	// Restricted diz que o blueprint tem lista própria. Sem ela, vale a da organização, e
@@ -76,6 +82,8 @@ type BlueprintNetwork struct {
 	// UpdatedBy e Available, os destinos que a lista pode ter, só vão a quem a edita.
 	UpdatedBy string   `json:"updatedBy,omitempty"`
 	Available []string `json:"available,omitempty"`
+	// TeamHosts são os que só as sandboxes de um time alcançam, também só para quem edita.
+	TeamHosts []SharedHost `json:"teamHosts,omitempty"`
 }
 
 // ListRequest troca a lista de um blueprint. Revision é a da lista que a pessoa viu; 0,
@@ -124,7 +132,12 @@ func (s *Service) view(ctx context.Context, r reach, all []cp.NetworkGrant, user
 	shared := slices.DeleteFunc(slices.Clone(all), func(g cp.NetworkGrant) bool { return teams[g.TeamID] == "" })
 	ceiling := cp.JoinHosts(r.ceiling())
 	if out.Editable {
-		out.Available = cp.JoinHosts(ceiling, hostsOf(shared))
+		out.Available = ceiling
+		for _, g := range shared {
+			if !cp.HostWithin(ceiling, g.Host) {
+				out.TeamHosts = append(out.TeamHosts, SharedHost{g.Host, teams[g.TeamID]})
+			}
+		}
 	}
 	if list == nil {
 		return out, nil

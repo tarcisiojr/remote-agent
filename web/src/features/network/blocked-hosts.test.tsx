@@ -29,7 +29,7 @@ const block = (host: string, next: SandboxBlock["next"], cause: SandboxBlock["ca
   lastAt: new Date().toISOString(),
 })
 const seen = (...blocks: ReturnType<typeof block>[]) =>
-  api.getSandboxNetwork.mockResolvedValue({ blueprintId: "bp-api", blueprint: "API", blocks })
+  api.getSandboxNetwork.mockResolvedValue({ blueprintId: "bp-api", blueprint: "API", for: ["blueprint"], blocks })
 const mine = { id: "nrq-1", blueprintId: "bp-api", blueprint: "API", host: "a.example.com", mine: true }
 
 const sandbox = { id: "sbx-1", label: "Login", can: ["sandbox:network"] } as unknown as SandboxView
@@ -75,7 +75,7 @@ it("diz o próximo passo de cada destino", async () => {
   expect(dialog.getByText(/crie uma sandbox nova/)).toBeTruthy()
   expect(dialog.getByText(/não usa mais o blueprint/)).toBeTruthy()
   expect(dialog.getByText(/aponta para a rede interna.*fale com quem administra/)).toBeTruthy()
-  expect(dialog.getByText(/só está liberado por um curinga.*liberar o nome completo/)).toBeTruthy()
+  expect(dialog.getByText(/só um curinga o libera.*Quem administra pode liberar o nome completo/)).toBeTruthy()
   expect(dialog.queryByRole("button", { name: /Pedir|Incluir/ })).toBeNull()
 })
 
@@ -94,6 +94,7 @@ it("pede a liberação com o motivo, só pelo teclado", async () => {
   await waitFor(() =>
     expect(api.requestNetworkHost).toHaveBeenCalledWith({
       blueprintId: "bp-api",
+      sandboxId: "sbx-1",
       host: "repo.example.com",
       reason: "curto demais para valer",
     })
@@ -170,4 +171,74 @@ it("sem saber o que foi recusado, não inventa um aviso", async () => {
   renderWithQuery(<BlockedHostsNotice sandbox={sandbox} />)
   await waitFor(() => expect(api.getSandboxNetwork).toHaveBeenCalled())
   expect(screen.queryByRole("button")).toBeNull()
+})
+
+const inTeam = (...blocks: ReturnType<typeof block>[]) =>
+  api.getSandboxNetwork.mockResolvedValue({
+    blueprintId: "bp-api",
+    blueprint: "API",
+    teamId: "team-web",
+    team: "Web",
+    for: ["team", "blueprint"],
+    blocks,
+  })
+
+it("na sandbox de um time, pede o nome completo para o time ou para o blueprint", async () => {
+  inTeam(block("git.interno.example.com", "request", "wildcard"))
+  const { user, dialog } = await open()
+  const ask = { sandboxId: "sbx-1", host: "git.interno.example.com", reason: "clonar as bibliotecas" }
+  for (const [choice, target] of [
+    ["As sandboxes do time Web", { teamId: "team-web" }],
+    ["Quem usa o blueprint API", { blueprintId: "bp-api" }],
+  ] as const) {
+    await user.click(await dialog.findByRole("button", { name: "Pedir o nome completo git.interno.example.com" }))
+    expect(dialog.getByRole("radio", { name: "As sandboxes do time Web" })).toBeChecked()
+    await user.click(dialog.getByRole("radio", { name: choice }))
+    await user.type(dialog.getByLabelText("Para que serve"), ask.reason)
+    await user.click(dialog.getByRole("button", { name: "Enviar pedido" }))
+    await waitFor(() => expect(api.requestNetworkHost).toHaveBeenLastCalledWith({ ...ask, ...target }))
+    await waitFor(() => expect(dialog.queryByLabelText("Para que serve")).toBeNull())
+  }
+})
+
+it("diz quais times da pessoa já alcançam o destino", async () => {
+  seen(
+    { ...block("a.example.com", "request"), teams: ["Web"] } as ReturnType<typeof block>,
+    { ...block("b.example.com", "request"), teams: ["Web", "Dados"] } as ReturnType<typeof block>
+  )
+  const { dialog } = await open()
+  expect(await dialog.findByText(/As sandboxes do time Web o alcançam/)).toBeTruthy()
+  expect(dialog.getByText(/As sandboxes dos times Web, Dados o alcançam/)).toBeTruthy()
+})
+
+it("mostra os pedidos para o time e para o blueprint, e só os desta sandbox", async () => {
+  inTeam(block("a.example.com", "pending"))
+  api.listNetworkRequests.mockResolvedValue([
+    { ...mine, status: "pending" },
+    {
+      ...mine,
+      id: "nrq-2",
+      blueprintId: "",
+      blueprint: "",
+      teamId: "team-web",
+      team: "Web",
+      host: "b.example.com",
+      status: "approved",
+    },
+    {
+      ...mine,
+      id: "nrq-3",
+      blueprintId: "",
+      blueprint: "",
+      teamId: "team-outro",
+      team: "Outro",
+      host: "c.example.com",
+      status: "pending",
+    },
+  ])
+  const { dialog } = await open()
+  const list = within(await dialog.findByRole("list", { name: "Seus pedidos" }))
+  expect(list.getByText("Para o time Web")).toBeTruthy()
+  expect(list.getByText("Para o blueprint API")).toBeTruthy()
+  expect(list.queryByText("c.example.com")).toBeNull()
 })

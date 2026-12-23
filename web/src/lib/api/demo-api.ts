@@ -151,7 +151,7 @@ const TRIGGER_CAN = verbs("trigger", "delete edit lend run secret view")
 const MEMORY_CAN = verbs("memory", "delete edit view")
 const TEAM_CAN = verbs(
   "team",
-  "accounts accounts_manage accounts_use edit members profile profile_edit share usage view webhooks"
+  "accounts accounts_manage accounts_use edit members network network_request profile profile_edit share usage view webhooks"
 )
 const WEBHOOK_CAN = verbs("webhook", "delete edit view")
 
@@ -971,6 +971,16 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
       createdAt: minutesAgo(60 * 48),
       expiresAt: new Date(Date.now() + 40 * 86_400_000).toISOString(),
     },
+    {
+      blueprintId: "",
+      blueprint: "",
+      teamId: "team-pagamentos",
+      host: "registry.example.com",
+      reason: "Imagens base do time.",
+      createdBy: "Dev Demonstração",
+      createdAt: minutesAgo(60 * 72),
+      expiresAt: new Date(Date.now() + 21 * 86_400_000).toISOString(),
+    },
   ]
   let networkRequests: NetworkRequest[] = [
     {
@@ -985,6 +995,20 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
       acceptsUploads: true,
       createdAt: minutesAgo(130),
       expiresAt: new Date(Date.now() + 29 * 86_400_000).toISOString(),
+    },
+    {
+      id: "nrq-demo3",
+      blueprintId: "",
+      blueprint: "",
+      teamId: "team-pagamentos",
+      host: "git.interno.example.com",
+      internal: true,
+      reason: "Clonar as bibliotecas do time, que ficam no servidor da empresa.",
+      requestedBy: "Bia Campos",
+      mine: false,
+      status: "pending",
+      createdAt: minutesAgo(45),
+      expiresAt: new Date(Date.now() + 30 * 86_400_000).toISOString(),
     },
     {
       id: "nrq-demo2",
@@ -1002,10 +1026,10 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
       expiresAt: new Date(Date.now() + 29 * 86_400_000).toISOString(),
     },
   ]
-  const named = <T extends { blueprintId: string }>(item: T): T => ({
-    ...item,
-    blueprint: findBlueprint(item.blueprintId).name,
-  })
+  const named = <T extends { blueprintId: string; teamId?: string }>(item: T): T =>
+    item.teamId
+      ? { ...item, team: teams.get(item.teamId)?.team.name }
+      : { ...item, blueprint: findBlueprint(item.blueprintId).name }
   const answer = (id: string, change: Partial<NetworkRequest>): NetworkRequest => {
     const found = networkRequests.find((r) => r.id === id && r.status === "pending")
     if (!found) throw new ApiError(409, "network_request_answered", "Este pedido já foi respondido ou venceu.")
@@ -1016,6 +1040,8 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
   const refusedHosts = ["download.oracle.com", "uploads.example.net", "registry.yarnpkg.com"]
   /** Liberado, mas o nome aponta para a rede interna. */
   const insideHost = "artefatos.example.com"
+  /** O mesmo, e liberar o nome completo resolve. */
+  const wildcardHost = "pacotes.interno.example.com"
   const networkLists = new Map<string, { hosts: string[]; revision: number }>()
   const networkOf = (id: string): BlueprintNetwork => {
     const list = networkLists.get(id)
@@ -1486,17 +1512,19 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
     async listNetworkRequests() {
       return networkRequests.map(named)
     },
-    async requestNetworkHost({ blueprintId, host: raw, reason }) {
+    async requestNetworkHost({ blueprintId = "", teamId, sandboxId, host: raw, reason }) {
       const host = demoHost(raw)
       const again = networkRequests.find(
-        (r) => r.blueprintId === blueprintId && r.host === host && r.status === "pending"
+        (r) => r.blueprintId === blueprintId && r.teamId === teamId && r.host === host && r.status === "pending"
       )
       if (again) return named(again)
       const added: NetworkRequest = {
         id: `nrq-${Date.now()}`,
         blueprintId,
         blueprint: "",
+        teamId,
         host,
+        internal: !!sandboxId && host === wildcardHost,
         reason,
         requestedBy: "Dev Demonstração",
         mine: true,
@@ -1516,6 +1544,7 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
       networkGrants.push({
         blueprintId: request.blueprintId,
         blueprint: "",
+        teamId: request.teamId,
         host: request.host,
         reason: request.reason ?? "",
         createdBy: "Dev Demonstração",
@@ -1533,15 +1562,41 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
     async revokeNetworkGrant(blueprintId, host) {
       networkGrants = networkGrants.filter((g) => g.blueprintId !== blueprintId || g.host !== host)
     },
+    async getTeamNetwork(id) {
+      findTeam(id)
+      return {
+        hosts: networkGrants
+          .filter((g) => g.teamId === id)
+          .map(({ host, expiresAt }) => ({ host, expiresAt, acceptsUploads: acceptsUploads(host) })),
+        waiting: networkRequests.filter((r) => r.teamId === id && r.status === "pending").map((r) => r.host),
+      }
+    },
+    async revokeTeamHost(teamId, host) {
+      networkGrants = networkGrants.filter((g) => g.teamId !== teamId || g.host !== host)
+    },
     async getSandboxNetwork(id) {
-      const blueprintId = find(id).blueprint
+      const { blueprint: blueprintId, teamId } = find(id)
       const view = networkOf(blueprintId)
       const listed = view.hosts.map((h) => h.host)
-      const pending = networkRequests.filter((r) => r.blueprintId === blueprintId && r.status === "pending")
+      const mine = (r: { blueprintId: string; teamId?: string }) =>
+        r.teamId ? r.teamId === teamId : r.blueprintId === blueprintId
+      const pending = networkRequests.filter((r) => mine(r) && r.status === "pending")
+      const granted = networkGrants.filter(mine).map((g) => g.host)
+      const fullName: SandboxBlock = {
+        host: wildcardHost,
+        cause: "wildcard",
+        next: pending.some((r) => r.host === wildcardHost) ? "pending" : "request",
+        count: 2,
+        lastAt: minutesAgo(5),
+      }
       return {
         blueprintId,
         blueprint: findBlueprint(blueprintId).name,
+        teamId,
+        team: teamId && findTeam(teamId).team.name,
+        for: teamId ? ["team", "blueprint"] : ["blueprint"],
         blocks: refusedHosts
+          .filter((h) => !granted.includes(h))
           .filter((h) => !reaches(view.available ?? [], h) || (view.restricted && !reaches(listed, h)))
           .map((host, i) => {
             const open = reaches(view.available ?? [], host)
@@ -1554,7 +1609,8 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
               lastAt: minutesAgo(9 + i * 40),
             } as SandboxBlock
           })
-          .concat({ host: insideHost, cause: "address", next: "none", count: 1, lastAt: minutesAgo(3) }),
+          .concat({ host: insideHost, cause: "address", next: "none", count: 1, lastAt: minutesAgo(3) })
+          .concat(granted.includes(wildcardHost) ? [] : fullName),
       }
     },
     async getAccess() {

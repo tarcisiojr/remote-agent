@@ -746,7 +746,7 @@ it("pede, aprova e encerra um destino só para um blueprint", async () => {
   const api = createDemoApi({ activityRate: 0 })
   const [sandbox] = await api.listSandboxes()
   const before = await api.getSandboxNetwork(sandbox.id)
-  expect(before.blocks.map((b) => b.next)).toEqual(["request", "pending", "request", "none"])
+  expect(before.blocks.map((b) => b.next)).toEqual(["request", "pending", "request", "none", "request"])
   const { blueprintId } = before
   const host = before.blocks[0].host
   const request = await api.requestNetworkHost({ blueprintId, host, reason: "baixar o JDK" })
@@ -794,4 +794,21 @@ it("mostra e apaga os prints da sandbox da demonstração", async () => {
   await api.deletePrint(first)
   expect(await api.listPrints("sbx-api")).toEqual(rest)
   expect(await api.listPrints("sbx-web")).toEqual([])
+})
+
+it("pede o nome completo para um time, aprova e encerra", async () => {
+  const api = createDemoApi({ activityRate: 0 })
+  const teamId = "team-pagamentos"
+  const sandbox = (await api.listSandboxes()).find((s) => s.teamId === teamId)!
+  const before = await api.getSandboxNetwork(sandbox.id)
+  expect(before).toMatchObject({ team: "Pagamentos", for: ["team", "blueprint"] })
+  const { host } = before.blocks.find((b) => b.cause === "wildcard")!
+  const request = await api.requestNetworkHost({ teamId, sandboxId: sandbox.id, host, reason: "pacotes do time" })
+  expect(request).toMatchObject({ team: "Pagamentos", internal: true, status: "pending" })
+  expect((await api.getTeamNetwork(teamId)).waiting).toContain(host)
+  await api.approveNetworkRequest(request.id, { forever: true })
+  expect((await api.getTeamNetwork(teamId)).hosts.map((h) => h.host)).toContain(host)
+  expect((await api.getSandboxNetwork(sandbox.id)).blocks.map((b) => b.host)).not.toContain(host)
+  await api.revokeTeamHost(teamId, host)
+  expect((await api.getTeamNetwork(teamId)).hosts.map((h) => h.host)).not.toContain(host)
 })

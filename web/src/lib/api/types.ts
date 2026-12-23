@@ -1386,12 +1386,17 @@ export interface NetworkBlock {
   blueprints: string[]
 }
 
-/** Pedido de um destino para um blueprint. */
+/** Pedido de um destino para um blueprint ou para um time. */
 export interface NetworkRequest {
   id: string
+  /** Vazios se o pedido é para um time. */
   blueprintId: string
   blueprint: string
+  teamId?: string
+  team?: string
   host: string
+  /** O nome leva à rede interna, pelo que o proxy recusou. */
+  internal?: boolean
   /** Faltam se o pedido é de outra pessoa e quem lê não administra. */
   reason?: string
   requestedBy?: string
@@ -1407,10 +1412,13 @@ export interface NetworkRequest {
   expiresAt: string
 }
 
-/** Destino de fora da organização, liberado só a um blueprint. */
+/** Destino de fora da organização, liberado só a um blueprint ou a um time. */
 export interface NetworkGrant {
+  /** Vazios se é de um time. */
   blueprintId: string
   blueprint: string
+  teamId?: string
+  team?: string
   host: string
   reason: string
   acceptsUploads?: boolean
@@ -1441,20 +1449,48 @@ export interface SandboxBlock {
   count: number
   lastAt: string
   acceptsUploads?: boolean
+  /** Os times da pessoa que alcançam o destino; a sandbox não é de nenhum deles. */
+  teams?: string[]
+}
+
+/** Destinos liberados só às sandboxes de um time. */
+export interface TeamNetwork {
+  hosts: { host: string; acceptsUploads?: boolean; expiresAt?: string }[]
+  /** Pedidos à espera, de qualquer pessoa do time. */
+  waiting: string[]
+}
+
+/** Pede um destino para um blueprint ou para um time, e só um dos dois. */
+export interface NewNetworkRequest {
+  blueprintId?: string
+  teamId?: string
+  /** A sandbox em que o destino foi recusado. */
+  sandboxId?: string
+  host: string
+  reason: string
 }
 
 /** O que a rede recusou a uma sandbox; só o dono vê. */
 export interface SandboxNetwork {
   blueprintId: string
   blueprint: string
+  /** O time da sandbox, se ela é de um. */
+  teamId?: string
+  team?: string
+  /** Para quem a pessoa pode pedir um destino. */
+  for: ("team" | "blueprint")[]
   blocks: SandboxBlock[]
 }
 
 /** Destino da lista de um blueprint. */
 export interface ListedHost {
   host: string
-  /** "outside": a organização não o libera; fica guardado, sem efeito. "pending": já foi pedido. */
-  status: "active" | "pending" | "outside"
+  /**
+   * "outside": a organização não o libera; fica guardado, sem efeito. "pending": já foi pedido.
+   * "team": só as sandboxes dos times em `teams` o alcançam.
+   */
+  status: "active" | "pending" | "team" | "outside"
+  teams?: string[]
   acceptsUploads?: boolean
   /** Liberado só a este blueprint; sem `expiresAt`, sem prazo. */
   granted?: boolean
@@ -1477,6 +1513,8 @@ export interface BlueprintNetwork {
   granted: { host: string; expiresAt?: string }[]
   /** Os destinos que a lista pode ter, só para quem edita. */
   available?: string[]
+  /** Os que só as sandboxes de um time alcançam, também só para quem edita. */
+  teamHosts?: { host: string; team: string }[]
 }
 
 /** Tema instalado pela empresa. */
@@ -1875,12 +1913,15 @@ export interface PlatformApi {
   /** Todos, para quem administra; os próprios, para as outras pessoas. */
   listNetworkRequests(): Promise<NetworkRequest[]>
   /** Se o destino já foi pedido, devolve o pedido que existe. */
-  requestNetworkHost(req: { blueprintId: string; host: string; reason: string }): Promise<NetworkRequest>
+  requestNetworkHost(req: NewNetworkRequest): Promise<NetworkRequest>
   withdrawNetworkRequest(id: string): Promise<void>
   approveNetworkRequest(id: string, approval: NetworkApproval): Promise<NetworkRequest>
   rejectNetworkRequest(id: string, note: string): Promise<NetworkRequest>
   listNetworkGrants(): Promise<NetworkGrant[]>
   revokeNetworkGrant(blueprintId: string, host: string): Promise<void>
+  getTeamNetwork(teamId: string): Promise<TeamNetwork>
+  /** Encerra a liberação de um time; só quem administra. */
+  revokeTeamHost(teamId: string, host: string): Promise<void>
   getSandboxNetwork(sandboxId: string): Promise<SandboxNetwork>
   getAccess(): Promise<Access>
   setLocalLogin(enabled: boolean): Promise<void>

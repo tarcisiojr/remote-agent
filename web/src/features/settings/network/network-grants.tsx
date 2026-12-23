@@ -8,22 +8,26 @@ import { ConfirmDeleteButton } from "../confirm-delete-button"
 import { LoadError } from "../load-error"
 import { SettingsGroupBlock } from "../settings-section"
 
-/** Destinos de fora da organização, liberados só a um blueprint; sem nenhum, não aparece. */
+/** Destinos de fora da organização, liberados só a um blueprint ou a um time; sem nenhum, não aparece. */
 export function NetworkGrants() {
   const list = useQuery({ queryKey: queryKeys.networkGrants, queryFn: () => api.listNetworkGrants() })
   if (!list.isError && !list.data?.length) return null
   return (
-    <SettingsGroupBlock title="Liberados por blueprint">
+    <SettingsGroupBlock title="Liberados por blueprint e por time">
       {list.isError && !list.data && (
-        <LoadError what="os destinos liberados por blueprint" error={list.error} onRetry={() => void list.refetch()} />
+        <LoadError
+          what="os destinos liberados por blueprint e por time"
+          error={list.error}
+          onRetry={() => void list.refetch()}
+        />
       )}
       {!!list.data?.length && (
         <ul
-          aria-label="Liberados por blueprint"
+          aria-label="Liberados por blueprint e por time"
           className="flex max-w-xl flex-col divide-y divide-border border-y border-border"
         >
           {list.data.map((g) => (
-            <GrantRow key={`${g.blueprintId} ${g.host}`} grant={g} />
+            <GrantRow key={`${g.teamId ?? g.blueprintId} ${g.host}`} grant={g} />
           ))}
         </ul>
       )}
@@ -33,8 +37,9 @@ export function NetworkGrants() {
 
 function GrantRow({ grant: g }: { grant: NetworkGrant }) {
   const queryClient = useQueryClient()
+  const name = g.teamId ? `time ${g.team}` : `blueprint ${g.blueprint}`
   const revoke = useMutation({
-    mutationFn: () => api.revokeNetworkGrant(g.blueprintId, g.host),
+    mutationFn: () => (g.teamId ? api.revokeTeamHost(g.teamId, g.host) : api.revokeNetworkGrant(g.blueprintId, g.host)),
     onSettled: () => queryClient.invalidateQueries({ queryKey: queryKeys.network }),
     onError: toastError("Não foi possível encerrar a liberação"),
   })
@@ -43,15 +48,16 @@ function GrantRow({ grant: g }: { grant: NetworkGrant }) {
       <div className="flex min-w-0 flex-col gap-0.5">
         <span className="font-mono text-sm break-all">{g.host}</span>
         <span className="text-xs text-muted-foreground">
-          Blueprint {g.blueprint}, {g.expiresAt ? `até ${day(g.expiresAt)}` : "sem prazo"}, por {g.createdBy}
+          {g.teamId ? `Time ${g.team}` : `Blueprint ${g.blueprint}`},{" "}
+          {g.expiresAt ? `até ${day(g.expiresAt)}` : "sem prazo"}, por {g.createdBy}
         </span>
         <span className="text-xs break-words text-muted-foreground">{g.reason}</span>
         {g.outsideList && <span className="text-xs">Fora da lista deste blueprint: ainda não vale.</span>}
       </div>
       <ConfirmDeleteButton
-        label={`Encerrar ${g.host} em ${g.blueprint}`}
+        label={`Encerrar ${g.host} no ${name}`}
         title={`Encerrar o acesso a ${g.host}?`}
-        description={`As sandboxes do blueprint ${g.blueprint} deixam de alcançar este destino em até 20 segundos, inclusive nas conexões abertas.`}
+        description={`As sandboxes do ${name} deixam de alcançar este destino em até 20 segundos, inclusive nas conexões abertas.`}
         confirmLabel="Encerrar"
         className="ml-auto shrink-0"
         disabled={revoke.isPending}

@@ -191,3 +191,23 @@ it("quem só usa vê o que foi liberado, sem poder pedir por aqui", async () => 
   expect(await screen.findByText("a.example.com")).toBeTruthy()
   expect(screen.queryByRole("button")).toBeNull()
 })
+
+it("diz o que só as sandboxes de um time alcançam, no que foi salvo e no que acabou de entrar", async () => {
+  api.getBlueprintNetwork.mockResolvedValue({
+    ...listed,
+    hosts: [
+      { host: "a.example.com", status: "team", teams: ["Web"] },
+      { host: "b.example.com", status: "team", teams: ["Web", "Dados"] },
+    ],
+    teamHosts: [
+      { host: "a.example.com", team: "Web" },
+      { host: "c.example.com", team: "Web" },
+    ],
+  })
+  const { user } = show()
+  expect(await screen.findByText("Só nas sandboxes do time Web")).toBeTruthy()
+  expect(screen.getByText("Só nas sandboxes dos times Web, Dados")).toBeTruthy()
+  expect(screen.getByRole("button", { name: "Pedir liberação de a.example.com" })).toBeTruthy()
+  await include(user, "c.example.com")
+  expect(screen.getAllByText("Só nas sandboxes do time Web")).toHaveLength(2)
+})

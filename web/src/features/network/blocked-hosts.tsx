@@ -1,6 +1,6 @@
 import { useRef, useState } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
-import { CircleCheckIcon, CircleSlashIcon, ClockIcon, GlobeLockIcon } from "lucide-react"
+import { ClockIcon, GlobeLockIcon } from "lucide-react"
 import { toast } from "sonner"
 
 import { Button } from "@/components/ui/button"
@@ -9,11 +9,12 @@ import { DropdownMenuItem } from "@/components/ui/dropdown-menu"
 import { Skeleton } from "@/components/ui/skeleton"
 import { LoadError } from "@/features/settings/load-error"
 import type { SandboxView } from "@/features/sessions/model"
-import { api, type NetworkRequest, type SandboxBlock, type SandboxNetwork } from "@/lib/api"
+import { api, type SandboxBlock, type SandboxNetwork } from "@/lib/api"
 import { allows } from "@/lib/permissions"
 import { queryKeys } from "@/lib/query-keys"
 import { formatRelative } from "@/lib/session-status"
 import { toastError } from "@/lib/toast-error"
+import { MyRequests } from "./my-requests"
 import { RequestHost } from "./request-host"
 
 const REFRESH_MS = 30_000
@@ -99,6 +100,7 @@ export function BlockedHostsDialog({
             {network.data.blocks.map((block) => (
               <BlockRow
                 key={block.host}
+                sandboxId={sandbox.id}
                 block={block}
                 network={network.data}
                 onDone={() => title.current?.focus()} // o botão que tinha o foco some
@@ -106,10 +108,23 @@ export function BlockedHostsDialog({
             ))}
           </ul>
         )}
-        {network.data && <MyRequests blueprintId={network.data.blueprintId} onDone={() => title.current?.focus()} />}
+        {network.data && (
+          <MyRequests
+            blueprintId={network.data.blueprintId}
+            teamId={network.data.teamId}
+            onDone={() => title.current?.focus()}
+          />
+        )}
       </DialogContent>
     </Dialog>
   )
+}
+
+/** O destino é de um time da pessoa, e a sandbox não. */
+function ofOtherTeam({ teams = [] }: SandboxBlock): string {
+  if (teams.length === 0) return ""
+  const which = teams.length === 1 ? `do time ${teams[0]}` : `dos times ${teams.join(", ")}`
+  return ` As sandboxes ${which} o alcançam: crie a sua lá, ou peça para esta.`
 }
 
 function explain(block: SandboxBlock, blueprint: string): string {
@@ -121,10 +136,12 @@ function explain(block: SandboxBlock, blueprint: string): string {
     case "pending":
       return "Aguardando quem administra."
     case "request":
-      return "A organização não libera este destino."
+      return block.cause === "wildcard"
+        ? "Este nome leva à rede interna, e só um curinga o libera. Se for um serviço da sua empresa, peça o nome completo."
+        : `A organização não libera este destino.${ofOtherTeam(block)}`
     case "none":
       if (block.cause === "wildcard")
-        return "Este nome aponta para a rede interna e só está liberado por um curinga. Se for um serviço da sua empresa, quem administra pode liberar o nome completo em Configurações → Rede."
+        return "Este nome leva à rede interna, e só um curinga o libera. Quem administra pode liberar o nome completo em Configurações → Rede."
       if (block.cause === "address")
         return "Este nome aponta para a rede interna, que as sandboxes não alcançam. Pedir liberação não resolve: fale com quem administra."
       return block.cause === "limit"
@@ -133,7 +150,18 @@ function explain(block: SandboxBlock, blueprint: string): string {
   }
 }
 
-function BlockRow({ block, network, onDone }: { block: SandboxBlock; network: SandboxNetwork; onDone: () => void }) {
+function BlockRow({
+  sandboxId,
+  block,
+  network,
+  onDone,
+}: {
+  sandboxId: string
+  block: SandboxBlock
+  network: SandboxNetwork
+  onDone: () => void
+}) {
+  const fullName = block.cause === "wildcard"
   const [asking, setAsking] = useState(false)
   const include = useIncludeHost(network.blueprintId, onDone)
   return (
@@ -152,10 +180,10 @@ function BlockRow({ block, network, onDone }: { block: SandboxBlock; network: Sa
           variant="outline"
           size="sm"
           className="self-start pointer-coarse:h-11"
-          aria-label={`Pedir liberação de ${block.host}`}
+          aria-label={fullName ? `Pedir o nome completo ${block.host}` : `Pedir liberação de ${block.host}`}
           onClick={() => setAsking(true)}
         >
-          Pedir liberação
+          {fullName ? "Pedir o nome completo" : "Pedir liberação"}
         </Button>
       )}
       {block.next === "include" && (
@@ -172,8 +200,12 @@ function BlockRow({ block, network, onDone }: { block: SandboxBlock; network: Sa
       )}
       {asking && (
         <RequestHost
-          blueprintId={network.blueprintId}
-          blueprint={network.blueprint}
+          targets={network.for.map((who) =>
+            who === "team"
+              ? { teamId: network.teamId, name: network.team ?? "" }
+              : { blueprintId: network.blueprintId, name: network.blueprint }
+          )}
+          sandboxId={sandboxId}
           host={block.host}
           onClose={() => {
             setAsking(false)
@@ -214,70 +246,4 @@ function useIncludeHost(blueprintId: string, onDone: () => void) {
     },
     onError: toastError("Não foi possível incluir o destino"),
   })
-}
-
-/** Os pedidos da pessoa para o blueprint, com a resposta de cada um. */
-function MyRequests({ blueprintId, onDone }: { blueprintId: string; onDone: () => void }) {
-  const queryClient = useQueryClient()
-  const requests = useQuery({ queryKey: queryKeys.networkRequests, queryFn: () => api.listNetworkRequests() })
-  const withdraw = useMutation({
-    mutationFn: (id: string) => api.withdrawNetworkRequest(id),
-    onSuccess: async () => {
-      onDone()
-      await Promise.all([
-        queryClient.invalidateQueries({ queryKey: queryKeys.network }),
-        queryClient.invalidateQueries({ queryKey: queryKeys.blueprintNetwork(blueprintId) }),
-        queryClient.invalidateQueries({ queryKey: queryKeys.sandboxNetworks }),
-      ])
-    },
-    onError: toastError("Não foi possível retirar o pedido"),
-  })
-  const mine = requests.data?.filter((r) => r.mine && r.blueprintId === blueprintId) ?? []
-  if (mine.length === 0) return null
-  return (
-    <section className="flex flex-col gap-2">
-      <h3 className="text-sm font-medium">Seus pedidos neste blueprint</h3>
-      <ul aria-label="Seus pedidos" className="flex flex-col divide-y divide-border border-y border-border">
-        {mine.map((r) => (
-          <li key={r.id} className="flex items-center gap-3 py-2">
-            <div className="flex min-w-0 flex-col gap-0.5">
-              <span className="font-mono text-sm break-all">{r.host}</span>
-              <Answer request={r} />
-            </div>
-            {r.status === "pending" && (
-              <Button
-                variant="ghost"
-                size="sm"
-                className="ml-auto shrink-0 pointer-coarse:h-11"
-                aria-label={`Retirar o pedido de ${r.host}`}
-                disabled={withdraw.isPending}
-                onClick={() => withdraw.mutate(r.id)}
-              >
-                Retirar
-              </Button>
-            )}
-          </li>
-        ))}
-      </ul>
-    </section>
-  )
-}
-
-function Answer({ request: r }: { request: NetworkRequest }) {
-  const Icon = r.status === "approved" ? CircleCheckIcon : r.status === "pending" ? ClockIcon : CircleSlashIcon
-  const text = {
-    pending: "Aguardando quem administra",
-    approved: r.outsideList ? "Aprovado, mas fora da lista deste blueprint" : "Aprovado",
-    rejected: "Recusado",
-    expired: "Venceu sem resposta",
-  }[r.status]
-  return (
-    <span className="flex gap-1 text-xs text-muted-foreground">
-      <Icon aria-hidden className="mt-px size-3.5 shrink-0" />
-      <span className="break-words">
-        {text}
-        {r.note && `: ${r.note}`}
-      </span>
-    </span>
-  )
 }

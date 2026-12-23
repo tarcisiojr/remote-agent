@@ -17,6 +17,7 @@ const { api, toast } = vi.hoisted(() => ({
     rejectNetworkRequest: vi.fn(),
     listNetworkGrants: vi.fn(),
     revokeNetworkGrant: vi.fn(),
+    revokeTeamHost: vi.fn(),
   },
   toast: { success: vi.fn(), error: vi.fn() },
 }))
@@ -143,7 +144,7 @@ const request = {
 it("sem pedidos, liberações nem falha, nada disso aparece", async () => {
   renderWithQuery(<NetworkSection />)
   await screen.findByText("pypi.org")
-  for (const title of ["Pedidos", "Liberados por blueprint"]) {
+  for (const title of ["Pedidos", "Liberados por blueprint e por time"]) {
     expect(screen.queryByRole("heading", { name: title })).toBeNull()
   }
   expect(screen.queryByText(/não reconhece/)).toBeNull()
@@ -163,14 +164,14 @@ it("aprova por 90 dias, depois de dizer a quem vale e que o destino recebe arqui
   expect(list.getAllByRole("listitem")).toHaveLength(1)
   expect(list.getByText(/^Bia, para o blueprint API/)).toBeTruthy()
   expect(list.getByText(/A lista deste blueprint não inclui/)).toBeTruthy()
-  await user.click(list.getByRole("button", { name: "Aprovar .repo.example.com para API" }))
+  await user.click(list.getByRole("button", { name: "Aprovar .repo.example.com para o blueprint API" }))
   const form = within(screen.getByRole("form", { name: "Aprovar .repo.example.com" }))
   expect(form.getByText(/Todas as pessoas que usam o blueprint API/)).toHaveTextContent("todos os subdomínios")
   expect(form.getByText(/recebe arquivos de qualquer pessoa/)).toBeTruthy()
   api.listNetworkRequests.mockResolvedValue([])
   await user.click(form.getByRole("button", { name: "Aprovar pedido" }))
   await waitFor(() => expect(api.approveNetworkRequest).toHaveBeenCalledWith("nrq-1", { days: 90, note: "" }))
-  await waitFor(() => expect(screen.getByText(".repo.example.com liberado no blueprint API.")).toHaveFocus())
+  await waitFor(() => expect(screen.getByText(".repo.example.com liberado para o blueprint API.")).toHaveFocus())
 })
 
 it("sem prazo é uma escolha, e recusar leva um recado", async () => {
@@ -199,11 +200,49 @@ it("mostra o prazo das liberações e encerra com confirmação", async () => {
     { ...grant, host: "b.com", expiresAt: undefined, outsideList: false },
   ])
   renderWithQuery(<NetworkSection />)
-  const list = within(await screen.findByRole("list", { name: "Liberados por blueprint" }))
+  const list = within(await screen.findByRole("list", { name: "Liberados por blueprint e por time" }))
   expect(list.getByText(/Blueprint API, até 23\/03.*por Caio/)).toBeTruthy()
   expect(list.getByText("Blueprint API, sem prazo, por Caio")).toBeTruthy()
   expect(list.getAllByText(/ainda não vale/)).toHaveLength(1)
-  await user.click(list.getByRole("button", { name: "Encerrar b.com em API" }))
+  await user.click(list.getByRole("button", { name: "Encerrar b.com no blueprint API" }))
   await user.click(await screen.findByRole("button", { name: "Encerrar" }))
   await waitFor(() => expect(api.revokeNetworkGrant).toHaveBeenCalledWith("bp-api", "b.com"))
+})
+
+it("o pedido de um time que leva à rede interna aparece em destaque, sem o endereço", async () => {
+  const user = userEvent.setup()
+  const forTeam = { ...request, blueprintId: "", blueprint: "", teamId: "team-web", team: "Web", outsideList: false }
+  api.listNetworkRequests.mockResolvedValue([
+    { ...forTeam, host: "git.interno.example.com", internal: true, acceptsUploads: false },
+    { ...request, id: "nrq-2" },
+  ])
+  renderWithQuery(<NetworkSection />)
+  const [inside, other] = within(await screen.findByRole("list", { name: "Pedidos à espera" })).getAllByRole("listitem")
+  expect(within(inside).getByText(/^Bia, para o time Web/)).toBeTruthy()
+  expect(within(inside).getByRole("note")).toHaveTextContent("Leva à rede interna da empresa")
+  expect(within(other).queryByRole("note")).toBeNull()
+  await user.click(within(inside).getByRole("button", { name: "Aprovar git.interno.example.com para o time Web" }))
+  expect(within(inside).getByText(/As sandboxes do time Web passam a alcançar/)).toBeTruthy()
+})
+
+it("encerra a liberação de um time", async () => {
+  const user = userEvent.setup()
+  api.listNetworkGrants.mockResolvedValue([
+    {
+      ...request,
+      blueprintId: "",
+      blueprint: "",
+      teamId: "team-web",
+      team: "Web",
+      host: "b.com",
+      createdBy: "Caio",
+      expiresAt: undefined,
+      outsideList: false,
+    },
+  ])
+  renderWithQuery(<NetworkSection />)
+  expect(await screen.findByText("Time Web, sem prazo, por Caio")).toBeTruthy()
+  await user.click(screen.getByRole("button", { name: "Encerrar b.com no time Web" }))
+  await user.click(await screen.findByRole("button", { name: "Encerrar" }))
+  await waitFor(() => expect(api.revokeTeamHost).toHaveBeenCalledWith("team-web", "b.com"))
 })

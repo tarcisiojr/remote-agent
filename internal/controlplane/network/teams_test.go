@@ -395,7 +395,8 @@ func TestListaMostraODestinoDoTime(t *testing.T) {
 	o.grant(t, o.bia, ofPlatform, "time.example.com")
 	o.grant(t, o.ana, ofData, "dados.example.com")
 	view, err := o.List(ctx, o.ana, "bp-api")
-	if err != nil || !slices.Contains(view.Available, "time.example.com") || !slices.Contains(view.Available, "dados.example.com") {
+	if err != nil || slices.Contains(view.Available, "time.example.com") ||
+		!slices.Contains(view.TeamHosts, SharedHost{"time.example.com", "Plataforma"}) || !slices.Contains(view.TeamHosts, SharedHost{"dados.example.com", "Dados"}) {
 		t.Fatalf("quem edita escolhe entre os dos times dela: %+v %v", view, err)
 	}
 	if _, err := o.SetList(ctx, o.ana, "bp-api", ListRequest{Hosts: []string{"pypi.org", "time.example.com", "dados.example.com"}}); err != nil {

@@ -845,3 +845,15 @@ it("lista, mostra e apaga os prints de uma sandbox", async () => {
     { method: "DELETE", headers: { "X-Requested-With": "remote-agents" } },
   ])
 })
+
+it("lê e encerra os destinos de um time", async () => {
+  const fetcher = vi.fn(async () => new Response(null, { status: 204 }))
+  const api = createHttpApi(fetcher)
+  await api.getTeamNetwork("t/1")
+  await api.revokeTeamHost("t/1", ".example.com")
+  const calls = fetcher.mock.calls as unknown as [string, RequestInit | undefined][]
+  expect(calls.map(([url, init]) => `${init?.method ?? "GET"} ${url}`)).toEqual([
+    "GET /api/v1/teams/t%2F1/network",
+    "DELETE /api/v1/teams/t%2F1/network/.example.com",
+  ])
+})

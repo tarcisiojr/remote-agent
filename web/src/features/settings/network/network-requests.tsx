@@ -1,9 +1,10 @@
 import { useId, useRef, useState } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
-import { UploadIcon } from "lucide-react"
+import { NetworkIcon, UploadIcon } from "lucide-react"
 import { toast } from "sonner"
 
 import { OptionSelect } from "@/components/option-select"
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
 import { Field, FieldGroup, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
@@ -22,7 +23,10 @@ const PERIODS = [
   { value: "forever", label: "Sem prazo" },
 ]
 
-/** Destinos que as pessoas pediram para um blueprint; sem nenhum à espera, não aparece. */
+/** Para quem é o pedido: "o time Pagamentos" ou "o blueprint API". */
+const audience = (r: NetworkRequest) => (r.teamId ? `o time ${r.team}` : `o blueprint ${r.blueprint}`)
+
+/** Destinos que as pessoas pediram para um blueprint ou um time; sem nenhum à espera, não aparece. */
 export function NetworkRequests() {
   const list = useQuery({
     queryKey: queryKeys.networkRequests,
@@ -75,11 +79,19 @@ function RequestRow({ request: r, onAnswered }: { request: NetworkRequest; onAns
       <div className="flex flex-col gap-0.5">
         <span className="font-mono text-sm break-all">{r.host}</span>
         <span className="text-xs text-muted-foreground">
-          {r.mine ? "Você" : r.requestedBy}, para o blueprint {r.blueprint},{" "}
-          {formatRelative(new Date(r.createdAt), new Date())}
+          {r.mine ? "Você" : r.requestedBy}, para {audience(r)}, {formatRelative(new Date(r.createdAt), new Date())}
         </span>
       </div>
       <p className="text-sm break-words whitespace-pre-line">{r.reason}</p>
+      {r.internal && (
+        <Alert role="note">
+          <NetworkIcon aria-hidden className="text-warning!" />
+          <AlertTitle>Leva à rede interna da empresa</AlertTitle>
+          <AlertDescription>
+            Aprovado, os agentes passam a falar com este serviço interno. Confirme se ele pode receber esse acesso.
+          </AlertDescription>
+        </Alert>
+      )}
       {r.outsideList && (
         <p className="text-sm text-muted-foreground">
           A lista deste blueprint não inclui o destino: aprovado, ele só passa a valer quando quem cuida do blueprint o
@@ -92,7 +104,7 @@ function RequestRow({ request: r, onAnswered }: { request: NetworkRequest; onAns
             variant="outline"
             size="sm"
             className="pointer-coarse:h-11"
-            aria-label={`Aprovar ${r.host} para ${r.blueprint}`}
+            aria-label={`Aprovar ${r.host} para ${audience(r)}`}
             onClick={() => setAnswer("approve")}
           >
             Aprovar…
@@ -101,7 +113,7 @@ function RequestRow({ request: r, onAnswered }: { request: NetworkRequest; onAns
             variant="ghost"
             size="sm"
             className="pointer-coarse:h-11"
-            aria-label={`Recusar ${r.host} para ${r.blueprint}`}
+            aria-label={`Recusar ${r.host} para ${audience(r)}`}
             onClick={() => setAnswer("reject")}
           >
             Recusar…
@@ -143,7 +155,7 @@ function AnswerForm({
     },
     onSuccess: () => {
       const text = approve
-        ? `${r.host} liberado no blueprint ${r.blueprint}.`
+        ? `${r.host} liberado para ${audience(r)}.`
         : `Pedido de ${r.host} recusado. A pessoa foi avisada.`
       toast.success(approve ? "Destino liberado" : "Pedido recusado")
       onAnswered(text)
@@ -167,7 +179,9 @@ function AnswerForm({
       {approve && (
         <div className="flex flex-col gap-1.5 text-sm">
           <p>
-            Todas as pessoas que usam o blueprint {r.blueprint} passam a alcançar{" "}
+            {r.teamId
+              ? `As sandboxes do time ${r.team} passam a alcançar`
+              : `Todas as pessoas que usam o blueprint ${r.blueprint} passam a alcançar`}{" "}
             <span className="font-mono wrap-anywhere">{r.host}</span>
             {r.host.startsWith(".") && " e todos os subdomínios dele"}.
           </p>

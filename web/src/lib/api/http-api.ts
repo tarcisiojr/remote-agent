@@ -186,6 +186,9 @@ export function createHttpApi(fetcher: typeof fetch = fetch): PlatformApi {
         undefined,
         fetcher
       ),
+    getTeamNetwork: (id) => request(`/v1/teams/${encodeURIComponent(id)}/network`, undefined, fetcher),
+    revokeTeamHost: (id, host) =>
+      mutate(`/v1/teams/${encodeURIComponent(id)}/network/${encodeURIComponent(host)}`, "DELETE", undefined, fetcher),
     getSandboxNetwork: (id) => request(`/v1/sandboxes/${encodeURIComponent(id)}/network`, undefined, fetcher),
     previewLimits: (limits) => mutate("/v1/limits/preview", "POST", limits, fetcher),
     getPolicy: (teamId) =>
