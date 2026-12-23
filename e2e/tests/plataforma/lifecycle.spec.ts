@@ -191,7 +191,8 @@ test("no limite de ligadas, a pessoa suspende uma e segue, com o tamanho que esc
       await sections.getByRole("button", { name: "Tempos e limites" }).click()
       await expect(page.getByText(/^Agora: \d+ ligadas?/)).toBeVisible()
       await page.getByLabel("Ligadas ao mesmo tempo, por pessoa").fill("2")
-      await expect(page.getByText("Salvar não muda nenhuma sandbox que existe hoje.")).toBeVisible()
+      // A conta é de toda a plataforma, e outro cenário pode ter deixado alguém com mais de duas ligadas.
+      await expect(page.getByText(/^Salvar não muda nenhuma sandbox que existe hoje\.$|já t[eê]m mais de 2 ligadas/)).toBeVisible()
       await page.getByRole("button", { name: "Adicionar tamanho" }).click()
       await page.getByLabel("Nome do tamanho 1").fill("Compacto")
       await page.getByRole("combobox", { name: "CPUs de Compacto" }).click()
