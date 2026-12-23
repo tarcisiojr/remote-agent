@@ -17,6 +17,7 @@ O que muda para quem instala e usa o Remote Agents. O formato segue o [Keep a Ch
 ### Segurança
 
 - **A página de um preview não consegue mais trocar o login de quem a abre.** Com o preview num domínio vizinho ao da interface, um script podia gravar um cookie com o nome do da plataforma. Com HTTPS, os cookies da plataforma agora têm o prefixo `__Host-`, que o navegador só aceita do próprio endereço.
+- **A página de um preview não age mais no de outra sandbox.** Os endereços são vizinhos, e o navegador mandava o cookie do dono: um formulário ou WebSocket de um preview usava o outro. As portas da mesma sandbox continuam a se chamar.
 - **Um cookie da aplicação fica no endereço dela.** O preview tira o `Domain` do que ela grava, os cookies com nome da plataforma, a ordem de apagar os dados do site e o endereço do preview no `Referer`. Um script ainda grava cookies comuns no domínio pai: use um [domínio só para previews](docs/architecture/08-implantacao.md#preview-das-portas).
 
 ### O que muda ao atualizar

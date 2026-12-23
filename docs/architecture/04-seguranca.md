@@ -359,10 +359,10 @@ E pode abrir o preview de uma porta ([ADR 0050](../adr/0050-preview-no-convite.m
 | Regra | Onde é imposta |
 |---|---|
 | Uma pessoa, uma porta, e nada vem com o convite | `OpenSharedPreview`, em `authz.go`, e a porta guardada no convite. Outra porta, mesmo com o cookie, não abre |
-| O endereço não funciona repassado | O cookie diz a pessoa, o login, o convite e a porta. Sem ele, `/shared-sessions/{id}/preview` confere de quem é o convite. O link vale um minuto e uma vez |
+| O endereço não funciona repassado | O cookie diz a pessoa, o login, o convite e a porta. Sem ele, `/shared-sessions/{id}/preview` confere de quem é o convite. O link serve uma vez, em até um minuto, a quem o usar primeiro |
 | O corte alcança o que já está aberto | Cada login tem uma visita, em `sharing/preview.go`, e os pedidos e WebSockets caem com ela. Um teste para cada motivo de fim, também com o banco fora por instantes |
 | A aplicação não recebe nada da plataforma | `preview/guest.go` e `stripCookies` tiram os cookies, o endereço de rede e o do convite, inclusive do `Referer` |
-| Um preview não usa outro com o cookie da pessoa | No endereço do convite, `foreign` recusa o pedido que parte de outra página |
+| Um preview não usa outro com o cookie da pessoa | No endereço do convite, `foreign` recusa o pedido que parte de outra página. No do dono, `neighbor` recusa o que parte de um convite ou de outra sandbox. **Sobra** o `GET` sem `Origin`, como o de uma imagem, no do dono: quem o faz não lê a resposta |
 | Um preview não planta um cookie da plataforma | O prefixo `__Host-`, em `webcookie`, com HTTPS. A resposta da aplicação perde o `Domain` e os cookies com esses nomes |
 
 **O que não dá para garantir ao mostrar as mudanças:** o repositório é da sandbox, e o diff traz o que qualquer sessão dela mudou, também sem commit: um `.env` fora do `.gitignore` aparece. Qualquer programa da sandbox também pode pôr um arquivo na pasta de anexos. A tela diz as duas coisas. O que foi baixado não volta.

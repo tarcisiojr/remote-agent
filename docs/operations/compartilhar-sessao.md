@@ -49,7 +49,7 @@ A pessoa usa no navegador dela a aplicação que o agente subiu numa porta da sa
 
 O endereço é de uma pessoa e de uma porta. **Repassado, não abre:** quem o recebe cai no login da plataforma e, depois, numa recusa. A aplicação não fica sabendo quem está usando.
 
-Escolher **Desligado**, ou outra porta, corta na hora, inclusive um WebSocket ou um download no meio. O acesso também cai com o login da pessoa, com o convite, pelos motivos de [Parar](#parar), e quando a organização ou o time desliga a regra ou o preview das sandboxes. Ligar a regra de novo **não** devolve a permissão. Se a plataforma ficar sem o banco de dados, nada novo abre, e o que está aberto fecha em cerca de um minuto se ela não voltar.
+Escolher **Desligado**, ou outra porta, corta na hora, inclusive um WebSocket ou um download no meio. O acesso também cai com o login da pessoa, com o convite, pelos motivos de [Parar](#parar), e quando a organização ou o time desliga a regra ou o preview das sandboxes. Ligar a regra de novo **não** devolve a permissão. Se a plataforma ficar sem o banco de dados, nada novo abre, e o que está aberto fecha em cerca de um minuto e meio se ela não voltar.
 
 O que a página já guardou no navegador da pessoa continua lá, sem alcançar mais a sandbox.
 

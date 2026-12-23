@@ -25456,7 +25456,7 @@
         ]
       },
       "post": {
-        "description": "Só se o dono deixou, e só a porta que ele escolheu. O link vale um minuto e uma vez, e o endereço é desta pessoa: não funciona se repassado.\n\nSó pelo navegador: não aceita token de API.",
+        "description": "Só se o dono deixou, e só a porta que ele escolheu. O link serve uma vez, em até um minuto, a quem o usar primeiro: não o repasse. O endereço que ele abre é só desta pessoa.\n\nSó pelo navegador: não aceita token de API.",
         "operationId": "postSharedSessionsByIdPreview",
         "parameters": [
           {

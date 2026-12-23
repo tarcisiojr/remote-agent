@@ -44,7 +44,7 @@ func (s *Server) partRoutes(mux *http.ServeMux) {
 		},
 		route{
 			pattern: "POST /api/v1/shared-sessions/{id}/preview", summary: "Abre a aplicação no navegador de quem acompanha", handler: s.handleSharedPreview,
-			note: "Só se o dono deixou, e só a porta que ele escolheu. O link vale um minuto e uma vez, e o endereço é desta pessoa: não funciona se repassado.", out: previewLinkView{},
+			note: "Só se o dono deixou, e só a porta que ele escolheu. O link serve uma vez, em até um minuto, a quem o usar primeiro: não o repasse. O endereço que ele abre é só desta pessoa.", out: previewLinkView{},
 		},
 		route{
 			pattern: "GET /api/v1/shared-sessions/{id}/preview", summary: "Endereço fixo da aplicação de um convite", handler: s.handleOpenSharedPreview, ownLogin: true,
