@@ -276,3 +276,33 @@ func TestTrocaQueFalhaNaoDizQueMudou(t *testing.T) {
 		t.Fatalf("a troca não aconteceu: %v", got)
 	}
 }
+
+// Quem conduziu a anterior continua constando: os commits vão junto.
+func TestTrocarDeSandboxLevaQuemConduziu(t *testing.T) {
+	ctx := context.Background()
+	e := cptest.Setup(t, nil, nil)
+	withBigger(t, e)
+	old := cptest.RunningSandbox(t, e)
+	now := time.Now().UTC()
+	if _, err := e.Store.PutSessionDrive(ctx, cp.SessionDrive{ID: "drv-1", SandboxID: old.ID, Session: "main", ShareID: "shr", UserID: e.Bia.ID, CreatedAt: now, ExpiresAt: now.Add(time.Hour)}); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.Store.MarkDriveTyped(ctx, "drv-1", now); err != nil {
+		t.Fatal(err)
+	}
+	var r result
+	moved, err := e.Svc.MoveSandbox(ctx, e.Ana, old.ID, "maior", true, r.done)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.Svc.Wait()
+	if r.err != nil {
+		t.Fatal(r.err)
+	}
+	if people, err := e.Store.SandboxDrivers(ctx, moved.ID); err != nil || len(people) != 1 || people[0].ID != e.Bia.ID {
+		t.Errorf("quem conduziu: %+v %v", people, err)
+	}
+	if open, err := e.Store.SessionDrives(ctx, cp.DriveFilter{}); err != nil || len(open) != 0 {
+		t.Errorf("o controle passou para a sandbox nova: %+v %v", open, err)
+	}
+}

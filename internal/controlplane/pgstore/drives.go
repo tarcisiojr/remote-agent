@@ -76,3 +76,12 @@ func (s *Store) SandboxDrivers(ctx context.Context, sandboxID string) ([]cp.User
 		return u, err
 	})
 }
+
+// CopySandboxDrivers leva o registro de quem digitou para a sandbox que continua o trabalho.
+func (s *Store) CopySandboxDrivers(ctx context.Context, from, to string, at time.Time) error {
+	_, err := s.pool.Exec(ctx, `INSERT INTO session_drives (id, sandbox_id, session, share_id, user_id, created_at, expires_at, typed_at, ended_at, reason)
+		SELECT 'drv-' || md5($2 || id), $2, session, share_id, user_id, created_at, expires_at, typed_at, coalesce(ended_at, $3), CASE WHEN reason = '' THEN 'sandbox trocada' ELSE reason END
+		FROM session_drives WHERE sandbox_id = $1 AND typed_at IS NOT NULL
+		ON CONFLICT (id) DO NOTHING`, from, to, at)
+	return mapErr(err)
+}

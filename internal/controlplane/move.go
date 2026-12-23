@@ -105,6 +105,9 @@ func (s *Service) MoveSandbox(ctx context.Context, user User, id, blueprintID st
 func (s *Service) move(ctx context.Context, user User, old, moved Sandbox, bp Blueprint, agentContinues bool) error {
 	start := time.Now()
 	err := s.stopForMove(ctx, old)
+	if err == nil { // parada, ninguém mais digita nela
+		err = s.store.CopySandboxDrivers(ctx, old.ID, moved.ID, s.now().UTC())
+	}
 	if err == nil {
 		err = s.sameReader(ctx, old)
 	}

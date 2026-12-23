@@ -97,7 +97,29 @@ func testDrives(t *testing.T, s cp.Store) {
 	must(s.MarkDriveTyped(ctx, "drv-7", at.Add(7*time.Minute)))
 	names("bia", "caio")
 
+	// A sandbox que continua o trabalho leva quem digitou, e nenhum controle em vigor.
+	must(s.CreateSandbox(ctx, cp.Sandbox{ID: "sbx-3", OwnerID: ana, Blueprint: "linux", State: cp.StateRunning}, cp.Quota{}))
+	for range 2 {
+		must(s.CopySandboxDrivers(ctx, "sbx-1", "sbx-3", at.Add(8*time.Minute)))
+	}
+	if list, err := s.SandboxDrivers(ctx, "sbx-3"); err != nil || len(list) != 2 || list[0].Name != "bia" || list[1].Name != "caio" {
+		t.Errorf("quem conduziu a anterior: %+v %v", list, err)
+	}
+	if n := count(cp.DriveFilter{SandboxID: "sbx-3"}); n != 0 {
+		t.Errorf("a sandbox nova nasceu com %d no controle", n)
+	}
+	if n := count(cp.DriveFilter{SandboxID: "sbx-1"}); n != 1 {
+		t.Errorf("a cópia mexeu na anterior: %d", n)
+	}
+	must(s.CopySandboxDrivers(ctx, "sbx-2", "sbx-3", at)) // só quem digitou
+	if list, _ := s.SandboxDrivers(ctx, "sbx-3"); len(list) != 2 {
+		t.Errorf("quem não digitou foi junto: %+v", list)
+	}
+
 	must(s.DeleteSandbox(ctx, "sbx-1"))
+	if list, err := s.SandboxDrivers(ctx, "sbx-3"); err != nil || len(list) != 2 {
+		t.Errorf("sumiu com a anterior: %+v %v", list, err)
+	}
 	if n := count(cp.DriveFilter{SandboxID: "sbx-1"}); n != 0 {
 		t.Errorf("a sandbox apagada deixou %d", n)
 	}

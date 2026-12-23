@@ -48,6 +48,9 @@ type DriveStore interface {
 	// SandboxDrivers são as pessoas que já digitaram na sandbox sem ser o dono, na
 	// ordem em que começaram.
 	SandboxDrivers(ctx context.Context, sandboxID string) ([]User, error)
+	// CopySandboxDrivers leva quem digitou em from para to, que continua o trabalho dela.
+	// Só o registro: os controles chegam encerrados. Repetir não duplica.
+	CopySandboxDrivers(ctx context.Context, from, to string, at time.Time) error
 }
 
 // Prazos do controle, em segundos.

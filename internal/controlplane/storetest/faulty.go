@@ -627,6 +627,10 @@ func (f *Faulty) SandboxDrivers(ctx context.Context, sandboxID string) ([]cp.Use
 	return query(f, "SandboxDrivers", func() ([]cp.User, error) { return f.Store.SandboxDrivers(ctx, sandboxID) })
 }
 
+func (f *Faulty) CopySandboxDrivers(ctx context.Context, from, to string, at time.Time) error {
+	return run(f, "CopySandboxDrivers", func() error { return f.Store.CopySandboxDrivers(ctx, from, to, at) })
+}
+
 func (f *Faulty) SetSandboxResources(ctx context.Context, id string, cpus, memoryMB int) error {
 	return run(f, "SetSandboxResources", func() error { return f.Store.SetSandboxResources(ctx, id, cpus, memoryMB) })
 }

@@ -89,3 +89,22 @@ func (s *Store) SandboxDrivers(_ context.Context, sandboxID string) ([]cp.User, 
 	}
 	return out, nil
 }
+
+// CopySandboxDrivers leva o registro de quem digitou para a sandbox que continua o trabalho.
+func (s *Store) CopySandboxDrivers(_ context.Context, from, to string, at time.Time) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, d := range slices.Clone(s.drives) {
+		if d.SandboxID != from || d.TypedAt == nil {
+			continue
+		}
+		d.ID, d.SandboxID = to+"/"+d.ID, to
+		if d.EndedAt == nil {
+			d.EndedAt, d.Reason = &at, "sandbox trocada"
+		}
+		if !slices.ContainsFunc(s.drives, func(o cp.SessionDrive) bool { return o.ID == d.ID }) {
+			s.drives = append(s.drives, d)
+		}
+	}
+	return nil
+}
