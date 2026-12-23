@@ -328,11 +328,11 @@ describe("propostas do agente", () => {
       .mockResolvedValueOnce(new Response(null, { status: 204 }))
     const api = createHttpApi(fetcher)
     await expect(api.listProposals()).resolves.toEqual([{ id: "prp-1" }])
-    await expect(api.approveProposal("prp-1")).resolves.toEqual({ id: "snap-1" })
+    await expect(api.approveProposal("prp-1", "https://git.example.com/a?b")).resolves.toEqual({ id: "snap-1" })
     await expect(api.rejectProposal("prp-1")).resolves.toBeUndefined()
     expect(fetcher.mock.calls.map((c) => c[0])).toEqual([
       "/api/v1/blueprint-proposals?_limit=200",
-      "/api/v1/blueprint-proposals/prp-1/approve",
+      "/api/v1/blueprint-proposals/prp-1/approve?testRepo=https%3A%2F%2Fgit.example.com%2Fa%3Fb",
       "/api/v1/blueprint-proposals/prp-1",
     ])
   })

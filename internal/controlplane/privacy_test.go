@@ -119,7 +119,7 @@ func TestCopiaDoBlueprintDoTimeContinuaNele(t *testing.T) {
 		t.Fatal(err)
 	}
 	list, _ := e.Blueprints.Proposals(ctx, e.Bia)
-	b, err = e.Blueprints.ApproveProposal(ctx, e.Bia, list[0].ID)
+	b, err = e.Blueprints.ApproveProposal(ctx, e.Bia, list[0].ID, "")
 	inTeam("proposta aprovada", b, err)
 
 	// O que o agente prepara é só da dona da sandbox, mas compartilhá-lo não o
@@ -166,7 +166,7 @@ func TestPropostaHerdaOTimeDaSandbox(t *testing.T) {
 		t.Fatal(err)
 	}
 	list, _ := e.Blueprints.Proposals(ctx, e.Ana)
-	if b, err := e.Blueprints.ApproveProposal(ctx, e.Ana, list[0].ID); err != nil || b.TeamID != "web" || !b.Private {
+	if b, err := e.Blueprints.ApproveProposal(ctx, e.Ana, list[0].ID, ""); err != nil || b.TeamID != "web" || !b.Private {
 		t.Errorf("%+v %v", b, err)
 	}
 }

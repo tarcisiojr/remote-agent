@@ -279,13 +279,13 @@ func TestAgentePropoeMudancaNoBlueprint(t *testing.T) {
 	if _, err := e.Blueprints.AgentRead(ctx, "sbx-nada", copia.ID); !errors.Is(err, cp.ErrNotFound) {
 		t.Fatalf("sandbox inexistente: %v", err)
 	}
-	bp, err := e.Blueprints.ApproveProposal(ctx, e.Ana, p.ID)
+	bp, err := e.Blueprints.ApproveProposal(ctx, e.Ana, p.ID, "")
 	if err != nil || bp.Name != "Mudado" || bp.Version != 1 {
 		t.Fatalf("aprovar: %+v %v", bp, err)
 	}
 	// Uma proposta feita sobre uma versão antiga não passa por cima da nova.
 	p, _, _ = e.Blueprints.ProposeChange(ctx, sb.ID, copia.ID, edit)
-	if _, err := e.Blueprints.ApproveProposal(ctx, e.Ana, p.ID); !errors.Is(err, cp.ErrConflict) {
+	if _, err := e.Blueprints.ApproveProposal(ctx, e.Ana, p.ID, ""); !errors.Is(err, cp.ErrConflict) {
 		t.Fatalf("proposta antiga: %v", err)
 	}
 }

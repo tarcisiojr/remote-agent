@@ -282,6 +282,8 @@ it("aprova e recusa propostas dos agentes, com o diff da mudança", async () => 
   ])
   api.approveProposal.mockResolvedValue(bp({ name: "Node 22" }))
   api.rejectProposal.mockResolvedValue(undefined)
+  const repoUrl = "https://gitlab.com/acme/api"
+  api.getUpkeep.mockResolvedValue({ test: true, checks: [], editable: true, repoUrl, responsible: { name: "Bia" } })
   renderWithQuery(<BlueprintsSection />)
   expect(await screen.findByText("Aguardando sua aprovação")).toBeTruthy()
   expect(screen.getByLabelText(/Instruções que todo agente/).textContent).toBe("Rode pnpm install")
@@ -292,7 +294,10 @@ it("aprova e recusa propostas dos agentes, com o diff da mudança", async () => 
   await waitFor(() => expect(toast.success).toHaveBeenCalledWith('Blueprint "Node 22" criado', expect.anything()))
   await userEvent.click(screen.getAllByRole("button", { name: "Recusar" })[1])
   await waitFor(() => expect(api.rejectProposal).toHaveBeenCalledWith("pr-2"))
+  // A versão aprovada é testada com a conta de quem aprova.
+  expect(await screen.findByText(/Ao aprovar, o teste lê/)).toHaveTextContent("gitlab.com/acme/api com a sua conta")
   await userEvent.click(screen.getByRole("button", { name: "Aprovar mudança" }))
+  expect(api.approveProposal).toHaveBeenLastCalledWith("pr-2", repoUrl)
   await waitFor(() => expect(toast.success).toHaveBeenCalledWith('Mudança em "Node 22" aprovada', expect.anything()))
 })
 

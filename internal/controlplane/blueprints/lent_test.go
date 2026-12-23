@@ -336,3 +336,25 @@ func TestDuasEdicoesNoMesmoInstante(t *testing.T) {
 		t.Fatalf("a segunda não passa por cima da primeira: %v, versão %d", err, d.LatestVersion)
 	}
 }
+
+func TestAprovarUmaMudancaDizORepositorioQueViu(t *testing.T) {
+	ctx, e := t.Context(), upkeepSetup(t, nil)
+	sb, err := e.Svc.CreateSandbox(ctx, e.Admin, cp.CreateSandboxRequest{Blueprint: "linux-claude"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.Svc.Wait()
+	p, _, err := e.Blueprints.ProposeChange(ctx, sb.ID, e.id, blueprints.UpdateRequest{Devcontainer: onlyFiles})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.Blueprints.ApproveProposal(ctx, e.Admin, p.ID, ""); !errors.Is(err, cp.ErrConflict) || !strings.Contains(err.Error(), upkeepRepo) {
+		t.Fatalf("sem ver o repositório: %v", err)
+	}
+	if _, err := e.Blueprints.ApproveProposal(ctx, e.Admin, p.ID, upkeepRepo); err != nil {
+		t.Fatal(err)
+	}
+	if run := e.last(t); run.RepoURL != upkeepRepo || run.ResponsibleID != e.Admin.ID {
+		t.Fatalf("%+v", run)
+	}
+}

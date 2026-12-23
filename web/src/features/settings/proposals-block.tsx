@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button"
 import { Spinner } from "@/components/ui/spinner"
 import { api, type BlueprintProposal } from "@/lib/api"
 import { diffLines, type DiffLine } from "@/lib/blueprint-files"
+import { TestRepoNote } from "./blueprint-upkeep"
 import { LoadError } from "./load-error"
 import { SettingsGroupBlock } from "./settings-section"
 import { useProposals } from "./use-proposals"
@@ -38,8 +39,14 @@ function ProposalItem({ proposal }: { proposal: BlueprintProposal }) {
       queryClient.invalidateQueries({ queryKey: queryKeys.proposals }),
       queryClient.invalidateQueries({ queryKey: queryKeys.blueprints }),
     ])
+  const { blueprintId = "" } = proposal
+  const upkeep = useQuery({
+    queryKey: queryKeys.upkeep(blueprintId),
+    queryFn: () => api.getUpkeep(blueprintId),
+    enabled: !!blueprintId,
+  }).data
   const approve = useMutation({
-    mutationFn: () => api.approveProposal(proposal.id),
+    mutationFn: () => api.approveProposal(proposal.id, upkeep?.repoUrl),
     onSuccess: (bp) =>
       toast.success(proposal.blueprintId ? `Mudança em "${bp.name}" aprovada` : `Blueprint "${bp.name}" criado`, {
         description: proposal.dockerfile
@@ -80,6 +87,7 @@ function ProposalItem({ proposal }: { proposal: BlueprintProposal }) {
           ? "Aprovar salva uma versão nova do blueprint, usada pelas próximas sandboxes de quem o escolher."
           : "Aprovar copia o workspace da sandbox como está agora e o deixa disponível para toda a organização, ou só para o time, se a sandbox for de um."}
       </p>
+      <TestRepoNote upkeep={upkeep} when="Ao aprovar" />
       <div className="flex gap-2">
         <Button size="sm" className="pointer-coarse:h-11" disabled={busy} onClick={() => approve.mutate()}>
           {approve.isPending && <Spinner data-icon="inline-start" />}

@@ -1806,7 +1806,8 @@ export interface PlatformApi {
   /** Propostas dos agentes nas sandboxes do usuário. */
   listProposals(): Promise<BlueprintProposal[]>
   /** Cria o blueprint proposto com o workspace atual da sandbox. */
-  approveProposal(id: string): Promise<Blueprint>
+  /** `testRepo` como em `updateBlueprint`, se a proposta muda um blueprint. */
+  approveProposal(id: string, testRepo?: string): Promise<Blueprint>
   rejectProposal(id: string): Promise<void>
   createSandbox(req: CreateSandboxRequest): Promise<SandboxInfo>
   suspendSandbox(id: string): Promise<SandboxInfo>

@@ -295,8 +295,13 @@ export function createHttpApi(fetcher: typeof fetch = fetch): PlatformApi {
     listProposals() {
       return listAll<BlueprintProposal>("/v1/blueprint-proposals", fetcher)
     },
-    approveProposal: (id) =>
-      mutate(`/v1/blueprint-proposals/${encodeURIComponent(id)}/approve`, "POST", undefined, fetcher),
+    approveProposal: (id, testRepo) =>
+      mutate(
+        `/v1/blueprint-proposals/${encodeURIComponent(id)}/approve${testRepo ? `?testRepo=${encodeURIComponent(testRepo)}` : ""}`,
+        "POST",
+        undefined,
+        fetcher
+      ),
     rejectProposal: (id) => mutate(`/v1/blueprint-proposals/${encodeURIComponent(id)}`, "DELETE", undefined, fetcher),
     createSandbox: (req) => mutate("/v1/sandboxes", "POST", req, fetcher),
     suspendSandbox: (id) => mutate(`${sbx(id)}/suspend`, "POST", undefined, fetcher),

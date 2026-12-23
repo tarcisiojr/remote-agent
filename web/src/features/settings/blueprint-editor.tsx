@@ -23,7 +23,7 @@ import { Textarea } from "@/components/ui/textarea"
 import { api, type BlueprintDetail, type BlueprintVersion, type ImageCheck } from "@/lib/api"
 import { dockerfileTemplate, toggleBuild } from "@/lib/blueprint-files"
 import { RunOutput, TrialStatus } from "./blueprint-runs"
-import { BlueprintUpkeepBlock, RepoName } from "./blueprint-upkeep"
+import { BlueprintUpkeepBlock, TestRepoNote } from "./blueprint-upkeep"
 import { CheckLine } from "./images/check-line"
 import { ImageFindings } from "./images/image-findings"
 import { LoadError } from "./load-error"
@@ -291,11 +291,7 @@ function EditorForm({
               Descartar alterações
             </Button>
           )}
-          {upkeep?.test && testRepo && !upkeep.responsible?.me && (
-            <p className="max-w-[65ch] text-sm text-muted-foreground">
-              Ao salvar, o teste lê <RepoName url={testRepo} /> com a sua conta de código.
-            </p>
-          )}
+          <TestRepoNote upkeep={upkeep} when="Ao salvar" />
           {outdated && (
             <p role="alert" className="flex flex-wrap items-center gap-2 text-sm">
               Há uma versão mais nova.

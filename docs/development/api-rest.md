@@ -282,7 +282,7 @@ Endereços relativos a `/api/v1`.
 | `DELETE /image-cleanup/leftovers` | Apaga agora a imagem `ref` da lista; 409 se algo voltou a usá-la (administrador; sem token) |
 | `POST /image-cleanup/compact` | Pede a recuperação do disco do registry do cluster; 409 sem `registry.compact.enabled` (administrador; sem token) |
 | `GET /blueprint-proposals` | Propostas dos agentes |
-| `POST /blueprint-proposals/{id}/approve` | Aprova |
+| `POST /blueprint-proposals/{id}/approve` | Aprova. Se a proposta muda um blueprint, `?testRepo=` vale como ao salvar |
 | `DELETE /blueprint-proposals/{id}` | Recusa |
 | `GET /tasks` | Tarefas abertas por gatilhos e agendamentos; `task:follow` em `can` diz quem abre a sessão, e `board`, em que etapa do quadro ela está |
 | `GET /triggers` | Lista; `blocked` diz por que o gatilho está parado: uma lista, a conta que se perdeu ou ninguém que o comande. `teamAccount` é o usuário da conta do time com que ele age (ausente, é uma do dono), `commanders`, quem comanda o agente (só para o dono), e `ignoredUsers`, os liberados que são contas do time e não comandam. Um token de API não recebe `teamAccount` nem `ignoredUsers` |

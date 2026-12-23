@@ -44,7 +44,7 @@ func TestPropostaDoAgenteSoViraBlueprintComAprovacao(t *testing.T) {
 		user cp.User
 		id   string
 	}{{e.Bia, p.ID}, {e.Admin, p.ID}, {e.Ana, first.ID}} {
-		if _, err := e.Blueprints.ApproveProposal(ctx, c.user, c.id); !errors.Is(err, cp.ErrNotFound) {
+		if _, err := e.Blueprints.ApproveProposal(ctx, c.user, c.id, ""); !errors.Is(err, cp.ErrNotFound) {
 			t.Fatalf("%s aprovou %s: %v", c.user.Name, c.id, err)
 		}
 		if err := e.Blueprints.RejectProposal(ctx, c.user, c.id); !errors.Is(err, cp.ErrNotFound) {
@@ -53,7 +53,7 @@ func TestPropostaDoAgenteSoViraBlueprintComAprovacao(t *testing.T) {
 	}
 
 	e.Prov.Fail["snapshot"] = errors.New("sem espaço")
-	if _, err := e.Blueprints.ApproveProposal(ctx, e.Ana, p.ID); err == nil {
+	if _, err := e.Blueprints.ApproveProposal(ctx, e.Ana, p.ID, ""); err == nil {
 		t.Fatal("a falha da cópia precisa chegar a quem aprovou")
 	}
 	if list, _ := e.Blueprints.Proposals(ctx, e.Ana); len(list) != 1 {
@@ -61,7 +61,7 @@ func TestPropostaDoAgenteSoViraBlueprintComAprovacao(t *testing.T) {
 	}
 	delete(e.Prov.Fail, "snapshot")
 
-	bp, err := e.Blueprints.ApproveProposal(ctx, e.Ana, p.ID)
+	bp, err := e.Blueprints.ApproveProposal(ctx, e.Ana, p.ID, "")
 	if err != nil || bp.Name != "API" || bp.Context != "Use pt-BR.\n\nRode make test." || bp.Setup != "npm ci" || bp.Source != cp.BlueprintSnapshot {
 		t.Fatalf("aprovar: %+v %v", bp, err)
 	}
@@ -171,7 +171,7 @@ func TestPropostasComOBancoForaDoAr(t *testing.T) {
 	}
 	// O blueprint já existe: não remover a proposta é só um aviso no log.
 	db.Fail("DeleteProposal")
-	if _, err := a.Blueprints.ApproveProposal(ctx, a.Ana, p.ID); err != nil {
+	if _, err := a.Blueprints.ApproveProposal(ctx, a.Ana, p.ID, ""); err != nil {
 		t.Fatal(err)
 	}
 

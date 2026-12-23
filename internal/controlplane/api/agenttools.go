@@ -457,7 +457,7 @@ func (s *Server) handleListProposals(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleApproveProposal(w http.ResponseWriter, r *http.Request) {
-	bp, err := s.blueprints.ApproveProposal(r.Context(), UserFrom(r), r.PathValue("id"))
+	bp, err := s.blueprints.ApproveProposal(r.Context(), UserFrom(r), r.PathValue("id"), r.URL.Query().Get("testRepo"))
 	if err != nil {
 		s.log.WarnContext(r.Context(), "proposta não aprovada", "proposta", r.PathValue("id"), "erro", err)
 		writeDomainError(w, err)

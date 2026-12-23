@@ -29,7 +29,7 @@ func (s *Server) blueprintRoutes(mux *http.ServeMux) {
 		route{pattern: "POST /api/v1/blueprints/{id}/versions/{n}/scan", summary: "Pede para verificar de novo a imagem de uma versão", handler: s.handleScan, scopes: write, status: http.StatusAccepted},
 		route{pattern: "DELETE /api/v1/blueprints/{id}/versions", summary: "Volta ao blueprint original", handler: s.handleRestoreBlueprint, scopes: write},
 		route{pattern: "GET /api/v1/blueprint-proposals", summary: "Lista as propostas de blueprint dos agentes", handler: s.handleListProposals, scopes: read, list: &proposalList, out: cp.BlueprintProposal{}},
-		route{pattern: "POST /api/v1/blueprint-proposals/{id}/approve", summary: "Aprova uma proposta", handler: s.handleApproveProposal, status: http.StatusCreated, out: cp.Blueprint{}},
+		route{pattern: "POST /api/v1/blueprint-proposals/{id}/approve", summary: "Aprova uma proposta", query: []param{{name: "testRepo", about: "O repositório do teste que a pessoa viu, se a proposta muda um blueprint e outra pessoa o escolheu"}}, handler: s.handleApproveProposal, status: http.StatusCreated, out: cp.Blueprint{}},
 		route{pattern: "DELETE /api/v1/blueprint-proposals/{id}", summary: "Recusa uma proposta", handler: s.handleRejectProposal},
 	)
 }

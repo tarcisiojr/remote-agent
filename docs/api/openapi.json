@@ -9937,6 +9937,15 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "description": "O repositório do teste que a pessoa viu, se a proposta muda um blueprint e outra pessoa o escolheu",
+            "in": "query",
+            "name": "testRepo",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {

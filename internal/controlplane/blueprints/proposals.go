@@ -181,12 +181,12 @@ func (s *Service) proposal(ctx context.Context, user cp.User, id string) (cp.Blu
 
 // ApproveProposal cria o blueprint proposto com o workspace atual da sandbox,
 // ou aplica a mudança proposta. Se falhar, a proposta continua esperando.
-func (s *Service) ApproveProposal(ctx context.Context, user cp.User, id string) (cp.Blueprint, error) {
+func (s *Service) ApproveProposal(ctx context.Context, user cp.User, id, testRepo string) (cp.Blueprint, error) {
 	p, err := s.proposal(ctx, user, id)
 	if err != nil {
 		return cp.Blueprint{}, err
 	}
-	bp, err := s.applyProposal(ctx, user, p)
+	bp, err := s.applyProposal(ctx, user, p, testRepo)
 	if err != nil {
 		return cp.Blueprint{}, err
 	}
@@ -197,14 +197,14 @@ func (s *Service) ApproveProposal(ctx context.Context, user cp.User, id string) 
 	return bp, nil
 }
 
-func (s *Service) applyProposal(ctx context.Context, user cp.User, p cp.BlueprintProposal) (cp.Blueprint, error) {
+func (s *Service) applyProposal(ctx context.Context, user cp.User, p cp.BlueprintProposal, testRepo string) (cp.Blueprint, error) {
 	if p.BlueprintID == "" {
 		return s.Save(ctx, user, p.SandboxID, SaveRequest{
 			Name: p.Name, Description: p.Description, Context: p.Context, Setup: p.Setup, sandboxTeam: true,
 		})
 	}
 	_, _, err := s.Update(ctx, user, p.BlueprintID, UpdateRequest{
-		Devcontainer: p.Devcontainer, Dockerfile: p.Dockerfile, BaseVersion: p.BaseVersion,
+		Devcontainer: p.Devcontainer, Dockerfile: p.Dockerfile, BaseVersion: p.BaseVersion, TestRepo: testRepo,
 	})
 	if err != nil {
 		return cp.Blueprint{}, err

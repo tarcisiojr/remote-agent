@@ -63,8 +63,18 @@ export function BlueprintUpkeepBlock({ detail }: { detail: BlueprintDetail }) {
 }
 
 /** O repositório como as pessoas o escrevem, sem o protocolo. */
-export function RepoName({ url }: { url: string }) {
+function RepoName({ url }: { url: string }) {
   return <code className="break-all">{url.replace(/^https:\/\//, "")}</code>
+}
+
+/** O que a conta de quem cria a versão vai ler, quando foi outra pessoa que escolheu. */
+export function TestRepoNote({ upkeep, when }: { upkeep?: BlueprintUpkeep; when: string }) {
+  if (!upkeep?.test || !upkeep.repoUrl || upkeep.responsible?.me) return null
+  return (
+    <p className="max-w-[65ch] text-sm text-muted-foreground">
+      {when}, o teste lê <RepoName url={upkeep.repoUrl} /> com a sua conta de código.
+    </p>
+  )
 }
 
 function RunNow({ blueprintId, upkeep, busy }: { blueprintId: string; upkeep: BlueprintUpkeep; busy: boolean }) {

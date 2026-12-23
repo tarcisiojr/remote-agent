@@ -33,7 +33,7 @@ var copies = map[string]func(e cptest.Env, sandboxID string) (cp.Blueprint, erro
 		if err != nil {
 			return cp.Blueprint{}, err
 		}
-		return e.Blueprints.ApproveProposal(ctx, e.Bia, list[0].ID)
+		return e.Blueprints.ApproveProposal(ctx, e.Bia, list[0].ID, "")
 	},
 	"agente e duplicar": func(e cptest.Env, id string) (cp.Blueprint, error) {
 		b, err := e.Blueprints.AgentCreate(context.Background(), id, blueprints.SaveRequest{Name: "Do agente"})
