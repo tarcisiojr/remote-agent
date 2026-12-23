@@ -298,6 +298,16 @@ func (s *Service) NotifyTaskFailed(ownerID, title, reason, issueURL string) {
 	s.Notify(ownerID, text)
 }
 
+// NotifyFixStopped avisa o dono que a plataforma parou de corrigir o CI de uma tarefa.
+// changeURL leva ao MR ou PR.
+func (s *Service) NotifyFixStopped(ownerID, title, reason, changeURL string) {
+	text := "*O CI de uma tarefa precisa de você* · " + notify.Plain(title) + ": " + notify.Plain(reason)
+	if strings.HasPrefix(changeURL, "https://") {
+		text += "\n" + notify.Link(changeURL, "Ver no servidor de código")
+	}
+	s.Notify(ownerID, text)
+}
+
 // NotifyTriggerStopped avisa o dono que o gatilho ou agendamento dele parou de
 // trabalhar, e por quê.
 func (s *Service) NotifyTriggerStopped(t Trigger, reason string) {

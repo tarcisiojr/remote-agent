@@ -546,7 +546,7 @@ func (s *Server) handleOpenMergeRequest(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	if s.automation != nil {
-		s.automation.ChangeOpened(r.Context(), sb.ID)
+		s.automation.ChangeOpened(r.Context(), sb.ID, mr, req.SourceBranch)
 	}
 	writeJSON(w, http.StatusCreated, mr)
 }

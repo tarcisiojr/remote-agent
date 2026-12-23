@@ -43,6 +43,8 @@ type CreateTriggerRequest struct {
 	TeamID string `json:"teamId"`
 	// Review liga o revisor de MRs e PRs; ausente, ele fica desligado.
 	Review *cp.TriggerReview `json:"review"`
+	// Fix liga a correção do CI dos MRs e PRs das tarefas; ausente, ela fica desligada.
+	Fix *cp.TriggerFix `json:"fix"`
 }
 
 // maxTriggerInstructions limita as instruções: elas seguem no prompt da tarefa.
@@ -184,10 +186,15 @@ func (a *Service) CreateTrigger(ctx context.Context, user cp.User, req CreateTri
 	t := cp.Trigger{
 		ID: id, Provider: provider, Name: req.Name, OwnerID: user.ID, TeamID: req.TeamID, RepoURL: req.RepoURL, ConnectionID: conn.ID, Label: req.Label,
 		Blueprint: req.Blueprint, Agent: req.Agent, PermissionMode: req.PermissionMode, SecretHash: hashSecret(secret), AllowedUsers: users,
-		Instructions: instructions, Listen: listen, Mention: mention, Review: req.Review,
+		Instructions: instructions, Listen: listen, Mention: mention, Review: req.Review, Fix: req.Fix,
 	}
 	if t.Review != nil {
 		if err := a.checkReview(ctx, t); err != nil {
+			return cp.Trigger{}, "", err
+		}
+	}
+	if t.Fix != nil {
+		if err := a.checkFixRules(ctx, t, t.Fix); err != nil {
 			return cp.Trigger{}, "", err
 		}
 	}
@@ -219,6 +226,10 @@ type TriggerPatch struct {
 	Review *cp.TriggerReview `json:"review"`
 	// ReviewOff desliga o revisor.
 	ReviewOff bool `json:"reviewOff"`
+	// Fix liga ou muda a correção do CI.
+	Fix *cp.TriggerFix `json:"fix"`
+	// FixOff desliga a correção.
+	FixOff bool `json:"fixOff"`
 }
 
 // UpdateTrigger muda um gatilho. O agente age em nome do dono: só ele diz quem
@@ -269,6 +280,14 @@ func (a *Service) UpdateTrigger(ctx context.Context, user cp.User, id string, p 
 			return cp.Trigger{}, fmt.Errorf("%w: envie review ou reviewOff, e não os dois", cp.ErrInvalidInput)
 		}
 		if err := a.checkReview(ctx, t); err != nil {
+			return cp.Trigger{}, err
+		}
+	}
+	if p.Fix != nil {
+		if p.FixOff {
+			return cp.Trigger{}, fmt.Errorf("%w: envie fix ou fixOff, e não os dois", cp.ErrInvalidInput)
+		}
+		if err := a.checkFixRules(ctx, t, p.Fix); err != nil {
 			return cp.Trigger{}, err
 		}
 	}
@@ -323,6 +342,17 @@ func (a *Service) UpdateTrigger(ctx context.Context, user cp.User, id string, p 
 			detail = fmt.Sprintf("ligado, a cada push: %t", t.Review.EveryPush)
 		}
 		a.svc.Audit(ctx, user, "trigger.review", id, detail)
+	}
+	if p.Fix != nil || p.FixOff {
+		if err := a.store.SetTriggerFix(ctx, id, p.Fix); err != nil {
+			return cp.Trigger{}, err
+		}
+		t.Fix = p.Fix
+		detail := "desligada"
+		if t.Fix != nil {
+			detail = "ligada, " + attempts(t.Fix.Attempts) + " por MR"
+		}
+		a.svc.Audit(ctx, user, "trigger.fix", id, detail)
 	}
 	return t, nil
 }

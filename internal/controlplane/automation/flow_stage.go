@@ -297,8 +297,9 @@ func (a *Service) ReplyIssue(ctx context.Context, sandboxID, session, text strin
 	return task, err
 }
 
-// ChangeOpened leva à revisão a tarefa cuja sandbox abriu um MR pela plataforma.
-func (a *Service) ChangeOpened(ctx context.Context, sandboxID string) {
+// ChangeOpened leva à revisão a tarefa cuja sandbox abriu um MR pela plataforma, a partir de
+// branch, e passa a acompanhar o CI dele.
+func (a *Service) ChangeOpened(ctx context.Context, sandboxID string, mr scm.CreatedMR, branch string) {
 	task, err := a.IssueTask(ctx, sandboxID)
 	if err != nil {
 		if !errors.Is(err, cp.ErrNotFound) {
@@ -306,6 +307,7 @@ func (a *Service) ChangeOpened(ctx context.Context, sandboxID string) {
 		}
 		return
 	}
+	a.followChange(ctx, task, mr, branch)
 	a.changeCard(ctx, task, func(card *cp.FlowCard) string {
 		card.Change = true
 		return cp.StageReview

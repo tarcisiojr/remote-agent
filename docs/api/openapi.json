@@ -820,6 +820,16 @@
                 "type": "null"
               }
             ]
+          },
+          "fix": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TriggerFixInput"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "additionalProperties": false
@@ -942,6 +952,46 @@
           "url"
         ]
       },
+      "AutomationTaskFix": {
+        "type": "object",
+        "properties": {
+          "number": {
+            "type": "integer"
+          },
+          "url": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string"
+          },
+          "attempts": {
+            "type": "integer"
+          },
+          "limit": {
+            "type": "integer"
+          },
+          "detail": {
+            "type": "string"
+          },
+          "jobs": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ScmFailedJob"
+            }
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "number",
+          "state",
+          "attempts",
+          "jobs",
+          "updatedAt"
+        ]
+      },
       "AutomationTriggerPatchInput": {
         "type": "object",
         "properties": {
@@ -998,6 +1048,19 @@
             ]
           },
           "reviewOff": {
+            "type": "boolean"
+          },
+          "fix": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TriggerFixInput"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "fixOff": {
             "type": "boolean"
           }
         },
@@ -2933,6 +2996,88 @@
           "group",
           "blocking"
         ]
+      },
+      "FixPolicy": {
+        "type": "object",
+        "properties": {
+          "enabled": {
+            "$ref": "#/components/schemas/Toggle"
+          },
+          "pipelineFiles": {
+            "$ref": "#/components/schemas/Toggle"
+          },
+          "maxAttempts": {
+            "$ref": "#/components/schemas/Setting"
+          },
+          "logKB": {
+            "$ref": "#/components/schemas/Setting"
+          }
+        },
+        "required": [
+          "enabled",
+          "pipelineFiles",
+          "maxAttempts",
+          "logKB"
+        ]
+      },
+      "FixRules": {
+        "type": "object",
+        "properties": {
+          "enabled": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
+          "pipelineFiles": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
+          "maxAttempts": {
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "logKB": {
+            "type": [
+              "null",
+              "integer"
+            ]
+          }
+        }
+      },
+      "FixRulesInput": {
+        "type": "object",
+        "properties": {
+          "enabled": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
+          "pipelineFiles": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
+          "maxAttempts": {
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "logKB": {
+            "type": [
+              "null",
+              "integer"
+            ]
+          }
+        },
+        "additionalProperties": false
       },
       "Flow": {
         "type": "object",
@@ -4946,6 +5091,9 @@
           "review": {
             "$ref": "#/components/schemas/ReviewPolicy"
           },
+          "fix": {
+            "$ref": "#/components/schemas/FixPolicy"
+          },
           "budget": {
             "anyOf": [
               {
@@ -4978,7 +5126,8 @@
           "boardMovers",
           "sharing",
           "blueprints",
-          "review"
+          "review",
+          "fix"
         ]
       },
       "PolicyfileChange": {
@@ -6769,6 +6918,27 @@
           "webUrl"
         ]
       },
+      "ScmFailedJob": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "step": {
+            "type": "string"
+          },
+          "url": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name"
+        ]
+      },
       "ScmMergeRequestInput": {
         "type": "object",
         "properties": {
@@ -7828,6 +7998,16 @@
                 "type": "null"
               }
             ]
+          },
+          "fix": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AutomationTaskFix"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -8067,6 +8247,9 @@
           },
           "review": {
             "$ref": "#/components/schemas/ReviewRules"
+          },
+          "fix": {
+            "$ref": "#/components/schemas/FixRules"
           }
         },
         "required": [
@@ -8245,6 +8428,16 @@
             "anyOf": [
               {
                 "$ref": "#/components/schemas/ReviewRulesInput"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "fix": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FixRulesInput"
               },
               {
                 "type": "null"
@@ -8463,6 +8656,26 @@
           "needsLogin"
         ]
       },
+      "TriggerFix": {
+        "type": "object",
+        "properties": {
+          "attempts": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "attempts"
+        ]
+      },
+      "TriggerFixInput": {
+        "type": "object",
+        "properties": {
+          "attempts": {
+            "type": "integer"
+          }
+        },
+        "additionalProperties": false
+      },
       "TriggerReview": {
         "type": "object",
         "properties": {
@@ -8571,6 +8784,16 @@
               }
             ]
           },
+          "fix": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TriggerFix"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "ownerName": {
             "type": "string"
           },
@@ -8629,6 +8852,7 @@
           "flow",
           "flowError",
           "review",
+          "fix",
           "ownerName",
           "can",
           "webhookUrl",

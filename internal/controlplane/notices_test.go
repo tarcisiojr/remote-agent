@@ -139,14 +139,18 @@ func TestAvisosDeMRETarefa(t *testing.T) {
 	e.Svc.NotifyChange(sb, "Sem link", "javascript:alert(1)")
 	e.Svc.NotifyTaskFailed(sb.OwnerID, "Issue 7", "a sandbox não subiu", "https://gitlab.com/g/p/-/issues/7")
 	e.Svc.NotifyTaskFailed(sb.OwnerID, "Agendada", "sem agente", "")
+	e.Svc.NotifyFixStopped(sb.OwnerID, "Issue 8", "a mesma falha voltou", "https://gitlab.com/g/p/-/merge_requests/3")
+	e.Svc.NotifyFixStopped(sb.OwnerID, "Issue 9", "o limite acabou", "")
 	e.Svc.Notify("", "ninguém")
 	e.Svc.Wait()
 	sent := c.all()
-	if len(sent) != 4 {
+	if len(sent) != 6 {
 		t.Fatalf("avisos: %v", sent)
 	}
 	slices.Sort(sent) // os avisos saem em paralelo
 	for i, want := range []string{
+		"*O CI de uma tarefa precisa de você* · Issue 8: a mesma falha voltou\n<https://gitlab.com/g/p/-/merge_requests/3|Ver no servidor de código>",
+		"*O CI de uma tarefa precisa de você* · Issue 9: o limite acabou",
 		"*Tarefa autônoma falhou* · Agendada: sem agente",
 		"*Tarefa autônoma falhou* · Issue 7: a sandbox não subiu\n<https://gitlab.com/g/p/-/issues/7|Ver a issue>",
 		"abriu para revisão: Corrige o login\n<https://gitlab.com/g/p/-/merge_requests/3|Ver no servidor de código>",

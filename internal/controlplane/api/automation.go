@@ -178,6 +178,8 @@ type taskView struct {
 	Can []cp.Action `json:"can"`
 	// Board é onde a tarefa está no quadro; ausente, nenhum a acompanha.
 	Board *automation.TaskBoard `json:"board,omitempty"`
+	// Fix é o CI do MR ou PR da tarefa; ausente, a plataforma não o acompanha.
+	Fix *automation.TaskFix `json:"fix,omitempty"`
 }
 
 func (a *AutomationRoutes) listTasks(w http.ResponseWriter, r *http.Request) {
@@ -191,9 +193,13 @@ func (a *AutomationRoutes) listTasks(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			return nil, err
 		}
+		fixes, err := a.Automation.TaskFixes(r.Context(), tasks)
+		if err != nil {
+			return nil, err
+		}
 		views := make([]taskView, 0, len(tasks))
 		for i, t := range tasks {
-			views = append(views, taskView{t, cp.Allowed(user, "task:", t.Resource()), boards[i]})
+			views = append(views, taskView{t, cp.Allowed(user, "task:", t.Resource()), boards[i], fixes[i]})
 		}
 		return views, nil
 	}, func(t taskView) cp.Position { return cp.Position{At: t.CreatedAt, ID: t.ID} })

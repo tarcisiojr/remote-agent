@@ -65,6 +65,8 @@ func (a *Service) ReceiveRepo(ctx context.Context, providerID, triggerID string,
 			return a.receiveClose(ctx, t, *ev)
 		case *scm.ChangeEvent:
 			return a.receiveChange(ctx, t, *ev)
+		case *scm.CheckEvent:
+			return a.receiveChecks(ctx, t, *ev)
 		}
 		return unrelated(t), nil
 	})
@@ -262,6 +264,11 @@ func (a *Service) receiveNote(ctx context.Context, t cp.Trigger, ev scm.NoteEven
 func (a *Service) receiveClose(ctx context.Context, t cp.Trigger, ev scm.CloseEvent) (Outcome, error) {
 	if !sameProject(t, ev.Project) {
 		return unrelated(t), nil
+	}
+	if ev.Branch != "" { // o acompanhamento do CI acaba quando ele vê a mudança fechada
+		if _, err := a.store.WakeFixes(ctx, t.ID, ev.Branch, time.Now()); err != nil {
+			return Outcome{}, err
+		}
 	}
 	stopped, err := a.interruptReview(ctx, t, ev.MRIID)
 	if err != nil {

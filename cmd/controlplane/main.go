@@ -301,7 +301,7 @@ func run(log *slog.Logger) error {
 	people.AccessChanged, people.Leaving, people.WouldBlock = shares.Recheck, shares.Leaving, imageService.WouldBlock
 	profiles := profiles.New(store, svc, library, relay, log)
 	automation := automation.New(automation.Deps{
-		Keys: cfg.AgentKeys, Sandboxes: svc, Blueprints: library, Store: measures.AutomationStore(store), Sessions: relay, Accounts: svc.Accounts(),
+		Keys: cfg.AgentKeys, Sandboxes: svc, Blueprints: library, Store: measures.AutomationStore(store), Sessions: relay, Typist: relay, Accounts: svc.Accounts(),
 		SCM: cfg.SCM, Log: log, PublicURL: publicURL, Profiles: profiles,
 	})
 	automation.TeamChanged = shares.Recheck

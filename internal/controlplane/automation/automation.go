@@ -29,6 +29,8 @@ type Store interface {
 	cp.PlatformKeyStore
 	cp.FlowStore
 	cp.ReviewStore
+	cp.FixStore
+	SessionDrives(ctx context.Context, f cp.DriveFilter) ([]cp.SessionDrive, error)
 	GetUser(ctx context.Context, id string) (cp.User, error)
 	GetConnection(ctx context.Context, id string) (cp.Connection, error)
 	GetSandbox(ctx context.Context, id string) (cp.Sandbox, error)
@@ -45,9 +47,11 @@ type Deps struct {
 	Blueprints *blueprints.Library
 	Store      Store
 	Sessions   cp.SessionCommands
-	Accounts   cp.GitAccounts
-	SCM        scm.Registry
-	Log        *slog.Logger
+	// Typist digita só numa linha vazia; nil, a automação espera a sessão ficar parada.
+	Typist   cp.Typist
+	Accounts cp.GitAccounts
+	SCM      scm.Registry
+	Log      *slog.Logger
 	// PublicURL é o endereço da interface, para os links que vão às issues.
 	PublicURL string
 	// Profiles atualiza a sandbox que já estava ligada quando a tarefa a pega;
@@ -68,6 +72,7 @@ type Service struct {
 	blueprints *blueprints.Library
 	store      Store
 	sessions   cp.SessionCommands
+	typist     cp.Typist
 	accounts   cp.GitAccounts
 	scm        scm.Registry
 	profiles   Refresher
@@ -84,19 +89,23 @@ type Service struct {
 	SettleTime time.Duration
 	// ReviewRetry é a primeira espera antes de tentar de novo uma revisão; as outras crescem.
 	ReviewRetry time.Duration
-	events      sync.Mutex // evita duas tarefas do mesmo evento
-	taskLocks   sync.Map   // por tarefa: uma abertura ou entrega de cada vez
-	placing     sync.Mutex // uma rodada de movimentos atrasados por vez
-	boardTurns  sync.Map   // boardTurn por gatilho
-	queueTold   sync.Map   // por queueNotice: o que já foi avisado da fila do quadro
-	warned      sync.Map   // por gatilho: a última parada avisada ao dono
+	// FixSettle é a espera entre o fim de um pipeline e a leitura do CI: os outros do mesmo
+	// commit costumam terminar ou começar junto.
+	FixSettle  time.Duration
+	events     sync.Mutex // evita duas tarefas do mesmo evento
+	taskLocks  sync.Map   // por tarefa: uma abertura ou entrega de cada vez
+	fixing     sync.Mutex // uma rodada de conferências do CI por vez
+	placing    sync.Mutex // uma rodada de movimentos atrasados por vez
+	boardTurns sync.Map   // boardTurn por gatilho
+	queueTold  sync.Map   // por queueNotice: o que já foi avisado da fila do quadro
+	warned     sync.Map   // por gatilho: a última parada avisada ao dono
 }
 
 // New cria o executor de tarefas.
 func New(d Deps) *Service {
 	return &Service{
-		keys: d.Keys, svc: d.Sandboxes, blueprints: d.Blueprints, store: d.Store, sessions: d.Sessions, accounts: d.Accounts, scm: d.SCM, profiles: d.Profiles, log: d.Log, PublicURL: d.PublicURL,
-		ReadyTimeout: 15 * time.Minute, PollInterval: 2 * time.Second, SettleTime: 8 * time.Second, ReviewRetry: time.Minute,
+		keys: d.Keys, svc: d.Sandboxes, blueprints: d.Blueprints, store: d.Store, sessions: d.Sessions, typist: d.Typist, accounts: d.Accounts, scm: d.SCM, profiles: d.Profiles, log: d.Log, PublicURL: d.PublicURL,
+		ReadyTimeout: 15 * time.Minute, PollInterval: 2 * time.Second, SettleTime: 8 * time.Second, ReviewRetry: time.Minute, FixSettle: 15 * time.Second,
 	}
 }
 

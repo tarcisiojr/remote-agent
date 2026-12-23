@@ -216,7 +216,7 @@ func (f *flowEnv) reply(iid int, text string) {
 
 func (f *flowEnv) openChange(iid int) {
 	f.t.Helper()
-	f.Auto.ChangeOpened(context.Background(), f.task(iid).SandboxID)
+	f.Auto.ChangeOpened(context.Background(), f.task(iid).SandboxID, scm.CreatedMR{}, "")
 	f.settle()
 }
 
@@ -1011,7 +1011,7 @@ func flowWithFaults(t *testing.T, repo, method string) {
 			_, _ = f.Auto.ReceiveRepo(ctx, cp.ProviderGitLab, f.trigger.ID, gitlabHeader(f.secret), []byte(hookBody(iid, "", to, "ana")))
 		}
 		_ = f.Auto.PlaceDue(ctx)
-		f.Auto.ChangeOpened(ctx, f.task(1).SandboxID)
+		f.Auto.ChangeOpened(ctx, f.task(1).SandboxID, scm.CreatedMR{}, "")
 		_, _ = f.Auto.TaskBoards(ctx, []cp.Task{f.task(1)})
 		f.settle()
 	}

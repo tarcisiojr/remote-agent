@@ -281,9 +281,21 @@ func (a *Service) noteTask(ctx context.Context, t cp.Trigger, account cp.GitAcco
 	return a.store.FindTaskByBranch(ctx, t.ID, branch)
 }
 
+// typing é como uma mensagem chega a uma sessão viva. ready, se houver, devolve *heldError
+// se ela deve esperar.
+type typing struct {
+	ready func(ctx context.Context, task cp.Task) error
+	send  func(ctx context.Context, sandboxID, session, text string) error
+}
+
 // deliver digita a mensagem na sessão da tarefa. Se ela terminou, reabre a
 // mesma, com a mesma conversa; se a sandbox foi apagada, recomeça em outra.
 func (a *Service) deliver(ctx context.Context, owner cp.User, t cp.Trigger, task cp.Task, in NoteInput, prompt string) error {
+	return a.deliverBy(ctx, owner, t, task, in, prompt, typing{send: a.sessions.SendInput})
+}
+
+// deliverBy é deliver com outro jeito de digitar.
+func (a *Service) deliverBy(ctx context.Context, owner cp.User, t cp.Trigger, task cp.Task, in NoteInput, prompt string, by typing) error {
 	defer a.lockTask(task.ID)()
 	// A tarefa pode ter mudado de sessão enquanto esperava a vez.
 	task, err := a.currentTask(ctx, task)
@@ -293,14 +305,23 @@ func (a *Service) deliver(ctx context.Context, owner cp.User, t cp.Trigger, task
 	if task.State == cp.TaskWaiting {
 		return a.store.WaitTask(ctx, task.ID, cp.Wait{Pending: prompt, Detail: task.Detail}) // vai junto quando ela começar
 	}
+	if by.ready != nil {
+		if err := by.ready(ctx, task); err != nil {
+			return err
+		}
+	}
 	if task.Session != "" {
 		a.setStage(ctx, task, cp.StageWorking) // antes: o agente pode responder em seguida
-		err := a.sessions.SendInput(ctx, task.SandboxID, task.Session, strings.Join(strings.Fields(prompt), " "))
+		err := by.send(ctx, task.SandboxID, task.Session, strings.Join(strings.Fields(prompt), " "))
 		if err == nil {
 			if task.State == cp.TaskRunning {
 				return nil
 			}
 			return a.store.UpdateTask(ctx, task.ID, "", "", cp.TaskRunning, "")
+		}
+		var held *heldError
+		if errors.As(err, &held) {
+			return err
 		}
 		a.log.Info("sessão da tarefa indisponível; reabrindo", "tarefa", task.ID, "erro", err)
 	}

@@ -587,6 +587,23 @@ func TestWebhookDoGitHubDePontaAPonta(t *testing.T) {
 			t.Errorf("%s: %s", name, out)
 		}
 	}
+	if out, failed := callTool(t, tools, "read_ci_failure", map[string]any{}); !failed || !strings.Contains(out, "não há falha do CI") {
+		t.Errorf("sem falha do CI: %s", out)
+	}
+	if _, err := h.store.PutFix(context.Background(), cp.ChangeFix{ID: "fix-1", TaskID: tasks[0].ID, IID: 8, Branch: tasks[0].Branch, State: cp.FixStopped, Attempts: 2, FixData: cp.FixData{Detail: "a mesma falha voltou"}}); err != nil {
+		t.Fatal(err)
+	}
+	if status, list := do(t, c, http.MethodGet, h.ts.URL+"/api/v1/tasks", "", nil); status != http.StatusOK ||
+		!strings.Contains(list, `"fix":{"attempts":2,"detail":"a mesma falha voltou","jobs":[],"limit":2,"number":8,"state":"stopped"`) {
+		t.Errorf("tarefa com o CI: %d %s", status, list)
+	}
+	path := h.ts.URL + "/api/v1/triggers/" + tr.ID
+	if status, out := do(t, c, http.MethodPatch, path, `{"fix":{"attempts":3}}`, map[string]string{"X-Requested-With": "remote-agents"}); status != http.StatusOK || !strings.Contains(out, `"fix":{"attempts":3}`) {
+		t.Errorf("ligar a correção: %d %s", status, out)
+	}
+	if status, out := do(t, c, http.MethodPatch, path, `{"fixOff":true}`, map[string]string{"X-Requested-With": "remote-agents"}); status != http.StatusOK || !strings.Contains(out, `"fix":null`) {
+		t.Errorf("desligar a correção: %d %s", status, out)
+	}
 	if status, _ := send("ping", `{}`, "errado"); status != http.StatusUnauthorized {
 		t.Errorf("assinatura errada: %d", status)
 	}

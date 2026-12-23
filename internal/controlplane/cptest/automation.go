@@ -27,6 +27,7 @@ type AutoEnv struct {
 	Auto      *automation.Service
 	Sessions  *Sessions
 	Commenter *Commenter
+	Typist    cp.Typist // nil, o agente não diz quando espera uma instrução
 }
 
 // SetupAuto monta o ambiente com toda sandbox rodando conectada ao Relay.
@@ -41,7 +42,7 @@ func SetupAuto(t *testing.T, accounts Accounts) AutoEnv {
 // BuildAuto troca a automação por outra com estas dependências e sem esperas.
 func (a *AutoEnv) BuildAuto(db cp.Store, accounts cp.GitAccounts) {
 	a.Auto = automation.New(automation.Deps{
-		Keys: agenttoken.Keys{Current: Key}, Sandboxes: a.Svc, Blueprints: a.Blueprints.Library, Store: db, Sessions: a.Sessions,
+		Keys: agenttoken.Keys{Current: Key}, Sandboxes: a.Svc, Blueprints: a.Blueprints.Library, Store: db, Sessions: a.Sessions, Typist: a.Typist,
 		Accounts: accounts, SCM: SCM(a.Commenter), Log: QuietLog(),
 	})
 	a.Auto.PollInterval, a.Auto.ReadyTimeout, a.Auto.SettleTime = 5*time.Millisecond, 2*time.Second, 0
