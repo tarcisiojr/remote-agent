@@ -324,7 +324,7 @@ func (s *Service) refreshShares(ctx context.Context, look *lookup) error {
 			continue
 		}
 		switch err := w.signedIn(ctx); {
-		case errors.Is(err, cp.ErrNotFound):
+		case errors.Is(err, cp.ErrLoginEnded):
 			w.cancel(SignedOut)
 		case err != nil:
 			failed = err

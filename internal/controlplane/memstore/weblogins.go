@@ -18,15 +18,46 @@ func (s *Store) CreateWebLogin(_ context.Context, token string, l cp.WebLogin) e
 	return nil
 }
 
+// RenewWebLogin troca o cookie e os prazos do login.
+func (s *Store) RenewWebLogin(_ context.Context, token string, l cp.WebLogin) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for old, was := range s.sessions {
+		if was.ID == l.ID && was.UserID == l.UserID {
+			delete(s.sessions, old)
+			s.sessions[token] = l
+			return nil
+		}
+	}
+	return cp.ErrNotFound
+}
+
 // FindWebLogin acha o login pelo valor do cookie.
-func (s *Store) FindWebLogin(_ context.Context, token string) (cp.WebLogin, error) {
+func (s *Store) FindWebLogin(_ context.Context, token string) (cp.SignedIn, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	l, ok := s.sessions[token]
-	if !ok {
-		return cp.WebLogin{}, cp.ErrNotFound
+	return s.signedIn(l, ok)
+}
+
+// GetWebLogin acha o login pelo id.
+func (s *Store) GetWebLogin(_ context.Context, id string) (cp.SignedIn, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, l := range s.sessions {
+		if l.ID == id {
+			return s.signedIn(l, true)
+		}
 	}
-	return l, nil
+	return s.signedIn(cp.WebLogin{}, false)
+}
+
+func (s *Store) signedIn(l cp.WebLogin, ok bool) (cp.SignedIn, error) {
+	u, known := s.users[l.UserID]
+	if !ok || !known {
+		return cp.SignedIn{}, cp.ErrNotFound
+	}
+	return cp.SignedIn{WebLogin: l, User: s.withTeams(u), Rules: s.org.Policy.Login}, nil
 }
 
 // ListWebLogins traz os da pessoa, do usado por último ao mais antigo.

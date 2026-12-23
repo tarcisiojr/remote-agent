@@ -79,9 +79,13 @@ type LoginStore interface {
 // WebSessionStore guarda os logins em andamento.
 type WebSessionStore interface {
 	CreateWebLogin(ctx context.Context, token string, l WebLogin) error
+	// RenewWebLogin troca o cookie e os prazos do login l.ID, que continua o mesmo.
+	RenewWebLogin(ctx context.Context, token string, l WebLogin) error
 	// FindWebLogin acha o login pelo valor do cookie, valha ele ou não. Quem confere os
 	// prazos é o pacote access.
-	FindWebLogin(ctx context.Context, token string) (WebLogin, error)
+	FindWebLogin(ctx context.Context, token string) (SignedIn, error)
+	// GetWebLogin é FindWebLogin pelo id.
+	GetWebLogin(ctx context.Context, id string) (SignedIn, error)
 	// ListWebLogins traz os da pessoa, do usado por último ao mais antigo.
 	ListWebLogins(ctx context.Context, userID string) ([]WebLogin, error)
 	// TouchWebLogin anota o uso; a data nunca volta.

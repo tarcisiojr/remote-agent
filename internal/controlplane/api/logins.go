@@ -59,7 +59,8 @@ func (l *LoginRoutes) Register(mux *http.ServeMux, s *Server) {
 		route{pattern: "GET /api/v1/me/logins", summary: "Lista onde você está conectado", handler: s.handlePlaces, list: &placeList, out: access.Place{}},
 		route{
 			pattern: "DELETE /api/v1/me/logins", summary: "Sai de todos os lugares", handler: s.handleEndPlaces,
-			query: []param{{name: "others", about: "Com true, este login continua."}},
+			note:  "Quando este também acaba, `logoutUrl` é onde sair do provedor de login; vazio, não há sessão a encerrar nele. A sessão do provedor nos outros navegadores continua.",
+			query: []param{{name: "others", about: "Com true, este login continua."}}, status: http.StatusOK, out: loggedOut{},
 		},
 		route{pattern: "DELETE /api/v1/me/logins/{id}", summary: "Sai de um lugar", handler: s.handleEndPlace},
 		route{pattern: "GET /api/v1/me/login", summary: "Diz quanto falta para o seu login vencer", note: "Consultar não conta como uso.", handler: s.handleLoginTime, out: access.LoginTime{}},

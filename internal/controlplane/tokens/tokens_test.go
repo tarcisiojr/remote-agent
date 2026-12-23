@@ -236,7 +236,7 @@ func TestTokenEsperaLoginRecente(t *testing.T) {
 	works("sem a exigência", secret)
 
 	days(30)
-	refused(t, e, secret, "entre nela para reativar") // ninguém sabe quando a Ana entrou
+	refused(t, e, secret, "saia e entre de novo nela para reativar") // ninguém sabe quando a Ana entrou
 	enter(*e.clock)
 	works("acabou de entrar", secret)
 	*e.clock = e.clock.Add(30*24*time.Hour - time.Second)

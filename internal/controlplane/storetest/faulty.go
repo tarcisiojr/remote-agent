@@ -238,8 +238,16 @@ func (f *Faulty) CreateWebLogin(ctx context.Context, token string, l cp.WebLogin
 	return run(f, "CreateWebLogin", func() error { return f.Store.CreateWebLogin(ctx, token, l) })
 }
 
-func (f *Faulty) FindWebLogin(ctx context.Context, token string) (cp.WebLogin, error) {
-	return query(f, "FindWebLogin", func() (cp.WebLogin, error) { return f.Store.FindWebLogin(ctx, token) })
+func (f *Faulty) RenewWebLogin(ctx context.Context, token string, l cp.WebLogin) error {
+	return run(f, "RenewWebLogin", func() error { return f.Store.RenewWebLogin(ctx, token, l) })
+}
+
+func (f *Faulty) FindWebLogin(ctx context.Context, token string) (cp.SignedIn, error) {
+	return query(f, "FindWebLogin", func() (cp.SignedIn, error) { return f.Store.FindWebLogin(ctx, token) })
+}
+
+func (f *Faulty) GetWebLogin(ctx context.Context, id string) (cp.SignedIn, error) {
+	return query(f, "GetWebLogin", func() (cp.SignedIn, error) { return f.Store.GetWebLogin(ctx, id) })
 }
 
 func (f *Faulty) ListWebLogins(ctx context.Context, userID string) ([]cp.WebLogin, error) {

@@ -3,6 +3,7 @@ package pgstore
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -38,5 +39,33 @@ func TestMigracaoDosLoginsComBancoPopulado(t *testing.T) {
 	}
 	if one.ID == "" || one.ID == two.ID || !one.ExpiresAt.Equal(expires) || !one.CreatedAt.Equal(expires.Add(-12*time.Hour)) || time.Since(one.LastSeenAt) > time.Minute {
 		t.Errorf("%+v %+v", one, two)
+	}
+}
+
+// Encerrar os logins de alguém não pode ler os de todo mundo.
+func TestLoginsDaPessoaUsamOIndice(t *testing.T) {
+	ctx := context.Background()
+	s, err := Open(ctx, databaseUntil(t, "migrations/9999.sql"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(s.Close)
+	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		// Com poucas linhas, o banco leria a tabela inteira de qualquer jeito.
+		if _, err := tx.Exec(ctx, "SET LOCAL enable_seqscan = off"); err != nil {
+			return err
+		}
+		rows, err := tx.Query(ctx, "EXPLAIN SELECT 1 FROM web_sessions WHERE user_id::text = 'x'")
+		if err != nil {
+			return err
+		}
+		plan, err := pgx.CollectRows(rows, pgx.RowTo[string])
+		if !strings.Contains(strings.Join(plan, "\n"), "web_sessions_user_idx") {
+			t.Errorf("sem o índice: %s", plan)
+		}
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
 	}
 }

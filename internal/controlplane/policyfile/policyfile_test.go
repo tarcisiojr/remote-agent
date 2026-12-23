@@ -179,12 +179,22 @@ func TestRestritoNuncaAfrouxa(t *testing.T) {
 		if err := next.Check(); err != nil {
 			t.Errorf("de %d: %v", i, err)
 		}
-		// Quem já escolheu um prazo menor fica com ele.
-		already := 0
+		// Quem já escolheu um prazo menor fica com ele, e a comparação não diz que o
+		// perfil não tem valor para a regra.
+		var stricter []Value
 		if cp.EffectiveLogin(now.Login).MaxSeconds.Value == cp.MinLoginSeconds {
-			already = 2
+			stricter = []Value{{"login.idleSeconds", float64(cp.MinIdleSeconds)}, {"login.maxSeconds", float64(cp.MinLoginSeconds)}}
 		}
-		if len(c.Kept) != len(keptByRestricted)+already {
+		slices.SortFunc(c.Stricter, func(a, b Value) int { return strings.Compare(a.Rule, b.Rule) })
+		if !slices.Equal(c.Stricter, stricter) {
+			t.Errorf("de %d: já mais fechadas %+v", i, c.Stricter)
+		}
+		for _, v := range c.Kept {
+			if keptByRestricted[v.Rule] == "" {
+				t.Errorf("de %d: %s tem valor no perfil", i, v.Rule)
+			}
+		}
+		if len(c.Kept) != len(keptByRestricted) {
 			t.Errorf("de %d: mantém %+v", i, c.Kept)
 		}
 	}

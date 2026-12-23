@@ -448,7 +448,7 @@ func TestFimDoLogin(t *testing.T) {
 		t.Error("a falha precisa aparecer")
 	}
 	c.alive(w)
-	login = cp.ErrNotFound
+	login = cp.ErrLoginEnded
 	c.must(c.s.Refresh(ctx))
 	c.ended(w, SignedOut)
 }

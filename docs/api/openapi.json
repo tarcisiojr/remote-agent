@@ -3994,6 +3994,17 @@
         },
         "additionalProperties": false
       },
+      "LoggedOut": {
+        "type": "object",
+        "properties": {
+          "logoutUrl": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "logoutUrl"
+        ]
+      },
       "LoginPolicy": {
         "type": "object",
         "properties": {
@@ -5313,6 +5324,12 @@
               "$ref": "#/components/schemas/PolicyfileValue"
             }
           },
+          "stricter": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PolicyfileValue"
+            }
+          },
           "same": {
             "type": "integer"
           },
@@ -5324,6 +5341,7 @@
           "revision",
           "changes",
           "kept",
+          "stricter",
           "same",
           "blockedBlueprints"
         ]
@@ -15717,7 +15735,7 @@
     },
     "/api/v1/me/logins": {
       "delete": {
-        "description": "Só pelo navegador: não aceita token de API.",
+        "description": "Quando este também acaba, `logoutUrl` é onde sair do provedor de login; vazio, não há sessão a encerrar nele. A sessão do provedor nos outros navegadores continua.\n\nSó pelo navegador: não aceita token de API.",
         "operationId": "deleteMeLogins",
         "parameters": [
           {
@@ -15731,8 +15749,15 @@
           }
         ],
         "responses": {
-          "204": {
-            "description": "No Content"
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LoggedOut"
+                }
+              }
+            },
+            "description": "OK"
           },
           "4XX": {
             "$ref": "#/components/responses/Error"

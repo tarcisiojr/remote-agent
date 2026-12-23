@@ -67,6 +67,13 @@ type WebLogin struct {
 	ExpiresAt time.Time `json:"-"`
 }
 
+// SignedIn é um login com o que decide se ele vale: de quem é, e as regras de agora.
+type SignedIn struct {
+	WebLogin
+	User  User
+	Rules LoginRules
+}
+
 // Until é até quando o login vale com as regras de agora. idle é até quando vale sem
 // uso; zero, se isso não o limita.
 func (l WebLogin) Until(p LoginPolicy) (end, idle time.Time) {

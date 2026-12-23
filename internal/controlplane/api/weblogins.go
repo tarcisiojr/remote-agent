@@ -46,10 +46,13 @@ func (s *Server) handleEndPlaces(w http.ResponseWriter, r *http.Request) {
 		writeDomainError(w, err)
 		return
 	}
+	out := loggedOut{}
 	if keep == "" {
+		// Sair daqui e continuar no provedor deixaria a próxima pessoa entrar sem senha.
+		out.LogoutURL = s.logoutURL(UserFrom(r))
 		s.setCookie(w, sessionCookie, "", -1)
 	}
-	w.WriteHeader(http.StatusNoContent)
+	writeJSON(w, http.StatusOK, out)
 }
 
 func (s *Server) handleEndPerson(w http.ResponseWriter, r *http.Request) {

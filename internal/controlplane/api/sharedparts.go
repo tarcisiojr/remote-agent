@@ -57,19 +57,13 @@ func (s *Server) handleShareAccess(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleSharedChanges(w http.ResponseWriter, r *http.Request) {
-	signedIn, ok := s.signedIn(w, r)
-	if !ok {
-		return
-	}
+	signedIn := s.signedIn(r)
 	got, err := s.sharing.Changes(r.Context(), UserFrom(r), r.PathValue("id"), r.URL.Query().Get("path"), signedIn)
 	respondGuest(w, got, err)
 }
 
 func (s *Server) handleSharedAttachments(w http.ResponseWriter, r *http.Request) {
-	signedIn, ok := s.signedIn(w, r)
-	if !ok {
-		return
-	}
+	signedIn := s.signedIn(r)
 	list, err := s.sharing.Attachments(r.Context(), UserFrom(r), r.PathValue("id"), signedIn)
 	respondGuest(w, sharedAttachments{list}, err)
 }
@@ -105,10 +99,7 @@ func writeGuestError(w http.ResponseWriter, err error) {
 // handleSharedAttachment entrega um anexo a quem acompanha. O conteúdo é de quem o enviou:
 // o navegador só o guarda, sem adivinhar o tipo nem rodar nada na origem da plataforma.
 func (s *Server) handleSharedAttachment(w http.ResponseWriter, r *http.Request) {
-	signedIn, ok := s.signedIn(w, r)
-	if !ok {
-		return
-	}
+	signedIn := s.signedIn(r)
 	file, err := s.sharing.Download(r.Context(), UserFrom(r), r.PathValue("id"), r.PathValue("file"), signedIn)
 	if err != nil {
 		respondGuest(w, nil, err)

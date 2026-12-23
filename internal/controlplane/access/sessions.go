@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"slices"
 	"sync"
 	"time"
 
@@ -77,8 +76,10 @@ func (s *Sessions) policy(ctx context.Context) (cp.LoginPolicy, error) {
 }
 
 // Start começa um login. Devolve o valor do cookie e por quanto tempo ele vale.
-// userAgent é o do navegador; dele só fica o nome do navegador e do sistema.
-func (s *Sessions) Start(ctx context.Context, user cp.User, userAgent string) (token string, ttl time.Duration, err error) {
+// userAgent é o do navegador; dele só fica o nome do navegador e do sistema. previous é o
+// cookie que ele tinha: o login que ainda vale é renovado, com outro cookie, e as outras
+// abas continuam; o de outra pessoa acaba.
+func (s *Sessions) Start(ctx context.Context, user cp.User, userAgent, previous string) (token string, ttl time.Duration, err error) {
 	policy, err := s.policy(ctx)
 	if err != nil {
 		return "", 0, err
@@ -86,11 +87,33 @@ func (s *Sessions) Start(ctx context.Context, user cp.User, userAgent string) (t
 	token, ttl = ids.Hex(32), time.Duration(policy.MaxSeconds.Value)*time.Second
 	now := s.now().UTC()
 	l := cp.WebLogin{ID: ids.New("lgn-"), UserID: user.ID, Device: cp.DeviceName(userAgent[:min(len(userAgent), deviceMax)]), CreatedAt: now, LastSeenAt: now, ExpiresAt: now.Add(ttl)}
-	if err := s.store.CreateWebLogin(ctx, token, l); err != nil {
+	if err := s.replace(ctx, token, l, previous); err != nil {
 		return "", 0, err
 	}
 	s.audit.Audit(ctx, user, "auth.login", user.Email, "")
 	return token, ttl, nil
+}
+
+// replace guarda o login novo no lugar do anterior do mesmo navegador.
+func (s *Sessions) replace(ctx context.Context, token string, l cp.WebLogin, previous string) error {
+	_, old, err := s.Find(ctx, previous)
+	switch {
+	case errors.Is(err, cp.ErrNotFound): // não há, ou já não valia
+		return s.store.CreateWebLogin(ctx, token, l)
+	case err != nil:
+		return err
+	case old.UserID != l.UserID:
+		if _, err := s.drop(ctx, old.UserID, []string{old.ID}); err != nil {
+			return err
+		}
+		return s.store.CreateWebLogin(ctx, token, l)
+	}
+	renewed := l
+	renewed.ID = old.ID
+	if err := s.store.RenewWebLogin(ctx, token, renewed); !errors.Is(err, cp.ErrNotFound) {
+		return err
+	}
+	return s.store.CreateWebLogin(ctx, token, l) // encerrado enquanto a pessoa entrava
 }
 
 // User devolve a pessoa de um login ainda válido.
@@ -102,44 +125,26 @@ func (s *Sessions) User(ctx context.Context, token string) (cp.User, error) {
 // Find devolve a pessoa e o login do cookie. ErrNotFound é um login que não vale: não
 // existe, venceu pelas regras de agora ou é de quem foi bloqueado.
 func (s *Sessions) Find(ctx context.Context, token string) (cp.User, cp.WebLogin, error) {
-	l, err := s.store.FindWebLogin(ctx, token)
-	if err != nil {
-		return cp.User{}, cp.WebLogin{}, err
-	}
-	user, err := s.owner(ctx, l)
-	return user, l, err
+	got, err := s.valid(s.store.FindWebLogin(ctx, token))
+	return got.User, got.WebLogin, err
 }
 
-func (s *Sessions) owner(ctx context.Context, l cp.WebLogin) (cp.User, error) {
-	policy, err := s.policy(ctx)
-	if err != nil {
-		return cp.User{}, err
-	}
-	if !l.Valid(policy, s.now()) {
-		return cp.User{}, cp.ErrNotFound
-	}
-	user, err := s.store.GetUser(ctx, l.UserID)
-	if err == nil && user.Disabled {
+// valid troca por ErrNotFound o login que não vale.
+func (s *Sessions) valid(got cp.SignedIn, err error) (cp.SignedIn, error) {
+	if err == nil && (got.User.Disabled || !got.Valid(cp.EffectiveLogin(got.Rules), s.now())) {
 		err = cp.ErrNotFound
 	}
 	if err != nil {
-		return cp.User{}, err
+		return cp.SignedIn{}, err
 	}
-	return user, nil
+	return got, nil
 }
 
-// Check confere o login da pessoa pelo id, para quem não tem o cookie dela, como o
-// preview. cp.ErrLoginEnded é um login que não vale mais.
+// Check confere o login da pessoa pelo id, para o que fica aberto: o preview não tem o
+// cookie dela, e renovar o login o troca. cp.ErrLoginEnded é um login que não vale mais.
 func (s *Sessions) Check(ctx context.Context, userID, id string) error {
-	list, err := s.store.ListWebLogins(ctx, userID)
-	if err != nil {
-		return err
-	}
-	i := slices.IndexFunc(list, func(l cp.WebLogin) bool { return l.ID == id })
-	if i < 0 {
-		return cp.ErrLoginEnded
-	}
-	if _, err = s.owner(ctx, list[i]); errors.Is(err, cp.ErrNotFound) {
+	got, err := s.valid(s.store.GetWebLogin(ctx, id))
+	if errors.Is(err, cp.ErrNotFound) || err == nil && got.UserID != userID {
 		return cp.ErrLoginEnded
 	}
 	return err
@@ -157,40 +162,36 @@ type LoginTime struct {
 
 // Time diz quanto falta para o login vencer, sem contar como uso.
 func (s *Sessions) Time(ctx context.Context, token string) (LoginTime, error) {
-	l, err := s.store.FindWebLogin(ctx, token)
+	got, err := s.valid(s.store.FindWebLogin(ctx, token))
 	if err != nil {
 		return LoginTime{}, err
 	}
-	return s.timeLeft(ctx, l)
+	return s.timeLeft(got), nil
 }
 
-func (s *Sessions) timeLeft(ctx context.Context, l cp.WebLogin) (LoginTime, error) {
-	policy, err := s.policy(ctx)
-	if err != nil {
-		return LoginTime{}, err
-	}
-	now := s.now()
-	end, idle := l.Until(policy)
+func (s *Sessions) timeLeft(got cp.SignedIn) LoginTime {
+	policy, now := cp.EffectiveLogin(got.Rules), s.now()
+	end, idle := got.Until(policy)
 	left := LoginTime{EndsIn: int64(end.Sub(now) / time.Second), IdleSeconds: policy.IdleSeconds.Value}
 	if !idle.IsZero() {
 		left.IdleIn = new(int64(idle.Sub(now) / time.Second))
 	}
-	return left, nil
+	return left
 }
 
 // Used anota que a pessoa usou a plataforma agora. É a única coisa que conta como uso:
 // a interface consulta sozinha, e um pedido não diz se há alguém. O login que já venceu
 // não volta.
 func (s *Sessions) Used(ctx context.Context, token string) (LoginTime, error) {
-	_, l, err := s.Find(ctx, token)
+	got, err := s.valid(s.store.FindWebLogin(ctx, token))
 	if err != nil {
 		return LoginTime{}, err
 	}
-	l.LastSeenAt = s.now().UTC()
-	if err := s.store.TouchWebLogin(ctx, l.ID, l.LastSeenAt); err != nil {
+	got.LastSeenAt = s.now().UTC()
+	if err := s.store.TouchWebLogin(ctx, got.ID, got.LastSeenAt); err != nil {
 		return LoginTime{}, err
 	}
-	return s.timeLeft(ctx, l)
+	return s.timeLeft(got), nil
 }
 
 // Place é um lugar em que a pessoa está conectada.
@@ -254,7 +255,7 @@ func (s *Sessions) EndPlace(ctx context.Context, user cp.User, id string) error 
 // EndPlaces encerra os logins da própria pessoa. keep é o cookie do que continua; vazio,
 // nenhum.
 func (s *Sessions) EndPlaces(ctx context.Context, user cp.User, keep string) error {
-	var kept cp.WebLogin
+	var kept cp.SignedIn
 	if keep != "" {
 		var err error
 		if kept, err = s.store.FindWebLogin(ctx, keep); err != nil {
@@ -334,9 +335,9 @@ func (s *Sessions) woken() <-chan struct{} {
 	return s.wake
 }
 
-// Hold devolve um contexto que acaba quando o login do cookie não vale mais, para uma
+// Hold devolve um contexto que acaba quando o login da pessoa não vale mais, para uma
 // conexão que fica aberta. release precisa ser chamado no fim dela.
-func (s *Sessions) Hold(ctx context.Context, token string) (held context.Context, release func()) {
+func (s *Sessions) Hold(ctx context.Context, userID, id string) (held context.Context, release func()) {
 	held, cancel := context.WithCancel(ctx)
 	// Lido antes de voltar: o que acabar daqui em diante acorda a conferência.
 	wake := s.woken()
@@ -346,10 +347,10 @@ func (s *Sessions) Hold(ctx context.Context, token string) (held context.Context
 		confirmed := s.now()
 		for {
 			check, done := context.WithTimeout(held, recheckTimeout)
-			_, err := s.User(check, token)
+			err := s.Check(check, userID, id)
 			done()
 			switch {
-			case held.Err() != nil, errors.Is(err, cp.ErrNotFound):
+			case held.Err() != nil, errors.Is(err, cp.ErrLoginEnded):
 				return
 			case err == nil:
 				confirmed = s.now()

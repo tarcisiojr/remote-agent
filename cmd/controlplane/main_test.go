@@ -1,6 +1,10 @@
 package main
 
 import (
+	"context"
+	"net"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -8,7 +12,14 @@ import (
 	"testing"
 	"time"
 
+	"github.com/coder/websocket"
+
+	"remote-agents/internal/agenttoken"
+	cp "remote-agents/internal/controlplane"
+	"remote-agents/internal/controlplane/access"
 	"remote-agents/internal/controlplane/automation"
+	"remote-agents/internal/controlplane/cptest"
+	"remote-agents/internal/controlplane/preview"
 	"remote-agents/internal/controlplane/provider"
 	"remote-agents/internal/controlplane/sharing"
 	"remote-agents/internal/controlplane/teams"
@@ -143,5 +154,125 @@ func TestMudancasDeAcessoConferemOsConvites(t *testing.T) {
 	recheckShares(&sharing.Service{}, people, auto)
 	if people.AccessChanged == nil || people.Leaving == nil || auto.TeamChanged == nil {
 		t.Error("alguém muda o acesso sem conferir os convites")
+	}
+}
+
+// portOf liga toda porta de toda sandbox a este endereço.
+type portOf string
+
+func (p portOf) DialPort(ctx context.Context, _ string, _ int) (net.Conn, error) {
+	var d net.Dialer
+	return d.DialContext(ctx, "tcp", string(p))
+}
+
+// Os previews ficam em outro endereço, sem o cookie da plataforma: sem estas ligações,
+// quem saiu continuaria neles.
+func TestPreviewAbertoAcabaComOLogin(t *testing.T) {
+	ctx := t.Context()
+	app := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Upgrade") == "" {
+			w.WriteHeader(http.StatusTeapot)
+			return
+		}
+		conn, err := websocket.Accept(w, r, &websocket.AcceptOptions{InsecureSkipVerify: true})
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		defer conn.CloseNow()
+		_ = conn.Write(r.Context(), websocket.MessageText, []byte("pronto"))
+		_, _, _ = conn.Read(context.WithoutCancel(r.Context()))
+	}))
+	defer app.Close()
+	const firefox = "Firefox/140.0 (Linux)"
+	type scene struct {
+		cptest.Env
+		sessions *access.Sessions
+		logins   *access.Service
+		token    string
+	}
+	for name, c := range map[string]struct {
+		do   func(s scene) error
+		ends bool
+	}{
+		"a pessoa sai":               {func(s scene) error { return s.sessions.End(ctx, s.token) }, true},
+		"a administração encerra":    {func(s scene) error { _, err := s.sessions.EndPerson(ctx, s.Admin, s.Ana.ID); return err }, true},
+		"a administração bloqueia":   {func(s scene) error { return s.logins.SetAccess(ctx, s.Admin, s.Ana.ID, cp.RoleDev, true) }, true},
+		"a pessoa renova o login":    {func(s scene) error { _, _, err := s.sessions.Start(ctx, s.Ana, firefox, s.token); return err }, false},
+		"outra pessoa encerra o seu": {func(s scene) error { return s.sessions.EndPlaces(ctx, s.Bia, "") }, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := scene{Env: cptest.Setup(t, nil, nil)}
+			sb := cptest.RunningSandbox(t, s.Env)
+			s.sessions, s.logins = access.NewSessions(s.Store, s.Svc, cptest.QuietLog()), access.New(s.Svc, s.Store, nil)
+			shares := sharing.New(s.Store, s.Svc, nil, nil, nil, cptest.QuietLog())
+			previews := wireLogins(s.sessions, s.logins, s.Svc, shares, portOf(strings.TrimPrefix(app.URL, "http://")), preview.Config{
+				Domain: "preview.localhost", Keys: agenttoken.Keys{Current: cptest.Key},
+			})
+			if s.logins.CutOff == nil || s.sessions.CutOff == nil {
+				t.Error("quem é bloqueado ou rebaixado não perde as sandboxes")
+			}
+			front := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				r.Host = sb.ID + "-5173.preview.localhost"
+				previews.ServeHTTP(w, r)
+			}))
+			defer front.Close()
+
+			var err error
+			if s.token, _, err = s.sessions.Start(ctx, s.Ana, firefox, ""); err != nil {
+				t.Fatal(err)
+			}
+			_, login, err := s.sessions.Find(ctx, s.token)
+			if err != nil {
+				t.Fatal(err)
+			}
+			link, err := previews.Link(preview.Visitor{User: s.Ana.ID, Login: login.ID}, sb.ID, 5173)
+			if err != nil {
+				t.Fatal(err)
+			}
+			enter := httptest.NewRecorder()
+			previews.ServeHTTP(enter, httptest.NewRequest(http.MethodGet, link, nil))
+			cookies := enter.Result().Cookies()
+			if len(cookies) != 1 {
+				t.Fatalf("entrada no preview: %d", enter.Code)
+			}
+			open := func() int {
+				req, _ := http.NewRequestWithContext(ctx, http.MethodGet, front.URL, nil)
+				req.AddCookie(cookies[0])
+				resp, err := http.DefaultClient.Do(req)
+				if err != nil {
+					t.Fatal(err)
+				}
+				resp.Body.Close()
+				return resp.StatusCode
+			}
+			dial, stop := context.WithTimeout(ctx, 10*time.Second)
+			defer stop()
+			conn, _, err := websocket.Dial(dial, "ws"+strings.TrimPrefix(front.URL, "http"), &websocket.DialOptions{HTTPHeader: http.Header{"Cookie": {cookies[0].Name + "=" + cookies[0].Value}}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer conn.CloseNow()
+			if _, _, err := conn.Read(dial); err != nil || open() != http.StatusTeapot {
+				t.Fatalf("com o login, o preview abre: %v", err)
+			}
+
+			if err := c.do(s); err != nil {
+				t.Fatal(err)
+			}
+			wait := 5 * time.Second // menos que a conferência de rotina
+			if !c.ends {
+				wait = 200 * time.Millisecond
+			}
+			read, done := context.WithTimeout(ctx, wait)
+			defer done()
+			_, _, err = conn.Read(read)
+			if cut := err != nil && read.Err() == nil; cut != c.ends {
+				t.Errorf("o aberto caiu=%v: %v", cut, err)
+			}
+			if refused := open() != http.StatusTeapot; refused != c.ends {
+				t.Errorf("abrir de novo foi recusado=%v", refused)
+			}
+		})
 	}
 }

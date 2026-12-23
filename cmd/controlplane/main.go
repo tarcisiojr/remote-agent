@@ -283,12 +283,12 @@ func run(log *slog.Logger) error {
 	}
 	logins := access.New(svc, store, userSecrets)
 	sessions := access.NewSessions(store, svc, log)
-	cutOff := func(ctx context.Context, userID string) {
-		shares.Recheck(ctx) // antes, para quem acompanhava saber o motivo certo
-		svc.CutOffPerson(ctx, userID)
-	}
-	logins.CutOff, sessions.CutOff = cutOff, cutOff
-	logins.LoginsEnded = sessions.Recheck
+	previews := wireLogins(sessions, logins, svc, shares, relay, preview.Config{
+		Domain:   os.Getenv("CP_PREVIEW_DOMAIN"),
+		Secure:   os.Getenv("CP_SECURE_COOKIES") == "true",
+		Keys:     cfg.AgentKeys,
+		Platform: publicURL,
+	})
 	go sessions.Sweep(ctx, time.Minute)
 	if authn == nil {
 		logins.LocalRequired = true
@@ -314,18 +314,6 @@ func run(log *slog.Logger) error {
 		log.Warn("reconciliação das tarefas falhou", "erro", err)
 	}
 	go automation.Watch(ctx, 20*time.Second)
-	previews := preview.New(preview.Config{
-		Domain:   os.Getenv("CP_PREVIEW_DOMAIN"),
-		Secure:   os.Getenv("CP_SECURE_COOKIES") == "true",
-		Keys:     cfg.AgentKeys,
-		Platform: publicURL,
-	}, relay, func(ctx context.Context, v preview.Visitor, sandboxID string) error {
-		if err := sessions.Check(ctx, v.User, v.Login); err != nil {
-			return err
-		}
-		return svc.CheckPreview(ctx, v.User, sandboxID)
-	})
-	sessions.Ended = func(ctx context.Context) { previews.Recheck(); shares.Recheck(ctx) }
 	srv := api.New(api.Config{
 		Observe:        reg.HTTP(),
 		PublicURL:      publicURL,
@@ -634,6 +622,25 @@ func networkService(store cp.Store, svc *cp.Service, library *blueprints.Library
 	svc.UseNetwork(n)
 	svc.UseEgressSync(n.WaitSync) // a instalação de um agente espera o proxy conhecer os destinos dela
 	return n
+}
+
+// wireLogins faz o que fica aberto acabar com o login: os previews, que ela cria, e as
+// sessões de outras pessoas. Faz também quem perde o acesso perder as sandboxes.
+func wireLogins(sessions *access.Sessions, logins *access.Service, svc *cp.Service, shares *sharing.Service, relay preview.Dialer, cfg preview.Config) *preview.Proxy {
+	cutOff := func(ctx context.Context, userID string) {
+		shares.Recheck(ctx) // antes, para quem acompanhava saber o motivo certo
+		svc.CutOffPerson(ctx, userID)
+	}
+	logins.CutOff, sessions.CutOff = cutOff, cutOff
+	logins.LoginsEnded = sessions.Recheck
+	previews := preview.New(cfg, relay, func(ctx context.Context, v preview.Visitor, sandboxID string) error {
+		if err := sessions.Check(ctx, v.User, v.Login); err != nil {
+			return err
+		}
+		return svc.CheckPreview(ctx, v.User, sandboxID)
+	})
+	sessions.Ended = func(ctx context.Context) { previews.Recheck(); shares.Recheck(ctx) }
+	return previews
 }
 
 // recheckShares faz quem muda pessoas, times e regras, ou leva sandboxes para outro time,

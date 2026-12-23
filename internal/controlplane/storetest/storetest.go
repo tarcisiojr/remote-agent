@@ -412,8 +412,26 @@ func testWebLogins(t *testing.T, s cp.Store) {
 			t.Fatalf("logins: %+v %v, esperado %+v", got, err, want)
 		}
 	}
-	if got, err := s.FindWebLogin(ctx, "tok-1"); err != nil || !same(got, first) {
+	if got, err := s.FindWebLogin(ctx, "tok-1"); err != nil || !same(got.WebLogin, first) || got.User.ID != bia.ID || got.User.Name != "Bia" || got.Rules.MaxSeconds != nil {
 		t.Fatalf("FindWebLogin: %+v %v", got, err)
+	}
+	// O login vem com o que decide se ele vale: a pessoa e as regras de agora.
+	org, _ := s.Organization(ctx)
+	limited := org
+	limited.Revision, limited.Policy.Login = "", cp.LoginRules{MaxSeconds: new(int64(7200)), IdleSeconds: new(int64(600))}
+	if err := s.SetOrganization(ctx, limited); err != nil {
+		t.Fatal(err)
+	}
+	got, err := s.GetWebLogin(ctx, "lgn-1")
+	if err != nil || !same(got.WebLogin, first) || got.User.Email != "b@x.com" || got.Rules.MaxSeconds == nil || *got.Rules.MaxSeconds != 7200 || *got.Rules.IdleSeconds != 600 {
+		t.Fatalf("GetWebLogin: %+v %v", got, err)
+	}
+	org.Revision = ""
+	if err := s.SetOrganization(ctx, org); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.GetWebLogin(ctx, "nao"); !errors.Is(err, cp.ErrNotFound) {
+		t.Fatalf("id desconhecido: %v", err)
 	}
 	if _, err := s.FindWebLogin(ctx, "nao"); !errors.Is(err, cp.ErrNotFound) {
 		t.Fatalf("login desconhecido: %v", err)
@@ -428,6 +446,23 @@ func testWebLogins(t *testing.T, s cp.Store) {
 	if err := s.TouchWebLogin(ctx, "nao", now); !errors.Is(err, cp.ErrNotFound) {
 		t.Fatalf("uso de um login que não existe: %v", err)
 	}
+	// Renovar troca o cookie e os prazos do mesmo login, e só o da própria pessoa.
+	stolen := first
+	stolen.UserID = leo.ID
+	if err := s.RenewWebLogin(ctx, "tok-novo", stolen); !errors.Is(err, cp.ErrNotFound) {
+		t.Fatalf("renovar o de outra pessoa: %v", err)
+	}
+	first.CreatedAt, first.LastSeenAt, first.ExpiresAt, first.Device = now, now.Add(2*time.Minute), now.Add(3*time.Hour), "Edge no Windows"
+	if err := s.RenewWebLogin(ctx, "tok-novo", first); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := s.FindWebLogin(ctx, "tok-novo"); err != nil || !same(got.WebLogin, first) {
+		t.Fatalf("renovado: %+v %v", got, err)
+	}
+	if _, err := s.FindWebLogin(ctx, "tok-1"); !errors.Is(err, cp.ErrNotFound) {
+		t.Fatalf("o cookie antigo ainda vale: %v", err)
+	}
+	list(first, second)
 	// Ninguém encerra o de outra pessoa pelo id.
 	if n, err := s.DeleteWebLogins(ctx, bia.ID, []string{"lgn-1", "lgn-3", "nao"}); err != nil || n != 1 {
 		t.Fatalf("encerrados: %d %v", n, err)

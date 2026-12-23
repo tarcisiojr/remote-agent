@@ -183,12 +183,21 @@ func (s *Server) securityHeaders(next http.Handler) http.Handler {
 	})
 }
 
-type ctxKey struct{}
+type (
+	ctxKey      struct{}
+	loginCtxKey struct{}
+)
 
 // UserFrom devolve o usuário autenticado da requisição.
 func UserFrom(r *http.Request) cp.User {
 	u, _ := r.Context().Value(ctxKey{}).(cp.User)
 	return u
+}
+
+// loginFrom devolve o login do pedido; vazio, se quem o fez foi um token de API.
+func loginFrom(r *http.Request) cp.WebLogin {
+	l, _ := r.Context().Value(loginCtxKey{}).(cp.WebLogin)
+	return l
 }
 
 // User exige sessão válida e, em métodos que alteram estado, o cabeçalho
@@ -206,7 +215,7 @@ func (s *Server) User(next http.HandlerFunc) http.Handler {
 			writeError(w, http.StatusUnauthorized, "unauthenticated", "faça login para continuar")
 			return
 		}
-		user, _, err := s.sessionLogin(r)
+		user, login, err := s.sessionLogin(r)
 		if errors.Is(err, cp.ErrLoginEnded) {
 			writeError(w, http.StatusUnauthorized, "unauthenticated", "sessão expirada; faça login de novo")
 			return
@@ -223,7 +232,7 @@ func (s *Server) User(next http.HandlerFunc) http.Handler {
 			writeError(w, http.StatusForbidden, "origin", "origem não permitida")
 			return
 		}
-		next(w, withUser(r, user))
+		next(w, withUser(r.WithContext(context.WithValue(r.Context(), loginCtxKey{}, login)), user))
 	})
 }
 
@@ -333,7 +342,7 @@ func (s *Server) handleCallback(w http.ResponseWriter, r *http.Request) {
 
 // startSession registra o login e entrega o cookie da sessão.
 func (s *Server) startSession(w http.ResponseWriter, r *http.Request, user cp.User) error {
-	token, ttl, err := s.sessions.Start(r.Context(), user, r.UserAgent())
+	token, ttl, err := s.sessions.Start(r.Context(), user, r.UserAgent(), loginToken(r))
 	if err != nil {
 		return err
 	}
@@ -348,17 +357,32 @@ func valueOf(c *http.Cookie, err error) string {
 	return c.Value
 }
 
+// loggedOut é a resposta de quem saiu.
+type loggedOut struct {
+	// LogoutURL é onde sair também do provedor; vazio, não há sessão a encerrar nele.
+	LogoutURL string `json:"logoutUrl"`
+}
+
+// logoutURL é onde sair do provedor, para esta pessoa.
+func (s *Server) logoutURL(user cp.User) string {
+	// Só quem entrou pelo SSO da instalação tem sessão a encerrar nele.
+	if s.auth == nil || toPersonView(user).Origin != "sso" {
+		return ""
+	}
+	return s.auth.LogoutURL(s.cfg.PublicURL)
+}
+
 func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request) {
 	if r.Header.Get(csrfHeader) == "" {
 		writeError(w, http.StatusForbidden, "csrf", "requisição sem o cabeçalho "+csrfHeader)
 		return
 	}
-	logoutURL := ""
+	out := loggedOut{}
 	if c, err := r.Cookie(sessionCookie); err == nil {
-		// Só quem entrou pelo SSO da instalação tem sessão a encerrar nele.
-		user, err := s.sessions.User(r.Context(), c.Value)
-		if s.auth != nil && (err != nil || toPersonView(user).Origin == "sso") {
-			logoutURL = s.auth.LogoutURL(s.cfg.PublicURL)
+		if user, err := s.sessions.User(r.Context(), c.Value); err == nil {
+			out.LogoutURL = s.logoutURL(user)
+		} else if s.auth != nil { // sem saber quem era, sai do provedor também
+			out.LogoutURL = s.auth.LogoutURL(s.cfg.PublicURL)
 		}
 		if err := s.sessions.End(r.Context(), c.Value); err != nil {
 			writeDomainError(w, err) // o login continua valendo: dizer que saiu seria mentira
@@ -366,7 +390,7 @@ func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	s.setCookie(w, sessionCookie, "", -1)
-	writeJSON(w, http.StatusOK, map[string]string{"logoutUrl": logoutURL})
+	writeJSON(w, http.StatusOK, out)
 }
 
 // meView é a pessoa que está usando a plataforma.
@@ -647,9 +671,9 @@ func (s *Server) relayed(action string) http.HandlerFunc {
 			}
 			s.svc.Audit(r.Context(), user, action, sb.ID, detail)
 		}
-		if c, err := r.Cookie(sessionCookie); err == nil && isWebSocket(r) {
+		if login := loginFrom(r); login.ID != "" && isWebSocket(r) {
 			// O terminal fica aberto por horas: ele acaba com o login.
-			held, release := s.sessions.Hold(r.Context(), c.Value)
+			held, release := s.sessions.Hold(r.Context(), user.ID, login.ID)
 			defer release()
 			r = r.WithContext(held)
 		}

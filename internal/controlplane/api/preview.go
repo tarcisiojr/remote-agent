@@ -32,12 +32,7 @@ func (s *Server) handlePreview(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	_, login, err := s.sessionLogin(r)
-	if err != nil {
-		writeDomainError(w, err)
-		return
-	}
-	link, err := s.previewLink(r.Context(), user, login, sb, req.Port)
+	link, err := s.previewLink(r.Context(), user, loginFrom(r), sb, req.Port)
 	var off *cp.PreviewOffError
 	switch {
 	case errors.As(err, &off):

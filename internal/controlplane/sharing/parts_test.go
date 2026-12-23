@@ -554,7 +554,7 @@ func TestPrazoELoginFechamALeitura(t *testing.T) {
 	}
 	c = newPartsScene(t)
 	c.give(true, true)
-	w, _, err := c.s.read(ctx, c.Bia, c.share.ID, cp.ShareAttachments, func(context.Context) error { return cp.ErrNotFound })
+	w, _, err := c.s.read(ctx, c.Bia, c.share.ID, cp.ShareAttachments, func(context.Context) error { return cp.ErrLoginEnded })
 	c.must(err)
 	defer w.Close()
 	c.must(c.s.Refresh(ctx))

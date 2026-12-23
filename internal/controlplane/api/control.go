@@ -61,10 +61,7 @@ var relayEnds = map[string]sharing.Reason{
 // handleDriveSession liga o navegador de quem conduz à sessão. Como em
 // handleWatchSession, a sandbox e a sessão vêm do convite.
 func (s *Server) handleDriveSession(w http.ResponseWriter, r *http.Request) {
-	signedIn, ok := s.signedIn(w, r)
-	if !ok {
-		return
-	}
+	signedIn := s.signedIn(r)
 	user := UserFrom(r)
 	drive, err := s.sharing.OpenDrive(r.Context(), user, r.PathValue("id"), signedIn)
 	if err == nil {

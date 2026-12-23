@@ -107,10 +107,7 @@ func (s *Server) handleSharedSessions(w http.ResponseWriter, r *http.Request) {
 // handleWatchSession liga o navegador de quem foi convidado à tela da sessão. A
 // sandbox e a sessão vêm do convite, nunca do pedido.
 func (s *Server) handleWatchSession(w http.ResponseWriter, r *http.Request) {
-	signedIn, ok := s.signedIn(w, r)
-	if !ok {
-		return
-	}
+	signedIn := s.signedIn(r)
 	watch, err := s.sharing.Open(r.Context(), UserFrom(r), r.PathValue("id"), signedIn)
 	if err == nil {
 		defer watch.Close()
@@ -134,16 +131,9 @@ func (s *Server) handleWatchSession(w http.ResponseWriter, r *http.Request) {
 }
 
 // signedIn devolve como conferir se o login do pedido ainda vale.
-func (s *Server) signedIn(w http.ResponseWriter, r *http.Request) (func(context.Context) error, bool) {
-	login, err := r.Cookie(sessionCookie)
-	if err != nil { // User já o exigiu
-		writeDomainError(w, cp.ErrNotFound)
-		return nil, false
-	}
-	return func(ctx context.Context) error {
-		_, err := s.sessions.User(ctx, login.Value)
-		return err
-	}, true
+func (s *Server) signedIn(r *http.Request) func(context.Context) error {
+	user, login := UserFrom(r), loginFrom(r)
+	return func(ctx context.Context) error { return s.sessions.Check(ctx, user.ID, login.ID) }
 }
 
 // acceptGuest aceita o WebSocket de quem foi convidado. err é o que impediu de abrir a

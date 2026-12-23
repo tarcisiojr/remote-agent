@@ -11,6 +11,7 @@ import (
 
 	cp "remote-agents/internal/controlplane"
 	"remote-agents/internal/controlplane/access"
+	"remote-agents/internal/controlplane/auth"
 )
 
 type placesBody struct {
@@ -40,9 +41,9 @@ func TestLoginsPelaAPI(t *testing.T) {
 	want(t, here, "DELETE", api+"/me/logins/"+other, "", 204)
 	want(t, there, "GET", api+"/me", "", 401)
 	want(t, here, "DELETE", api+"/me/logins?others=talvez", "", 422)
-	want(t, here, "DELETE", api+"/me/logins?others=true", "", 204)
+	want(t, here, "DELETE", api+"/me/logins?others=true", "", 200)
 	want(t, here, "GET", api+"/me", "", 200)
-	want(t, here, "DELETE", api+"/me/logins", "", 204)
+	want(t, here, "DELETE", api+"/me/logins", "", 200)
 	want(t, here, "GET", api+"/me", "", 401)
 	want(t, b, "GET", api+"/me", "", 200)
 
@@ -53,6 +54,48 @@ func TestLoginsPelaAPI(t *testing.T) {
 	}
 	want(t, b, "GET", api+"/me", "", 401)
 	want(t, h.login(t, bia), "GET", api+"/me", "", 200) // pode entrar de novo
+}
+
+// ssoOut é um SSO com página de saída.
+type ssoOut struct{ auth.Authenticator }
+
+func (ssoOut) LogoutURL(string) string { return "https://sso.example.com/sair" }
+
+// Num computador compartilhado, sair só da plataforma deixaria a próxima pessoa entrar
+// sem senha.
+func TestSairDeTodosSaiTambemDoSSO(t *testing.T) {
+	h := newHarness(t)
+	h.logins.server.auth = ssoOut{h.authn}
+	const out = `{"logoutUrl":"https://sso.example.com/sair"}`
+	api := h.ts.URL + "/api/v1"
+	c, admin := h.login(t, ana), h.login(t, ops)
+	if got := want(t, c, "DELETE", api+"/me/logins?others=true", "", 200); strings.TrimSpace(got) != `{"logoutUrl":""}` {
+		t.Errorf("quem continua conectado não sai do provedor: %s", got)
+	}
+	if got := want(t, c, "DELETE", api+"/me/logins", "", 200); strings.TrimSpace(got) != out {
+		t.Errorf("sair de todos: %s", got)
+	}
+	want(t, admin, "PATCH", api+"/access", `{"local":true}`, 204)
+	made := decode[createdPerson](t, want(t, admin, "POST", api+"/access/people", `{"email":"eva@x.com","name":"Eva","role":"dev"}`, 201))
+	eva := newBrowser()
+	want(t, eva, "POST", h.ts.URL+"/api/auth/password", `{"email":"eva@x.com","password":"`+made.Password+`","newPassword":"uma senha bem longa"}`, 204)
+	if got := want(t, eva, "DELETE", api+"/me/logins", "", 200); strings.TrimSpace(got) != `{"logoutUrl":""}` {
+		t.Errorf("conta própria não passa pelo SSO: %s", got)
+	}
+}
+
+// Entrar de novo no mesmo navegador renova o login: ele não vira dois lugares.
+func TestEntrarDeNovoNaoAcumulaLogins(t *testing.T) {
+	h := newHarness(t)
+	c := h.login(t, ana)
+	resp, err := c.Get(h.ts.URL + "/api/auth/login")
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if got := decode[placesBody](t, want(t, c, "GET", h.ts.URL+"/api/v1/me/logins", "", 200)).Results; len(got) != 1 || !got[0].Current {
+		t.Errorf("lugares: %+v", got)
+	}
 }
 
 func TestTempoDoLogin(t *testing.T) {

@@ -31,8 +31,11 @@ type Comparison struct {
 	Revision string `json:"revision"`
 	// Changes são as regras que mudam.
 	Changes []Change `json:"changes"`
-	// Kept são as que o arquivo não traz, ou que o perfil Restrito afrouxaria: ficam como estão.
+	// Kept são as que o arquivo não traz: ficam como estão.
 	Kept []Value `json:"kept"`
+	// Stricter são as que já são mais fechadas que no perfil Restrito, que só fecha: também
+	// ficam como estão.
+	Stricter []Value `json:"stricter"`
 	// Same é quantas o arquivo traz com o valor que já vale.
 	Same int `json:"same"`
 	// BlockedBlueprints é quantos blueprints em uso deixariam de abrir sandboxes novas,
@@ -60,7 +63,7 @@ func text(value any) string {
 // Compare diz o que o arquivo muda em now, e devolve as regras como ficariam. Só
 // grava como escolha da organização o que muda: o resto continua seguindo quem seguia.
 func Compare(now cp.SecurityRules, f File) (cp.SecurityRules, Comparison, error) {
-	out := Comparison{Revision: now.Revision() + "-" + f.digest(), Changes: []Change{}, Kept: []Value{}}
+	out := Comparison{Revision: now.Revision() + "-" + f.digest(), Changes: []Change{}, Kept: []Value{}, Stricter: []Value{}}
 	before, changed := inForce(now), values{}
 	for _, name := range Rules() {
 		to, ok := f.values[name]
@@ -70,7 +73,7 @@ func Compare(now cp.SecurityRules, f File) (cp.SecurityRules, Comparison, error)
 		case string(to) == string(before[name]):
 			out.Same++
 		case f.onlyCloses && loosens(now, name, to):
-			out.Kept = append(out.Kept, Value{name, plain(before[name])})
+			out.Stricter = append(out.Stricter, Value{name, plain(before[name])})
 		default:
 			changed[name] = to
 			out.Changes = append(out.Changes, Change{Rule: name, From: plain(before[name]), To: plain(to)})

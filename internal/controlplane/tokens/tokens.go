@@ -243,7 +243,7 @@ func (s *Service) User(ctx context.Context, secret string) (cp.User, error) {
 	case !now.Before(policy.Expiry(t)):
 		return cp.User{}, rejected("o token venceu")
 	case policy.NeedsLogin(t, now):
-		return cp.User{}, rejected(fmt.Sprintf("faz %d dias ou mais que o dono do token não entra na plataforma; entre nela para reativar", policy.LoginDays))
+		return cp.User{}, rejected(fmt.Sprintf("faz %d dias ou mais que o dono do token não entra na plataforma; saia e entre de novo nela para reativar", policy.LoginDays))
 	}
 	user, err := s.store.GetUser(ctx, t.OwnerID)
 	if err != nil && !errors.Is(err, cp.ErrNotFound) {

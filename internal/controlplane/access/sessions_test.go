@@ -49,7 +49,7 @@ func (s loginSetup) rules(maximum, idle time.Duration) {
 
 func (s loginSetup) start(u cp.User) string {
 	s.t.Helper()
-	token, _, err := s.Start(context.Background(), u, firefox)
+	token, _, err := s.Start(context.Background(), u, firefox, "")
 	if err != nil {
 		s.t.Fatal(err)
 	}
@@ -162,6 +162,57 @@ func TestOndeEstouConectado(t *testing.T) {
 	}
 }
 
+// endedMeanwhile é um banco em que alguém encerra o login na hora de renová-lo.
+type endedMeanwhile struct{ cp.Store }
+
+func (s endedMeanwhile) RenewWebLogin(ctx context.Context, _ string, l cp.WebLogin) error {
+	_, err := s.DeleteWebLogins(ctx, l.UserID, []string{l.ID})
+	return errors.Join(err, cp.ErrNotFound)
+}
+
+// Entrar de novo no mesmo navegador não deixa o login anterior valendo até o prazo dele,
+// nem derruba o que está aberto nas outras abas.
+func TestEntrarDeNovoRenovaOLogin(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctx := context.Background()
+		s := setupSessions(t)
+		again := func(u cp.User, previous string) string {
+			t.Helper()
+			token, _, err := s.Start(ctx, u, firefox, previous)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return token
+		}
+		old := s.start(s.a.Ana)
+		_, before, _ := s.Find(ctx, old)
+		time.Sleep(11 * time.Hour)
+		renewed := again(s.a.Ana, old)
+		_, after, err := s.Find(ctx, renewed)
+		if err != nil || after.ID != before.ID || !after.ExpiresAt.Equal(time.Now().Add(12*time.Hour)) {
+			t.Errorf("%+v %v", after, err)
+		}
+		if s.valid(old) {
+			t.Error("o cookie antigo continua valendo")
+		}
+		// O vencido não volta: é outro login.
+		time.Sleep(13 * time.Hour)
+		third := again(s.a.Ana, renewed)
+		if _, l, _ := s.Find(ctx, third); l.ID == before.ID {
+			t.Error("reviveu um login vencido")
+		}
+		// Encerrado enquanto a pessoa entrava.
+		s.Sessions = access.NewSessions(endedMeanwhile{s.a.Store}, s.a.Svc, cptest.QuietLog())
+		if third = again(s.a.Ana, third); !s.valid(third) {
+			t.Error("não entrou")
+		}
+		// Outra pessoa no mesmo navegador: o de quem saiu da frente acaba.
+		if bia := again(s.a.Bia, third); s.valid(third) || !s.valid(bia) {
+			t.Error("o login de quem estava antes continua valendo")
+		}
+	})
+}
+
 func TestAdministracaoEncerraOsLogins(t *testing.T) {
 	ctx := context.Background()
 	s := setupSessions(t)
@@ -194,7 +245,7 @@ func TestConferirPeloID(t *testing.T) {
 	if err := s.Check(ctx, s.a.Bia.ID, l.ID); !errors.Is(err, cp.ErrLoginEnded) {
 		t.Errorf("de outra pessoa: %v", err)
 	}
-	s.store.Fail("ListWebLogins")
+	s.store.Fail("GetWebLogin")
 	if err := s.Check(ctx, s.a.Ana.ID, l.ID); !errors.Is(err, storetest.ErrInjected) || errors.Is(err, cp.ErrLoginEnded) {
 		t.Errorf("sem resposta não é recusa: %v", err)
 	}
@@ -215,21 +266,23 @@ func TestConexaoAcabaComOLogin(t *testing.T) {
 		within time.Duration
 		ends   bool
 	}{
-		"nada acontece":          {func(loginSetup, string) {}, time.Hour, false},
-		"a pessoa saiu":          {func(s loginSetup, token string) { _ = s.End(t.Context(), token) }, 0, true},
-		"a administração a tira": {func(s loginSetup, _ string) { _, _ = s.EndPerson(t.Context(), s.a.Admin, s.a.Ana.ID) }, 0, true},
-		"outra pessoa saiu":      {func(s loginSetup, _ string) { _ = s.End(t.Context(), s.start(s.a.Bia)) }, time.Hour, false},
+		"nada acontece":                {func(loginSetup, string) {}, time.Hour, false},
+		"a pessoa saiu":                {func(s loginSetup, token string) { _ = s.End(t.Context(), token) }, 0, true},
+		"a administração a tira":       {func(s loginSetup, _ string) { _, _ = s.EndPerson(t.Context(), s.a.Admin, s.a.Ana.ID) }, 0, true},
+		"a pessoa entrou de novo aqui": {func(s loginSetup, token string) { _, _, _ = s.Start(t.Context(), s.a.Ana, firefox, token) }, time.Hour, false},
+		"outra pessoa entrou aqui":     {func(s loginSetup, token string) { _, _, _ = s.Start(t.Context(), s.a.Bia, firefox, token) }, 0, true},
+		"outra pessoa saiu":            {func(s loginSetup, _ string) { _ = s.End(t.Context(), s.start(s.a.Bia)) }, time.Hour, false},
 		"a senha mudou por fora": {func(s loginSetup, _ string) {
 			_ = s.a.Store.SetUserAccess(t.Context(), s.a.Ana.ID, cp.RoleDev, true)
 			s.Recheck(t.Context())
 		}, 0, true},
 		"a regra diminuiu": {func(s loginSetup, _ string) { time.Sleep(2 * time.Hour); s.rules(time.Hour, 0) }, 15 * time.Second, true},
 		"o banco caiu e voltou": {func(s loginSetup, _ string) {
-			s.store.Fail("FindWebLogin")
+			s.store.Fail("GetWebLogin")
 			time.Sleep(40 * time.Second)
 			s.store.Fail()
 		}, time.Hour, false},
-		"o banco não volta": {func(s loginSetup, _ string) { s.store.Fail("FindWebLogin") }, 90 * time.Second, true},
+		"o banco não volta": {func(s loginSetup, _ string) { s.store.Fail("GetWebLogin") }, 90 * time.Second, true},
 	} {
 		t.Run(name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
@@ -237,7 +290,8 @@ func TestConexaoAcabaComOLogin(t *testing.T) {
 				ended := 0
 				s.Ended = func(context.Context) { ended++ }
 				token := s.start(s.a.Ana)
-				held, release := s.Hold(t.Context(), token)
+				_, l, _ := s.Find(t.Context(), token)
+				held, release := s.Hold(t.Context(), s.a.Ana.ID, l.ID)
 				defer release()
 				synctest.Wait()
 				if held.Err() != nil {
@@ -261,15 +315,18 @@ func TestConexaoAcabaComOLogin(t *testing.T) {
 
 func TestLoginsComOBancoFora(t *testing.T) {
 	ctx := context.Background()
-	for _, op := range []string{"Organization", "FindWebLogin", "ListWebLogins", "DeleteWebLogins", "TouchWebLogin", "CreateWebLogin", "GetUser"} {
+	for _, op := range []string{"Organization", "FindWebLogin", "ListWebLogins", "DeleteWebLogins", "TouchWebLogin", "RenewWebLogin", "GetWebLogin", "GetUser"} {
 		t.Run(op, func(t *testing.T) {
 			s := setupSessions(t)
 			token := s.start(s.a.Ana)
+			bia := s.start(s.a.Bia)
 			list, _ := s.Places(ctx, s.a.Ana, token)
 			s.store.Fail(op)
 			calls := map[string]error{}
-			_, _, calls["Start"] = s.Start(ctx, s.a.Ana, strings.Repeat("x", 5000))
+			_, _, calls["Renew"] = s.Start(ctx, s.a.Bia, firefox, bia)
+			_, _, calls["Start"] = s.Start(ctx, s.a.Ana, strings.Repeat("x", 5000), "")
 			_, calls["User"] = s.User(ctx, token)
+			calls["Check"] = s.Check(ctx, s.a.Ana.ID, list[0].ID)
 			_, calls["Time"] = s.Time(ctx, token)
 			_, calls["Used"] = s.Used(ctx, token)
 			_, calls["Places"] = s.Places(ctx, s.a.Ana, token)
