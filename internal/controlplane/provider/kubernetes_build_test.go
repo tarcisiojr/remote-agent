@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -155,6 +156,16 @@ func TestKubernetesConstroiAImagemNumPodDescartavel(t *testing.T) {
 	if !strings.Contains(dockerdEnv(dockerd), "INSECURE_REGISTRY=10.43.250.250:5000") {
 		t.Fatalf("o dockerd precisa aceitar o registry sem TLS: %v", dockerd["env"])
 	}
+	// O cluster soma os volumes temporários ao que os contêineres gravam, e compara com o
+	// limite deles: abaixo do tamanho do volume, despejaria o build no meio.
+	resources, volumes := dockerd["resources"].(map[string]any), spec["volumes"].([]any)
+	limit := resources["limits"].(map[string]any)["ephemeral-storage"]
+	if limit != buildDisk || resources["requests"].(map[string]any)["ephemeral-storage"] != dockerScratch {
+		t.Fatalf("disco do build: %v", resources)
+	}
+	if disk := volumes[1].(map[string]any)["emptyDir"].(map[string]any)["sizeLimit"]; gigabytes(t, limit) <= gigabytes(t, disk) {
+		t.Fatalf("o limite do pod (%v) não cobre o disco do dockerd (%v)", limit, disk)
+	}
 	if env["CHECK"] == "" {
 		t.Fatal("a imagem de blueprint é conferida")
 	}
@@ -170,6 +181,15 @@ func TestKubernetesConstroiAImagemNumPodDescartavel(t *testing.T) {
 	if !strings.Contains(dockerdEnv(builder), "NO_CACHE=--no-cache") || !strings.Contains(buildScript, "$ADD_HOSTS $NO_CACHE") {
 		t.Fatalf("a instalação de um agente roda sem cache: %v", builder["env"])
 	}
+}
+
+func gigabytes(t *testing.T, size any) int {
+	t.Helper()
+	n, err := strconv.Atoi(strings.TrimSuffix(size.(string), "Gi"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return n
 }
 
 func dockerdEnv(c map[string]any) string {

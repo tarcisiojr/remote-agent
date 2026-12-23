@@ -22,6 +22,7 @@ O que muda para quem instala e usa o Remote Agents. O formato segue o [Keep a Ch
 
 - **Imagem em vigor apagada junto com uma antiga**, no Kubernetes. O registry apaga pelo conteúdo: se duas versões de um blueprint, ou duas instalações de um agente, saíssem idênticas, apagar a antiga levava a atual, e as sandboxes novas não abriam. A plataforma agora compara nome e conteúdo, e também poupa a imagem com que cada sandbox nasceu, inclusive as suspensas e as reservas.
 - **Uma construção que já não vale não volta a valer.** Se o control plane reinicia no meio da construção de uma imagem, a versão fica como falha; a construção antiga, ao terminar depois, já não muda isso, e a imagem que ela deixou é apagada.
+- **Construção de imagem interrompida no Kubernetes** (código 137). O cluster contava o disco do build no limite do pod, de 1 GB, e encerrava a construção que o passasse ao durar cerca de um minuto. Afeta a 0.1.0. Agora ela pode usar os 30 GB previstos.
 
 ### Segurança
 

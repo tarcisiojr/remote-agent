@@ -20,10 +20,14 @@ import (
 
 // Códigos de saída do script de build, para dizer à pessoa o que deu errado.
 const (
-	buildExitCheck = 42 // a imagem não parte da base da plataforma
-	buildExitPush  = 43 // o registry recusou a imagem
-	buildScratch   = "30Gi"
-	builderName    = "build"
+	buildExitCheck = 42     // a imagem não parte da base da plataforma
+	buildExitPush  = 43     // o registry recusou a imagem
+	buildScratch   = "30Gi" // o disco do dockerd do build
+	// buildDisk soma ao disco o que o dockerd grava fora dele. O cluster conta também os
+	// volumes temporários no limite do pod, que é a soma dos contêineres, e despeja quem
+	// passa.
+	buildDisk   = "31Gi"
+	builderName = "build"
 )
 
 // buildScript constrói a imagem no dockerd ao lado, confere e envia ao registry.
@@ -225,8 +229,9 @@ func (k *Kubernetes) buildPod(name string, req BuildRequest, aliases []object) o
 		"securityContext": object{"privileged": true, "runAsNonRoot": false, "runAsUser": 0, "runAsGroup": 0},
 		"volumeMounts":    []object{socket, {"name": dockerDisk, "mountPath": "/disk"}},
 		"resources": object{
-			"requests": object{"cpu": "250m", "memory": k.memoryRequest(req.MemoryMB)},
-			"limits":   object{"cpu": "2", "memory": memory, "ephemeral-storage": dockerScratch},
+			// Sem o pedido, o cluster reservaria o limite inteiro no nó.
+			"requests": object{"cpu": "250m", "memory": k.memoryRequest(req.MemoryMB), "ephemeral-storage": dockerScratch},
+			"limits":   object{"cpu": "2", "memory": memory, "ephemeral-storage": buildDisk},
 		},
 	})
 	pod["restartPolicy"] = "Never"
