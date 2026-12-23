@@ -43,10 +43,15 @@ type payload struct {
 		Action       string `json:"action"`
 		Note         string `json:"note"`
 		NoteableType string `json:"noteable_type"`
-		// Os três seguintes só vêm nos merge requests.
+		// Os seguintes só vêm nos merge requests. OldRev, só com commits novos.
 		SourceBranch    string `json:"source_branch"`
 		SourceProjectID int    `json:"source_project_id"`
 		TargetProjectID int    `json:"target_project_id"`
+		Draft           bool   `json:"draft"`
+		OldRev          string `json:"oldrev"`
+		LastCommit      struct {
+			ID string `json:"id"`
+		} `json:"last_commit"`
 	} `json:"object_attributes"`
 	Labels  []label `json:"labels"`
 	Changes struct {
@@ -54,6 +59,10 @@ type payload struct {
 			Previous []label `json:"previous"`
 			Current  []label `json:"current"`
 		} `json:"labels"`
+		Draft struct {
+			Previous bool `json:"previous"`
+			Current  bool `json:"current"`
+		} `json:"draft"`
 	} `json:"changes"`
 	Issue struct {
 		IID         int    `json:"iid"`
@@ -112,6 +121,23 @@ func verifyHook(secret scm.HookSecret, header http.Header, _ []byte) bool {
 	return subtle.ConstantTimeCompare([]byte(hex.EncodeToString(sum[:])), []byte(secret.Hash)) == 1
 }
 
+// changeEvent é o MR que abriu, saiu de rascunho ou recebeu commits; nil, foi outra
+// mudança, como a do título.
+func changeEvent(p payload) any {
+	a, kind := p.ObjectAttributes, ""
+	switch {
+	case a.Action == "open" || a.Action == "reopen":
+		kind = scm.ChangeOpened
+	case a.Action == "update" && p.Changes.Draft.Previous && !p.Changes.Draft.Current:
+		kind = scm.ChangeReady
+	case a.Action == "update" && a.OldRev != "":
+		kind = scm.ChangePushed
+	default:
+		return nil
+	}
+	return &scm.ChangeEvent{Project: p.Project.Path, IID: a.IID, Kind: kind, Head: a.LastCommit.ID, Draft: a.Draft, Fork: a.SourceProjectID != a.TargetProjectID}
+}
+
 // parseHook interpreta o corpo de um webhook do GitLab (ver scm.Provider).
 func parseHook(_ http.Header, body []byte) (any, error) {
 	var p payload
@@ -137,7 +163,7 @@ func parseHook(_ http.Header, body []byte) (any, error) {
 	case "merge_request":
 		a := p.ObjectAttributes
 		if a.Action != "merge" && a.Action != "close" {
-			return nil, nil
+			return changeEvent(p), nil
 		}
 		ev := &scm.CloseEvent{Project: p.Project.Path, MRIID: a.IID, URL: a.URL, Merged: a.Action == "merge", Author: p.User.Username}
 		if a.SourceProjectID == a.TargetProjectID {

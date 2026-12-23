@@ -608,6 +608,7 @@ func (f *Commenter) LabelMergeRequest(_ context.Context, _, _, project string, i
 
 // Commenter é um servidor de código que guarda os comentários.
 type Commenter struct {
+	FakeReviews
 	FakeBoard
 	mu       sync.Mutex
 	Err      error

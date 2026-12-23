@@ -141,6 +141,7 @@ func (c *Client) CreateMergeRequest(ctx context.Context, base, token, project st
 // pullHead é a origem de um pull request.
 type pullHead struct {
 	Ref  string `json:"ref"`
+	SHA  string `json:"sha"`
 	Repo struct {
 		FullName string `json:"full_name"`
 	} `json:"repo"`

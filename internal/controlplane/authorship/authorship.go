@@ -26,6 +26,7 @@ const (
 	ByIssue    = "issue"
 	BySchedule = "schedule"
 	ByEvent    = "event"
+	ByReview   = "review"
 )
 
 // Mark é a autoria do que sai de uma sessão. O control plane a decide pelo modo
@@ -163,6 +164,7 @@ func person(name string) string {
 // causes conta, no rodapé, o que acionou o agente.
 var causes = map[string]string{
 	ByIssue: "acionado por uma issue", BySchedule: "acionado por um agendamento", ByEvent: "acionado por um evento",
+	ByReview: "acionado por um pedido de revisão",
 }
 
 // signature é o começo do rodapé; Compose não o deixa aparecer no texto do agente.

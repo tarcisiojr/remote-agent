@@ -46,6 +46,7 @@ type payload struct {
 		Number  int      `json:"number"`
 		HTMLURL string   `json:"html_url"`
 		Merged  bool     `json:"merged"`
+		Draft   bool     `json:"draft"`
 		Head    pullHead `json:"head"`
 	} `json:"pull_request"`
 }
@@ -94,6 +95,16 @@ func parseHook(header http.Header, body []byte) (any, error) {
 		return &scm.CloseEvent{
 			Project: p.Repository.FullName, MRIID: p.PullRequest.Number, URL: p.PullRequest.HTMLURL, Merged: p.PullRequest.Merged,
 			Branch: p.PullRequest.Head.branchIn(p.Repository.FullName), Author: p.Sender.Login,
+		}, nil
+	case "pull_request.opened", "pull_request.reopened", "pull_request.ready_for_review", "pull_request.synchronize":
+		kind := map[string]string{"ready_for_review": scm.ChangeReady, "synchronize": scm.ChangePushed}[p.Action]
+		if kind == "" {
+			kind = scm.ChangeOpened
+		}
+		pr := p.PullRequest
+		return &scm.ChangeEvent{
+			Project: p.Repository.FullName, IID: pr.Number, Kind: kind, Head: pr.Head.SHA, Draft: pr.Draft,
+			Fork: pr.Head.branchIn(p.Repository.FullName) == "",
 		}, nil
 	case "issue_comment.created":
 		if p.Issue.PullRequest != nil {

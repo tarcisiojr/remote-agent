@@ -33,6 +33,13 @@ func TestParseWebhook(t *testing.T) {
 		"revisão de fork": {"pull_request_review_comment", `{"action":"created",` + repo + `,"pull_request":{"number":9,"head":{"ref":"agent/issue-3","repo":{"full_name":"intruso/api"}}},
 			"comment":{"body":"/agent x","path":"a.go","user":{"login":"ana"}}}`,
 			&scm.NoteEvent{Project: "dono/api", MRIID: 9, Fork: true, Author: "ana", Body: "/agent x", Location: "a.go"}},
+		"PR aberto": {"pull_request", `{"action":"opened",` + repo + `,"pull_request":{"number":9,"draft":true,"head":{"sha":"h","ref":"x","repo":{"full_name":"dono/api"}}}}`,
+			&scm.ChangeEvent{Project: "dono/api", IID: 9, Kind: scm.ChangeOpened, Head: "h", Draft: true}},
+		"PR pronto": {"pull_request", `{"action":"ready_for_review",` + repo + `,"pull_request":{"number":9,"head":{"sha":"h","ref":"x","repo":{"full_name":"dono/api"}}}}`,
+			&scm.ChangeEvent{Project: "dono/api", IID: 9, Kind: scm.ChangeReady, Head: "h"}},
+		"push num PR de fork": {"pull_request", `{"action":"synchronize",` + repo + `,"pull_request":{"number":9,"head":{"sha":"h","ref":"x","repo":null}}}`,
+			&scm.ChangeEvent{Project: "dono/api", IID: 9, Kind: scm.ChangePushed, Head: "h", Fork: true}},
+		"PR com label": {"pull_request", `{"action":"labeled",` + repo + `,"pull_request":{"number":9}}`, nil},
 	} {
 		got, err := parseHook(http.Header{"X-Github-Event": {c.event}}, []byte(c.body))
 		if err != nil || (c.want == nil) != (got == nil) || c.want != nil && !reflect.DeepEqual(got, c.want) {
