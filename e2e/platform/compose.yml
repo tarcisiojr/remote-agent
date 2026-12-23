@@ -12,6 +12,9 @@ x-app: &app
 services:
   postgres:
     ports: !reset []
+    networks:
+      # Um nome liberado que leva para dentro: o proxy precisa recusar.
+      platform: { aliases: [interno.example.com] }
 
   # O login é o da própria plataforma: o Keycloak levaria mais tempo e memória
   # que todo o resto.
@@ -26,7 +29,25 @@ services:
     <<: *app
     volumes: ["${E2E_DIR}/bin/egress:/app:ro"]
     environment:
-      EGRESS_ALLOW: git.example.com
+      EGRESS_ALLOW: git.example.com,interno.example.com
+    # O git da empresa, fora das redes do proxy (rede_interna.py).
+    extra_hosts: ["git.example.com:10.99.0.1", "github.example.com:10.99.0.1"]
+
+  # O caminho do proxy até o git da empresa.
+  rota-git:
+    image: ${SANDBOX_IMAGE}
+    user: "0:0"
+    cap_add: [NET_ADMIN]
+    network_mode: service:egress
+    entrypoint: [python3, /rede_interna.py, rota, scm]
+    volumes: ["../../e2e/platform/rede_interna.py:/rede_interna.py:ro"]
+    depends_on:
+      egress: { condition: service_started }
+      scm: { condition: service_healthy }
+    healthcheck:
+      test: [CMD, curl, -sfk, --noproxy, "*", "https://10.99.0.1/healthz"]
+      interval: 1s
+      retries: 60
 
   controlplane:
     <<: *app
@@ -81,8 +102,10 @@ services:
   scm:
     image: ${SANDBOX_IMAGE}
     user: "0:0"
-    entrypoint: [python3, /scm/server.py]
+    cap_add: [NET_ADMIN]
+    entrypoint: [sh, -c, "python3 /scm/rede_interna.py endereco && exec python3 /scm/server.py"]
     volumes:
+      - ../../e2e/platform/rede_interna.py:/scm/rede_interna.py:ro
       - ../../e2e/platform/scm.py:/scm/server.py:ro
       - ../../e2e/platform/quadros.py:/scm/quadros.py:ro
       - ${E2E_DIR}/scm.crt:/scm/tls.crt:ro

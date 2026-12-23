@@ -4,12 +4,16 @@ import type { Page } from "@playwright/test"
 
 import type { Api } from "../../support/api.ts"
 import { openTunnel, proxyAnswer, refusalText } from "../../support/access.ts"
+import { logsOf } from "../../support/docker.ts"
+import { platform } from "../../support/platform.ts"
 import { expect, test, type Person } from "../../support/test.ts"
 import { expectConnected, openSession, sandboxAction, signIn } from "../../support/ui.ts"
 
 /** O que a instalação libera (platform/compose.yml) e um servidor que ela não libera. */
 const ALLOWED = "git.example.com"
 const OUTSIDE = "github.example.com"
+/** Liberado, mas o nome aponta para o banco da plataforma. */
+const INSIDE = "interno.example.com"
 /** O prazo que a tela promete, com folga para uma máquina ocupada. */
 const APPLIED = { timeout: 30_000 }
 
@@ -112,6 +116,25 @@ test("a pessoa pede um destino recusado, quem administra aprova e depois encerra
   } finally {
     await context.close()
   }
+})
+
+test("um nome liberado que aponta para a rede da plataforma é recusado, e o git interno continua", async ({ app, person }) => {
+  const { id } = await person.createSandbox({ title: "Curiosa" })
+  // O git simulado também tem um endereço de rede interna, mas foi liberado pelo nome exato.
+  expect(await proxyAnswer(id, ALLOWED), "o git da empresa").toBe(200)
+  expect(await proxyAnswer(id, INSIDE)).toBe(403)
+  const text = await refusalText(id, INSIDE)
+  expect(text).toContain(`${INSIDE} está liberado, mas aponta para um endereço da rede interna`)
+  expect(text, "o endereço não chega à sandbox").not.toMatch(/\d+\.\d+\.\d+\.\d+/)
+
+  await expectConnected(app, "Curiosa")
+  await app.getByRole("button", { name: "1 destino recusado em Curiosa" }).click({ timeout: 60_000 })
+  const dialog = app.getByRole("dialog", { name: "Destinos recusados" })
+  await expect(dialog.getByText(/aponta para a rede interna.*fale com quem administra/)).toBeVisible()
+  await expect(dialog.getByRole("button", { name: /Pedir liberação|Incluir/ })).toHaveCount(0)
+
+  const refusals = (await logsOf(`${platform.run}-egress-1`)).split("\n").filter((line) => line.includes("denied_internal_address"))
+  expect(refusals.join("\n"), "quem administra acha o endereço no registro do proxy").toMatch(/"endereco":"\d+\.\d+\.\d+\.\d+"/)
 })
 
 test("trocar de blueprint pelo agente não amplia a rede", async ({ app, person, admin }) => {
