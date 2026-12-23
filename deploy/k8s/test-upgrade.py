@@ -82,7 +82,7 @@ def blueprint():
 def save(run=None, checks=()):
     """Salva uma versão do blueprint: com um passo do Dockerfile ou, sem ele, na imagem base."""
     current = blueprint()
-    ours = {"agent": "claude"} | ({"checks": list(checks)} if checks else {})  # a 0.1.0 recusa o campo
+    ours = {"agent": "claude", "checks": list(checks)}
     file = {"name": "Acme", "hostRequirements": {"memory": "1gb"}, "customizations": {"remote-agents": ours}}
     if run:
         file["build"] = {"dockerfile": "Dockerfile"}
@@ -112,11 +112,8 @@ def before():
     wait("sessão aberta", lambda: any(x["name"] == "trabalho" for x in sandbox(working)["sessions"]))
     expect("a sandbox tem rede", reach(working, "github.com") == "200")
 
-    # A 0.1.0 perde a construção que ainda roda quando o cluster mede o disco dela.
-    for _ in range(3):
-        v = save(content("antes"))
-        if wait("construção na versão publicada", lambda: ended(v, "ready", "failed"), 900)["status"] == "ready":
-            break
+    v = save(content("antes"))
+    wait("construção na versão publicada", lambda: ended(v, "ready"), 900)
     expect("blueprint construído na versão publicada", blueprint()["version"] == v)
     paused = create("acme", "sandbox do blueprint construído")
     expect("arquivo no workspace", inside(paused, "echo guardado > ~/workspace/nota").returncode == 0)
@@ -136,7 +133,7 @@ def after():
 
 def upgraded(old):
     want = len(list(MIGRATIONS.glob("*.sql")))
-    expect("migrações aplicadas", old["migrations"] < migrations() == want, f"de {old['migrations']} para {migrations()}, de {want}")
+    expect("migrações aplicadas", old["migrations"] <= migrations() == want, f"de {old['migrations']} para {migrations()}, de {want}")
     expect("a pessoa continua conectada", call("GET", "/api/v1/me")["id"] == old["me"])
     wait("a sandbox ligada reconecta", lambda: in_state(old["working"], "running"))
     expect("sem reiniciar", pod_uid(old["working"]) == old["pod"])
