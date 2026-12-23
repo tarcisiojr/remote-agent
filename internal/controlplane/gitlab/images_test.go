@@ -67,6 +67,23 @@ func TestEnviarImagemAoGitLab(t *testing.T) {
 	}
 }
 
+// O token do OAuth não vale em PRIVATE-TOKEN, também no envio, que não passa pelo mesmo caminho.
+func TestEnviarImagemComAContaDoOAuth(t *testing.T) {
+	address := "/uploads/" + strings.Repeat("a", 32) + "/print-1.png"
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer t" || r.Header.Get("PRIVATE-TOKEN") != "" {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		_ = json.NewEncoder(w).Encode(map[string]string{"url": address})
+	}))
+	defer ts.Close()
+	got, err := NewWithHTTP(ts.Client()).UploadImage(context.Background(), ts.URL, "t", "g/p", scm.Image{Name: "print-1.png", MediaType: "image/png", Data: []byte("x")})
+	if err != nil || got != address {
+		t.Errorf("%q %v", got, err)
+	}
+}
+
 func TestMRsDoBranchNoGitLab(t *testing.T) {
 	ctx := context.Background()
 	var query url.Values

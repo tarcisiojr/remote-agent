@@ -43,10 +43,8 @@ func (c *Client) UploadImage(ctx context.Context, base, token, project string, i
 	var out struct {
 		URL string `json:"url"`
 	}
-	header := http.Header{}
-	header.Set("PRIVATE-TOKEN", token)
 	endpoint := strings.TrimRight(base, "/") + "/api/v4/projects/" + url.PathEscape(project) + "/uploads"
-	if err := c.api.DoFile(ctx, endpoint, header, "file", img, &out); err != nil {
+	if err := c.api.DoFile(ctx, endpoint, headers(token), "file", img, &out); err != nil {
 		return "", err
 	}
 	if !uploadAddress.MatchString(out.URL) {
