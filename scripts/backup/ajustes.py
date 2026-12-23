@@ -20,7 +20,7 @@ SEMPRE = [
     # A revisão pode ter terminado depois da cópia: retomá-la comentaria de novo. As
     # notas já publicadas ficam, para a próxima revisão as atualizar.
     ("reviews", "state", """UPDATE public.reviews SET state = 'failed', sandbox_id = '', deadline = NULL, updated_at = now(),
-        data = (data - '{next,nextBy,change,files,result,retryAt,unready}'::text[]) || '{"detail": "a plataforma foi restaurada de um backup antes de a revisão terminar"}'
+        data = (data - '{next,nextBy,change,files,result,retryAt,noBudget,unready}'::text[]) || '{"detail": "a plataforma foi restaurada de um backup antes de a revisão terminar"}'
         WHERE state NOT IN ('done', 'failed')"""),
     # O revisor pode ter sido desligado depois da cópia: quem cuida do gatilho o liga de novo.
     ("triggers", "review", "UPDATE public.triggers SET review = NULL"),
