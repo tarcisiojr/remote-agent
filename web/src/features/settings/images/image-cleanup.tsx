@@ -152,7 +152,9 @@ function DiskRow({ data, disk, saving, onSave }: RowProps & { disk: DiskRecovery
             <span className="mt-1 block">A última recuperação não foi conferida: {disk.doubt}.</span>
           )}
           {disk.paused && disk.hour !== undefined && !busy && (
-            <Problem>O disco não voltou em duas tentativas. A plataforma não tenta mais sozinha: peça por aqui.</Problem>
+            <Problem>
+              O disco não voltou em duas tentativas. A plataforma não tenta mais sozinha: peça por aqui.
+            </Problem>
           )}
         </>
       }
