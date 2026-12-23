@@ -21,6 +21,7 @@ O que muda para quem instala e usa o Remote Agents. O formato segue o [Keep a Ch
 ### Corrigido
 
 - **Imagem em vigor apagada junto com uma antiga**, no Kubernetes. O registry apaga pelo conteúdo: se duas versões de um blueprint, ou duas instalações de um agente, saíssem idênticas, apagar a antiga levava a atual, e as sandboxes novas não abriam. A plataforma agora compara nome e conteúdo, e também poupa a imagem com que cada sandbox nasceu, inclusive as suspensas e as reservas.
+- **Uma construção que já não vale não volta a valer.** Se o control plane reinicia no meio da construção de uma imagem, a versão fica como falha; a construção antiga, ao terminar depois, já não muda isso, e a imagem que ela deixou é apagada.
 
 ### Segurança
 
@@ -34,10 +35,6 @@ O que muda para quem instala e usa o Remote Agents. O formato segue o [Keep a Ch
 - **O control plane passa a listar os pods das sandboxes** no Kubernetes, para saber de quem é cada conexão. O chart já dá essa permissão; quem mantém o próprio Role precisa acrescentar `list` em `pods`.
 - **Fechar um destino para a organização** encerra também o que foi liberado a um blueprint nele, e corta as conexões abertas.
 - **Não ligue `sandboxes.requireDigest` com sandboxes antigas:** as criadas antes desta versão deixariam de retomar.
-
-### Corrigido
-
-- **Uma construção que já não vale não volta a valer.** Se o control plane reinicia no meio da construção de uma imagem, a versão fica como falha; a construção antiga, ao terminar depois, já não muda isso, e a imagem que ela deixou é apagada.
 
 ## [0.1.0] - 2026-12-22
 

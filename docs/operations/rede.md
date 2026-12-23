@@ -17,6 +17,7 @@ Em **Configurações → Blueprints**, abra o blueprint e, em **Rede**, escolha 
 - **Vale também para as sandboxes abertas**, em até 20 segundos, e corta as conexões que perderam o destino.
 - Um destino que a organização não libera fica guardado, sem efeito, até ser liberado.
 - Ao salvar, a tela avisa do que costuma faltar: `sum.golang.org` em projetos Go, e o servidor de git, para quem não tem conta de código.
+- O [teste de uma versão](manutencao-dos-blueprints.md) usa a mesma lista. As versões novas, também as automáticas, não mudam a lista.
 - O Dockerfile continua sendo construído com os destinos da organização.
 - Duplicar um blueprint, ou salvar outro a partir de uma sandbox dele, leva a lista junto. Apagar o blueprint não abre a rede das sandboxes que ele deixou.
 

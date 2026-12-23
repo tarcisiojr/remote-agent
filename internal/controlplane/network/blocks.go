@@ -55,6 +55,9 @@ func (s *Service) Sandbox(ctx context.Context, user cp.User, id string) (Sandbox
 	if err != nil {
 		return SandboxNetwork{}, err
 	}
+	if sb.Trial() { // como no resto da API, a de teste não existe para ninguém
+		return SandboxNetwork{}, cp.ErrNotFound
+	}
 	if err := cp.Authorize(user, cp.ViewSandboxNetwork, sb.Resource()); err != nil {
 		return SandboxNetwork{}, err
 	}

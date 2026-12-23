@@ -33,6 +33,7 @@ São até 10 comandos, de até 500 caracteres cada, com 10 minutos ao todo. Eles
 - **O repositório é lido com uma conta de código pessoal**, de quem o escolheu. A de um time não serve. Se outra pessoa salva uma versão, o teste usa a conta dela, e falha se ela não alcança o repositório. A tela mostra antes qual repositório será lido, e o teste lê só ele, mesmo que alguém o troque depois.
 - **Assumir com a minha conta** troca quem empresta. Quem edita o blueprint pode assumir, sempre com uma conta própria.
 - O teste só lê aquele repositório: o envio é recusado.
+- **A internet é a do blueprint:** se ele tem uma [lista de destinos](rede.md), o teste só chega a eles, e falha se um comando precisar de outro.
 
 ### O que o teste não cobre
 
