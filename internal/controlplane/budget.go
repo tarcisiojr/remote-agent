@@ -47,6 +47,15 @@ func (p Price) Cost(t UsageTime) int64 {
 	return whole(cost)
 }
 
+// Repriced diz se trocar old por next muda o que o uso custa ou em que moeda. Só o
+// fuso não muda.
+func Repriced(old, next *Price) bool {
+	if old == nil || next == nil {
+		return old != next
+	}
+	return old.Currency != next.Currency || old.CPUHour != next.CPUHour || old.GBHour != next.GBHour
+}
+
 func (p Price) check() error {
 	switch {
 	case p.Currency == "" || utf8.RuneCountInString(p.Currency) > maxCurrency || strings.ContainsFunc(p.Currency, func(r rune) bool { return r < ' ' || HiddenRune(r) }):
@@ -113,7 +122,8 @@ type TeamBudget struct {
 // BudgetStore guarda o preço e a verba dos times.
 type BudgetStore interface {
 	// UsagePrice devolve nil sem preço, e SetUsagePrice com nil o remove. Os
-	// orçamentos ficam.
+	// orçamentos ficam; se o preço muda (Repriced), os avisos do mês de todos os
+	// times podem se repetir: um valor digitado errado não cala o mês.
 	UsagePrice(ctx context.Context) (*Price, error)
 	SetUsagePrice(ctx context.Context, p *Price) error
 	TeamBudgets(ctx context.Context) ([]TeamBudget, error)
@@ -122,8 +132,9 @@ type BudgetStore interface {
 	SetTeamBudget(ctx context.Context, b TeamBudget) error
 	// MarkBudget registra que o nível foi avisado no mês que começa em month. Só
 	// devolve true a quem registrou: false se este nível ou um maior já foi avisado,
-	// ou se a verba não é mais b.Amount.
-	MarkBudget(ctx context.Context, b TeamBudget, month time.Time, level int) (bool, error)
+	// ou se a verba não é mais b.Amount ou o preço não é mais p: o gasto comparado já
+	// não vale.
+	MarkBudget(ctx context.Context, b TeamBudget, p Price, month time.Time, level int) (bool, error)
 }
 
 // MonthBudget é o mês de um time. Sem preço, não há Currency nem Spent; sem

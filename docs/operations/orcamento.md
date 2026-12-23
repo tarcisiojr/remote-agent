@@ -46,6 +46,8 @@ No mesmo bloco, cada time tem uma linha com o gasto do mês e a verba. Só a adm
 
 Cada nível avisa uma vez por mês, pelo canal que a pessoa configurou em **Configurações → Avisos**. Quem não tem canal vê o estado na tela. A conferência é a cada 5 minutos, e quem passa direto de menos de 80% para mais de 100% recebe só o segundo. Mudar o valor do orçamento permite avisar de novo no mesmo mês.
 
+**Corrigir o preço pode repetir o aviso.** Mudar o preço ou a moeda, ou remover o preço e defini-lo de novo, recomeça os avisos do mês em todos os times: um preço digitado errado não cala o mês. Mudar só o fuso não os repete.
+
 **Nada é interrompido:** com o orçamento atingido, criar, retomar e automatizar continuam funcionando.
 
 ## Quem vê o quê

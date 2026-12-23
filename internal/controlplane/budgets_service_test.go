@@ -187,11 +187,59 @@ func TestAvisoDoOrcamentoComValorMudadoNoMeio(t *testing.T) {
 	}
 }
 
+// O time apagado entre a soma e o aviso não vira erro da rotina.
+func TestAvisoDoOrcamentoDeTimeApagadoNoMeio(t *testing.T) {
+	b := setupBudgets(t)
+	b.set(t, 10)
+	b.db.hours["t1"] = 50
+	b.db.during = func() { _ = b.Store.DeleteTeam(context.Background(), "t1") }
+	if got := b.round(t); len(got) != 0 {
+		t.Fatalf("avisou de um time apagado: %q", got)
+	}
+}
+
+// Um preço digitado errado avisa à toa, mas não cala o mês: com o certo, o time é
+// avisado de novo.
+func TestCorrigirOPrecoPermiteAvisarDeNovo(t *testing.T) {
+	ctx := context.Background()
+	b := setupBudgets(t)
+	b.set(t, 1000)
+	b.db.hours["t1"] = 100
+	wrong, tokyo := brl, brl
+	wrong.CPUHour *= 100
+	tokyo.TimeZone = "Asia/Tokyo"
+	b.must(t, b.Svc.SetPrice(ctx, b.Admin, wrong, false))
+	if got := b.round(t); len(got) != 2 {
+		t.Fatalf("com o errado: %q", got)
+	}
+	b.must(t, b.Svc.SetPrice(ctx, b.Admin, brl, false))
+	if got := b.round(t); len(got) != 0 {
+		t.Fatalf("com o certo, há folga: %q", got)
+	}
+	b.db.hours["t1"] = 850
+	if got := b.round(t); len(got) != 1 || !strings.Contains(got[0], "usou 85%") {
+		t.Fatalf("com o certo, perto: %q", got)
+	}
+	b.must(t, b.Svc.SetPrice(ctx, b.Admin, tokyo, false))
+	if got := b.round(t); len(got) != 0 {
+		t.Fatalf("só o fuso mudou: %q", got)
+	}
+	// O preço muda entre a soma e a marca: o que foi somado já não vale.
+	b.db.hours["t1"] = 5000
+	b.db.during = func() { _ = b.Store.SetUsagePrice(ctx, &brl) }
+	if got := b.round(t); len(got) != 0 {
+		t.Fatalf("avisou com o preço antigo: %q", got)
+	}
+	if got := b.round(t); len(got) != 2 {
+		t.Fatalf("na rodada seguinte: %q", got)
+	}
+}
+
 func TestAvisoDoOrcamentoComOBancoForaDoAr(t *testing.T) {
 	b := setupBudgets(t)
 	b.set(t, 10)
 	b.db.hours["t1"] = 50
-	for _, method := range []string{"UsagePrice", "TeamBudgets", "TeamsTime", "MarkBudget"} {
+	for _, method := range []string{"UsagePrice", "TeamBudgets", "TeamsTime", "GetTeam", "ListUsers", "MarkBudget"} {
 		b.db.Fail(method)
 		if err := b.Svc.NotifyBudgets(context.Background()); !errors.Is(err, storetest.ErrInjected) {
 			t.Errorf("%s: %v", method, err)

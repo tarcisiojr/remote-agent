@@ -7,6 +7,7 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -33,6 +34,48 @@ func newUsageBench(t *testing.T) storetest.UsageBench {
 func TestContratoDoUso(t *testing.T) { storetest.RunUsage(t, newUsageBench) }
 
 func TestContratoDosOrcamentos(t *testing.T) { storetest.RunBudgets(t, newUsageBench) }
+
+// Uma rodada marca com o preço antigo enquanto ele muda: ela espera a mudança e não
+// marca, e o aviso com o preço certo ainda sai.
+func TestAvisoEsperaOPrecoQueMuda(t *testing.T) {
+	ctx := context.Background()
+	s := newStore(t).(*Store)
+	month := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
+	wrong, right := cp.Price{Currency: "BRL", CPUHour: 100, TimeZone: "UTC"}, cp.Price{Currency: "BRL", CPUHour: 1, TimeZone: "UTC"}
+	b := cp.TeamBudget{TeamID: "t1", Amount: 5}
+	err := errors.Join(s.CreateTeam(ctx, cp.Team{ID: "t1", Name: "t1"}), s.SetUsagePrice(ctx, &wrong), s.SetTeamBudget(ctx, b))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ok, err := s.MarkBudget(ctx, b, wrong, month, 80); err != nil || !ok {
+		t.Fatalf("a primeira marca: %v %v", ok, err)
+	}
+	hold, err := s.pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = hold.Rollback(ctx) }()
+	if _, err := hold.Exec(ctx, "SELECT 1 FROM team_budgets FOR UPDATE"); err != nil {
+		t.Fatal(err)
+	}
+	var priceErr, markErr error
+	var marked bool
+	var wg sync.WaitGroup
+	wg.Go(func() { priceErr = s.SetUsagePrice(ctx, &right) }) // com o preço travado, para na verba
+	waiting(t, s, 1)
+	wg.Go(func() { marked, markErr = s.MarkBudget(ctx, b, wrong, month, 100) })
+	waiting(t, s, 2)
+	if err := hold.Rollback(ctx); err != nil {
+		t.Fatal(err)
+	}
+	wg.Wait()
+	if priceErr != nil || markErr != nil || marked {
+		t.Errorf("preço: %v; marca do preço errado: %v %v", priceErr, marked, markErr)
+	}
+	if ok, err := s.MarkBudget(ctx, b, right, month, 80); err != nil || !ok {
+		t.Errorf("com o preço certo: %v %v", ok, err)
+	}
+}
 
 func secs(d time.Duration) string { return strconv.FormatFloat(d.Seconds(), 'f', -1, 64) }
 
@@ -162,7 +205,7 @@ func TestUsoComBancoForaDoAr(t *testing.T) {
 	_, sandboxErr := s.SandboxTime(ctx, "x")
 	_, priceErr := s.UsagePrice(ctx)
 	_, budgetsErr := s.TeamBudgets(ctx)
-	_, markErr := s.MarkBudget(ctx, cp.TeamBudget{}, time.Now(), 80)
+	_, markErr := s.MarkBudget(ctx, cp.TeamBudget{}, cp.Price{}, time.Now(), 80)
 	for name, err := range map[string]error{
 		"TeamsTime": teamsErr, "SandboxTime": sandboxErr, "UsagePrice": priceErr, "TeamBudgets": budgetsErr, "MarkBudget": markErr,
 		"SetUsagePrice": s.SetUsagePrice(ctx, &cp.Price{}), "SetTeamBudget": s.SetTeamBudget(ctx, cp.TeamBudget{Amount: 1}),

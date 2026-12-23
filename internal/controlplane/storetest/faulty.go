@@ -622,8 +622,8 @@ func (f *Faulty) SetTeamBudget(ctx context.Context, b cp.TeamBudget) error {
 	return run(f, "SetTeamBudget", func() error { return f.Store.SetTeamBudget(ctx, b) })
 }
 
-func (f *Faulty) MarkBudget(ctx context.Context, b cp.TeamBudget, month time.Time, level int) (bool, error) {
-	return query(f, "MarkBudget", func() (bool, error) { return f.Store.MarkBudget(ctx, b, month, level) })
+func (f *Faulty) MarkBudget(ctx context.Context, b cp.TeamBudget, p cp.Price, month time.Time, level int) (bool, error) {
+	return query(f, "MarkBudget", func() (bool, error) { return f.Store.MarkBudget(ctx, b, p, month, level) })
 }
 
 func (f *Faulty) Usage(ctx context.Context, q cp.UsageQuery) (cp.UsageReport, error) {

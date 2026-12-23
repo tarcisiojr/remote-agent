@@ -18,6 +18,8 @@ func RunBudgets(t *testing.T, newBench func(t *testing.T) UsageBench) {
 		"verba de um time apagado":   testBudgetOfDeletedTeam,
 		"avisos do mês":              testBudgetMarks,
 		"avisos ao mesmo tempo":      testBudgetMarkRace,
+		"avisos e o preço":           testPriceResetsMarks,
+		"aviso com o preço mudando":  testBudgetMarkPriceRace,
 		"tempo dos times":            testTeamsTime,
 		"tempo dos times no período": testTeamsTimeEdges,
 		"tempo da sandbox":           testSandboxTime,
@@ -90,6 +92,8 @@ func testBudgetOfDeletedTeam(u *usageTest) {
 	u.budgets()
 }
 
+var somePrice = cp.Price{Currency: "BRL", CPUHour: 1, TimeZone: "UTC"}
+
 var (
 	november = time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC)
 	december = time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
@@ -97,10 +101,11 @@ var (
 
 func testBudgetMarks(u *usageTest) {
 	u.team("t1")
+	u.must(u.SetUsagePrice(ctx, &somePrice))
 	b := cp.TeamBudget{TeamID: "t1", Amount: 5}
 	mark := func(what string, b cp.TeamBudget, month time.Time, level int, want bool) {
 		u.Helper()
-		got, err := u.MarkBudget(ctx, b, month, level)
+		got, err := u.MarkBudget(ctx, b, somePrice, month, level)
 		if err != nil || got != want {
 			u.Errorf("%s: %v %v, esperado %v", what, got, err, want)
 		}
@@ -121,16 +126,85 @@ func testBudgetMarks(u *usageTest) {
 	mark("com outro valor, avisa", b, december, 80, true)
 }
 
+// Mudar o que o uso custa deixa avisar de novo, em todos os times. O mesmo preço, ou
+// só outro fuso, não.
+func testPriceResetsMarks(u *usageTest) {
+	budgets := []cp.TeamBudget{{TeamID: "t1", Amount: 5}, {TeamID: "t2", Amount: 7}}
+	mark := func(what string, p cp.Price, want bool) {
+		u.Helper()
+		for _, b := range budgets {
+			if got, err := u.MarkBudget(ctx, b, p, december, 100); err != nil || got != want {
+				u.Errorf("%s, %s: %v %v, esperado %v", what, b.TeamID, got, err, want)
+			}
+		}
+	}
+	for _, b := range budgets {
+		u.team(b.TeamID)
+		u.must(u.SetTeamBudget(ctx, b))
+	}
+	p := somePrice
+	mark("sem preço", p, false)
+	u.must(u.SetUsagePrice(ctx, &p))
+	mark("com preço", p, true)
+	u.must(u.SetUsagePrice(ctx, &p))
+	mark("o mesmo preço", p, false)
+	p.TimeZone = "Asia/Tokyo"
+	u.must(u.SetUsagePrice(ctx, &p))
+	mark("só o fuso", p, false)
+	for what, change := range map[string]func(){
+		"vCPU·h": func() { p.CPUHour++ }, "GB·h": func() { p.GBHour++ }, "moeda": func() { p.Currency += "$" },
+	} {
+		old := p
+		change()
+		u.must(u.SetUsagePrice(ctx, &p))
+		mark(what+", com a soma do preço antigo", old, false)
+		mark(what, p, true)
+	}
+	u.must(u.SetUsagePrice(ctx, nil))
+	mark("removido", p, false)
+	u.must(u.SetUsagePrice(ctx, &p))
+	mark("reposto", p, true)
+}
+
+// O preço é corrigido enquanto uma rodada marca com o errado: o aviso com o certo
+// ainda sai, em qualquer ordem.
+func testBudgetMarkPriceRace(u *usageTest) {
+	u.team("t1")
+	b := cp.TeamBudget{TeamID: "t1", Amount: 5}
+	u.must(u.SetTeamBudget(ctx, b))
+	wrong, right := somePrice, somePrice
+	wrong.CPUHour *= 100
+	for range 20 {
+		u.must(u.SetUsagePrice(ctx, &wrong))
+		var wg sync.WaitGroup
+		wg.Go(func() {
+			if _, err := u.MarkBudget(ctx, b, wrong, december, 100); err != nil {
+				u.Error(err)
+			}
+		})
+		wg.Go(func() {
+			if err := u.SetUsagePrice(ctx, &right); err != nil {
+				u.Error(err)
+			}
+		})
+		wg.Wait()
+		if ok, err := u.MarkBudget(ctx, b, right, december, 100); err != nil || !ok {
+			u.Fatalf("a marca do preço errado ficou: %v %v", ok, err)
+		}
+	}
+}
+
 // Dois control planes na mesma rodada: um só avisa.
 func testBudgetMarkRace(u *usageTest) {
 	u.team("t1")
 	b := cp.TeamBudget{TeamID: "t1", Amount: 5}
+	u.must(u.SetUsagePrice(ctx, &somePrice))
 	u.must(u.SetTeamBudget(ctx, b))
 	var won atomic.Int32
 	var wg sync.WaitGroup
 	for range 10 {
 		wg.Go(func() {
-			if ok, err := u.MarkBudget(ctx, b, december, 80); err != nil {
+			if ok, err := u.MarkBudget(ctx, b, somePrice, december, 80); err != nil {
 				u.Error(err)
 			} else if ok {
 				won.Add(1)

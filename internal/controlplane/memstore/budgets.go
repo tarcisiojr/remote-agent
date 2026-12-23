@@ -26,10 +26,16 @@ func (s *Store) UsagePrice(context.Context) (*cp.Price, error) {
 	return &p, nil
 }
 
-// SetUsagePrice guarda o preço; nil o remove.
+// SetUsagePrice guarda o preço; nil o remove. Se ele muda, os avisos recomeçam.
 func (s *Store) SetUsagePrice(_ context.Context, p *cp.Price) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if cp.Repriced(s.price, p) {
+		for id, b := range s.budgets {
+			b.noticedLevel = 0
+			s.budgets[id] = b
+		}
+	}
 	if p == nil {
 		s.price = nil
 		return nil
@@ -70,12 +76,12 @@ func (s *Store) SetTeamBudget(_ context.Context, b cp.TeamBudget) error {
 	return nil
 }
 
-// MarkBudget registra o nível avisado, se ele ainda não foi.
-func (s *Store) MarkBudget(_ context.Context, b cp.TeamBudget, month time.Time, level int) (bool, error) {
+// MarkBudget registra o nível avisado, se ele ainda não foi e o preço ainda é p.
+func (s *Store) MarkBudget(_ context.Context, b cp.TeamBudget, p cp.Price, month time.Time, level int) (bool, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	saved, ok := s.budgets[b.TeamID]
-	if !ok || saved.amount != b.Amount || month.Before(saved.noticedMonth) || month.Equal(saved.noticedMonth) && level <= saved.noticedLevel {
+	if !ok || s.price == nil || *s.price != p || saved.amount != b.Amount || month.Before(saved.noticedMonth) || month.Equal(saved.noticedMonth) && level <= saved.noticedLevel {
 		return false, nil
 	}
 	saved.noticedMonth, saved.noticedLevel = month, level

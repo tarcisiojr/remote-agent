@@ -58,22 +58,36 @@ func (s *Service) NotifyBudgets(ctx context.Context) error {
 		return err
 	}
 	var errs []error
+	var people []User
 	for _, b := range budgets {
 		cost := price.Cost(spent[b.TeamID])
 		level := budgetLevel(cost, b.Amount)
 		if level == 0 {
 			continue
 		}
+		// O que o aviso precisa é lido antes de marcar: uma falha do banco aqui fica
+		// para a próxima rodada.
+		team, err := s.store.GetTeam(ctx, b.TeamID)
+		if errors.Is(err, ErrNotFound) {
+			continue // apagado enquanto isso
+		}
+		if err == nil && people == nil {
+			people, err = s.store.ListUsers(ctx)
+		}
+		if err != nil {
+			errs = append(errs, err)
+			continue
+		}
 		// Marcar vem antes de avisar: com dois control planes, só um avisa. Se este
 		// cair aqui, o aviso se perde, e a tela continua mostrando.
-		marked, err := s.store.MarkBudget(ctx, b, first, level)
+		marked, err := s.store.MarkBudget(ctx, b, *price, first, level)
 		if err != nil || !marked {
 			errs = append(errs, err)
 			continue
 		}
 		s.meter.Decision(DecisionBudgetNotice)
 		s.Audit(ctx, Platform, "budget.notice", b.TeamID, fmt.Sprintf("mês=%s nível=%d%%", first.Format("2006-01"), level))
-		errs = append(errs, s.notifyBudget(ctx, *price, b, first, cost, level))
+		s.notifyBudget(people, team, *price, b, first, cost, level)
 	}
 	return errors.Join(errs...)
 }
@@ -81,18 +95,7 @@ func (s *Service) NotifyBudgets(ctx context.Context) error {
 var monthNames = [...]string{"janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"}
 
 // notifyBudget manda só totais: nunca quem gastou, nem em que sandbox.
-func (s *Service) notifyBudget(ctx context.Context, price Price, b TeamBudget, month time.Time, spent int64, level int) error {
-	team, err := s.store.GetTeam(ctx, b.TeamID)
-	if errors.Is(err, ErrNotFound) {
-		return nil // apagado enquanto isso
-	}
-	if err != nil {
-		return err
-	}
-	people, err := s.store.ListUsers(ctx)
-	if err != nil {
-		return err
-	}
+func (s *Service) notifyBudget(people []User, team Team, price Price, b TeamBudget, month time.Time, spent int64, level int) {
 	name, when := notify.Plain(team.Name), monthNames[month.Month()-1]
 	values := fmt.Sprintf("%s de %s %s", money(cents(spent)), money(b.Amount), notify.Plain(price.Currency))
 	for _, p := range budgetReaders(people, b.TeamID, level) {
@@ -107,7 +110,6 @@ func (s *Service) notifyBudget(ctx context.Context, price Price, b TeamBudget, m
 		}
 		s.Notify(p.ID, text)
 	}
-	return nil
 }
 
 // cents tira do gasto o que é menos que um centavo.

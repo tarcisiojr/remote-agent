@@ -19,7 +19,8 @@ O custo que mais chama a atenção, o do modelo, a plataforma não conhece: cada
 - **O mês é o do calendário, no fuso definido junto com o preço.** Com o fuso de quem olha, cada pessoa veria um total.
 - **Só a administração muda o preço e a verba,** e nenhum token de API o faz.
 - **O gasto nunca é guardado:** é somado dos trechos a cada consulta. Não há saldo para divergir.
-- **A marca de "já avisei" é uma atualização condicional na linha do orçamento.** Só quem a muda avisa, o que serve para mais de um control plane. Se o processo cair entre marcar e enviar, o aviso se perde, e a tela continua mostrando o estado; o contrário repetiria mensagens.
+- **A marca de "já avisei" é uma atualização condicional na linha do orçamento.** Só quem a muda avisa, o que serve para mais de um control plane. Se o processo cair entre marcar e enviar, o aviso se perde, e a tela continua mostrando o estado; o contrário repetiria mensagens. O que o aviso precisa é lido antes de marcar, para uma falha do banco não gastá-lo.
+- **Mudar a verba, o preço ou a moeda apaga essa marca,** a do preço em todos os times. Um preço digitado errado avisa à toa, e não pode calar o resto do mês; em troca, o aviso certo pode se repetir. A marca só vale se o preço e a verba ainda são os da soma.
 - **O custo de uma sandbox é só do dono dela.** O maintainer e a administração veem o time em total.
 
 ## Medição
