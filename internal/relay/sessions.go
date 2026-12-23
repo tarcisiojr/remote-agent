@@ -139,8 +139,15 @@ func (s *Server) handleSuggest(w http.ResponseWriter, r *http.Request) {
 func (s *Server) sessionCommand(
 	w http.ResponseWriter, r *http.Request, build func(requestID string) protocol.ControlMessage,
 ) (protocol.ControlMessage, bool) {
+	return s.commandWithin(s.cfg.CallTimeout, w, r, build)
+}
+
+// commandWithin é sessionCommand com outro prazo para a resposta.
+func (s *Server) commandWithin(
+	limit time.Duration, w http.ResponseWriter, r *http.Request, build func(requestID string) protocol.ControlMessage,
+) (protocol.ControlMessage, bool) {
 	requestID := ids.Hex(16)
-	ctx, cancel := context.WithTimeout(r.Context(), s.cfg.CallTimeout)
+	ctx, cancel := context.WithTimeout(r.Context(), limit)
 	defer cancel()
 
 	reply, err := s.hub.call(ctx, r.PathValue("id"), build(requestID))
@@ -174,6 +181,8 @@ func replyErrorStatus(agentCode string) (int, string) {
 		return http.StatusBadRequest, codeInvalidRequest
 	case protocol.ErrCodeAgentBusy, protocol.ErrCodeAgentWaiting, protocol.ErrCodeAgentUnknown, protocol.ErrCodeDraft:
 		return http.StatusConflict, agentCode
+	case protocol.ErrCodeBrowser, protocol.ErrCodeBrowserMemory:
+		return http.StatusUnprocessableEntity, agentCode
 	default:
 		return http.StatusBadGateway, codeAgentError
 	}

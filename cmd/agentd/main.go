@@ -54,6 +54,7 @@ import (
 
 	"remote-agents/internal/adapter"
 	"remote-agents/internal/agentd"
+	"remote-agents/internal/agentd/browser"
 	"remote-agents/internal/claudecode"
 	"remote-agents/internal/logging"
 	"remote-agents/internal/protocol"
@@ -190,7 +191,9 @@ func run(log *slog.Logger) error {
 	if trial != nil {
 		answer = trial.Answer
 	}
-	agent, err := agentd.New(agentd.Config{
+	web := &browser.Browser{Dir: protocol.BrowserDir, Proxy: os.Getenv("HTTPS_PROXY"), Log: log}
+	defer web.Close()
+	config := agentd.Config{
 		RelayURL:       os.Getenv("AGENTD_RELAY_URL"),
 		RelayCA:        os.Getenv("AGENTD_RELAY_CA"),
 		Identity:       identity,
@@ -205,7 +208,11 @@ func run(log *slog.Logger) error {
 		OnNote:         notes.Note,
 		Workspace:      answer,
 		ApplyProfile:   profiles.Apply,
-	}, notes, agentd.PTYSpawner{
+	}
+	if web.Installed() {
+		config.Browser = web.Answer
+	}
+	agent, err := agentd.New(config, notes, agentd.PTYSpawner{
 		Dir: workdir,
 		Env: []string{"TERM=xterm-256color"},
 	}, log)

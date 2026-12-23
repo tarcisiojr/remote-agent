@@ -278,7 +278,8 @@ type ControlMessage struct {
 	Trailers []string `json:"trailers,omitempty"`
 	// Driver é quem conduz, em TypeDriveTerminal; ver DrivenBy.
 	Driver string `json:"driver,omitempty"`
-	// Data é a resposta de workspace, em JSON; até MaxWorkspaceData.
+	// Data é a resposta de workspace e o pedido e a resposta de browser, em JSON; até
+	// MaxWorkspaceData.
 	Data json.RawMessage `json:"data,omitempty"`
 	// SessionCreatedAt e LineEmpty são de suggest_input: a sessão certa, e a palavra
 	// do dono de que a linha está vazia. Delivery é a resposta.
@@ -569,6 +570,14 @@ func (m ControlMessage) Validate() error {
 		}
 		return requireID("requestId", m.RequestID)
 	case TypeApplyProfile:
+		return requireID("requestId", m.RequestID)
+	case TypeBrowser:
+		if m.Session != "" && !ValidID(m.Session) {
+			return fmt.Errorf("%w: session %q", ErrInvalidMessage, m.Session)
+		}
+		if _, err := m.Browser(); err != nil {
+			return err
+		}
 		return requireID("requestId", m.RequestID)
 	case TypeReply:
 		if len(m.Data) > MaxWorkspaceData {

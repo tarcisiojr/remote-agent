@@ -31,6 +31,14 @@ up: env ## Sobe a plataforma e espera ela ficar pronta (API em localhost:8090; U
 	$(COMPOSE) --profile build build sandbox-image agent-claude-image agent-opencode-image
 	$(COMPOSE) up -d --build --remove-orphans --wait --wait-timeout 600
 
+.PHONY: browser-image
+browser-image: ## Constrói o navegador das sandboxes (docs/operations/navegador.md)
+	docker build -t remote-agents/browser:dev -f deploy/images/browser.Dockerfile .
+
+.PHONY: browser-test
+browser-test: browser-image ## Testa o agentd com o navegador de verdade, sem rede e sem privilégios
+	@sh scripts/browser-test.sh remote-agents/browser:dev
+
 .PHONY: compose-up
 compose-up: up ## O mesmo que make up
 

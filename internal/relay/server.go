@@ -133,6 +133,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /v1/sandboxes/{id}/sessions/{name}/notes", s.api(s.handleSessionNote))
 	mux.HandleFunc("POST /v1/sandboxes/{id}/profile", s.api(s.handleApplyProfile))
 	mux.HandleFunc("GET /v1/sandboxes/{id}/workspace", s.api(s.handleWorkspace))
+	mux.HandleFunc("POST /v1/sandboxes/{id}/browser", s.api(s.handleBrowser))
 	mux.HandleFunc("POST /v1/sandboxes/{id}/revoke", s.api(s.handleRevoke))
 	mux.HandleFunc("POST "+protocol.AgentRenewPath, s.handleRenew)
 	mux.HandleFunc("GET /v1/agent/connect", s.handleAgentConnect)

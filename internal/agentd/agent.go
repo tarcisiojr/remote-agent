@@ -16,6 +16,7 @@ import (
 	"github.com/coder/websocket"
 	"github.com/coder/websocket/wsjson"
 
+	"remote-agents/internal/agentd/browser"
 	"remote-agents/internal/protocol"
 	"remote-agents/internal/tlsconf"
 )
@@ -62,6 +63,9 @@ type Config struct {
 	Workspace func(ctx context.Context, path string) (json.RawMessage, error)
 	// ApplyProfile busca e aplica o perfil de agora (Profiles.Apply); nil recusa.
 	ApplyProfile func(ctx context.Context) error
+	// Browser executa uma ação no navegador da sandbox (browser.Browser.Answer); nil,
+	// ela não o tem, e o Relay fica sabendo pelo hello.
+	Browser func(ctx context.Context, session string, req protocol.BrowserRequest) (json.RawMessage, error)
 }
 
 // Validate confere se a configuração está completa.
@@ -148,7 +152,11 @@ func (a *Agent) connectOnce(ctx context.Context) error {
 	// Textos e variáveis chegam em JSON: "<" vira \u003c, seis vezes maior.
 	conn.SetReadLimit(controlReadLimit)
 
-	if err := wsjson.Write(ctx, conn, protocol.NewHello(a.cfg.SandboxID, a.cfg.Version, protocol.FeatureSessionAgent, protocol.FeatureWatch, protocol.FeatureSuggest, protocol.FeatureDrive)); err != nil {
+	features := []string{protocol.FeatureSessionAgent, protocol.FeatureWatch, protocol.FeatureSuggest, protocol.FeatureDrive}
+	if a.cfg.Browser != nil {
+		features = append(features, protocol.FeatureBrowser)
+	}
+	if err := wsjson.Write(ctx, conn, protocol.NewHello(a.cfg.SandboxID, a.cfg.Version, features...)); err != nil {
 		return fmt.Errorf("enviando hello: %w", err)
 	}
 	a.backoff.Reset()
@@ -213,6 +221,8 @@ func (a *Agent) handleControl(ctx context.Context, conn *websocket.Conn, msg pro
 		go a.answerWorkspace(ctx, conn, msg)
 	case protocol.TypeApplyProfile:
 		go a.answerApplyProfile(ctx, conn, msg)
+	case protocol.TypeBrowser:
+		go a.answerBrowser(ctx, conn, msg)
 	default:
 		a.log.Warn("tipo de mensagem não esperado do relay", "tipo", msg.Type)
 	}
@@ -496,6 +506,26 @@ func (a *Agent) answerApplyProfile(ctx context.Context, conn *websocket.Conn, ms
 		reply.Error, reply.ErrorCode = "esta sandbox não recebe perfis", protocol.ErrCodeInvalid
 	} else if err := a.cfg.ApplyProfile(ctx); err != nil {
 		reply.Error, reply.ErrorCode = err.Error(), protocol.ErrCodeInternal
+	}
+	if err := wsjson.Write(ctx, conn, reply); err != nil {
+		a.log.Warn("falha ao responder ao relay", "erro", err)
+	}
+}
+
+// answerBrowser executa a ação no navegador e responde com o que a página mostrou.
+func (a *Agent) answerBrowser(ctx context.Context, conn *websocket.Conn, msg protocol.ControlMessage) {
+	reply := protocol.NewReply(msg.RequestID, "", "")
+	if a.cfg.Browser == nil {
+		reply.Error, reply.ErrorCode = "esta sandbox não tem o navegador", protocol.ErrCodeInvalid
+	} else if req, err := msg.Browser(); err != nil {
+		reply.Error, reply.ErrorCode = err.Error(), protocol.ErrCodeInvalid
+	} else if data, err := a.cfg.Browser(ctx, msg.Session, req); err != nil {
+		reply.Error, reply.ErrorCode = err.Error(), protocol.ErrCodeInternal
+		if refused, ok := errors.AsType[*browser.Error](err); ok {
+			reply.ErrorCode = refused.Code
+		}
+	} else {
+		reply.Data = data
 	}
 	if err := wsjson.Write(ctx, conn, reply); err != nil {
 		a.log.Warn("falha ao responder ao relay", "erro", err)
