@@ -58,7 +58,7 @@ export function PolicyComparisonView({
   const id = useId()
   const title = useRef<HTMLHeadingElement>(null)
   useEffect(() => title.current?.focus(), [])
-  const { changes, kept, same, blockedBlueprints } = result
+  const { changes, kept, stricter, same, blockedBlueprints } = result
   const of = (direction: PolicyChange["direction"]) => changes.filter((c) => c.direction === direction)
   const [loosened, tightened, changed] = [of("loosened"), of("tightened"), of("changed")]
   return (
@@ -91,14 +91,12 @@ export function PolicyComparisonView({
       />
       {kept.length > 0 && (
         <Folded title={`Ficam como estão: ${rules(kept.length)}, sem valor no ${name}`}>
-          <dl className="flex flex-col gap-2 text-sm">
-            {kept.map(({ rule, value }) => (
-              <div key={rule} className="flex flex-wrap gap-x-2">
-                <dt>{describeRule(rule).label}:</dt>
-                <dd className="text-muted-foreground">{valueOf(rule, value)}</dd>
-              </div>
-            ))}
-          </dl>
+          <Values of={kept} />
+        </Folded>
+      )}
+      {stricter.length > 0 && (
+        <Folded title={`Ficam como estão: ${rules(stricter.length)}, já mais ${stricter.length === 1 ? "fechada" : "fechadas"} que no ${name}`}>
+          <Values of={stricter} />
         </Folded>
       )}
       <Folded title="O que isto não cobre">
@@ -197,6 +195,19 @@ function Changes({
         })}
       </ul>
     </div>
+  )
+}
+
+function Values({ of }: { of: PolicyComparison["kept"] }) {
+  return (
+    <dl className="flex flex-col gap-2 text-sm">
+      {of.map(({ rule, value }) => (
+        <div key={rule} className="flex flex-wrap gap-x-2">
+          <dt>{describeRule(rule).label}:</dt>
+          <dd className="text-muted-foreground">{valueOf(rule, value)}</dd>
+        </div>
+      ))}
+    </dl>
   )
 }
 

@@ -19,6 +19,7 @@ const { api, toast } = vi.hoisted(() => ({
     listBlueprints: vi.fn(),
     getImageSecurity: vi.fn(),
     getImageCleanup: vi.fn(),
+    getApiTokenPolicy: vi.fn(),
   },
   toast: { error: vi.fn() },
 }))
@@ -49,6 +50,7 @@ beforeEach(() => {
     ...effectiveRules(organization.policy, id ? team.policy : undefined),
   }))
   api.countDockerSandboxes.mockResolvedValue(0)
+  api.getApiTokenPolicy.mockResolvedValue({ enabled: true, maxDays: 90, loginDays: 30 })
   api.listImageExceptions.mockResolvedValue([])
   api.listBlueprints.mockResolvedValue([])
   api.getImageSecurity.mockRejectedValue(new Error("fora do ar"))
@@ -347,6 +349,18 @@ it("a organização escolhe os prazos do login, e só o que os aumenta avisa do 
   // Voltar a "sem limite" aumenta, embora o número diminua.
   await choose("Tempo sem uso", "Padrão (sem limite)")
   expect(await screen.findByText(/Um navegador que ninguém está usando/)).toBeTruthy()
+})
+
+it("diz que um login longo não mantém os tokens de API valendo", async () => {
+  open(admin)
+  await screen.findByLabelText("Validade do login")
+  const stop = /Os tokens de API de quem usa um provedor param 30 dias depois da última entrada/
+  expect(screen.queryByText(stop)).toBeNull()
+  await choose("Validade do login", "30 dias")
+  const risk = await screen.findByRole("alertdialog")
+  expect(within(risk).getByText(/perder o papel no provedor de login/).textContent).toMatch(/podem parar com a pessoa/)
+  await userEvent.click(within(risk).getAllByRole("button").at(-1)!)
+  expect(await screen.findByText(stop)).toBeTruthy()
 })
 
 it("os prazos do login não são regra de time", async () => {

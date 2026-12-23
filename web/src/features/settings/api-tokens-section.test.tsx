@@ -107,10 +107,10 @@ it("diz qual token está parado até a pessoa entrar de novo", async () => {
   ])
   api.listAllApiTokens.mockResolvedValue([token({ needsLogin: true })])
   const { unmount } = renderWithQuery(<ApiTokensSection />)
-  expect(await screen.findAllByText("parado até você entrar")).toHaveLength(1) // o vencido não volta com o login
+  expect(await screen.findAllByText("parado até você entrar de novo")).toHaveLength(1) // o vencido não volta com o login
   unmount()
   renderWithQuery(<ApiTokensBlock />)
-  expect(await screen.findByText("parado até a pessoa entrar")).toBeTruthy()
+  expect(await screen.findByText("parado até a pessoa entrar de novo")).toBeTruthy()
 })
 
 it("com os tokens desligados, avisa e não oferece criar", async () => {

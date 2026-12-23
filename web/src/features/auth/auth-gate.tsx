@@ -1,5 +1,5 @@
 import { useContext, useEffect, useState, type ReactNode } from "react"
-import { useQuery } from "@tanstack/react-query"
+import { useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query"
 import { ServerOffIcon } from "lucide-react"
 
 import { BrandMark } from "@/components/brand"
@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button"
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
 import { Skeleton } from "@/components/ui/skeleton"
 import { api, isUnauthenticated, type Me } from "@/lib/api"
+import { EnterAgain } from "./enter-again"
 import { LoginScreen } from "./login-screen"
 import { LoginWatch, useLoginEnd } from "./login-watch"
 import { MeContext } from "./me-context"
@@ -22,10 +23,21 @@ export function useMe(): Me {
   return me
 }
 
+/** Lê quem está conectado. Se não é mais a mesma pessoa, nada do que se leu antes fica. */
+async function readMe(queryClient: QueryClient): Promise<Me> {
+  const me = await api.me()
+  const before = queryClient.getQueryData<Me>(queryKeys.me)
+  if (before && before.id !== me.id) {
+    queryClient.removeQueries({ predicate: (q) => q.queryKey[0] !== queryKeys.me[0] })
+  }
+  return me
+}
+
 /** Mostra o login enquanto não houver sessão; depois, a aplicação. */
 export function AuthGate({ children }: { children: ReactNode }) {
   const productName = useProductName()
-  const me = useQuery({ queryKey: queryKeys.me, queryFn: () => api.me(), retry: false, staleTime: 60_000 })
+  const queryClient = useQueryClient()
+  const me = useQuery({ queryKey: queryKeys.me, queryFn: () => readMe(queryClient), retry: false, staleTime: 60_000 })
   // Depois do login, o título é da aplicação: ele conta as sessões que esperam.
   const loggedIn = me.isSuccess
   const [again, setAgain] = useState(false)
@@ -46,18 +58,17 @@ export function AuthGate({ children }: { children: ReactNode }) {
   }
   if (me.isError) {
     return isUnauthenticated(me.error) ? (
-      <LoginScreen ended={!!me.data} onEntered={() => setAgain(false)} />
+      <LoginScreen ended={!!me.data} />
     ) : (
       <Unavailable productName={productName} onRetry={() => void me.refetch()} />
     )
   }
-  if (again) {
-    return <LoginScreen onEntered={() => setAgain(false)} onCancel={() => setAgain(false)} />
-  }
   return (
-    <MeContext.Provider value={me.data}>
+    // Outra pessoa pode ter entrado neste navegador: a tela dela começa do zero.
+    <MeContext.Provider key={me.data.id} value={me.data}>
       <LoginWatch onEnterAgain={() => setAgain(true)} />
       {children}
+      {again && <EnterAgain onClose={() => setAgain(false)} />}
     </MeContext.Provider>
   )
 }

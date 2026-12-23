@@ -10,7 +10,7 @@ const { api, toast } = vi.hoisted(() => ({
   api: { listLoginPlaces: vi.fn(), endLoginPlace: vi.fn(), endLoginPlaces: vi.fn() },
   toast: { success: vi.fn(), error: vi.fn() },
 }))
-vi.mock("@/lib/api", () => ({ api }))
+vi.mock("@/lib/api", async (importOriginal) => ({ ...(await importOriginal<object>()), api }))
 vi.mock("sonner", () => ({ toast }))
 
 const place = (p: Partial<LoginPlace>): LoginPlace => ({
@@ -37,6 +37,7 @@ beforeEach(() => {
   })
   api.endLoginPlaces.mockImplementation(async () => {
     places = places.filter((p) => p.current)
+    return { logoutUrl: "" }
   })
 })
 
@@ -61,15 +62,32 @@ it("sai dos outros, e o botão some quando só resta este", async () => {
   expect(screen.getByText("Chrome no macOS")).toBeTruthy()
 })
 
-it("sair de todos pede confirmação e volta à entrada", async () => {
+const endAll = async () => {
+  await userEvent.click(await screen.findByRole("button", { name: "Sair de todos os navegadores" }))
+  const dialog = await screen.findByRole("alertdialog")
+  expect(api.endLoginPlaces).not.toHaveBeenCalled()
+  const text = dialog.textContent
+  await userEvent.click(within(dialog).getByRole("button", { name: "Sair de todos" }))
+  await waitFor(() => expect(api.endLoginPlaces).toHaveBeenCalledWith(false))
+  return text
+}
+
+it("sair de todos pede confirmação e sai também do provedor", async () => {
   const assign = vi.fn()
   vi.stubGlobal("location", { ...window.location, assign })
+  api.endLoginPlaces.mockResolvedValue({ logoutUrl: "https://sso.example.com/sair" })
   renderWithQuery(<LoginsSection />)
-  await userEvent.click(await screen.findByRole("button", { name: "Sair de todos os navegadores" }))
-  expect(api.endLoginPlaces).not.toHaveBeenCalled()
-  await userEvent.click(await screen.findByRole("button", { name: "Sair de todos" }))
+  expect(await endAll()).toMatch(/Nos outros navegadores, a sua conta no provedor de login pode continuar aberta/)
+  await waitFor(() => expect(assign).toHaveBeenCalledWith("https://sso.example.com/sair"))
+  vi.unstubAllGlobals()
+})
+
+it("quem entra com senha volta à entrada, sem provedor de que sair", async () => {
+  const assign = vi.fn()
+  vi.stubGlobal("location", { ...window.location, assign })
+  renderWithQuery(<LoginsSection />, { local: true })
+  expect(await endAll()).not.toMatch(/provedor/)
   await waitFor(() => expect(assign).toHaveBeenCalledWith("/"))
-  expect(api.endLoginPlaces).toHaveBeenCalledWith(false)
   vi.unstubAllGlobals()
 })
 

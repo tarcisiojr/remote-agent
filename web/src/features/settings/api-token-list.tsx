@@ -72,7 +72,7 @@ function TokenRow({ token, showOwner, revoking, onRevoke, onDuplicate }: TokenRo
           {token.needsLogin && expiry.state !== "expired" && (
             <Badge variant="outline">
               <LogInIcon />
-              parado até {showOwner ? "a pessoa" : "você"} entrar
+              parado até {showOwner ? "a pessoa" : "você"} entrar de novo
             </Badge>
           )}
           {expiry.state === "soon" && (

@@ -85,7 +85,7 @@ function PolicyFields({ policy }: { policy: ApiTokenPolicy }) {
         key={`login-${policy.loginDays}`}
         id="tokens-login-days"
         label="Exigir login a cada quantos dias"
-        description="Para quem entra por SSO ou outro provedor: sem entrar nesse prazo, os tokens param até a pessoa voltar. Zero desliga. A plataforma não fica sabendo quando alguém sai da empresa; para cortar na hora, bloqueie a pessoa em Pessoas."
+        description="Para quem entra por SSO ou outro provedor: sem entrar nesse prazo, os tokens param até a pessoa voltar. Continuar conectado não conta como entrar: se o login durar esse prazo ou mais, é preciso sair e entrar de novo. Zero desliga. A plataforma não fica sabendo quando alguém sai da empresa; para cortar na hora, bloqueie a pessoa em Pessoas."
         value={policy.loginDays}
         min={0}
         saving={save.isPending}

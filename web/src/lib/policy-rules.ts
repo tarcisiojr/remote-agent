@@ -1,5 +1,5 @@
 import type { BlockFrom, Level } from "./api/types"
-import { formatDuration } from "./duration"
+import { DAY, formatDuration } from "./duration"
 
 /** Uma regra de segurança como a comparação de um perfil ou arquivo a mostra. */
 export interface PolicyRule {
@@ -37,6 +37,9 @@ const NEXT_REVIEW = "Vale a partir da próxima revisão."
 const NEXT_LOOK = "Vale a partir da próxima falha do CI."
 const REFUSED = "são recusadas na hora, também por gatilho e agendamento. As que já existem continuam."
 const NEXT_IMAGE = `Sandboxes novas de um blueprint cuja imagem não passa na regra ${REFUSED}`
+/** Continuar conectado não conta como entrar. */
+const TOKENS_COUNT_LOGINS =
+  "Os tokens de API de quem usa um provedor contam os dias desde a última entrada, e podem parar com a pessoa ainda conectada."
 const NEXT_SAVE = "O que já existe fica guardado."
 
 const protectDefaultRisk = (to: Level) =>
@@ -52,10 +55,10 @@ const blockFromRisk = (to: BlockFrom) =>
     ? "Versões com falhas conhecidas, até as críticas, valerão com um aviso. O que as pessoas abrirem delas roda com a conta e os segredos de cada uma."
     : `Só as falhas da faixa “${BLOCK_NAMES[to].toLowerCase()}” impedirão uma versão. As mais leves viram aviso.`
 
-/** Pelo nome na API. Uma regra do perfil Padrão que falte aqui reprova os testes. */
 /** Zero não limita. */
 export const idleLimit = (seconds: number) => (seconds === 0 ? "Sem limite" : `Até ${formatDuration(seconds)}`)
 
+/** Pelo nome na API. Uma regra do perfil Padrão que falte aqui reprova os testes. */
 export const POLICY_RULES: Record<string, PolicyRule> = {
   "git.protectDefault": {
     label: "Proteger o branch padrão",
@@ -107,14 +110,16 @@ export const POLICY_RULES: Record<string, PolicyRule> = {
     label: "Validade do login no navegador",
     value: formatDuration,
     closing:
-      "Vale também para quem já entrou: um login mais antigo que o novo prazo acaba em até 1 minuto. O que roda nas sandboxes continua.",
-    opening: "Um navegador esquecido aberto, ou um cookie copiado, dará acesso por mais tempo.",
+      "Vale também para quem já entrou: um login mais antigo que o novo prazo acaba em até 30 segundos. O que roda nas sandboxes continua.",
+    opening: (to: number) =>
+      "Um navegador esquecido aberto, ou um cookie copiado, dará acesso por mais tempo. Quem sair da empresa, ou perder o papel no provedor de login, continuará com o de antes até entrar de novo ou ser bloqueado." +
+      (to >= DAY ? ` ${TOKENS_COUNT_LOGINS}` : ""),
   },
   "login.idleSeconds": {
     label: "Login sem uso",
     value: idleLimit,
     closing:
-      "Vale também para quem já entrou: um login parado há mais que isso acaba em até 1 minuto. O que roda nas sandboxes continua.",
+      "Vale também para quem já entrou: um login parado há mais que isso acaba em até 30 segundos. O que roda nas sandboxes continua.",
     opening: "Um navegador que ninguém está usando continuará com acesso por mais tempo.",
   },
   "review.enabled": {
@@ -306,7 +311,7 @@ export const POLICY_RULES: Record<string, PolicyRule> = {
   "apiTokens.loginDays": {
     label: "Entrar de novo para o token valer",
     value: (n: number) => (n === 0 ? "Não exige" : `A cada ${days(n)}`),
-    closing: "Vale também para os tokens que já existem.",
+    closing: `Vale também para os tokens que já existem. ${TOKENS_COUNT_LOGINS}`,
     opening: (to: number) =>
       to === 0
         ? "Um token continua valendo mesmo que a pessoa nunca mais entre na plataforma."

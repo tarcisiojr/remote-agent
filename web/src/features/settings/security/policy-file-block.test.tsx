@@ -21,6 +21,7 @@ const MIXED: PolicyComparison = {
     { rule: "authorship.label", from: "agente", to: "", direction: "changed" },
   ],
   kept: [{ rule: "git.protected", value: ["release/*"] }],
+  stricter: [{ rule: "login.idleSeconds", value: 900 }],
   same: 1,
   blockedBlueprints: 0,
 }
@@ -51,8 +52,10 @@ it("mostra o que abre antes do que fecha, com o efeito, e só então aplica", as
   expect(screen.getByText(/Quem escreveu esse código pode fazer o agente copiá-los/)).toBeTruthy()
   expect(within(screen.getByText("Label dos MRs do agente").closest("li")!).getByText(/próximos MRs/)).toBeTruthy()
   expect(screen.getByText("1 regra já com o mesmo valor.")).toBeTruthy()
-  await press(/Ficam como estão: 1 regra/)
+  await press("Ficam como estão: 1 regra, sem valor no Restrito")
   expect(await screen.findByText("release/*")).toBeTruthy()
+  await press("Ficam como estão: 1 regra, já mais fechada que no Restrito")
+  expect(await screen.findByText("Até 15 minutos")).toBeTruthy()
   await press("O que isto não cobre")
   expect(await screen.findByText(/destinos de rede, repositórios liberados/)).toBeTruthy()
   expect(screen.getByText(/menos na identificação do agente no git/)).toBeTruthy()
@@ -127,7 +130,14 @@ it("a recusa do control plane diz que nada mudou, e a comparação fica", async 
 })
 
 it("o arquivo vai como a pessoa o escreveu, e o grande demais nem é enviado", async () => {
-  api.comparePolicy.mockResolvedValue({ revision: "r1", changes: [], kept: [], same: 41, blockedBlueprints: 0 })
+  api.comparePolicy.mockResolvedValue({
+    revision: "r1",
+    changes: [],
+    kept: [],
+    stricter: [],
+    same: 41,
+    blockedBlueprints: 0,
+  })
   renderWithQuery(<PolicyFileBlock />)
   const input = screen.getByLabelText("Arquivo de política")
   await userEvent.click(screen.getByRole("button", { name: "Comparar um arquivo" }))

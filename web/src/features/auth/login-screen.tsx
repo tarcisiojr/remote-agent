@@ -20,18 +20,12 @@ import { queryKeys } from "@/lib/query-keys"
 /** Entrada da plataforma, com as formas de login que o administrador ligou. */
 export function LoginScreen({
   ended,
-  onEntered,
-  onCancel,
 }: {
   /** A pessoa estava usando a plataforma, e o login acabou. */
   ended?: boolean
-  onEntered?: () => void
-  /** Voltar sem entrar de novo, enquanto o login atual ainda vale. */
-  onCancel?: () => void
 }) {
   useEffect(() => rememberPlace(window.location.hash), [])
   const productName = useProductName()
-  const options = useQuery({ queryKey: queryKeys.loginOptions, queryFn: () => api.getLoginOptions() })
   const [error] = useState(() => loginErrorMessage(window.location.search))
   // Sem isso, recarregar a página repetiria um erro antigo.
   useEffect(() => {
@@ -47,10 +41,10 @@ export function LoginScreen({
           </h1>
           <p className="text-sm text-muted-foreground">Seus agentes de código rodando em ambientes da empresa.</p>
         </div>
-        {(ended || onCancel) && (
+        {ended && (
           <Alert role="status">
             <ClockIcon />
-            <AlertTitle>{ended ? "Seu login acabou" : "Entre de novo para renovar o login"}</AlertTitle>
+            <AlertTitle>Seu login acabou</AlertTitle>
             <AlertDescription>
               Os agentes e os terminais continuam nas sandboxes. Depois de entrar, você volta para onde estava.
             </AlertDescription>
@@ -62,28 +56,40 @@ export function LoginScreen({
             <AlertDescription>{error}</AlertDescription>
           </Alert>
         )}
-        {options.isPending && <Skeleton className="h-9 w-full" />}
-        {options.isError && (
-          <div role="alert" className="flex flex-col items-start gap-3 text-sm">
-            <p className="text-destructive">{options.error.message}</p>
-            <Button variant="outline" className="pointer-coarse:h-11" onClick={() => void options.refetch()}>
-              Tentar de novo
-            </Button>
-          </div>
-        )}
-        {options.data?.local && <PasswordForm onEntered={onEntered} />}
-        {options.data && <ProviderLinks options={options.data} />}
-        {onCancel && (
-          <Button variant="ghost" className="pointer-coarse:h-11" onClick={onCancel}>
-            Agora não
-          </Button>
-        )}
+        <LoginForms />
       </div>
     </main>
   )
 }
 
-function ProviderLinks({ options }: { options: LoginOptions }) {
+/** As formas de entrar. */
+export function LoginForms({
+  onEntered,
+  otherTab,
+}: {
+  onEntered?: () => void
+  /** O provedor abre em outra aba: esta tem algo que não pode se perder. */
+  otherTab?: boolean
+}) {
+  const options = useQuery({ queryKey: queryKeys.loginOptions, queryFn: () => api.getLoginOptions() })
+  return (
+    <div className="flex flex-col gap-6">
+      {options.isPending && <Skeleton className="h-9 w-full" />}
+      {options.isError && (
+        <div role="alert" className="flex flex-col items-start gap-3 text-sm">
+          <p className="text-destructive">{options.error.message}</p>
+          <Button variant="outline" className="pointer-coarse:h-11" onClick={() => void options.refetch()}>
+            Tentar de novo
+          </Button>
+        </div>
+      )}
+      {options.data?.local && <PasswordForm onEntered={onEntered} />}
+      {options.data && <ProviderLinks options={options.data} otherTab={otherTab} />}
+    </div>
+  )
+}
+
+function ProviderLinks({ options, otherTab }: { options: LoginOptions; otherTab?: boolean }) {
   const links = options.providers.map((p) => ({
     label: `Entrar com ${p.name}`,
     href: `${API_BASE}/auth/login?provider=${encodeURIComponent(p.id)}`,
@@ -101,14 +107,18 @@ function ProviderLinks({ options }: { options: LoginOptions }) {
         <Button
           key={l.href}
           nativeButton={false}
-          render={<a href={l.href} />}
+          render={otherTab ? <a href={l.href} target="_blank" rel="noopener" /> : <a href={l.href} />}
           variant={options.local || i > 0 ? "outline" : "default"}
           className="pointer-coarse:h-11"
         >
           <LogInIcon data-icon="inline-start" />
           <span className="truncate">{l.label}</span>
+          {otherTab && <span className="sr-only">(abre em outra aba)</span>}
         </Button>
       ))}
+      {otherTab && (
+        <p className="text-xs text-muted-foreground">O provedor abre em outra aba. Depois de entrar, volte a esta.</p>
+      )}
     </div>
   )
 }
@@ -122,8 +132,6 @@ function PasswordForm({ onEntered }: { onEntered?: () => void }) {
   const login = useMutation({
     mutationFn: () => api.loginWithPassword(email.trim(), password, mustChange ? next : undefined),
     onSuccess: async () => {
-      // Quem entra agora pode não ser quem estava aqui: nada do que se leu antes fica.
-      queryClient.removeQueries({ type: "inactive" })
       await queryClient.invalidateQueries({ queryKey: queryKeys.me })
       onEntered?.()
     },

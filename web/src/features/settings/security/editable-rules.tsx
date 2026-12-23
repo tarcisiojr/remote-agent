@@ -341,6 +341,13 @@ export function EditableRules({
         ),
     }
   }
+  const tokens = useQuery({
+    queryKey: queryKeys.apiTokenPolicy,
+    queryFn: () => api.getApiTokenPolicy(),
+    enabled: !team,
+  })
+  const { enabled: tokensOn, loginDays = 0 } = tokens.data ?? {}
+  const tokensStop = tokensOn && loginDays > 0 && policy.login.maxSeconds.value >= loginDays * DAY
   const dockerOn = policy.sandbox.docker.value
   const own = git.protected ?? []
 
@@ -445,6 +452,11 @@ export function EditableRules({
               label="Validade do login"
               help="Passado esse tempo desde que entrou, a pessoa entra de novo, mesmo que esteja usando. Ela é avisada antes, e o que roda nas sandboxes continua."
               {...loginRule("maxSeconds", formatDuration, LOGIN_MAX)}
+              note={
+                tokensStop
+                  ? `Os tokens de API de quem usa um provedor param ${formatDuration(loginDays * DAY)} depois da última entrada, mesmo com a pessoa conectada. O prazo deles fica em Acesso.`
+                  : undefined
+              }
             />
             <ChoiceRule
               label="Tempo sem uso"

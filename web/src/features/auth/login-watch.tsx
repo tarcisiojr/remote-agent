@@ -35,6 +35,12 @@ function untilWhen({ endsIn, idleIn, idleSeconds }: LoginTime): LoginEnd {
   }
 }
 
+/** O prazo do login, no relógio deste computador. */
+export const loginTimeQuery = {
+  queryKey: queryKeys.loginTime,
+  queryFn: async () => untilWhen(await api.getLoginTime()),
+}
+
 const loginEnded = (err: unknown) => err instanceof ApiError && err.code === "unauthenticated"
 
 /** Quando qualquer consulta é recusada por falta de login, confere quem está conectado, e a tela de login aparece. */
@@ -92,14 +98,15 @@ function useActivity(): () => void {
 /** Mantém o login de quem está usando e avisa antes de ele acabar. */
 export function LoginWatch({ onEnterAgain }: { onEnterAgain: () => void }) {
   const touch = useActivity()
-  const { data, dataUpdatedAt, refetch } = useQuery({
-    queryKey: queryKeys.loginTime,
-    queryFn: async () => untilWhen(await api.getLoginTime()),
-    // A organização pode ter diminuído o prazo.
-    refetchInterval: LEAD,
-  })
+  // A organização pode ter diminuído o prazo.
+  const { data, dataUpdatedAt, refetch } = useQuery({ ...loginTimeQuery, refetchInterval: LEAD })
   /** O fim de que a pessoa já foi avisada: quem fechou o aviso não o vê de novo. */
   const warned = useRef(0)
+  /** Só o que foi mostrado: o sonner dispensa no quadro seguinte, e levaria junto um aviso que nascesse até lá. */
+  const dismiss = useCallback(() => {
+    if (warned.current) toast.dismiss(TOAST)
+    warned.current = 0
+  }, [])
   const enterAgain = useRef(onEnterAgain)
   useEffect(() => {
     enterAgain.current = onEnterAgain
@@ -115,7 +122,7 @@ export function LoginWatch({ onEnterAgain }: { onEnterAgain: () => void }) {
       const now = Date.now()
       const due = now >= end - lead
       if (!due) {
-        toast.dismiss(TOAST)
+        dismiss()
       } else if (now >= end || now - dataUpdatedAt > FRESH) {
         void refetch()
       } else if (Math.abs(end - warned.current) > FRESH) {
@@ -128,9 +135,9 @@ export function LoginWatch({ onEnterAgain }: { onEnterAgain: () => void }) {
     }
     tick()
     return () => window.clearTimeout(timer)
-  }, [data, dataUpdatedAt, refetch, touch])
+  }, [data, dataUpdatedAt, refetch, touch, dismiss])
 
-  useEffect(() => () => void toast.dismiss(TOAST), [])
+  useEffect(() => dismiss, [dismiss])
   return null
 }
 
@@ -142,9 +149,7 @@ function warn(idle: boolean, end: number, onClick: () => void) {
     // Fica até a pessoa agir, e pode estar sobre o terminal.
     closeButton: true,
     classNames: { actionButton: "pointer-coarse:h-11! pointer-coarse:px-4!", closeButton: "pointer-coarse:size-8!" },
-    description: idle
-      ? "Os agentes continuam nas sandboxes."
-      : "Salve o que estiver escrevendo aqui. Os agentes continuam nas sandboxes, e você volta para esta tela.",
+    description: "O que você estiver escrevendo aqui se perde quando ele acabar. Os agentes continuam nas sandboxes.",
     action: { label: idle ? "Continuar" : "Entrar de novo", onClick },
   })
 }

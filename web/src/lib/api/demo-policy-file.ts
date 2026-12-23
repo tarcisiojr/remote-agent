@@ -77,10 +77,13 @@ export function demoPolicyFile(
   const now = async () => ({ ...STANDARD, ...flat(await load()) })
   const compare = async (source: PolicySource): Promise<PolicyComparison> => {
     const [before, file] = [await now(), read(source)]
+    const stricter: PolicyComparison["stricter"] = []
     // Este perfil só fecha: a regra que já é mais fechada fica como está.
     if ("profile" in source && source.profile === "restricted") {
       for (const rule of Object.keys(file)) {
-        if (direction(rule, before[rule], file[rule]) === "loosened") delete file[rule]
+        if (direction(rule, before[rule], file[rule]) !== "loosened" || before[rule] === file[rule]) continue
+        stricter.push({ rule, value: before[rule] })
+        delete file[rule]
       }
     }
     const same = (rule: string) => JSON.stringify(file[rule]) === JSON.stringify(before[rule])
@@ -96,7 +99,10 @@ export function demoPolicyFile(
           to: file[rule],
           direction: direction(rule, before[rule], file[rule]),
         })),
-      kept: rules.filter((rule) => !(rule in file)).map((rule) => ({ rule, value: before[rule] })),
+      kept: rules
+        .filter((rule) => !(rule in file) && !stricter.some((s) => s.rule === rule))
+        .map((rule) => ({ rule, value: before[rule] })),
+      stricter,
       same: brought.filter(same).length,
       // Na demonstração, um blueprint está sem verificação em dia.
       blockedBlueprints: before["blueprints.unverified"] === false && file["blueprints.unverified"] === true ? 1 : 0,

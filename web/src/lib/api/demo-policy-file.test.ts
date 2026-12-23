@@ -22,7 +22,7 @@ it("a demonstração compara, aplica e exporta como o control plane", async () =
   expect(direction("authorship.sessionLink")).toBe("loosened")
 
   const file = JSON.stringify(await api.exportPolicy())
-  expect(await api.comparePolicy({ file })).toMatchObject({ changes: [], kept: [] })
+  expect(await api.comparePolicy({ file })).toMatchObject({ changes: [], kept: [], stricter: [] })
 })
 
 it("um arquivo que não serve é recusado, dizendo onde", async () => {

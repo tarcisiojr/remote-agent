@@ -79,7 +79,6 @@ it("para de contar quando sai da tela", async () => {
   press()
   await wait(5 * MINUTE)
   expect(api.touchLogin).toHaveBeenCalledTimes(1)
-  expect(toast.dismiss).toHaveBeenLastCalledWith("login-end")
 })
 
 it("avisa cinco minutos antes do fim, uma vez, e leva a entrar de novo", async () => {
@@ -90,6 +89,7 @@ it("avisa cinco minutos antes do fim, uma vez, e leva a entrar de novo", async (
   expect(toast.warning).toHaveBeenCalledTimes(1)
   const [title, options] = toast.warning.mock.calls[0]
   expect(title).toBe("Seu login acaba às 22:00")
+  expect(options.description).toMatch(/O que você estiver escrevendo aqui se perde/)
   options.action.onClick()
   expect(onEnterAgain).toHaveBeenCalledOnce()
   // Quem fechou o aviso não o vê de novo a cada consulta.
@@ -106,6 +106,7 @@ it("sem uso, avisa antes e Continuar renova na hora", async () => {
   expect(toast.warning).toHaveBeenCalledTimes(1)
   const [title, options] = toast.warning.mock.calls[0]
   expect(title).toBe("Sem uso, seu login acaba às 10:15")
+  expect(options.description).toMatch(/O que você estiver escrevendo aqui se perde/)
   toast.dismiss.mockClear()
   options.action.onClick()
   await wait(0)
@@ -114,6 +115,18 @@ it("sem uso, avisa antes e Continuar renova na hora", async () => {
   // O próximo período avisa de novo.
   await wait(11 * MINUTE)
   expect(toast.warning).toHaveBeenCalledTimes(2)
+})
+
+it("ao sair da tela leva o aviso que mostrou, e nunca dispensa um que não mostrou", async () => {
+  const quiet = await open()
+  await wait(60 * MINUTE)
+  quiet.unmount()
+  expect(toast.dismiss).not.toHaveBeenCalled()
+  endsAt = Date.now() + 4 * MINUTE
+  const { unmount } = await open()
+  expect(toast.warning).toHaveBeenCalledTimes(1)
+  unmount()
+  expect(toast.dismiss).toHaveBeenCalledWith("login-end")
 })
 
 it("não avisa se a pessoa usou a plataforma em outra aba", async () => {

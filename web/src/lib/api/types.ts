@@ -845,6 +845,8 @@ export interface PolicyComparison {
   changes: PolicyChange[]
   /** As que o arquivo não traz: ficam como estão. */
   kept: { rule: string; value: unknown }[]
+  /** As que já são mais fechadas que no Restrito, que só fecha: também ficam. */
+  stricter: { rule: string; value: unknown }[]
   /** Quantas já têm o valor do arquivo. */
   same: number
   /** Quantos blueprints em uso deixariam de abrir sandboxes novas, pela imagem que têm. */
@@ -2183,7 +2185,7 @@ export interface PlatformApi {
   listLoginPlaces(): Promise<LoginPlace[]>
   endLoginPlace(id: string): Promise<void>
   /** Sai de todos os navegadores ou, com `others`, de todos menos deste. */
-  endLoginPlaces(others: boolean): Promise<void>
+  endLoginPlaces(others: boolean): Promise<{ logoutUrl: string }>
   getLimits(): Promise<{ limits: Limits; defaults: Limits; usage: LimitsUsage }>
   /** O efeito de salvar estes valores; não muda nada. */
   previewLimits(limits: Limits): Promise<LimitsEffect>

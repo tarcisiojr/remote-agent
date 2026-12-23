@@ -1,9 +1,10 @@
-import { render, screen, waitFor } from "@testing-library/react"
+import { render, screen, waitFor, within } from "@testing-library/react"
 import { useQuery } from "@tanstack/react-query"
 import userEvent from "@testing-library/user-event"
 import { Toaster } from "sonner"
 import { beforeEach, expect, it, vi } from "vitest"
 
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 import { renderWithQuery } from "@/test/render"
 import { rememberedSettings, noteSettings, takeLink } from "@/lib/session-link"
 import { AuthGate, useMe } from "./auth-gate"
@@ -174,19 +175,94 @@ it("um erro que não é do login não tira a pessoa da tela", async () => {
   expect(api.me).toHaveBeenCalledTimes(1)
 })
 
-it("do aviso, entra de novo antes do fim ou volta sem entrar", async () => {
+const loginEndsIn = (endsIn: number) => {
+  api.getLoginTime.mockResolvedValue({ endsIn, idleSeconds: 0 })
+  api.touchLogin.mockResolvedValue({ endsIn, idleSeconds: 0 })
+}
+
+/** Uma tela em que a pessoa está escrevendo. */
+const openWriting = async () => {
   api.me.mockResolvedValue({ id: "u", name: "Ana" })
-  api.getLoginTime.mockResolvedValue({ endsIn: 200, idleSeconds: 0 })
+  loginEndsIn(200)
+  api.loginWithPassword.mockResolvedValue(undefined)
   renderWithQuery(
     <>
       <AuthGate>
         <Hello />
+        <textarea aria-label="Rascunho" />
       </AuthGate>
       <Toaster />
     </>
   )
+  await userEvent.type(await screen.findByLabelText("Rascunho"), "meia frase")
   await userEvent.click(await screen.findByRole("button", { name: "Entrar de novo" }))
-  expect(await screen.findByText("Entre de novo para renovar o login")).toBeTruthy()
-  await userEvent.click(screen.getByRole("button", { name: "Agora não" }))
-  expect(await screen.findByText("Olá, Ana")).toBeTruthy()
+  return within(await screen.findByRole("dialog", { name: "Entre de novo para renovar o login" }))
+}
+const draft = () => (screen.getByLabelText("Rascunho") as HTMLTextAreaElement).value
+
+it("do aviso, entra de novo por cima da tela, sem perder o que estava escrito", async () => {
+  let dialog = await openWriting()
+  expect(draft()).toBe("meia frase")
+  await userEvent.click(dialog.getByRole("button", { name: "Agora não" }))
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
+  expect(draft()).toBe("meia frase")
+
+  await userEvent.click(await screen.findByRole("button", { name: "Entrar de novo" }))
+  dialog = within(await screen.findByRole("dialog"))
+  loginEndsIn(43_200)
+  await userEvent.type(await dialog.findByLabelText("E-mail"), "ana@example.com")
+  await userEvent.type(dialog.getByLabelText("Senha"), "uma-senha{Enter}")
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
+  expect(draft()).toBe("meia frase")
+})
+
+it("um formulário aberto num popover continua embaixo do aviso e do login", async () => {
+  api.me.mockResolvedValue({ id: "u", name: "Ana" })
+  loginEndsIn(200)
+  renderWithQuery(
+    <>
+      <AuthGate>
+        <Popover>
+          <PopoverTrigger>Nova</PopoverTrigger>
+          <PopoverContent>
+            <textarea aria-label="Rascunho" />
+          </PopoverContent>
+        </Popover>
+      </AuthGate>
+      <Toaster />
+    </>
+  )
+  await userEvent.click(await screen.findByRole("button", { name: "Nova" }))
+  await userEvent.type(await screen.findByLabelText("Rascunho"), "meia frase")
+  await userEvent.click(await screen.findByText("Entrar de novo"))
+  const email = await screen.findByLabelText("E-mail")
+  await userEvent.type(email, "ana@example.com")
+  expect((email as HTMLInputElement).value).toBe("ana@example.com")
+  await userEvent.keyboard("{Escape}")
+  await waitFor(() => expect(screen.queryByLabelText("E-mail")).toBeNull())
+  expect(draft()).toBe("meia frase")
+  // Sem o login por cima, volta a fechar como sempre.
+  await userEvent.click(screen.getByLabelText("Rascunho"))
+  await userEvent.keyboard("{Escape}")
+  await waitFor(() => expect(screen.queryByLabelText("Rascunho")).toBeNull())
+})
+
+it("o provedor abre em outra aba, e ao voltar a tela percebe que o login foi renovado", async () => {
+  const dialog = await openWriting()
+  const link = (await dialog.findByText("Entrar com SSO")).closest("a")!
+  expect(link.target).toBe("_blank")
+  window.dispatchEvent(new Event("focus"))
+  expect(await screen.findByRole("dialog")).toBeTruthy() // voltou sem ter entrado
+  loginEndsIn(43_200)
+  window.dispatchEvent(new Event("focus"))
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
+  expect(draft()).toBe("meia frase")
+})
+
+it("se quem entrou de novo é outra pessoa, a tela dela começa do zero", async () => {
+  await openWriting()
+  api.me.mockResolvedValue({ id: "v", name: "Bia" })
+  window.dispatchEvent(new Event("focus"))
+  expect(await screen.findByText("Olá, Bia")).toBeTruthy()
+  expect(draft()).toBe("")
 })

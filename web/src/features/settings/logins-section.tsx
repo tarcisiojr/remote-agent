@@ -5,6 +5,7 @@ import { toast } from "sonner"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
+import { useMe } from "@/features/auth/auth-gate"
 import { api, type LoginPlace } from "@/lib/api"
 import { queryKeys } from "@/lib/query-keys"
 import { formatRelative } from "@/lib/session-status"
@@ -15,10 +16,13 @@ import { SettingsGroupBlock, SettingsSection } from "./settings-section"
 
 const MOMENT = new Intl.DateTimeFormat("pt-BR", { dateStyle: "short", timeStyle: "short" })
 const failed = toastError("Não foi possível encerrar")
+const ELSEWHERE =
+  " Nos outros navegadores, a sua conta no provedor de login pode continuar aberta: quem usar um deles consegue entrar aqui sem a senha. Saia do provedor neles também."
 
 /** Os navegadores em que a pessoa está conectada, e como sair deles. */
 export function LoginsSection() {
   const queryClient = useQueryClient()
+  const { local } = useMe()
   const places = useQuery({ queryKey: queryKeys.loginPlaces, queryFn: () => api.listLoginPlaces() })
   const refresh = () => queryClient.invalidateQueries({ queryKey: queryKeys.loginPlaces })
   const end = useMutation({
@@ -35,7 +39,7 @@ export function LoginsSection() {
   })
   const endAll = useMutation({
     mutationFn: () => api.endLoginPlaces(false),
-    onSuccess: () => window.location.assign("/"),
+    onSuccess: ({ logoutUrl }) => window.location.assign(logoutUrl || "/"),
     onError: failed,
   })
   const busy = end.isPending || endOthers.isPending || endAll.isPending
@@ -78,7 +82,7 @@ export function LoginsSection() {
           <ConfirmDeleteButton
             label="Sair de todos os navegadores"
             title="Sair de todos os navegadores?"
-            description="Você sai também deste, e entra de novo para continuar. Os agentes continuam nas sandboxes."
+            description={`Você sai também deste, e entra de novo para continuar. Os agentes continuam nas sandboxes.${local ? "" : ELSEWHERE}`}
             confirmLabel="Sair de todos"
             icon={<LogOutIcon data-icon="inline-start" />}
             text="Sair de todos"

@@ -1504,6 +1504,7 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
     },
     async endLoginPlaces(others) {
       loginPlaces = loginPlaces.filter((p) => others && p.current)
+      return { logoutUrl: "" }
     },
     async changePassword(_current, _next, revokeTokens) {
       if (revokeTokens) apiTokens = apiTokens.filter((t) => t.ownerId !== "demo")
