@@ -35,6 +35,15 @@ func (s *Store) CreateNetworkRequest(ctx context.Context, r cp.NetworkRequest, m
 		if err := tx.QueryRow(ctx, "SELECT name FROM users WHERE id::text = $1 FOR UPDATE", r.RequestedBy).Scan(&name); err != nil {
 			return mapErr(err)
 		}
+		// Quem já está no limite não grava nada, mas o que se soube do nome vale para o pedido
+		// que existe.
+		if r.Internal {
+			if _, err := tx.Exec(ctx, `UPDATE network_requests SET internal = true WHERE status = 'pending' AND NOT internal
+				AND coalesce(blueprint_id, '') = $1 AND coalesce(team_id, '') = $2 AND host = $3
+				AND ($2 = '' OR EXISTS (SELECT 1 FROM team_members WHERE team_id = $2 AND user_id = $4))`, r.BlueprintID, r.TeamID, r.Host, r.RequestedBy); err != nil {
+				return mapErr(err)
+			}
+		}
 		tag, err := tx.Exec(ctx, `INSERT INTO network_requests AS r (id, blueprint_id, host, reason, requested_by, status, created_at, expires_at, team_id, internal)
 			SELECT $1, nullif($2, ''), $3, $4, $5, 'pending', $6, $7, nullif($9, ''), $10
 			WHERE (SELECT count(*) FROM network_requests WHERE requested_by = $5 AND status = 'pending') < $8

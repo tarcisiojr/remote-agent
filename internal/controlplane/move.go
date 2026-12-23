@@ -71,7 +71,7 @@ func (s *Service) MoveSandbox(ctx context.Context, user User, id, blueprintID st
 	}
 	moved := Sandbox{
 		ID: ids.New("sbx-"), OwnerID: old.OwnerID, TeamID: old.TeamID, OriginTeam: JoinOrigins(old.OriginTeam, bp.Origin()), AccountTeam: JoinOrigins(old.AccountTeam, bp.AccountTeam), OriginTask: old.OriginTask, Title: old.Title, TitleByUser: old.TitleByUser,
-		Blueprint: bp.ID, RepoURL: old.RepoURL, Branch: old.Branch, SaveWIP: old.SaveWIP, ConnectionID: old.ConnectionID, Pinned: old.Pinned, Size: policy.MovedSize(bp, old.Size), Docker: &bp.Docker, Browser: bp.Browser, ImageDigest: bp.Proof.Digest, NetworkLimit: limit, State: StateProvisioning,
+		Blueprint: bp.ID, RepoURL: old.RepoURL, Branch: old.Branch, SaveWIP: old.SaveWIP, ConnectionID: old.ConnectionID, Pinned: old.Pinned, Size: policy.MovedSize(bp, old.Size), Docker: &bp.Docker, Browser: bp.Browser, ImageDigest: bp.Proof.Digest, NetworkLimit: limit.Hosts, NetworkLimitExact: limit.Exact, State: StateProvisioning,
 	}
 	if policy.keptUntil(old).After(s.now()) {
 		moved.KeepOnSince, moved.KeepOnUntil = old.KeepOnSince, old.KeepOnUntil

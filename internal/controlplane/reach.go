@@ -77,3 +77,17 @@ func BothLimits(a, b []string) []string {
 	}
 	return NarrowHosts(a, b)
 }
+
+// LimitWithoutBlueprint é o limite da sandbox cujo blueprint foi apagado: a lista dele, dentro
+// do limite que ela já tinha. Dos nomes completos, ficam os do time dela em grants: os do
+// blueprint acabam com ele, e um nome que só estava na lista não conta.
+func LimitWithoutBlueprint(sb Sandbox, list []string, grants []NetworkGrant) NetworkLimit {
+	out := NetworkLimit{Hosts: BothLimits(list, sb.NetworkLimit)}
+	for _, g := range grants {
+		kept := sb.NetworkLimit == nil || slices.Contains(sb.NetworkLimitExact, g.Host)
+		if g.TeamID != "" && g.TeamID == sb.TeamID && kept && !strings.HasPrefix(g.Host, ".") && HostWithin(out.Hosts, g.Host) {
+			out.Exact = append(out.Exact, g.Host)
+		}
+	}
+	return out
+}

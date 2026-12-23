@@ -172,6 +172,7 @@ func testNetworkLimit(t *testing.T, s cp.Store, owner string) {
 	create("sbx-rede-2", "bp-lista", []string{"api.exemplo.com", "pypi.org"})
 	create("sbx-rede-3", "bp-lista", []string{})
 	create("sbx-rede-4", "bp-livre", nil)
+	testExactLimit(t, s, owner)
 	limit("sbx-rede-1", nil)
 	limit("sbx-rede-3", []string{})
 	for _, id := range []string{"bp-lista", "bp-vazia", "bp-livre"} {
@@ -193,6 +194,58 @@ func testNetworkLimit(t *testing.T, s cp.Store, owner string) {
 	if err := s.DeleteBlueprint(ctx, "bp-lista"); !errors.Is(err, cp.ErrNotFound) {
 		t.Fatalf("apagar de novo: %v", err)
 	}
+}
+
+// testExactLimit confere os nomes completos do limite: os da sandbox, e os que ficam quando o
+// blueprint dela é apagado. Só contam os que quem administra liberou ao time dela.
+func testExactLimit(t *testing.T, s cp.Store, owner string) {
+	t.Helper()
+	ctx := context.Background()
+	check := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	at := time.Now().UTC()
+	check(s.CreateBlueprint(ctx, cp.Blueprint{ID: "bp-exato", Name: "e", CreatedBy: owner, Network: []string{".corp.example", "lista.corp.example"}}))
+	for team, host := range map[string]string{"team-exato": "git.corp.example", "team-alheio": "alheio.corp.example"} {
+		check(s.CreateTeam(ctx, cp.Team{ID: team, Name: team}))
+		check(s.AddMember(ctx, team, owner, cp.TeamMember))
+		for _, h := range []string{host, "fora.example", ".corp.example"} {
+			q, err := s.CreateNetworkRequest(ctx, cp.NetworkRequest{ID: "nrq-" + team + h, TeamID: team, Host: h, Reason: "r", RequestedBy: owner, CreatedAt: at, ExpiresAt: at.Add(time.Hour)}, 9)
+			check(err)
+			_, err = s.DecideNetworkRequest(ctx, q.ID, cp.NetworkDecision{Status: cp.RequestApproved, At: at, Grant: &cp.NetworkGrant{TeamID: team, Host: h, Reason: "r", RequestedBy: owner, CreatedAt: at}})
+			check(err)
+		}
+	}
+	for id, c := range map[string]struct {
+		team         string
+		limit, exact []string
+		want         []string
+	}{
+		"sbx-exato-time":    {"team-exato", nil, nil, []string{"git.corp.example"}},
+		"sbx-exato-pessoal": {"", nil, nil, nil},
+		"sbx-exato-guarda":  {"team-exato", []string{".corp.example"}, []string{"git.corp.example"}, []string{"git.corp.example"}},
+		"sbx-exato-antigo":  {"team-exato", []string{"git.corp.example"}, nil, nil}, // de antes da marca
+	} {
+		check(s.CreateSandbox(ctx, cp.Sandbox{ID: id, OwnerID: owner, TeamID: c.team, Blueprint: "bp-exato", State: cp.StateRunning, NetworkLimit: c.limit, NetworkLimitExact: c.exact}, cp.Quota{}))
+		if sb, err := s.GetSandbox(ctx, id); err != nil || !slices.Equal(sb.NetworkLimitExact, c.exact) {
+			t.Fatalf("%s ao criar: %v %v", id, sb.NetworkLimitExact, err)
+		}
+		defer func() {
+			if sb, err := s.GetSandbox(ctx, id); err != nil || sb.NetworkLimit == nil || !slices.Equal(sb.NetworkLimitExact, c.want) {
+				t.Errorf("%s sem o blueprint: %v %v %v, esperado %v", id, sb.NetworkLimit, sb.NetworkLimitExact, err, c.want)
+			}
+			check(s.DeleteSandbox(ctx, id))
+		}()
+	}
+	defer func() {
+		for _, team := range []string{"team-exato", "team-alheio"} {
+			check(s.DeleteTeam(ctx, team))
+		}
+	}()
+	check(s.DeleteBlueprint(ctx, "bp-exato"))
 }
 
 func testNetworkRequests(t *testing.T, s cp.Store, ana cp.User, at time.Time) {
@@ -346,6 +399,10 @@ func testTeamNetwork(t *testing.T, s cp.Store, ana, bia cp.User, at time.Time) {
 		if r, err := ask("nrq-de-novo", team, "t.example", bia.ID, internal); err != nil || r.ID != "nrq-t0" || !r.Internal {
 			t.Fatalf("o mesmo pedido: %+v %v", r, err)
 		}
+	}
+	// Quem já está no limite também completa o pedido que existe.
+	if r, err := s.CreateNetworkRequest(ctx, cp.NetworkRequest{ID: "nrq-cheio", TeamID: other.TeamID, Host: "t.example", Internal: true, Reason: "r", RequestedBy: ana.ID, CreatedAt: at, ExpiresAt: at.Add(time.Hour)}, 1); err != nil || r.ID != "nrq-t1" || !r.Internal {
+		t.Fatalf("no limite de pedidos: %+v %v", r, err)
 	}
 	if _, err := ask("nrq-fora", other, "x.example", bia.ID, false); !errors.Is(err, cp.ErrNotInTeam) {
 		t.Fatalf("quem não é do time: %v", err)

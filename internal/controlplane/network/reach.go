@@ -72,15 +72,20 @@ type reach struct {
 	org         organization
 	grants      []cp.NetworkGrant // em vigor, do blueprint e do time da sandbox
 	list, limit []string
+	// limitExact são os nomes do limite que quem administra liberou por inteiro.
+	limitExact []string
 }
 
+// limited põe o limite da sandbox.
+func (r *reach) limited(sb cp.Sandbox) { r.limit, r.limitExact = sb.NetworkLimit, sb.NetworkLimitExact }
+
 // reachOf é o alcance de quem usa o blueprint e é do time em of; sem um deles, só o do outro.
-func (s *Service) reachOf(ctx context.Context, org organization, of cp.NetworkTarget, limit []string) (reach, error) {
+func (s *Service) reachOf(ctx context.Context, org organization, of cp.NetworkTarget) (reach, error) {
 	r, err := s.listOf(ctx, of.BlueprintID)
 	if err != nil {
 		return r, err
 	}
-	r.org, r.limit = org, limit
+	r.org = org
 	r.grants, err = s.grants(ctx, of)
 	return r, err
 }
@@ -91,7 +96,9 @@ func (s *Service) sandboxReach(ctx context.Context, org organization, sb cp.Sand
 	if err != nil {
 		return reach{}, err
 	}
-	return s.reachOf(ctx, org, cp.NetworkTarget{BlueprintID: sb.Blueprint, TeamID: team}, sb.NetworkLimit)
+	r, err := s.reachOf(ctx, org, cp.NetworkTarget{BlueprintID: sb.Blueprint, TeamID: team})
+	r.limited(sb)
+	return r, err
 }
 
 // grants traz as liberações em vigor do blueprint e do time em of. Um alvo vazio não tem
@@ -149,7 +156,7 @@ func (s *Service) targetReach(ctx context.Context, of cp.NetworkTarget) (reach, 
 	if err != nil {
 		return reach{}, err
 	}
-	return s.reachOf(ctx, org, of, nil)
+	return s.reachOf(ctx, org, of)
 }
 
 // ceiling é o máximo da sandbox: nenhuma lista passa daqui.
@@ -167,10 +174,10 @@ func hostsOf(grants []cp.NetworkGrant) []string {
 
 // exact são os destinos que quem administra liberou pelo nome completo ao blueprint ou ao
 // time. Só eles, e os da organização, levam à rede interna (ADR 0032): o nome que está
-// apenas numa lista não conta. Com um limite, valem os que ele guarda pelo nome.
+// apenas numa lista não conta. Com um limite, valem os que ele guarda como liberados.
 func (r reach) exact() []string {
 	return slices.DeleteFunc(hostsOf(r.grants), func(h string) bool {
-		return strings.HasPrefix(h, ".") || r.limit != nil && !slices.Contains(r.limit, h)
+		return strings.HasPrefix(h, ".") || r.limit != nil && !slices.Contains(r.limitExact, h)
 	})
 }
 
@@ -221,42 +228,39 @@ func (r reach) beyond(now reach) bool {
 		slices.ContainsFunc(r.exact(), func(h string) bool { return cp.HostWithin(scope, h) && !now.named(h) })
 }
 
-// frozen é o alcance como um limite: os nomes completos ficam ao lado do curinga que os cobre.
-func (r reach) frozen() []string {
-	out := r.scope()
-	for _, h := range r.exact() {
-		if cp.HostWithin(out, h) && !slices.Contains(out, h) {
-			out = append(out, h)
-		}
-	}
-	return out
+// frozen é o alcance como um limite. Os nomes completos vão à parte: no meio dos destinos, não
+// se distinguiriam dos que só a lista do blueprint tem.
+func (r reach) frozen() cp.NetworkLimit {
+	hosts := r.scope()
+	return cp.NetworkLimit{Hosts: hosts, Exact: slices.DeleteFunc(r.exact(), func(h string) bool { return !cp.HostWithin(hosts, h) })}
 }
 
 // MoveLimit guarda na sandbox nova o alcance da atual, se o blueprint novo for mais longe.
 // O limite que ela já tinha a acompanha. widens olha todos os times: dentro de um, dois
 // blueprints podem parecer iguais só pelo que ele tem.
-func (s *Service) MoveLimit(ctx context.Context, sb cp.Sandbox, to string) ([]string, bool, error) {
+func (s *Service) MoveLimit(ctx context.Context, sb cp.Sandbox, to string) (limit cp.NetworkLimit, widens bool, err error) {
 	org, err := s.organization(ctx)
 	if err != nil {
-		return nil, false, err
+		return limit, false, err
 	}
 	team, err := s.teamOf(ctx, sb)
 	if err != nil {
-		return nil, false, err
+		return limit, false, err
 	}
 	now, err := s.listOf(ctx, sb.Blueprint)
 	if err != nil {
-		return nil, false, err
+		return limit, false, err
 	}
 	next, err := s.listOf(ctx, to)
 	if err != nil {
-		return nil, false, err
+		return limit, false, err
 	}
 	all, err := s.allGrants(ctx)
 	if err != nil {
-		return nil, false, err
+		return limit, false, err
 	}
-	now.org, now.limit, next.org = org, sb.NetworkLimit, org
+	now.org, next.org = org, org
+	now.limited(sb)
 	in := func(team string) (reach, reach) {
 		now.grants = grantsTo(all, cp.NetworkTarget{BlueprintID: sb.Blueprint, TeamID: team})
 		next.grants = grantsTo(all, cp.NetworkTarget{BlueprintID: to, TeamID: team})
@@ -266,11 +270,11 @@ func (s *Service) MoveLimit(ctx context.Context, sb cp.Sandbox, to string) ([]st
 	for _, g := range all {
 		teams = append(teams, g.TeamID)
 	}
-	widens := slices.ContainsFunc(teams, func(team string) bool { now, next := in(team); return next.beyond(now) })
+	widens = slices.ContainsFunc(teams, func(team string) bool { now, next := in(team); return next.beyond(now) })
 	if now, next := in(team); next.beyond(now) {
 		return now.frozen(), true, nil
 	}
-	return sb.NetworkLimit, widens, nil
+	return cp.NetworkLimit{Hosts: sb.NetworkLimit, Exact: sb.NetworkLimitExact}, widens, nil
 }
 
 // CopyList é a lista do blueprint dentro do limite. O que o limite guarda de um time fica de
@@ -291,7 +295,8 @@ func (s *Service) CopyList(ctx context.Context, blueprintID string, limit []stri
 		}
 		open := slices.Concat(org.hosts, hostsOf(grantsTo(all, cp.NetworkTarget{BlueprintID: blueprintID})))
 		limit = slices.DeleteFunc(slices.Clone(limit), func(h string) bool {
-			return !slices.Contains(open, h) && slices.ContainsFunc(all, func(g cp.NetworkGrant) bool { return g.TeamID != "" && g.Host == h })
+			// Fora do que todos alcançam, pode ser de um time, inclusive já encerrado.
+			return !overlap(h, open...) || !slices.Contains(open, h) && slices.ContainsFunc(all, func(g cp.NetworkGrant) bool { return g.TeamID != "" && g.Host == h })
 		})
 	}
 	if list == nil {

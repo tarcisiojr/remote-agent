@@ -243,6 +243,11 @@ func normalizeList(raw []string) ([]string, error) {
 	return hosts, nil
 }
 
+// anyTeam é o teto do blueprint com o que os times têm, e sem o que só outros blueprints têm.
+func anyTeam(r reach, all []cp.NetworkGrant) []string {
+	return slices.Concat(r.ceiling(), hostsOf(slices.DeleteFunc(slices.Clone(all), func(g cp.NetworkGrant) bool { return g.TeamID == "" })))
+}
+
 // widest é o alcance do blueprint e as liberações de todos. A auditoria conta as dos times
 // ao dizer que uma lista afrouxou: quem está num deles passa a alcançar mais.
 func (s *Service) widest(ctx context.Context, id string) (reach, []cp.NetworkGrant, error) {
@@ -286,7 +291,7 @@ func (s *Service) SetList(ctx context.Context, user cp.User, id string, req List
 	if err != nil {
 		return BlueprintNetwork{}, err
 	}
-	s.audit.Audit(ctx, user, "blueprint.network", id, changeDetail(before, &saved, slices.Concat(r.ceiling(), hostsOf(all))))
+	s.audit.Audit(ctx, user, "blueprint.network", id, changeDetail(before, &saved, anyTeam(r, all)))
 	return s.view(ctx, r, all, user, b, &saved)
 }
 
@@ -314,7 +319,7 @@ func (s *Service) ClearList(ctx context.Context, user cp.User, id string, revisi
 	if err != nil {
 		return err
 	}
-	s.audit.Audit(ctx, user, "blueprint.network", id, changeDetail(before, nil, slices.Concat(r.ceiling(), hostsOf(all))))
+	s.audit.Audit(ctx, user, "blueprint.network", id, changeDetail(before, nil, anyTeam(r, all)))
 	return nil
 }
 

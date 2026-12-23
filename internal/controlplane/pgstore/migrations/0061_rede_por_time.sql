@@ -21,3 +21,7 @@ DROP INDEX network_requests_pending_idx;
 CREATE UNIQUE INDEX network_requests_pending_idx
     ON network_requests (blueprint_id, team_id, host) NULLS NOT DISTINCT WHERE status = 'pending';
 CREATE INDEX network_requests_time_idx ON network_requests (team_id, requested_by) WHERE team_id IS NOT NULL;
+
+-- Os nomes do limite que quem administra liberou por inteiro: só eles levam à rede interna. Um
+-- limite gravado antes não diz quais são, e fica sem nenhum.
+ALTER TABLE sandboxes ADD COLUMN network_limit_exact text[];

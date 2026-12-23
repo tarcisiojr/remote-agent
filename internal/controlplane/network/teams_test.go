@@ -73,9 +73,9 @@ func (o *office) onlyTo(t *testing.T, blueprint string, hosts ...string) {
 }
 
 // teamBox põe de pé uma sandbox do time.
-func (o *office) teamBox(t *testing.T, owner cp.User, id, team, blueprint, ip string, limit []string) {
+func (o *office) teamBox(t *testing.T, owner cp.User, id, team, blueprint, ip string, limit []string, exact ...string) {
 	t.Helper()
-	sb := cp.Sandbox{ID: id, OwnerID: owner.ID, TeamID: team, Blueprint: blueprint, State: cp.StateRunning, NetworkLimit: limit}
+	sb := cp.Sandbox{ID: id, OwnerID: owner.ID, TeamID: team, Blueprint: blueprint, State: cp.StateRunning, NetworkLimit: limit, NetworkLimitExact: exact}
 	if err := o.store.CreateSandbox(t.Context(), sb, cp.Quota{}); err != nil {
 		t.Fatal(err)
 	}
@@ -96,22 +96,25 @@ func TestComposicaoDoAlcance(t *testing.T) {
 	for name, c := range map[string]struct {
 		team, blueprint string
 		list, limit     []string
+		kept            []string // os nomes do limite que quem administra liberou
 		want, exact     []string
 	}{
-		"pessoal":                                {"", "bp-web", nil, nil, []string{org, full}, nil},
-		"pessoal, com o blueprint":               {"", "bp-api", nil, nil, []string{org, full, api}, []string{api}},
-		"do time":                                {platformTeam, "bp-web", nil, nil, []string{org, full, team}, []string{full, team}},
-		"do time, com o blueprint":               {platformTeam, "bp-api", nil, nil, []string{org, full, api, team}, []string{full, api, team}},
-		"de outro time":                          {dataTeam, "bp-api", nil, nil, []string{org, full, api}, []string{api}},
-		"a lista fecha o do time":                {platformTeam, "bp-api", []string{org}, nil, []string{org}, []string{full, api, team}},
-		"a lista inclui o do time":               {platformTeam, "bp-api", []string{org, team}, nil, []string{org, team}, []string{full, api, team}},
-		"a lista inclui, e não é do time":        {"", "bp-api", []string{org, team}, nil, []string{org}, []string{api}},
-		"o limite fecha o do time":               {platformTeam, "bp-api", nil, []string{org}, []string{org}, nil},
-		"o limite guarda o do time":              {platformTeam, "bp-api", nil, []string{org, team}, []string{org, team}, []string{team}},
-		"o limite guarda, e saiu do time":        {"", "bp-api", nil, []string{org, team}, []string{org}, nil},
-		"o limite só tem o curinga":              {platformTeam, "bp-web", nil, []string{".github.com"}, []string{full}, nil},
-		"o limite tem o nome completo":           {platformTeam, "bp-web", nil, []string{".github.com", full}, []string{full}, []string{full}},
-		"lista e limite: só o que está nos dois": {platformTeam, "bp-api", []string{org, team}, []string{team, api}, []string{team}, []string{api, team}},
+		"pessoal":                                {"", "bp-web", nil, nil, nil, []string{org, full}, nil},
+		"pessoal, com o blueprint":               {"", "bp-api", nil, nil, nil, []string{org, full, api}, []string{api}},
+		"do time":                                {platformTeam, "bp-web", nil, nil, nil, []string{org, full, team}, []string{full, team}},
+		"do time, com o blueprint":               {platformTeam, "bp-api", nil, nil, nil, []string{org, full, api, team}, []string{full, api, team}},
+		"de outro time":                          {dataTeam, "bp-api", nil, nil, nil, []string{org, full, api}, []string{api}},
+		"a lista fecha o do time":                {platformTeam, "bp-api", []string{org}, nil, nil, []string{org}, []string{full, api, team}},
+		"a lista inclui o do time":               {platformTeam, "bp-api", []string{org, team}, nil, nil, []string{org, team}, []string{full, api, team}},
+		"a lista inclui, e não é do time":        {"", "bp-api", []string{org, team}, nil, nil, []string{org}, []string{api}},
+		"o limite fecha o do time":               {platformTeam, "bp-api", nil, []string{org}, nil, []string{org}, nil},
+		"o limite guarda o do time":              {platformTeam, "bp-api", nil, []string{org, team}, []string{team}, []string{org, team}, []string{team}},
+		"o limite guarda, e saiu do time":        {"", "bp-api", nil, []string{org, team}, []string{team}, []string{org}, nil},
+		"o limite só tem o curinga":              {platformTeam, "bp-web", nil, []string{".github.com"}, nil, []string{full}, nil},
+		"o limite tem o nome completo":           {platformTeam, "bp-web", nil, []string{".github.com", full}, []string{full}, []string{full}, []string{full}},
+		"o limite só tem o nome por uma lista":   {platformTeam, "bp-web", nil, []string{org, full}, nil, []string{org, full}, nil},
+		"o curinga e o nome guardado":            {platformTeam, "bp-web", nil, []string{".github.com"}, []string{full}, []string{full}, []string{full}},
+		"lista e limite: só o que está nos dois": {platformTeam, "bp-api", []string{org, team}, []string{team, api}, []string{team, api}, []string{team}, []string{api, team}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			o := withTeams(t)
@@ -123,7 +126,7 @@ func TestComposicaoDoAlcance(t *testing.T) {
 			if c.list != nil {
 				o.onlyTo(t, c.blueprint, c.list...)
 			}
-			o.teamBox(t, o.ana, "sbx-1", c.team, c.blueprint, "10.0.0.1", c.limit)
+			o.teamBox(t, o.ana, "sbx-1", c.team, c.blueprint, "10.0.0.1", c.limit, c.kept...)
 			got, err := o.Caller(t.Context(), "10.0.0.1")
 			if err != nil {
 				t.Fatal(err)
@@ -293,9 +296,8 @@ func TestPedirONomeCompleto(t *testing.T) {
 		who cp.User
 		in  NewRequest
 	}{
-		"sem dizer a sandbox":    {o.bia, NewRequest{BlueprintID: "bp-api", Host: host, Reason: why}},
 		"a sandbox de outra":     {o.ana, in},
-		"a que não recusou":      {o.ana, NewRequest{BlueprintID: "bp-api", Host: host, Reason: why, SandboxID: "sbx-ana"}},
+		"quem não foi recusada":  {o.ana, NewRequest{BlueprintID: "bp-api", Host: host, Reason: why, SandboxID: "sbx-ana"}},
 		"outro blueprint":        {o.bia, NewRequest{BlueprintID: "bp-web", Host: host, Reason: why, SandboxID: "sbx-1"}},
 		"um time que não é dela": {o.bia, NewRequest{TeamID: platformTeam, Host: host, Reason: why, SandboxID: "sbx-1"}},
 	} {
@@ -343,6 +345,76 @@ func TestPedirONomeCompleto(t *testing.T) {
 		t.Fatal(err)
 	}
 	o.told(t, "Bia: ci.github.com foi liberado para toda a organização.")
+}
+
+// Na tela do time não há sandbox: a prova está nas recusas de qualquer uma da pessoa.
+func TestPedirPeloTimeUmNomeInterno(t *testing.T) {
+	o := withTeams(t)
+	ctx := t.Context()
+	const host = "git.github.com"
+	in := NewRequest{TeamID: platformTeam, Host: host, Reason: why}
+	o.box(t, o.ana, "sbx-ana", "bp-web", "10.0.0.1", nil)
+	o.box(t, o.bia, "sbx-bia", "bp-web", "10.0.0.2", nil)
+	o.recordBlocks(ctx, []protocol.EgressBlock{{Sandbox: "sbx-ana", Host: host, Cause: protocol.CauseWildcard, Count: 1, LastAt: now}})
+
+	_, err := o.Request(ctx, o.bia, in)
+	if !errors.Is(err, ErrOpenToTeam) || strings.Contains(err.Error(), "lista") || !strings.Contains(err.Error(), "Destinos recusados") {
+		t.Fatalf("a recusa foi de outra pessoa: %v", err)
+	}
+	r, err := o.Request(ctx, o.ana, in)
+	if err != nil || !r.Internal {
+		t.Fatalf("pedido pelo time: %+v %v", r, err)
+	}
+	if list, err := o.Requests(ctx, o.caio); err != nil || len(list) != 1 || !list[0].Internal {
+		t.Fatalf("quem aprova: %+v %v", list, err)
+	}
+}
+
+// Quem pediu saiu do time e administra a rede: não soube pelo time, e precisa saber por aqui.
+func TestAvisoDeVencimentoChegaAAlguem(t *testing.T) {
+	o := withTeams(t)
+	o.join(t, platformTeam, &o.caio)
+	r, err := o.Request(t.Context(), o.caio, NewRequest{TeamID: platformTeam, Host: "time.example.com", Reason: why})
+	if err != nil {
+		t.Fatal(err)
+	}
+	o.approve(t, r.ID, Approval{Days: 30})
+	o.leave(t, platformTeam, &o.caio)
+	o.clock, o.notices = now.AddDate(0, 0, 23), nil
+	if err := o.Maintain(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	o.told(t, "Caio: O acesso a time.example.com no time Plataforma vence em 19/01/2027.")
+}
+
+// Só o que o blueprint ou um time alcança conta como afrouxar.
+func TestAuditoriaIgnoraOutrosBlueprints(t *testing.T) {
+	o := withTeams(t)
+	o.grant(t, o.ana, ofWeb, "web.example.com")
+	o.grant(t, o.ana, ofPlatform, "time.example.com")
+	revision := 0
+	for _, step := range []struct{ host, want string }{
+		{"pypi.org", "passou a ter lista própria; entrou: pypi.org"},
+		{"web.example.com", "entrou: web.example.com"},
+		{"time.example.com", "entrou: time.example.com (afrouxou)"},
+	} {
+		view, err := o.List(t.Context(), o.ana, "bp-api")
+		if err != nil {
+			t.Fatal(err)
+		}
+		hosts := []string{step.host}
+		for _, h := range view.Hosts {
+			hosts = append(hosts, h.Host)
+		}
+		saved, err := o.SetList(t.Context(), o.ana, "bp-api", ListRequest{Hosts: hosts, Revision: revision})
+		if err != nil {
+			t.Fatal(err)
+		}
+		revision = saved.Revision
+		if got := o.audit.last(); got != "blueprint.network bp-api: "+step.want {
+			t.Fatalf("veio %q, esperado %q", got, step.want)
+		}
+	}
 }
 
 func TestRecusaConsideraOTime(t *testing.T) {
@@ -436,13 +508,14 @@ func TestListaMostraODestinoDoTime(t *testing.T) {
 // que o blueprint de agora não alcança.
 func TestTrocarDeBlueprintNaoAmpliaOTime(t *testing.T) {
 	const host, full, agent = "time.example.com", "git.github.com", "api.modelo.example"
-	move := func(t *testing.T, o *office, team string, widens bool, want ...string) {
+	move := func(t *testing.T, o *office, team string, widens bool, want ...string) cp.NetworkLimit {
 		t.Helper()
 		limit, wide, err := o.MoveLimit(t.Context(), cp.Sandbox{OwnerID: o.ana.ID, TeamID: team, Blueprint: "bp-api"}, "bp-web")
-		slices.Sort(limit)
-		if err != nil || wide != widens || !slices.Equal(limit, want) {
+		slices.Sort(limit.Hosts)
+		if err != nil || wide != widens || !slices.Equal(limit.Hosts, want) {
 			t.Fatalf("no time %q: %#v %v %v, esperado %#v %v", team, limit, wide, err, want, widens)
 		}
+		return limit
 	}
 	t.Run("a lista de agora não tem o do time", func(t *testing.T) {
 		o := withTeams(t)
@@ -475,7 +548,30 @@ func TestTrocarDeBlueprintNaoAmpliaOTime(t *testing.T) {
 		o.box(t, o.ana, "sbx-prova", "bp-api", "10.0.0.9", nil)
 		o.askFullName(t, o.ana, ofAPI, "sbx-prova", full)
 		o.grant(t, o.ana, ofWeb, host)
-		move(t, o, "", true, slices.Sorted(slices.Values(append([]string{agent, full}, base...)))...)
+		limit := move(t, o, "", true, slices.Sorted(slices.Values(append([]string{agent}, base...)))...)
+		if !slices.Equal(limit.Exact, []string{full}) {
+			t.Fatalf("nomes completos: %v", limit.Exact)
+		}
+		// De volta ao blueprint que o tem, ela segue com ele.
+		o.teamBox(t, o.ana, "sbx-volta", "", "bp-api", "10.0.0.2", limit.Hosts, limit.Exact...)
+		if got, err := o.Caller(t.Context(), "10.0.0.2"); err != nil || !slices.Equal(got.Granted, []string{full}) {
+			t.Fatalf("de volta: %+v %v", got, err)
+		}
+	})
+	// A lista do blueprint de agora tem o nome completo, mas quem administra só o liberou ao outro.
+	t.Run("o nome completo que só está na lista", func(t *testing.T) {
+		o := withTeams(t)
+		o.box(t, o.ana, "sbx-prova", "bp-web", "10.0.0.9", nil)
+		o.askFullName(t, o.ana, ofWeb, "sbx-prova", full)
+		o.onlyTo(t, "bp-api", full, "pypi.org")
+		limit := move(t, o, "", true, full, "pypi.org")
+		if len(limit.Exact) != 0 {
+			t.Fatalf("a lista não libera nome completo: %v", limit.Exact)
+		}
+		o.teamBox(t, o.ana, "sbx-nova", "", "bp-web", "10.0.0.1", limit.Hosts, limit.Exact...)
+		if got, err := o.Caller(t.Context(), "10.0.0.1"); err != nil || len(got.Granted) != 0 || !cp.HostWithin(got.Allow, full) {
+			t.Fatalf("na sandbox nova: %+v %v", got, err)
+		}
 	})
 	t.Run("nada de novo", func(t *testing.T) {
 		o := withTeams(t)
@@ -489,14 +585,14 @@ func TestCopiaDaListaNaoLevaODoTime(t *testing.T) {
 	o := withTeams(t)
 	ctx := t.Context()
 	o.grant(t, o.ana, ofPlatform, "time.example.com")
-	limit := []string{"pypi.org", "time.example.com"}
+	limit := []string{"pypi.org", "time.example.com", "encerrado.example.com"} // o último, o time já não tem
 	if got, err := o.CopyList(ctx, "bp-web", limit); err != nil || !slices.Equal(got, []string{"pypi.org"}) {
 		t.Fatalf("cópia: %v %v", got, err)
 	}
 	if _, err := o.Allow(ctx, o.caio, "time.example.com"); err != nil {
 		t.Fatal(err)
 	}
-	if got, err := o.CopyList(ctx, "bp-web", limit); err != nil || !slices.Equal(got, limit) {
+	if got, err := o.CopyList(ctx, "bp-web", limit); err != nil || !slices.Equal(got, limit[:2]) {
 		t.Fatalf("a organização também o libera: %v %v", got, err)
 	}
 }

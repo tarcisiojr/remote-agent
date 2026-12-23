@@ -182,7 +182,7 @@ func TestTrocaDeBlueprintNaoAmplia(t *testing.T) {
 	move := func(sb cp.Sandbox, to string, widens bool, want []string) {
 		t.Helper()
 		limit, wide, err := w.MoveLimit(t.Context(), sb, to)
-		if err != nil || wide != widens || (limit == nil) != (want == nil) || !slices.Equal(limit, want) {
+		if err != nil || wide != widens || (limit.Hosts == nil) != (want == nil) || !slices.Equal(limit.Hosts, want) {
 			t.Fatalf("de %s para %s: %#v %v %v", sb.Blueprint, to, limit, wide, err)
 		}
 	}

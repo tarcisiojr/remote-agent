@@ -127,7 +127,8 @@ func (s *Store) DeleteBlueprint(_ context.Context, id string) error {
 	delete(s.network.lists, id)
 	for _, sb := range s.sandboxes {
 		if sb.Blueprint == id {
-			sb.NetworkLimit = cp.BothLimits(l.Hosts, sb.NetworkLimit)
+			limit := cp.LimitWithoutBlueprint(sb, l.Hosts, slices.Collect(maps.Values(s.network.grants)))
+			sb.NetworkLimit, sb.NetworkLimitExact = limit.Hosts, limit.Exact
 			s.sandboxes[sb.ID] = sb
 		}
 	}

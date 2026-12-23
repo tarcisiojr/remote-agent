@@ -282,6 +282,9 @@ type Sandbox struct {
 	// NetworkLimit é o que ela não pode ultrapassar na internet, mesmo depois de o
 	// agente trocar de blueprint: nil é sem limite, e vazio é nada além do agente.
 	NetworkLimit []string `json:"-"`
+	// NetworkLimitExact são os nomes do limite que quem administra liberou por inteiro: só
+	// eles levam à rede interna. O que veio da lista de um blueprint não está aqui.
+	NetworkLimitExact []string `json:"-"`
 }
 
 // Retention é a exclusão marcada de uma sandbox suspensa. Retomá-la a desfaz.

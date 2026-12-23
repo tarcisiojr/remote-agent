@@ -1,6 +1,7 @@
 package blueprints_test
 
 import (
+	"context"
 	"errors"
 	"slices"
 	"strings"
@@ -134,5 +135,40 @@ func TestAgenteNaoAmpliaAposUmReinicio(t *testing.T) {
 	e.Svc.Wait()
 	if kept, err := e.Store.GetSandbox(ctx, sb.ID); err != nil || kept.Blueprint != "fechado" || kept.State != cp.StateRunning {
 		t.Fatalf("a sandbox segue como estava: %+v %v", kept, err)
+	}
+}
+
+// A troca grava quais nomes do limite quem administra liberou: a lista do blueprint não basta.
+func TestTrocaGuardaOsNomesCompletos(t *testing.T) {
+	e, n := narrowed(t)
+	ctx := t.Context()
+	n.AllBlueprints = func(context.Context) ([]cp.Blueprint, error) { return nil, nil }
+	at := time.Now().UTC()
+	for _, c := range []struct{ blueprint, host string }{{"fechado", "git.corp.example"}, {"linux-claude", "novo.corp.example"}} {
+		q, err := e.Store.CreateNetworkRequest(ctx, cp.NetworkRequest{ID: "nrq-" + c.host, BlueprintID: c.blueprint, Host: c.host, Reason: "r", RequestedBy: e.Ana.ID, CreatedAt: at, ExpiresAt: at.Add(time.Hour)}, 9)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := e.Store.DecideNetworkRequest(ctx, q.ID, cp.NetworkDecision{Status: cp.RequestApproved, At: at, Grant: &cp.NetworkGrant{BlueprintID: c.blueprint, Host: c.host, CreatedAt: at}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	list, err := e.Store.NetworkList(ctx, "fechado")
+	if err != nil {
+		t.Fatal(err)
+	}
+	list.Hosts = []string{"pypi.org", "git.corp.example"}
+	if _, err := e.Store.PutNetworkList(ctx, *list); err != nil {
+		t.Fatal(err)
+	}
+	sb, err := e.Svc.CreateSandbox(ctx, e.Ana, cp.CreateSandboxRequest{Blueprint: "fechado"})
+	e.Svc.Wait()
+	if err != nil {
+		t.Fatal(err)
+	}
+	moved, err := e.Svc.MoveSandbox(ctx, e.Ana, sb.ID, "linux-claude", true, nil)
+	e.Svc.Wait()
+	if err != nil || len(moved.NetworkLimit) != 2 || !slices.Equal(moved.NetworkLimitExact, []string{"git.corp.example"}) {
+		t.Fatalf("troca: %v %v %v", moved.NetworkLimit, moved.NetworkLimitExact, err)
 	}
 }

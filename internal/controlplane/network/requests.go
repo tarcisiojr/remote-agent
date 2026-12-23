@@ -37,6 +37,8 @@ var GrantDays = []int{7, 30, 90}
 var (
 	// ErrAlreadyOpen: o destino já está no teto do blueprint, e basta incluí-lo na lista.
 	ErrAlreadyOpen = &Refusal{"network_host_available", "Este destino já está liberado. Se o blueprint tem uma lista, inclua-o nela."}
+	// ErrOpenToTeam: o mesmo, no pedido de um time, que não tem lista.
+	ErrOpenToTeam = &Refusal{"network_host_available", "Este destino já está liberado para o time. Se uma sandbox foi recusada nele, peça o nome completo nela, em Destinos recusados."}
 	// ErrOutsideList: liberar não bastaria, porque a lista do blueprint o deixa de fora.
 	ErrOutsideList = &Refusal{"network_outside_list", "A lista deste blueprint não inclui este destino. Fale com quem cuida dele."}
 	// ErrRequestsFull: a pessoa tem pedidos demais à espera.
@@ -94,8 +96,7 @@ type NewRequest struct {
 	TeamID      string `json:"teamId,omitempty"`
 	Host        string `json:"host"`
 	Reason      string `json:"reason"`
-	// SandboxID é a sandbox da pessoa em que o destino foi recusado. É o que permite pedir o
-	// nome completo de um destino que um curinga já libera.
+	// SandboxID é a sandbox da pessoa em que o destino foi recusado, se o pedido parte dela.
 	SandboxID string `json:"sandboxId,omitempty"`
 }
 
@@ -149,21 +150,36 @@ func (s *Service) asked(ctx context.Context, user cp.User, of cp.NetworkTarget) 
 	return audience{of, b.Name}, cp.Can(user, cp.EditBlueprintNetwork, b.Resource()), cp.Authorize(user, cp.RequestNetworkHost, b.Resource())
 }
 
-// pointsInside diz se o proxy recusou o destino à sandbox da pessoa porque o nome leva à
-// rede interna e só um curinga o libera. Quem aprova vê isto: não basta a pessoa dizer.
+// pointsInside diz se o proxy recusou o destino a alguma sandbox da pessoa porque o nome leva
+// à rede interna e só um curinga o libera. Quem aprova vê isto: não basta a pessoa dizer, nem
+// depende de ela dizer em qual sandbox foi.
 func (s *Service) pointsInside(ctx context.Context, user cp.User, of cp.NetworkTarget, sandboxID, host string) (bool, error) {
-	if sandboxID == "" {
-		return false, nil
+	if sandboxID != "" {
+		sb, err := s.ownSandbox(ctx, user, sandboxID)
+		if err != nil {
+			return false, err
+		}
+		if of.BlueprintID != "" && sb.Blueprint != of.BlueprintID || of.TeamID != "" && sb.TeamID != of.TeamID {
+			return false, fmt.Errorf("%w: a sandbox não é deste blueprint ou time", cp.ErrInvalidInput)
+		}
 	}
-	sb, err := s.ownSandbox(ctx, user, sandboxID)
+	own, err := s.store.ListSandboxes(ctx, cp.OwnedBy(user.ID))
 	if err != nil {
 		return false, err
 	}
-	if of.BlueprintID != "" && sb.Blueprint != of.BlueprintID || of.TeamID != "" && sb.TeamID != of.TeamID {
-		return false, fmt.Errorf("%w: a sandbox não é deste blueprint ou time", cp.ErrInvalidInput)
+	for _, sb := range own {
+		if sb.Trial() {
+			continue
+		}
+		blocks, err := s.store.SandboxBlocks(ctx, sb.ID)
+		if err != nil {
+			return false, err
+		}
+		if slices.ContainsFunc(blocks, func(b cp.SandboxBlock) bool { return b.Host == host && b.Cause == protocol.CauseWildcard }) {
+			return true, nil
+		}
 	}
-	blocks, err := s.store.SandboxBlocks(ctx, sandboxID)
-	return slices.ContainsFunc(blocks, func(b cp.SandboxBlock) bool { return b.Host == host && b.Cause == protocol.CauseWildcard }), err
+	return false, nil
 }
 
 // Request pede a quem administra que as sandboxes do blueprint ou do time alcancem o
@@ -191,6 +207,9 @@ func (s *Service) Request(ctx context.Context, user cp.User, in NewRequest) (Req
 	case err != nil:
 		return Request{}, err
 	case r.named(host), !internal && cp.HostWithin(r.ceiling(), host):
+		if of.TeamID != "" {
+			return Request{}, ErrOpenToTeam
+		}
 		return Request{}, ErrAlreadyOpen
 	case !r.listed(host) && !edits:
 		return Request{}, ErrOutsideList
@@ -508,11 +527,14 @@ func (s *Service) closed(ctx context.Context, user cp.User, ended []cp.NetworkGr
 	}
 }
 
-// tell avisa quem pediu, se ela ainda pode saber: quem saiu do time não ouve mais dele.
-func (s *Service) tell(ctx context.Context, of cp.NetworkTarget, userID, text string) {
-	if s.stillThere(ctx, of, userID) {
-		s.notify(userID, text)
+// tell avisa quem pediu, se ela ainda pode saber: quem saiu do time não ouve mais dele. Diz se
+// avisou.
+func (s *Service) tell(ctx context.Context, of cp.NetworkTarget, userID, text string) bool {
+	if !s.stillThere(ctx, of, userID) {
+		return false
 	}
+	s.notify(userID, text)
+	return true
 }
 
 func (s *Service) notify(userID, text string) {

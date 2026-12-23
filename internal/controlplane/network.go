@@ -29,7 +29,7 @@ type NetworkGuard interface {
 	// MoveLimit é o limite da sandbox que continua o trabalho de sb no blueprint to. widens
 	// diz que to alcança algo que o blueprint de sb não alcança, no time dela ou em outro: as
 	// próximas sandboxes podem nascer em qualquer um.
-	MoveLimit(ctx context.Context, sb Sandbox, to string) (limit []string, widens bool, err error)
+	MoveLimit(ctx context.Context, sb Sandbox, to string) (limit NetworkLimit, widens bool, err error)
 	// CopyList é a lista de quem nasce do blueprint, dentro de limit: nil é sem lista. O
 	// que foi liberado só a ele não vai junto.
 	CopyList(ctx context.Context, blueprintID string, limit []string) ([]string, error)
@@ -37,11 +37,15 @@ type NetworkGuard interface {
 	SandboxHosts(ctx context.Context, sb Sandbox) ([]string, error)
 }
 
+// NetworkLimit é o limite de uma sandbox: os destinos e, deles, os nomes completos que quem
+// administra liberou (NetworkLimit e NetworkLimitExact da sandbox).
+type NetworkLimit struct{ Hosts, Exact []string }
+
 // openNetwork é a rede sem listas: todo blueprint alcança o mesmo.
 type openNetwork struct{}
 
-func (openNetwork) MoveLimit(_ context.Context, sb Sandbox, _ string) ([]string, bool, error) {
-	return sb.NetworkLimit, false, nil
+func (openNetwork) MoveLimit(_ context.Context, sb Sandbox, _ string) (NetworkLimit, bool, error) {
+	return NetworkLimit{sb.NetworkLimit, sb.NetworkLimitExact}, false, nil
 }
 func (openNetwork) CopyList(_ context.Context, _ string, limit []string) ([]string, error) {
 	return limit, nil

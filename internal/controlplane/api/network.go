@@ -39,7 +39,7 @@ func (n *NetworkRoutes) Register(mux *http.ServeMux, s *Server) {
 		route{pattern: "GET /api/v1/network/requests", summary: "Lista os pedidos de destinos", handler: n.handleRequests, list: &networkRequestList, out: network.Request{},
 			note: "Quem administra a rede vê todos; as outras pessoas, os que fizeram."},
 		route{pattern: "POST /api/v1/network/requests", summary: "Pede um destino para um blueprint ou um time", handler: n.handleRequest, body: network.NewRequest{}, needs: []string{"host", "reason"}, status: http.StatusCreated, out: network.Request{},
-			note: "Mande `blueprintId` ou `teamId`. Se o mesmo destino já foi pedido para ele, devolve o pedido que existe. Com `sandboxId`, a sandbox em que ele foi recusado, dá para pedir o nome completo de um destino que só um curinga libera."},
+			note: "Mande `blueprintId` ou `teamId`. Se o mesmo destino já foi pedido para ele, devolve o pedido que existe. O nome completo de um destino que só um curinga libera pode ser pedido se a rede já o recusou a uma sandbox da pessoa."},
 		route{pattern: "DELETE /api/v1/network/requests/{id}", summary: "Retira um pedido", handler: n.handleWithdraw},
 		route{pattern: "POST /api/v1/network/requests/{id}/approve", summary: "Libera o destino para o blueprint ou o time do pedido", handler: n.handleApprove, action: cp.ManageNetwork, body: network.Approval{}, out: network.Request{},
 			note: "`days` é 7, 30 ou 90; sem ele, 90. Para não ter prazo, mande `forever`."},

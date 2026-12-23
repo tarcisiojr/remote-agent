@@ -45,7 +45,7 @@ func TestReinicioNaoCalculaSemOsDestinosDaInstalacao(t *testing.T) {
 
 	w.sync(t)
 	w.allows(t, "10.0.0.1", before.Allow...)
-	if limit, widens, err := w.MoveLimit(ctx, closed, "bp-b"); err != nil || !widens || len(limit) != 1 {
+	if limit, widens, err := w.MoveLimit(ctx, closed, "bp-b"); err != nil || !widens || len(limit.Hosts) != 1 {
 		t.Fatalf("a troca perdeu o limite: %v %v %v", limit, widens, err)
 	}
 }

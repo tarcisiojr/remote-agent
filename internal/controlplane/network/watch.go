@@ -91,8 +91,11 @@ func (s *Service) noticeGrants(ctx context.Context) error {
 			continue
 		}
 		text := fmt.Sprintf("O acesso a %s %s vence em %s.", g.Host, known.of(g.Target()).in(), g.ExpiresAt.Format(dateFormat))
-		s.tell(ctx, g.Target(), g.RequestedBy, text)
-		s.notifyManagers(ctx, text, g.RequestedBy)
+		told := ""
+		if s.tell(ctx, g.Target(), g.RequestedBy, text) {
+			told = g.RequestedBy
+		}
+		s.notifyManagers(ctx, text, told)
 	}
 	return nil
 }

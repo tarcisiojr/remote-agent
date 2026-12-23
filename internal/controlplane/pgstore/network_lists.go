@@ -118,20 +118,25 @@ func (s *Store) DeleteBlueprint(ctx context.Context, id string) error {
 		if err != nil {
 			return err
 		}
-		rows, err := tx.Query(ctx, "SELECT id, network_limit FROM sandboxes WHERE blueprint = $1 ORDER BY id FOR UPDATE", id)
+		rows, err := tx.Query(ctx, "SELECT "+sandboxCols+" FROM sandboxes WHERE blueprint = $1 ORDER BY id FOR UPDATE", id)
 		if err != nil {
 			return err
 		}
-		type limited struct {
-			ID    string
-			Limit []string
+		left, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (cp.Sandbox, error) { return scanSandbox(row) })
+		if err != nil {
+			return err
 		}
-		left, err := pgx.CollectRows(rows, pgx.RowToStructByPos[limited])
+		rows, err = tx.Query(ctx, "SELECT "+networkGrantCols+" FROM network_grants WHERE team_id IN (SELECT team_id FROM sandboxes WHERE blueprint = $1)", id)
+		if err != nil {
+			return err
+		}
+		grants, err := pgx.CollectRows(rows, scanNetworkGrant)
 		if err != nil {
 			return err
 		}
 		for _, sb := range left {
-			if _, err := tx.Exec(ctx, "UPDATE sandboxes SET network_limit = $2 WHERE id = $1", sb.ID, cp.BothLimits(hosts, sb.Limit)); err != nil {
+			limit := cp.LimitWithoutBlueprint(sb, hosts, grants)
+			if _, err := tx.Exec(ctx, "UPDATE sandboxes SET network_limit = $2, network_limit_exact = $3 WHERE id = $1", sb.ID, limit.Hosts, limit.Exact); err != nil {
 				return err
 			}
 		}
