@@ -1,5 +1,6 @@
 """A aplicação que o agente teria feito, em localhost:3000 dentro da sandbox: uma página com
-WebSocket, um cookie para o domínio pai e /visto, que diz os cabeçalhos que recebeu."""
+WebSocket, um cookie para o domínio pai, um formulário com no-referrer e /visto, que diz os
+cabeçalhos que recebeu."""
 
 import base64
 import hashlib
@@ -8,7 +9,8 @@ import os
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-PAGE = """<!doctype html><title>Loja</title><h1>Carrinho</h1><p id="canal">canal fechado</p><script>
+PAGE = """<!doctype html><title>Loja</title><h1>Carrinho</h1><p id="canal">canal fechado</p>
+<form method="post"><button>Comprar</button></form><script>
 const canal = new WebSocket(`ws://${location.host}/canal`), texto = document.getElementById("canal")
 canal.onmessage = () => (texto.textContent = "canal aberto")
 canal.onclose = () => (texto.textContent = "canal cortado")
@@ -18,12 +20,20 @@ canal.onclose = () => (texto.textContent = "canal cortado")
 class App(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
 
+    def do_POST(self):
+        self.reply("<h1>Compra feita</h1>", "text/html")
+
     def do_GET(self):
         if self.path == "/canal":
             return self.channel()
-        body = json.dumps(dict(self.headers)) if self.path == "/visto" else PAGE
+        if self.path == "/visto":
+            return self.reply(json.dumps(dict(self.headers)), "application/json")
+        self.reply(PAGE, "text/html")
+
+    def reply(self, body, media):
         self.send_response(200)
-        self.send_header("Content-Type", "application/json" if self.path == "/visto" else "text/html")
+        self.send_header("Content-Type", media)
+        self.send_header("Referrer-Policy", "no-referrer")
         self.send_header("Content-Length", str(len(body.encode())))
         self.send_header("Set-Cookie", "carrinho=1; Domain=preview.localhost; Path=/")
         self.end_headers()
