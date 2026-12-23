@@ -248,7 +248,7 @@ flowchart LR
 
 | Ferramenta | Função | Estado |
 |---|---|---|
-| `get_environment` | Descreve a sandbox: blueprint e recursos (memória, processadores, disco, Docker), repositório, destinos da internet liberados, nomes das variáveis, proposta pendente | ✅ |
+| `get_environment` | Descreve a sandbox: blueprint e recursos (memória, processadores, disco, Docker), repositório, destinos da internet liberados, nomes das variáveis que ela recebe agora, proposta pendente | ✅ |
 | `list_blueprints` | Lista os blueprints, com os recursos de cada um | ✅ |
 | `move_to_blueprint` | Continua o trabalho numa sandbox de um blueprint com mais recursos: leva o workspace e a conversa, abre a sessão que segue de onde parou, aponta a tarefa e a issue para ela e apaga a anterior. Só aceita um blueprint maior; se a troca falhar, o agente volta à sandbox anterior | ✅ |
 | `propose_blueprint` | Propõe um blueprint com o workspace atual; uma pessoa aprova | ✅ |
@@ -258,7 +258,7 @@ flowchart LR
 | `list_memory`, `read_memory`, `save_memory` | Memória dos agentes (abaixo); só aparecem se a pessoa a ligou | ✅ |
 | `report_progress` | Registra o andamento (plano pronto, testes passando) na atividade da sandbox, que a pessoa acompanha sem abrir o terminal | ✅ |
 | `ask_human` | Pede uma decisão à pessoa e termina a vez do agente: a sessão fica com o alerta de pergunta, com o texto, e a pergunta também vai para a issue de origem, se houver. A resposta chega como a próxima mensagem (pelo terminal ou por comentário na issue) | ✅ |
-| `request_secret` | Pede à pessoa uma variável que falta (nome e motivo), com registro na auditoria e, se houver, comentário na issue de origem, sem valor. A pessoa salva em Configurações > Variáveis (o alerta do pedido leva ao formulário com o nome preenchido); a plataforma entrega em segundo plano às sandboxes ligadas dela, em paralelo e com prazo por sandbox, em `~/.remote-agents/env`, e o agentd avisa a sessão que pediu. Sandboxes com agentd anterior a esta versão só recebem ao ser suspensas e retomadas. O valor nunca passa pela conversa. Se ela já tinha a variável, a entrega é imediata. Nomes da plataforma são recusados | ✅ |
+| `request_secret` | Pede à pessoa uma variável que falta (nome e motivo), com registro na auditoria e, se houver, comentário na issue de origem, sem valor. A pessoa salva em Configurações > Variáveis (o alerta do pedido leva ao formulário com o nome preenchido); a plataforma entrega em segundo plano às sandboxes ligadas dela, em paralelo e com prazo por sandbox, em `~/.remote-agents/env`, e o agentd avisa a sessão que pediu. Sandboxes com agentd anterior a esta versão só recebem ao ser suspensas e retomadas. O valor nunca passa pela conversa. Se ela já tinha a variável, a entrega é imediata. Nomes da plataforma são recusados. O que a pessoa salva é dela: o agente não escolhe nem altera uma variável de time | ✅ |
 | `open_merge_request` | Cria MR/PR draft no repositório da sandbox, com a conta da pessoa | ✅ |
 | `comment_issue` | Comenta na issue que abriu a sandbox (só nela) | ✅ |
 | `update_issue` | Fecha, reabre e muda as labels da issue que abriu a sandbox (só nela) | ✅ |

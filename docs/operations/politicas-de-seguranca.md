@@ -12,6 +12,7 @@ O que os agentes podem fazer é decidido pela organização. Cada time pode fech
 | Criar sandboxes com Docker | `sandbox.docker` | `true`, `false` | `true` | `true` |
 | Abrir no navegador as portas da sandbox | `sandbox.preview` | `true`, `false` | `true` | `true` |
 | Deixar o agente usar o navegador da sandbox | `sandbox.browser` | `true`, `false` | `true` | `true` |
+| Entregar às sandboxes do time as [variáveis dele](variaveis.md) | `sandbox.teamVariables` | `true`, `false` | `true` | `true` |
 | Impedir imagens com falhas de segurança | `blueprints.blockFrom` | `never`, `critical`, `high`, `medium` | `critical` | `never` |
 | Contar também as falhas sem correção | `blueprints.unfixed` | `true`, `false` | `false` | `false` |
 | Impedir imagens não verificadas | `blueprints.unverified` | `true`, `false` | `false` | `false` |
@@ -114,7 +115,7 @@ Com `git push -o merge_request.create`, o GitLab abre um MR sem passar pela plat
 
 Com `git.pushOptions` em `off`, o agente de uma tarefa pode abrir um MR que não nasce em rascunho, sem a identificação da plataforma. Onde há branch protegido, e com a [conta do time](contas-de-time.md), as opções continuam recusadas, seja qual for o valor.
 
-## Docker, preview e navegador
+## Docker, preview, navegador e variáveis de time
 
 **Docker desligado:** não se cria sandbox de um blueprint com Docker, nem se troca uma sandbox para ele, e as de reserva com Docker são apagadas. As que já existem continuam com o delas, inclusive ao retomar ou refazer o ambiente; para encerrar o uso, apague-as. A tela diz a quem administra quantas são.
 
@@ -126,7 +127,9 @@ A plataforma guarda se cada sandbox nasceu com Docker. Se o blueprint ganha Dock
 
 **Navegador desligado:** as sandboxes novas de blueprints que o ligam são recusadas, com o motivo, e o agente das abertas deixa de usá-lo na hora. Ele só existe onde a instalação e o blueprint o oferecem: [navegador da sandbox](navegador.md).
 
-Nos três casos, ligar no time não reabre o que a organização desligou.
+**Variáveis de time desligadas:** as sessões novas abrem sem elas, e as abertas continuam com o que leram. Ninguém guarda outra, e as que existem podem ser removidas: [variáveis de ambiente](variaveis.md).
+
+Nos quatro casos, ligar no time não reabre o que a organização desligou.
 
 ## Auditoria
 

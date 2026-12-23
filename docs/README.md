@@ -27,9 +27,10 @@ Plataforma para provisionar ambientes remotos (VMs e pods) e operar **clients de
 | [Perfis e skills](operations/perfis-e-skills.md) | Instruções e skills da organização, do time e de cada pessoa: exemplo completo, regras e importação |
 | [Repositórios liberados](operations/repositorios.md) | Limitar os repositórios em que os agentes trabalham, na organização, no time e na conta |
 | [Contas de código do time](operations/contas-de-time.md) | Criar um robô para o time, limitar os repositórios dele, trocar o token e o que acontece quando alguém sai |
+| [Variáveis de ambiente](operations/variaveis.md) | Guardar segredos seus ou do time, para todos os repositórios ou um só: quem recebe, qual vence, quando vale e o que fazer quando alguém sai |
 | [Trabalhar pelo quadro](operations/trabalhar-pelo-quadro.md) | Acionar e acompanhar o agente pelos quadros do GitLab e do GitHub: passo a passo, quem comanda e o que fazer quando o cartão não anda |
 | [Acesso das sandboxes e troca da chave](operations/chave-dos-agentes.md) | Prazo do token das sandboxes, trocar a `AGENT_KEY` sem parar ninguém e o que fazer quando uma perde o acesso |
-| [Políticas de segurança](operations/politicas-de-seguranca.md) | Branches protegidos, opções de push, Docker, preview e navegador, por organização e time, e o que o token precisa |
+| [Políticas de segurança](operations/politicas-de-seguranca.md) | Branches protegidos, opções de push, Docker, preview, navegador e variáveis de time, por organização e time, e o que o token precisa |
 | [Rede](operations/rede.md) | A que destinos da internet as sandboxes chegam: a lista da organização, a de cada blueprint, os destinos de cada time, os pedidos e o que o cluster precisa garantir |
 | [Navegador da sandbox](operations/navegador.md) | O agente abre a aplicação, testa e tira prints: oferecer a imagem, ligar no blueprint, quem vê e o que fica de fora |
 | [Revisor de código](operations/revisor-de-codigo.md) | Pôr um agente para comentar MRs e PRs: ligar, pedir uma revisão, forks, limites e o que ele não garante |

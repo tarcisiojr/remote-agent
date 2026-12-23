@@ -10,17 +10,22 @@ O que muda para quem instala e usa o Remote Agents. O formato segue o [Keep a Ch
 - **Entregar a auditoria a um SIEM** pelos webhooks da organização, com o evento `audit.recorded`: assinado, com o mesmo `id` do arquivo e com novas tentativas por 72 horas. O webhook mostra o período que faltar no destino, e parar a cópia deixa um registro nela. Vem desligado: [como usar](docs/operations/auditoria.md#entregar-a-um-sistema).
 - **Retenção de dados** em **Configurações → Retenção de dados**: por quanto tempo ficam a auditoria, as tarefas e revisões encerradas e os registros de execução. A tela mostra o que um prazo menor apagaria e pede confirmação. Sem ninguém mexer, nada muda. A auditoria tem um mínimo de 180 dias, que só quem opera a instalação altera, em `CP_AUDIT_MIN_DAYS` ou `audit.minDays`: [como funciona](docs/operations/auditoria.md#por-quanto-tempo-guardar).
 - **Perfis prontos de segurança e política por arquivo**, em **Configurações → Segurança**. A organização aplica de uma vez o perfil **Padrão**, com as regras de uma instalação nova, ou o **Restrito**, ou guarda as regras num arquivo e as leva a outra instalação. Antes, uma comparação mostra cada regra que muda, com o risco das que ficam mais abertas em destaque, o que acontece com o que já está ligado ou compartilhado e quantos blueprints deixariam de abrir sandboxes. O arquivo não leva segredos, pessoas nem times, e rede, repositórios, tempos e limites ficam de fora. Só quem administra aplica, pelo navegador: [como usar](docs/operations/politicas-de-seguranca.md#perfis-prontos-e-arquivo).
+- **Variáveis de ambiente por time e por repositório.** Os maintainers guardam em **Configurações → Times** as que as sandboxes do time recebem, de qualquer membro, sem ninguém ver o valor. As suas e as do time podem valer em um repositório só. Quando o nome se repete, a sua vence a do time, e **Variáveis**, no menu da sandbox, mostra de onde vem cada uma e por quê. As do time nunca chegam a uma sandbox pessoal, ao revisor de código nem ao teste de blueprint, e as sessões novas de quem sai do time abrem sem elas. A organização pode proibi-las em **Configurações → Segurança**: [como usar](docs/operations/variaveis.md).
 
 ### Alterado
 
 - **Um branch protegido com um caractere invisível no nome é recusado.** Ele parecia protegido, e a regra não valia para nenhum. O que já estiver gravado assim continua lido: tire-o e escreva o nome de novo.
 - **A auditoria marca como afrouxamento** ligar o endereço da sessão no git e deixar cada time mudar a identificação do agente.
+- **Uma sessão nova abre com as variáveis de agora**, inclusive sem as que você removeu. Antes, a removida só sumia ao suspender e retomar a sandbox.
+- **Uma proposta de blueprint do agente que traga o valor de uma variável salva é recusada**, com o nome dela.
 
 ### O que muda ao atualizar
 
 - A limpeza dos registros de uso com mais de 400 dias passa a aparecer na auditoria (`retention.purge`) e na métrica da rotina `retention`, e não mais na `usage`.
 - Um pedido de rede respondido não é mais apagado em 30 dias: sai da tela nesse prazo e fica guardado pelo da auditoria, que de fábrica é para sempre.
 - O agente que recebe uma issue é instruído a continuar do branch dela, se ele já existir no servidor.
+- **As sandboxes que já existem não recebem variáveis de time nem de repositório.** A tela delas avisa: crie outra. As suas, que valem em todos os repositórios, continuam chegando.
+- **Um backup não leva os valores das variáveis de time e de repositório.** Depois de restaurar, guarde-as de novo.
 
 ## [0.3.0] - 2026-12-23
 

@@ -56,7 +56,7 @@ Para mudar o nível de quem já foi convidado, use **Deixar só ver** ou **Deixa
 
 ## Dar o controle
 
-Quem está no controle **digita no seu terminal como se fosse você**. Lê os arquivos, as variáveis e as chaves que ele alcança, usa o login do agente e publica com as suas contas de código. Só dê a quem você deixaria usar o seu computador. Para a pessoa trabalhar com as contas dela, [passe adiante](#passar-adiante).
+Quem está no controle **digita no seu terminal como se fosse você**. Lê os arquivos, as [variáveis](variaveis.md), inclusive as do time, e as chaves que ele alcança, usa o login do agente e publica com as suas contas de código. Só dê a quem você deixaria usar o seu computador. Para a pessoa trabalhar com as contas dela, [passe adiante](#passar-adiante).
 
 **Vem desligado.** Um administrador liga **Deixar dar o controle**, em **Configurações → Times**.
 
@@ -138,7 +138,7 @@ A outra pessoa continua o trabalho **numa sandbox dela**, a partir do branch que
 |---|---|
 | O branch, como está no servidor de código | Commits, arquivos e stashes que você não enviou |
 | O título da sandbox | A conversa com o agente |
-| O resumo que você escrever | O login do agente, as suas contas de código e as suas variáveis |
+| O resumo que você escrever | O login do agente, as suas contas de código, as suas variáveis e as do time |
 | | Arquivos fora do git, como um `.env`, e os anexos |
 
 ### Oferecer

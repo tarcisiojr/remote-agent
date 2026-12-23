@@ -15,7 +15,7 @@ Os comandos do `make` são para o ambiente do Docker Compose, menos o `backup-ve
 | Estado | No pacote | Se perder |
 |---|---|---|
 | Banco: pessoas, sandboxes, sessões, gatilhos, tarefas, blueprints, memória, temas, configurações e auditoria | Sim | — |
-| Segredos no cofre: variáveis de ambiente, tokens de Git, webhooks de aviso, segredos dos webhooks de saída e dos provedores de login, e a chave que [assina as imagens](seguranca-blueprints.md#a-assinatura) | Sim, só a versão atual de cada um | — |
+| Segredos no cofre: as variáveis das pessoas que valem em todos os repositórios, tokens de Git, webhooks de aviso, segredos dos webhooks de saída e dos provedores de login, e a chave que [assina as imagens](seguranca-blueprints.md#a-assinatura) | Sim, só a versão atual de cada um | — |
 | Chaves e configuração | **Não**: o pacote traz a lista, sem os valores | [Guarde à parte](#o-que-guardar-à-parte) |
 | Workspaces e home das sandboxes | Não | O trabalho deve ir ao Git. Para copiar um, veja [abaixo](#copiar-o-workspace-de-uma-sandbox) |
 | Tokens de API das pessoas | Sim, mas **a restauração os apaga**: um revogado depois da cópia voltaria a valer | Cada pessoa cria outro e troca nos scripts |
@@ -23,6 +23,7 @@ Os comandos do `make` são para o ambiente do Docker Compose, menos o `backup-ve
 | [Controle de uma sessão](compartilhar-sessao.md#dar-o-controle) dado a outra pessoa | Sim, mas **a restauração o encerra**. Continua registrado quem já conduziu cada sandbox, para os commits dizerem | O dono dá de novo |
 | [Trabalhos oferecidos a outra pessoa](compartilhar-sessao.md#passar-adiante), ainda sem resposta | Sim, mas **a restauração os apaga**: um cancelado depois da cópia voltaria a valer | O dono oferece de novo |
 | [Destinos de rede liberados a um blueprint ou a um time](rede.md) e os pedidos | Sim, mas **a restauração os apaga**: um encerrado depois da cópia voltaria a valer. As listas dos blueprints voltam como estavam na cópia | Quem precisa pede de novo; confira as listas |
+| [Variáveis de um time ou de um repositório](variaveis.md) | Só os nomes, sem os valores, e **a restauração os apaga**: um segredo apagado ou trocado depois da cópia voltaria a valer | Quem as guardou salva de novo; anote os nomes antes |
 | [Prints do navegador](navegador.md) | Não: têm prazo curto, e um que o dono apagou voltaria | O agente tira outros |
 | Login do agente (volume por pessoa) | Não | A pessoa entra de novo no agente |
 | Workspace dos blueprints salvos de uma sandbox (volumes `ra-tpl-…`) | Não | O blueprint continua na lista, mas sem os arquivos: salve-o de novo, ou copie o volume |

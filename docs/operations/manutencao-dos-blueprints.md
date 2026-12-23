@@ -39,7 +39,7 @@ São até 10 comandos, de até 500 caracteres cada, com 10 minutos ao todo. Eles
 
 ### O que o teste não cobre
 
-Ele não recebe as variáveis de ambiente, o login dos agentes nem os perfis de ninguém. Um pacote privado que dependa de uma variável não será instalado, e o teste falha. Uma sandbox num tamanho menor que o do blueprint também pode falhar onde o teste passou.
+Ele não recebe as [variáveis de ambiente](variaveis.md), de pessoas ou de times, o login dos agentes nem os perfis de ninguém. Um pacote privado que dependa de uma variável não será instalado, e o teste falha. Uma sandbox num tamanho menor que o do blueprint também pode falhar onde o teste passou.
 
 ### Quem vê o quê
 

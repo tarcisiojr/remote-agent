@@ -90,7 +90,7 @@ O texto e o código de um MR são de terceiros e podem trazer ordens para o agen
 - **Quem publica é a plataforma**, depois de conferir o formato: só linhas que a mudança acrescentou, até o limite de comentários. O texto sai sem ações rápidas, sem menções que avisem pessoas e sem referências que avisem outras issues.
 - **A rede só tem os destinos do agente**, mesmo que o blueprint ou o [time](rede.md) libere outros.
 - **Sem Docker, sem [navegador](navegador.md) e sem a preparação do blueprint**, mesmo que ele os tenha.
-- **As variáveis da pessoa ficam de fora**, menos as chaves que o cadastro do agente declara.
+- **As variáveis ficam de fora**, menos as chaves que o cadastro do agente declara, e só as da pessoa que valem em todos os repositórios. As [do time](variaveis.md) nunca chegam.
 - **A sandbox é apagada** quando a revisão termina. Ninguém abre um terminal nela.
 
 ## O que ele não garante

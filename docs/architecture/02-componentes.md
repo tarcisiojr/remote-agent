@@ -123,7 +123,7 @@ Definido em `internal/protocol`. Duas famílias de conexão WebSocket, ambas abe
 
 | Conexão | Mensagens |
 |---|---|
-| Controle (`/v1/agent/connect`) | `hello` (com os recursos que o `agentd` conhece, em `features`), `sessions` (relatório a cada 2 s, só quando muda, com as portas em escuta), `reply` (agentd → Relay); `open_terminal`, `watch_terminal`, `create_session`, `kill_session`, `send_input`, `suggest_input` (só com o agente parado; ADR 0025), `open_upload`, `open_port`, `set_env`, `workspace` (Relay → agentd) |
+| Controle (`/v1/agent/connect`) | `hello` (com os recursos que o `agentd` conhece, em `features`), `sessions` (relatório a cada 2 s, só quando muda, com as portas em escuta), `reply` (agentd → Relay); `open_terminal`, `watch_terminal`, `create_session`, `kill_session`, `send_input`, `suggest_input` (só com o agente parado; ADR 0025), `open_upload`, `open_port`, `set_env`, `refresh_env` (as variáveis mudaram: buscar de novo), `workspace` (Relay → agentd) |
 | Fluxo (`/v1/agent/streams/{id}`) | Terminal: frames binários com os bytes do PTY e `resize` em texto. Acompanhar: só do `agentd` para fora, frames binários com a tela e `size` em texto. Conduzir: o mesmo, e as teclas de quem conduz em frames binários no outro sentido. Upload: frames binários com o conteúdo, `eof`, e a resposta `upload_done`/`upload_error`. Porta: frames binários com os bytes da conexão TCP, nos dois sentidos |
 
 Pedidos HTTP do `agentd` ao Relay, sempre com o token da sandbox, menos o primeiro:
@@ -151,7 +151,8 @@ API do Relay para a interface:
 | `POST /v1/sandboxes/{id}/uploads?name=` | Anexo (corpo bruto, até 25 MB); devolve o caminho na sandbox |
 | `GET /v1/sandboxes/{id}/ports/{port}` | WebSocket ligado a uma porta TCP da sandbox, para o preview (só o control plane chama; ADR 0010) |
 | `GET /v1/sandboxes/{id}/workspace?path=` | O que mudou no workspace (commits, arquivos e o diário do agente) ou, com `path`, o diff de um arquivo. Resposta de até 768 KB: o diff grande vem cortado |
-| `PUT`, `DELETE /v1/sandboxes/{id}/env/{name}` | Grava ou apaga, na sandbox ligada, uma variável que a pessoa salvou depois de criá-la (`{"value"}`); o agentd a escreve em `~/.remote-agents/env` |
+| `PUT`, `DELETE /v1/sandboxes/{id}/env/{name}` | Grava ou apaga, na sandbox ligada, uma variável que a pessoa salvou depois de criá-la (`{"value"}`); o agentd a escreve em `~/.remote-agents/env`. É o caminho dos `agentd` anteriores às variáveis de time |
+| `POST /v1/sandboxes/{id}/variables` | Avisa a sandbox ligada de que as variáveis dela mudaram; o `agentd` busca os valores no control plane, pelo Relay (ADR 0039) |
 
 Erros seguem o envelope `{"error": {"code", "message"}}`, com códigos estáveis (`session_exists`, `session_not_found`, `sandbox_not_found`, `agent_timeout`…).
 
