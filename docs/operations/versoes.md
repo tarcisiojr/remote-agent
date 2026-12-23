@@ -201,7 +201,7 @@ Se dois agentes homologados têm também o mesmo comando, as sandboxes criadas a
 
 ### O que acontece com as sandboxes em uso
 
-- A interface fica fora por alguns segundos, porque control plane e Relay têm uma réplica cada. Os agentes continuam trabalhando, e os terminais reconectam.
+- A interface fica fora por alguns segundos, porque control plane e Relay têm uma réplica cada. Os agentes continuam trabalhando, e os terminais reconectam. Com [reserva](alta-disponibilidade.md), a troca do control plane é mais curta.
 - Cada sandbox **mantém a imagem com que nasceu**, inclusive ao suspender e retomar. Só as novas usam a imagem nova. Para levar uma correção de segurança a todas, recrie-as depois de enviar o trabalho ao Git. A exceção é a [recuperada](backup.md#recuperar-uma-sandbox-removida-por-fora), que volta com a imagem atual do blueprint.
 - Blueprints com Dockerfile continuam na base antiga até alguém salvar uma versão nova deles, ou até a próxima [atualização automática](manutencao-dos-blueprints.md#atualizar-automaticamente), se estiver ligada.
 - Não apague do registry as imagens antigas enquanto houver sandbox que as use.
@@ -265,7 +265,7 @@ Se o CI completo já aprovou exatamente o commit da tag, na `main` ou num branch
 
 ### Vulnerabilidades
 
-A varredura reprova em gravidade alta ou crítica quando já existe correção. O mesmo agendamento semanal instala o chart num cluster descartável (`make kube-check`) e, em outro, ensaia a atualização da última versão publicada (`make kube-upgrade-check`), como no pull request que muda algo dele ou as migrações e a cada versão. As dependências (`make deps-check`) são examinadas no pull request que as muda, a cada versão e toda semana. As imagens, a cada versão e toda semana, junto com as da última publicada. O Dependabot propõe atualizações semanais, inclusive das imagens base, fixadas por digest. Ele não alcança duas versões escritas nos Dockerfiles: confira-as antes de lançar.
+A varredura reprova em gravidade alta ou crítica quando já existe correção. O mesmo agendamento semanal instala o chart num cluster descartável (`make kube-check`) e, em outros dois, ensaia a atualização da última versão publicada (`make kube-upgrade-check`) e a queda do control plane com [reserva](alta-disponibilidade.md) (`make kube-standby-check`), como no pull request que muda algo dele ou as migrações e a cada versão. As dependências (`make deps-check`) são examinadas no pull request que as muda, a cada versão e toda semana. As imagens, a cada versão e toda semana, junto com as da última publicada. O Dependabot propõe atualizações semanais, inclusive das imagens base, fixadas por digest. Ele não alcança duas versões escritas nos Dockerfiles: confira-as antes de lançar.
 
 - `MISE_VERSION`, em `sandbox.Dockerfile`;
 - o `pnpm` do `npm install`, em `web.Dockerfile`.

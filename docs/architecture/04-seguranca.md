@@ -439,6 +439,15 @@ O dono oferece o trabalho de uma sandbox, e a outra pessoa continua numa sandbox
 
 **O que não dá para garantir:** que o código e o resumo sejam bons. Os scripts do branch rodam com as contas de quem aceitou, como ao clonar qualquer repositório, e um resumo pode pedir algo hostil ao agente. Por isso a pessoa lê tudo antes, e o resumo só entra se ela quiser. Um segredo já commitado vai com o branch.
 
+### Réplica de reserva (T7)
+
+Com a [reserva do control plane](../operations/alta-disponibilidade.md) ligada, uma réplica que perdeu a vez poderia continuar mostrando uma sessão a quem já não tem acesso, ou gravar por cima da outra:
+
+- **Uma réplica fora do prazo não lê nem escreve nada pela rede**, em nenhum sentido, e termina. Vale também para a que ficou congelada e voltou.
+- **O banco recusa a que perdeu a vez:** quem assume encerra as conexões dela e só começa depois de confirmar que não sobrou nenhuma.
+- **O que foi revogado continua revogado:** a que assume lê do banco quem pode ver o quê, e nenhum acesso aberto passa de uma para outra.
+- **A permissão nova no cluster é só um rótulo.** O control plane pode mudar `remote-agents.active` nas próprias réplicas; uma política de admissão recusa qualquer outra mudança nos pods da plataforma.
+
 ### Temas e assets (T9)
 
 Ver [07 — Frontend e temas](07-frontend-e-temas.md#segurança-dos-temas).

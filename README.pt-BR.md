@@ -125,6 +125,7 @@ Issues e pull requests são bem-vindos. Para mudanças maiores, abra antes uma i
    | `make backup-check` | Backup de uma plataforma descartável restaurado em outra, e os casos de falha (requer o mesmo que o `make e2e`) |
    | `make kube-check` | O chart Helm, num cluster kind descartável |
    | `make kube-upgrade-check` | A atualização da última versão publicada, num cluster kind descartável |
+   | `make kube-standby-check` | A reserva do control plane assumindo, num cluster kind descartável de dois nós |
    | `make migrations-check` | Se nenhuma migração do banco já presente na `main` mudou (requer Python 3) |
    | `make vm-check` | Os scripts da VM de teste, com comandos simulados |
    | `make deps-check` | Vulnerabilidades conhecidas, e com correção, nas dependências do Go e da web (requer Docker) |

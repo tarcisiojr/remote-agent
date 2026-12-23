@@ -91,6 +91,8 @@ Pontos de atenção:
 
 `make kube-upgrade-check` ensaia, em outro cluster, a [atualização](../operations/versoes.md#atualizar) da última versão publicada para o código atual: a sandbox ligada continua com a sessão, a suspensa volta com o arquivo e uma nova abre. No mesmo cluster, prova a rede por blueprint, o teste de uma versão antes de ela valer e a [recuperação do disco do registry](../operations/limpeza-de-imagens.md#o-disco-do-registry-do-cluster). O kind não tem microVM, e o ensaio usa o runc no lugar dela: o isolamento é provado só na [VM de teste](../../deploy/vm/README.md).
 
+`make kube-standby-check` liga a [reserva do control plane](../operations/alta-disponibilidade.md) num cluster de dois nós, vindo da 0.7.0. Ele congela, mata, isola e atualiza a réplica ativa, mede a parada de cada caso e desliga a opção no fim.
+
 ### Docker nas sandboxes
 
 `sandboxes.docker.enabled=true` liga o recurso e exige `sandboxes.runtimeClass` de microVM. O chart cria a `ValidatingAdmissionPolicy` que só aceita o `dockerd` da plataforma como contêiner privilegiado. A imagem dele é a `images.dockerd`; ao atualizar, as sandboxes que já existem precisam da anterior em `images.previousDockerd` ([versões](../operations/versoes.md#atualizar)). `sandboxes.docker.allow` libera o Docker Hub no proxy; ele aceita envio de imagens, então prefira um espelho interno.
@@ -157,7 +159,7 @@ O que saber antes de usar:
 
 - **O token do OpenBao precisa ser renovável, com período de 72 horas ou mais:** o control plane o renova a cada 24 horas ([por quê](../operations/observabilidade.md#alertas-e-painel)).
 - **Para trocar a `AGENT_KEY`, siga o [guia](../operations/chave-dos-agentes.md#trocar-a-chave)**, que mantém a anterior aceita durante a troca. Trocada de uma vez, os webhooks são recusados até cada dono copiar o segredo novo, e as sandboxes ligadas ficam sem conexão até renovarem o token.
-- Control plane e Relay rodam com uma réplica. Uma atualização interrompe a interface por alguns segundos; as sessões continuam e os terminais reconectam.
+- Control plane e Relay rodam com uma réplica. Uma atualização interrompe a interface por alguns segundos; as sessões continuam e os terminais reconectam. O control plane pode ter uma segunda, de reserva, que assume se a primeira cair: [alta disponibilidade](../operations/alta-disponibilidade.md).
 - Desinstalar mantém o namespace das sandboxes, com os workspaces. Apague-o à mão se for o caso.
 - O proxy de saída não alcança IPs internos. Para um GitLab ou GitHub Enterprise na rede da empresa, inclua o domínio em `egress.allow` e o IP em `egress.allowedCIDRs`, que vale para a NetworkPolicy e para o [próprio proxy](../operations/rede.md#destinos-na-rede-interna).
 - O ingress precisa aceitar WebSocket de longa duração e uploads de 30 MB.
@@ -177,7 +179,7 @@ Para um ambiente de desenvolvimento ou prova de conceito, um único cluster com 
 
 ## Escala e disponibilidade
 
-- Serviços do control plane sem estado, com réplicas atrás do gateway.
-- Relay horizontal: o roteamento sessão → instância do Relay fica no NATS.
+- Control plane com uma réplica ativa e outra de reserva: ✅ no chart, desligado de fábrica ([guia](../operations/alta-disponibilidade.md), [ADR 0058](../adr/0058-reserva-do-control-plane.md)). Várias atendendo juntas exigiria tirar da memória as operações em curso e os acessos abertos.
+- Relay com reserva; depois, horizontal, com o roteamento sessão → instância do Relay no NATS.
 - Postgres com réplica e backup contínuo (CloudNativePG).
 - Capacidade do `exec` controlada por quotas por time e tamanho dos warm pools.

@@ -23,6 +23,7 @@ Plataforma para provisionar ambientes remotos (VMs e pods) e operar **clients de
 | Documento | Conteúdo |
 |---|---|
 | [Versões](operations/versoes.md) | Instalar, conferir a assinatura, atualizar, voltar atrás e lançar uma versão |
+| [Alta disponibilidade](operations/alta-disponibilidade.md) | A réplica de reserva do control plane: ligar, o que cobre e o que não cobre |
 | [Observabilidade](operations/observabilidade.md) | Prontidão, métricas do Prometheus, alertas, painel e registros |
 | [Perfis e skills](operations/perfis-e-skills.md) | Instruções e skills da organização, do time e de cada pessoa: exemplo completo, regras e importação |
 | [Playbooks](operations/playbooks.md) | Pedidos prontos com campos a preencher: criar, usar numa sandbox ou sessão e prender a um gatilho ou agendamento |

@@ -202,7 +202,8 @@ UUID. O mesmo número aparece nos registros do control plane e do Relay, em tudo
 que o pedido causou: [seguir um pedido](../operations/observabilidade.md#seguir-um-pedido).
 
 `GET /api/healthz` diz se o processo está vivo, e `GET /api/readyz`, se ele pode
-atender; os dois respondem sem login.
+atender; os dois respondem sem login. Com réplica de reserva, o `readyz` diz também o
+papel de quem respondeu (`role`).
 
 ## Rotas
 
