@@ -88,7 +88,12 @@ export class TerminalPage {
       await expect.poll(() => this.text(), { message: `o terminal mostra "${text}"`, timeout: 30_000 }).toContain(text)
     } catch (err) {
       const notices = await this.page.locator("[role=status], [role=alert], [data-sonner-toast]").allTextContents()
-      throw new Error(`terminais na tela: ${await this.screen.count()}; avisos: ${JSON.stringify(notices)}`, { cause: err })
+      const focused = await this.page.evaluate(() => {
+        const element = document.activeElement
+        return `${element?.tagName} ${element?.getAttribute("aria-label") ?? ""}`.trim()
+      })
+      const seen = `terminais na tela: ${await this.screen.count()}; foco: ${focused}; avisos: ${JSON.stringify(notices)}`
+      throw new Error(seen, { cause: err })
     }
   }
 
