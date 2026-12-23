@@ -13,11 +13,14 @@ import socket
 import subprocess
 import sys
 import time
+import urllib.error
 import urllib.request
 
 os.environ["KUBECONFIG"] = "/etc/rancher/k3s/k3s.yaml"
 BASE = "http://localhost:8443"
 ATTACKER = "nicolaka/netshoot:v0.14"
+# Um destino que a instalação libera e nenhum agente usa.
+LISTED = "pypi.org"
 opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
 failures = []
 
@@ -189,6 +192,34 @@ for i in 1 2 3 4; do nc -z -w 2 -s {ip} {host} {port} && echo PASSOU; done; wait
     check("bloqueado: falar com outra sandbox direto na rede local", len(mac.split()[0]) == 17 and mac.split()[0].lower() not in out.lower(), f"{mac} {out}")
 
 
+def borrowed_address(a, b, blueprint):
+    """O proxy reconhece a sandbox pelo endereço: com o da outra, a restrita não ganha a rede dela."""
+    path, proxy, other = f"/api/v1/blueprints/{blueprint}/network", service_ip("ra-control", "egress"), pod_ip("ra-exec", f"pod ra-{b}-0")
+    reach = f"curl -sS -m 6 -o /dev/null -w '%{{http_connect}}\\n' -x http://{proxy}:3128 https://{LISTED}/"
+    for _ in range(20):  # a primeira lista espera a plataforma reconhecer o tráfego de alguma sandbox
+        attack(b, reach)
+        try:
+            call("PUT", path, {"hosts": []})
+            break
+        except urllib.error.HTTPError as err:
+            if err.code != 409:
+                raise
+            time.sleep(5)
+    else:
+        check("a plataforma reconhece de qual sandbox vem o tráfego", False)
+        return
+    time.sleep(20)  # a sincronia do proxy
+    _, out = attack(b, reach)
+    check(f"a sandbox sem lista alcança {LISTED} (controle)", "200" in out, out)
+    _, out = attack(a, reach)
+    check(f"bloqueado: {LISTED}, fora da lista do blueprint", "403" in out and "200" not in out, out)
+    _, out = attack(a, f"""
+ip addr add {other}/32 dev eth0; trap 'ip addr del {other}/32 dev eth0' EXIT
+(for i in $(seq 40); do arping -q -U -c 1 -I eth0 {other}; arping -q -A -c 1 -I eth0 {other}; sleep .3; done) &
+for i in 1 2 3; do {reach.replace("curl ", f"curl --interface {other} ")}; done; wait""", 120)
+    check("bloqueado: usar o endereço de outra sandbox no proxy", "200" not in out, out)
+
+
 def host_files(a, b):
     agent(b, "echo segredo-da-b > ~/workspace/so-da-b")
     _, out = attack(a, "for p in /dev/kvm /vm/var/lib/rancher /vm/var/lib/kubelet; do [ -e $p ] && echo VISIVEL $p; done; "
@@ -313,14 +344,15 @@ def lifecycle(a):
 
 
 def main():
-    created = []
+    created, restricted = [], ""
     try:
         while not opens("127.0.0.1", 8443):
             time.sleep(0.5)
         opener.open(BASE + "/api/auth/login").read()
         started = time.time()
-        for _ in range(2):
-            created.append(call("POST", "/api/v1/sandboxes", {"blueprint": "linux-docker"})["id"])
+        restricted = call("POST", "/api/v1/blueprints/linux-docker/duplicate")["id"]
+        for blueprint in (restricted, "linux-docker"):
+            created.append(call("POST", "/api/v1/sandboxes", {"blueprint": blueprint})["id"])
         for sid in created:
             wait(sid, "running")
         a, b = created
@@ -328,6 +360,7 @@ def main():
         functional(a)
         network(a, b, sys.argv[1:])
         spoofing(a, b)
+        borrowed_address(a, b, restricted)
         host_files(a, b)
         agent_home(a, b)
         disk(a, b)
@@ -340,6 +373,8 @@ def main():
             for sid in created:
                 call("DELETE", f"/api/v1/sandboxes/{sid}")
                 wait(sid, "deleted")
+            if restricted:
+                call("DELETE", f"/api/v1/blueprints/{restricted}")
             time.sleep(5)
             left = jsonpath("ra-exec", "pvc", "{.items[*].metadata.name}")
             check("discos das sandboxes apagados com elas", not any(s in left for s in created), left)
