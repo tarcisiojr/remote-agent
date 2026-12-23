@@ -30,6 +30,7 @@ type Store interface {
 	cp.FlowStore
 	cp.ReviewStore
 	cp.FixStore
+	cp.PrintPostStore
 	SessionDrives(ctx context.Context, f cp.DriveFilter) ([]cp.SessionDrive, error)
 	GetUser(ctx context.Context, id string) (cp.User, error)
 	GetConnection(ctx context.Context, id string) (cp.Connection, error)

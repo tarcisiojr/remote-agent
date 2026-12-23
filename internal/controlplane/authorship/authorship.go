@@ -96,6 +96,11 @@ func RequestedFooter(name string) string {
 	return "Aberto a pedido de " + requester(name) + "."
 }
 
+// PublishedFooter é a linha do que a própria pessoa publica com a conta do time.
+func PublishedFooter(name string) string {
+	return "Publicado a pedido de " + requester(name) + "."
+}
+
 // someone é quem pediu, quando não se sabe o nome.
 const someone = "uma pessoa do time"
 

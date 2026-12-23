@@ -628,6 +628,7 @@ type Commenter struct {
 	FakeReviews
 	FakeChecks
 	FakeBoard
+	FakeImages
 	mu       sync.Mutex
 	Err      error
 	Comments []string

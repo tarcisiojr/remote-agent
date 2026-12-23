@@ -888,6 +888,16 @@
           },
           "waitDays": {
             "type": "integer"
+          },
+          "prints": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TriggerPrintsInput"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "additionalProperties": false
@@ -1126,6 +1136,19 @@
               "null",
               "integer"
             ]
+          },
+          "prints": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TriggerPrintsInput"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "printsOff": {
+            "type": "boolean"
           }
         },
         "additionalProperties": false
@@ -5719,6 +5742,12 @@
           "createdAt": {
             "type": "string",
             "format": "date-time"
+          },
+          "posts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PrintPost"
+            }
           }
         },
         "required": [
@@ -5728,7 +5757,94 @@
           "mediaType",
           "width",
           "height",
+          "createdAt",
+          "posts"
+        ]
+      },
+      "PrintPost": {
+        "type": "object",
+        "properties": {
+          "ref": {
+            "type": "string"
+          },
+          "url": {
+            "type": "string"
+          },
+          "byAgent": {
+            "type": "boolean"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "ref",
+          "url",
+          "byAgent",
           "createdAt"
+        ]
+      },
+      "PrintTarget": {
+        "type": "object",
+        "properties": {
+          "number": {
+            "type": "integer"
+          },
+          "ref": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "url": {
+            "type": "string"
+          },
+          "branch": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "number",
+          "ref",
+          "title",
+          "url",
+          "branch"
+        ]
+      },
+      "PrintTargets": {
+        "type": "object",
+        "properties": {
+          "change": {
+            "type": "string"
+          },
+          "server": {
+            "type": "string"
+          },
+          "project": {
+            "type": "string"
+          },
+          "audience": {
+            "type": "string"
+          },
+          "account": {
+            "type": "string"
+          },
+          "teamAccount": {
+            "type": "boolean"
+          },
+          "unavailable": {
+            "type": "string"
+          },
+          "targets": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PrintTarget"
+            }
+          }
+        },
+        "required": [
+          "targets"
         ]
       },
       "ProfileItem": {
@@ -6252,6 +6368,21 @@
             "type": "boolean"
           },
           "clientSecret": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
+      "PublishPrintRequestInput": {
+        "type": "object",
+        "properties": {
+          "number": {
+            "type": "integer"
+          },
+          "alt": {
+            "type": "string"
+          },
+          "audience": {
             "type": "string"
           }
         },
@@ -7019,13 +7150,17 @@
           },
           "teamVariables": {
             "$ref": "#/components/schemas/Toggle"
+          },
+          "publishPrints": {
+            "$ref": "#/components/schemas/Toggle"
           }
         },
         "required": [
           "docker",
           "preview",
           "browser",
-          "teamVariables"
+          "teamVariables",
+          "publishPrints"
         ]
       },
       "SandboxRules": {
@@ -7050,6 +7185,12 @@
             ]
           },
           "teamVariables": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
+          "publishPrints": {
             "type": [
               "null",
               "boolean"
@@ -7079,6 +7220,12 @@
             ]
           },
           "teamVariables": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
+          "publishPrints": {
             "type": [
               "null",
               "boolean"
@@ -9199,6 +9346,26 @@
         },
         "additionalProperties": false
       },
+      "TriggerPrints": {
+        "type": "object",
+        "properties": {
+          "max": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "max"
+        ]
+      },
+      "TriggerPrintsInput": {
+        "type": "object",
+        "properties": {
+          "max": {
+            "type": "integer"
+          }
+        },
+        "additionalProperties": false
+      },
       "TriggerReview": {
         "type": "object",
         "properties": {
@@ -9320,6 +9487,16 @@
               }
             ]
           },
+          "prints": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TriggerPrints"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "ownerName": {
             "type": "string"
           },
@@ -9380,6 +9557,7 @@
           "flowError",
           "review",
           "fix",
+          "prints",
           "ownerName",
           "can",
           "webhookUrl",
@@ -21739,6 +21917,49 @@
         ]
       }
     },
+    "/api/v1/sandboxes/{id}/print-targets": {
+      "get": {
+        "description": "`unavailable` traz o motivo quando o servidor de código não aceita imagens pela API.\n\nSó pelo navegador: não aceita token de API.",
+        "operationId": "getSandboxesByIdPrintTargets",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PrintTargets"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Diz em que MRs ou PRs um print pode sair e quem o veria",
+        "tags": [
+          "sandboxes"
+        ]
+      }
+    },
     "/api/v1/sandboxes/{id}/prints": {
       "get": {
         "description": "Só o dono os vê. Somem no prazo de `printKeep`, ou com a sandbox.\n\nSó pelo navegador: não aceita token de API.",
@@ -22006,6 +22227,133 @@
           }
         ],
         "summary": "Mostra um print",
+        "tags": [
+          "sandboxes"
+        ]
+      }
+    },
+    "/api/v1/sandboxes/{id}/prints/{print}/publish": {
+      "post": {
+        "description": "`audience` repete quem pode ver a imagem, como `print-targets` disse: se mudou, nada sai (`409`). Apagar o print depois não o tira do servidor de código.\n\nSó pelo navegador: não aceita token de API.",
+        "operationId": "postSandboxesByIdPrintsByPrintPublish",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "print",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "allOf": [
+                  {
+                    "$ref": "#/components/schemas/PublishPrintRequestInput"
+                  },
+                  {
+                    "required": [
+                      "number",
+                      "audience"
+                    ]
+                  }
+                ]
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PrintPost"
+                }
+              }
+            },
+            "description": "Created"
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Publica um print num MR ou PR da sandbox",
+        "tags": [
+          "sandboxes"
+        ]
+      }
+    },
+    "/api/v1/sandboxes/{id}/prints/{print}/thumbnail": {
+      "get": {
+        "description": "Tem o mesmo dono e o mesmo prazo do print.\n\nSó pelo navegador: não aceita token de API.",
+        "operationId": "getSandboxesByIdPrintsByPrintThumbnail",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "print",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "image/jpeg": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "image/png": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Mostra a miniatura de um print",
         "tags": [
           "sandboxes"
         ]

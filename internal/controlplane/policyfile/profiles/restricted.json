@@ -44,6 +44,7 @@
       "browser": false,
       "docker": false,
       "preview": false,
+      "publishPrints": false,
       "teamVariables": false
     },
     "sharing": {

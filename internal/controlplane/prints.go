@@ -1,13 +1,10 @@
 package controlplane
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
 	"image"
-	_ "image/jpeg" // os formatos que o navegador da sandbox produz
-	_ "image/png"
 	"net/url"
 	"strings"
 	"time"
@@ -41,6 +38,8 @@ type Print struct {
 	Width     int       `json:"width"`
 	Height    int       `json:"height"`
 	CreatedAt time.Time `json:"createdAt"`
+	// Posts são os MRs e PRs em que ele foi publicado, do mais novo para o mais antigo.
+	Posts []PrintPost `json:"posts" db:"-"`
 }
 
 // BrowserDriver executa uma ação no navegador da sandbox ligada (o Relay). A recusa que
@@ -80,60 +79,63 @@ func (s *Service) AgentHasBrowser(ctx context.Context, sandboxID string) bool {
 }
 
 // AgentBrowse faz a ação que o agente pediu na página da sessão dele. O print que ela
-// tira fica guardado para o dono; saved diz se ficou.
-func (s *Service) AgentBrowse(ctx context.Context, sandboxID, session string, req protocol.BrowserRequest) (reply protocol.BrowserReply, saved bool, err error) {
+// tira fica guardado para o dono; print é o id dele, vazio se não ficou.
+func (s *Service) AgentBrowse(ctx context.Context, sandboxID, session string, req protocol.BrowserRequest) (reply protocol.BrowserReply, print string, err error) {
 	if err := req.Validate(); err != nil {
-		return reply, false, &BrowserError{Message: strings.TrimPrefix(err.Error(), protocol.ErrInvalidMessage.Error()+": ")}
+		return reply, "", &BrowserError{Message: strings.TrimPrefix(err.Error(), protocol.ErrInvalidMessage.Error()+": ")}
 	}
 	sb, _, err := s.AgentSandbox(ctx, sandboxID)
 	if err != nil {
-		return reply, false, err
+		return reply, "", err
 	}
 	// A regra vale também para as sandboxes que já têm o navegador montado.
 	policy, err := s.PolicyFor(ctx, sb.TeamID)
 	if err != nil {
-		return reply, false, err
+		return reply, "", err
 	}
 	if rule := policy.Sandbox.Browser; !rule.Value {
-		return reply, false, &BrowserError{Message: rule.Origin.who() + " não deixa usar o navegador nas sandboxes"}
+		return reply, "", &BrowserError{Message: rule.Origin.who() + " não deixa usar o navegador nas sandboxes"}
 	}
 	if s.browser == nil || !sb.Browser {
-		return reply, false, ErrNoBrowser
+		return reply, "", ErrNoBrowser
 	}
 	if req.Action == protocol.BrowserScreenshot {
 		if recent, err := s.store.Prints(ctx, sb.ID, s.now().Add(-time.Minute)); err == nil && len(recent) >= maxPrintsPerMinute {
-			return reply, false, &BrowserError{Message: fmt.Sprintf("já foram %d prints no último minuto, o máximo; espere um pouco e tire só os que a pessoa precisa ver", maxPrintsPerMinute)}
+			return reply, "", &BrowserError{Message: fmt.Sprintf("já foram %d prints no último minuto, o máximo; espere um pouco e tire só os que a pessoa precisa ver", maxPrintsPerMinute)}
 		}
 	}
 	if !protocol.ValidID(session) {
 		session = ""
 	}
 	if reply, err = s.browser.Browser(ctx, sb.ID, session, req); err != nil || req.Action != protocol.BrowserScreenshot {
-		return reply, false, err
+		return reply, "", err
 	}
-	p, err := newPrint(sb.ID, session, reply, s.now())
+	p, thumb, err := newPrint(sb.ID, session, reply, s.now())
 	if err != nil {
-		return protocol.BrowserReply{}, false, err
+		return protocol.BrowserReply{}, "", err
 	}
 	// O agente recebe a imagem mesmo que ela não fique guardada.
-	if err := s.store.AddPrint(ctx, p, reply.Image, maxPrints); err != nil {
+	if err := s.store.AddPrint(ctx, p, reply.Image, thumb, maxPrints); err != nil {
 		s.log.WarnContext(ctx, "print não guardado", "sandbox", sb.ID, "erro", err)
-		return reply, false, nil
+		return reply, "", nil
 	}
-	return reply, true, nil
+	return reply, p.ID, nil
 }
 
-// newPrint confere a imagem, que vem da sandbox: o tipo é o que ela é, e não o que ela
-// diz ser.
-func newPrint(sandboxID, session string, reply protocol.BrowserReply, now time.Time) (Print, error) {
-	config, format, err := image.DecodeConfig(bytes.NewReader(reply.Image))
-	if err != nil || len(reply.Image) > protocol.MaxPrintSize || config.Width > maxPrintSide || config.Height > maxPrintSide {
-		return Print{}, &BrowserError{Message: "a sandbox devolveu um print que não é uma imagem válida"}
+// newPrint confere a imagem, que vem da sandbox, e faz a miniatura.
+func newPrint(sandboxID, session string, reply protocol.BrowserReply, now time.Time) (p Print, thumb []byte, err error) {
+	err = openPrint(reply.Image, func(img image.Image, format string) error {
+		p = Print{
+			ID: ids.Hex(16), SandboxID: sandboxID, Session: session, URL: printAddress(reply.URL), Title: printText(reply.Title, maxPrintTitle),
+			MediaType: "image/" + format, Width: img.Bounds().Dx(), Height: img.Bounds().Dy(), CreatedAt: now.UTC(),
+		}
+		thumb = thumbnail(img)
+		return nil
+	})
+	if err != nil {
+		return Print{}, nil, &BrowserError{Message: "a sandbox devolveu um print que não é uma imagem válida"}
 	}
-	return Print{
-		ID: ids.Hex(16), SandboxID: sandboxID, Session: session, URL: printAddress(reply.URL), Title: printText(reply.Title, maxPrintTitle),
-		MediaType: "image/" + format, Width: config.Width, Height: config.Height, CreatedAt: now.UTC(),
-	}, nil
+	return p, thumb, nil
 }
 
 // printAddress tira do endereço o que pode levar um segredo.
@@ -167,7 +169,23 @@ func (s *Service) Prints(ctx context.Context, user User, sandboxID string) ([]Pr
 	if err != nil {
 		return nil, err
 	}
-	return s.store.Prints(ctx, sb.ID, since)
+	list, err := s.store.Prints(ctx, sb.ID, since)
+	if err != nil {
+		return nil, err
+	}
+	posts, err := s.store.PrintPosts(ctx, sb.ID)
+	if err != nil {
+		return nil, err
+	}
+	for i := range list {
+		list[i].Posts = []PrintPost{}
+		for _, p := range posts {
+			if p.PrintID == list[i].ID {
+				list[i].Posts = append(list[i].Posts, p)
+			}
+		}
+	}
+	return list, nil
 }
 
 // PrintImage traz um print da sandbox da pessoa, com a imagem.
@@ -179,7 +197,21 @@ func (s *Service) PrintImage(ctx context.Context, user User, sandboxID, id strin
 	return s.store.PrintImage(ctx, sb.ID, id, since)
 }
 
-// DeletePrint apaga um print antes do prazo.
+// PrintThumb traz a miniatura de um print da sandbox da pessoa, com o tipo dela. O print
+// anterior às miniaturas vem inteiro.
+func (s *Service) PrintThumb(ctx context.Context, user User, sandboxID, id string) (data []byte, mediaType string, err error) {
+	sb, since, err := s.printsOf(ctx, user, sandboxID)
+	if err != nil {
+		return nil, "", err
+	}
+	if data, err = s.store.PrintThumb(ctx, sb.ID, id, since); err != nil || len(data) > 0 {
+		return data, "image/jpeg", err
+	}
+	print, data, err := s.store.PrintImage(ctx, sb.ID, id, since)
+	return data, print.MediaType, err
+}
+
+// DeletePrint apaga um print antes do prazo. O que foi publicado continua no servidor de código.
 func (s *Service) DeletePrint(ctx context.Context, user User, sandboxID, id string) error {
 	sb, _, err := s.printsOf(ctx, user, sandboxID)
 	if err != nil {

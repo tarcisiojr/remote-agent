@@ -10,17 +10,17 @@ import (
 
 type savedPrint struct {
 	cp.Print
-	image []byte
+	image, thumb []byte
 }
 
 // AddPrint guarda o print e apaga os mais antigos da sandbox, além de keep.
-func (s *Store) AddPrint(_ context.Context, p cp.Print, image []byte, keep int) error {
+func (s *Store) AddPrint(_ context.Context, p cp.Print, image, thumb []byte, keep int) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if _, ok := s.sandboxes[p.SandboxID]; !ok {
 		return cp.ErrNotFound
 	}
-	list := append(s.prints[p.SandboxID], savedPrint{p, slices.Clone(image)})
+	list := append(s.prints[p.SandboxID], savedPrint{p, slices.Clone(image), slices.Clone(thumb)})
 	slices.SortStableFunc(list, func(a, b savedPrint) int { return a.CreatedAt.Compare(b.CreatedAt) })
 	s.prints[p.SandboxID] = list[max(0, len(list)-keep):]
 	return nil
@@ -51,6 +51,18 @@ func (s *Store) PrintImage(_ context.Context, sandboxID, id string, since time.T
 	return cp.Print{}, nil, cp.ErrNotFound
 }
 
+// PrintThumb traz a miniatura de um print da sandbox desde since.
+func (s *Store) PrintThumb(_ context.Context, sandboxID, id string, since time.Time) ([]byte, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, p := range s.prints[sandboxID] {
+		if p.ID == id && p.CreatedAt.After(since) {
+			return slices.Clone(p.thumb), nil
+		}
+	}
+	return nil, cp.ErrNotFound
+}
+
 // DeletePrint apaga um print da sandbox.
 func (s *Store) DeletePrint(_ context.Context, sandboxID, id string) error {
 	s.mu.Lock()
@@ -63,7 +75,7 @@ func (s *Store) DeletePrint(_ context.Context, sandboxID, id string) error {
 	return nil
 }
 
-// MovePrints passa os prints de uma sandbox para a que a substitui.
+// MovePrints passa os prints de uma sandbox, e o que foi publicado deles, para a que a substitui.
 func (s *Store) MovePrints(_ context.Context, from, to string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -76,6 +88,11 @@ func (s *Store) MovePrints(_ context.Context, from, to string) error {
 	}
 	slices.SortStableFunc(s.prints[to], func(a, b savedPrint) int { return a.CreatedAt.Compare(b.CreatedAt) })
 	delete(s.prints, from)
+	for i := range s.printPosts {
+		if s.printPosts[i].SandboxID == from {
+			s.printPosts[i].SandboxID = to
+		}
+	}
 	return nil
 }
 

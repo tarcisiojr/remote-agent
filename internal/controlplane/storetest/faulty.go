@@ -1004,8 +1004,12 @@ func (f *Faulty) CloseNetworkHost(ctx context.Context, host string, rule *cp.Net
 	return query(f, "CloseNetworkHost", func() ([]cp.NetworkGrant, error) { return f.Store.CloseNetworkHost(ctx, host, rule) })
 }
 
-func (f *Faulty) AddPrint(ctx context.Context, p cp.Print, image []byte, keep int) error {
-	return run(f, "AddPrint", func() error { return f.Store.AddPrint(ctx, p, image, keep) })
+func (f *Faulty) AddPrint(ctx context.Context, p cp.Print, image, thumb []byte, keep int) error {
+	return run(f, "AddPrint", func() error { return f.Store.AddPrint(ctx, p, image, thumb, keep) })
+}
+
+func (f *Faulty) PrintThumb(ctx context.Context, sandboxID, id string, since time.Time) ([]byte, error) {
+	return query(f, "PrintThumb", func() ([]byte, error) { return f.Store.PrintThumb(ctx, sandboxID, id, since) })
 }
 
 func (f *Faulty) Prints(ctx context.Context, sandboxID string, since time.Time) ([]cp.Print, error) {

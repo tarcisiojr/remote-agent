@@ -18,6 +18,7 @@ import (
 func SCM(c scm.Client) scm.Registry {
 	gl, gh := gitlab.Provider(gitlab.PublicURL, nil), github.Provider(github.PublicURL, nil)
 	gl.Client, gh.Client = c, c
+	gl.Images, _ = c.(scm.ImageClient)
 	return scm.Registry{gl, gh}
 }
 

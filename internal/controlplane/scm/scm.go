@@ -10,7 +10,9 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"mime/multipart"
 	"net/http"
+	"net/textproto"
 	"net/url"
 	"regexp"
 	"slices"
@@ -144,12 +146,33 @@ func (c *Caller) DoHeader(ctx context.Context, method, endpoint string, header h
 			return nil, err
 		}
 	}
-	req, err := http.NewRequestWithContext(ctx, method, endpoint, &buf)
+	return c.send(ctx, method, endpoint, header, "application/json", &buf, out)
+}
+
+// DoFile envia um arquivo num formulário, no campo field, e decodifica a resposta em out.
+func (c *Caller) DoFile(ctx context.Context, endpoint string, header http.Header, field string, file Image, out any) error {
+	var buf bytes.Buffer
+	form := multipart.NewWriter(&buf)
+	part, err := form.CreatePart(textproto.MIMEHeader{
+		"Content-Disposition": {fmt.Sprintf(`form-data; name=%q; filename=%q`, field, file.Name)}, "Content-Type": {file.MediaType},
+	})
+	if err == nil {
+		_, err = part.Write(file.Data)
+	}
+	if err = errors.Join(err, form.Close()); err != nil {
+		return err
+	}
+	_, err = c.send(ctx, http.MethodPost, endpoint, header, form.FormDataContentType(), &buf, out)
+	return err
+}
+
+func (c *Caller) send(ctx context.Context, method, endpoint string, header http.Header, contentType string, body io.Reader, out any) (http.Header, error) {
+	req, err := http.NewRequestWithContext(ctx, method, endpoint, body)
 	if err != nil {
 		return nil, err
 	}
 	req.Header = header.Clone()
-	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Content-Type", contentType)
 	resp, err := c.http.Do(req)
 	var stopped *StoppedError
 	if errors.As(err, &stopped) {

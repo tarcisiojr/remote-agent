@@ -62,6 +62,7 @@
       "browser": true,
       "docker": true,
       "preview": true,
+      "publishPrints": false,
       "teamVariables": true
     },
     "sharing": {
@@ -120,6 +121,7 @@
       "browser": false,
       "docker": false,
       "preview": false,
+      "publishPrints": false,
       "teamVariables": false
     },
     "sharing": {

@@ -9,8 +9,8 @@ import (
 )
 
 // SandboxRules é o que a organização ou o time escolhe sobre as sandboxes. Campo
-// ausente herda: no time, da organização; na organização, o padrão, que permite.
-// O time só desliga.
+// ausente herda: no time, da organização; na organização, o padrão, que permite, menos em
+// PublishPrints. O time só desliga.
 type SandboxRules struct {
 	// Docker deixa criar sandboxes de blueprints com Docker. As que já existem
 	// ficam como estão.
@@ -21,6 +21,9 @@ type SandboxRules struct {
 	Browser *bool `json:"browser,omitempty"`
 	// TeamVariables deixa as sandboxes do time receberem as variáveis dele.
 	TeamVariables *bool `json:"teamVariables,omitempty"`
+	// PublishPrints deixa o agente publicar sozinho, no MR da tarefa, os prints que tirou,
+	// nos gatilhos que o ligam. Ao contrário das outras, vem desligada.
+	PublishPrints *bool `json:"publishPrints,omitempty"`
 }
 
 // SandboxPolicy é o que as sandboxes podem ter, com a origem de cada valor.
@@ -30,6 +33,7 @@ type SandboxPolicy struct {
 	Browser Toggle `json:"browser"`
 
 	TeamVariables Toggle `json:"teamVariables"`
+	PublishPrints Toggle `json:"publishPrints"`
 }
 
 // EffectiveSandbox junta a organização e o time. team nil é um recurso pessoal.
@@ -37,13 +41,14 @@ func EffectiveSandbox(org SandboxRules, team *SandboxRules) SandboxPolicy {
 	if team == nil {
 		team = &SandboxRules{}
 	}
-	rule := func(org, team *bool) Toggle {
-		value, origin := effective(true, org, nil)
+	rule := func(standard bool, org, team *bool) Toggle {
+		value, origin := effective(standard, org, nil)
 		return onlyOff(Toggle{value, origin}, team)
 	}
 	return SandboxPolicy{
-		Docker: rule(org.Docker, team.Docker), Preview: rule(org.Preview, team.Preview), Browser: rule(org.Browser, team.Browser),
-		TeamVariables: rule(org.TeamVariables, team.TeamVariables),
+		Docker: rule(true, org.Docker, team.Docker), Preview: rule(true, org.Preview, team.Preview), Browser: rule(true, org.Browser, team.Browser),
+		PublishPrints: rule(false, org.PublishPrints, team.PublishPrints),
+		TeamVariables: rule(true, org.TeamVariables, team.TeamVariables),
 	}
 }
 

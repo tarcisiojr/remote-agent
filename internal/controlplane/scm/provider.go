@@ -75,6 +75,10 @@ type Provider struct {
 	Client Client
 	// OAuth conecta uma conta sem a pessoa colar um token.
 	OAuth OAuth
+	// Images publica imagens nos MRs; nil, o servidor não tem uma API documentada para
+	// isso, e NoImages diz à pessoa por quê e o que fazer.
+	Images   ImageClient
+	NoImages string
 	// PollBoards indica que o servidor não avisa quando um cartão muda de coluna:
 	// a plataforma consulta o quadro.
 	PollBoards bool

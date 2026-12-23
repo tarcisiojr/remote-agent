@@ -164,6 +164,7 @@ type ServiceStore interface {
 	RepoBaseStore
 	LinkStore
 	PrintStore
+	PrintPostStore
 	AuthorshipStore
 	DriveStore
 	LimitStore

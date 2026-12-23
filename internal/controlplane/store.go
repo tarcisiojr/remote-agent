@@ -466,15 +466,18 @@ type TaskStore interface {
 
 // PrintStore guarda os prints do navegador das sandboxes. Eles somem com a sandbox.
 type PrintStore interface {
-	// AddPrint guarda o print e apaga os mais antigos da sandbox, além de keep;
-	// ErrNotFound se ela não existe.
-	AddPrint(ctx context.Context, p Print, image []byte, keep int) error
+	// AddPrint guarda o print, com a miniatura, e apaga os mais antigos da sandbox, além de
+	// keep; ErrNotFound se ela não existe.
+	AddPrint(ctx context.Context, p Print, image, thumb []byte, keep int) error
 	// Prints e PrintImage só trazem os tirados depois de since. A lista vai do mais novo
 	// para o mais antigo.
 	Prints(ctx context.Context, sandboxID string, since time.Time) ([]Print, error)
 	PrintImage(ctx context.Context, sandboxID, id string, since time.Time) (Print, []byte, error)
+	// PrintThumb traz a miniatura; vazia num print anterior a elas.
+	PrintThumb(ctx context.Context, sandboxID, id string, since time.Time) ([]byte, error)
 	DeletePrint(ctx context.Context, sandboxID, id string) error
-	// MovePrints passa os prints de uma sandbox para a que a substitui.
+	// MovePrints passa os prints de uma sandbox, e o que foi publicado deles, para a que a
+	// substitui.
 	MovePrints(ctx context.Context, from, to string) error
 	// PrunePrints apaga os tirados até before nas sandboxes do time; vazio, nas pessoais.
 	PrunePrints(ctx context.Context, teamID string, before time.Time) error
@@ -497,6 +500,7 @@ type Store interface {
 	DriveStore
 	HandoffStore
 	PrintStore
+	PrintPostStore
 	LinkStore
 	AuthorshipStore
 	RepoBaseStore

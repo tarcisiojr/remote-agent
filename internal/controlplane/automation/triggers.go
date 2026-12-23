@@ -47,6 +47,8 @@ type CreateTriggerRequest struct {
 	Fix *cp.TriggerFix `json:"fix"`
 	// WaitDays é por quantos dias uma tarefa espera na fila (1 a 90); ausente, 35.
 	WaitDays int `json:"waitDays"`
+	// Prints deixa o agente publicar prints no MR das tarefas; ausente, ele não publica.
+	Prints *cp.TriggerPrints `json:"prints"`
 }
 
 // maxTriggerInstructions limita as instruções: elas seguem no prompt da tarefa.
@@ -188,7 +190,7 @@ func (a *Service) CreateTrigger(ctx context.Context, user cp.User, req CreateTri
 	t := cp.Trigger{
 		ID: id, Provider: provider, Name: req.Name, OwnerID: user.ID, TeamID: req.TeamID, RepoURL: req.RepoURL, ConnectionID: conn.ID, Label: req.Label,
 		Blueprint: req.Blueprint, Agent: req.Agent, PermissionMode: req.PermissionMode, SecretHash: hashSecret(secret), AllowedUsers: users,
-		Instructions: instructions, Listen: listen, Mention: mention, Review: req.Review, Fix: req.Fix, WaitDays: cp.WaitDaysOr(req.WaitDays),
+		Instructions: instructions, Listen: listen, Mention: mention, Review: req.Review, Fix: req.Fix, Prints: req.Prints, WaitDays: cp.WaitDaysOr(req.WaitDays),
 	}
 	if err := checkWaitDays(t.WaitDays); err != nil {
 		return cp.Trigger{}, "", err
@@ -200,6 +202,11 @@ func (a *Service) CreateTrigger(ctx context.Context, user cp.User, req CreateTri
 	}
 	if t.Fix != nil {
 		if err := a.checkFixRules(ctx, t, t.Fix); err != nil {
+			return cp.Trigger{}, "", err
+		}
+	}
+	if t.Prints != nil {
+		if err := a.checkPrints(ctx, t, t.Prints); err != nil {
 			return cp.Trigger{}, "", err
 		}
 	}
@@ -238,6 +245,10 @@ type TriggerPatch struct {
 	// WaitDays muda por quantos dias uma tarefa espera na fila (1 a 90). Vale também para as
 	// que já esperam.
 	WaitDays *int `json:"waitDays"`
+	// Prints liga ou muda a publicação de prints pelo agente.
+	Prints *cp.TriggerPrints `json:"prints"`
+	// PrintsOff a desliga.
+	PrintsOff bool `json:"printsOff"`
 }
 
 // UpdateTrigger muda um gatilho. O agente age em nome do dono: só ele diz quem
@@ -296,6 +307,14 @@ func (a *Service) UpdateTrigger(ctx context.Context, user cp.User, id string, p 
 			return cp.Trigger{}, fmt.Errorf("%w: envie fix ou fixOff, e não os dois", cp.ErrInvalidInput)
 		}
 		if err := a.checkFixRules(ctx, t, p.Fix); err != nil {
+			return cp.Trigger{}, err
+		}
+	}
+	if p.Prints != nil {
+		if p.PrintsOff {
+			return cp.Trigger{}, fmt.Errorf("%w: envie prints ou printsOff, e não os dois", cp.ErrInvalidInput)
+		}
+		if err := a.checkPrints(ctx, t, p.Prints); err != nil {
 			return cp.Trigger{}, err
 		}
 	}
@@ -371,6 +390,17 @@ func (a *Service) UpdateTrigger(ctx context.Context, user cp.User, id string, p 
 			detail = "ligada, " + attempts(t.Fix.Attempts) + " por MR"
 		}
 		a.svc.Audit(ctx, user, "trigger.fix", id, detail)
+	}
+	if p.Prints != nil || p.PrintsOff {
+		if err := a.store.SetTriggerPrints(ctx, id, p.Prints); err != nil {
+			return cp.Trigger{}, err
+		}
+		t.Prints = p.Prints
+		detail := "o agente não publica prints"
+		if t.Prints != nil {
+			detail = fmt.Sprintf("o agente publica até %d prints por MR", t.Prints.Max)
+		}
+		a.svc.Audit(ctx, user, "trigger.prints", id, detail)
 	}
 	return t, nil
 }

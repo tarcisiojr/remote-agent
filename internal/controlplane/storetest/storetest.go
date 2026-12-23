@@ -29,6 +29,7 @@ func Run(t *testing.T, newStore func(t *testing.T) cp.Store) {
 	t.Run("sugestões nas sessões", func(t *testing.T) { testSuggestions(t, newStore(t)) })
 	t.Run("trabalhos passados adiante", func(t *testing.T) { testHandoffs(t, newStore(t)) })
 	t.Run("prints", func(t *testing.T) { testPrints(t, newStore(t)) })
+	t.Run("prints publicados", func(t *testing.T) { testPrintPosts(t, newStore(t)) })
 	t.Run("blueprints", func(t *testing.T) { testBlueprints(t, newStore(t)) })
 	t.Run("versoes", func(t *testing.T) { testVersions(t, newStore(t)) })
 	t.Run("situacao das versoes", func(t *testing.T) { testVersionStatus(t, newStore(t)) })

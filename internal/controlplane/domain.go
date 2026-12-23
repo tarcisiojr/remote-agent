@@ -414,6 +414,8 @@ type Trigger struct {
 	Review *TriggerReview `json:"review"`
 	// Fix liga a correção do CI dos MRs e PRs das tarefas; nil, desligada.
 	Fix *TriggerFix `json:"fix"`
+	// Prints deixa o agente publicar prints no MR das tarefas; nil, desligado.
+	Prints *TriggerPrints `json:"prints"`
 	// Cron, TimeZone e NextRunAt são das tarefas agendadas. Sem NextRunAt, a
 	// tarefa está pausada.
 	Cron      string     `json:"-"`

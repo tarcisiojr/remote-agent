@@ -59,6 +59,7 @@
       "browser": true,
       "docker": true,
       "preview": true,
+      "publishPrints": false,
       "teamVariables": true
     },
     "sharing": {

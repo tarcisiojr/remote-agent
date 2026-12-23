@@ -175,6 +175,13 @@ var ruleLoosens = map[string]loosens{
 	"sandbox.preview":       switchesOn(func(p TeamPolicy) bool { return EffectiveSandbox(p.Sandbox, nil).Preview.Value }),
 	"sandbox.browser":       switchesOn(func(p TeamPolicy) bool { return EffectiveSandbox(p.Sandbox, nil).Browser.Value }),
 	"sandbox.teamVariables": switchesOn(func(p TeamPolicy) bool { return EffectiveSandbox(p.Sandbox, nil).TeamVariables.Value }),
+	// No time, não escolher é deixar o que a organização deixa.
+	"sandbox.publishPrints": func(from, to TeamPolicy, team bool) bool {
+		allows := func(p TeamPolicy) bool {
+			return p.Sandbox.PublishPrints == nil && team || p.Sandbox.PublishPrints != nil && *p.Sandbox.PublishPrints
+		}
+		return allows(to) && !allows(from)
+	},
 	// Guardar por mais tempo o que a tela mostrou abre.
 	"limits.printKeep": lasts(func(l TeamLimits) *int64 { return l.PrintKeep }, false),
 	// No time, não escolher é o mais aberto.

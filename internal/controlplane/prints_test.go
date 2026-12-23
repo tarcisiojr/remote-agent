@@ -165,7 +165,7 @@ func TestTrocaDeSandboxLevaOsPrints(t *testing.T) {
 	for _, fails := range []bool{false, true} {
 		e, db, _ := browserEnv(t)
 		old := browserSandbox(t, e)
-		if _, saved, err := e.Svc.AgentBrowse(ctx, old.ID, "s1", shoot); err != nil || !saved {
+		if _, saved, err := e.Svc.AgentBrowse(ctx, old.ID, "s1", shoot); err != nil || saved == "" {
 			t.Fatal(err)
 		}
 		if fails {
@@ -195,7 +195,7 @@ func TestLimiteDePrintsPorMinuto(t *testing.T) {
 	e.Svc.UseClock(func() time.Time { return now })
 	sb := browserSandbox(t, e)
 	for range 10 {
-		if _, saved, err := e.Svc.AgentBrowse(ctx, sb.ID, "s1", shoot); err != nil || !saved {
+		if _, saved, err := e.Svc.AgentBrowse(ctx, sb.ID, "s1", shoot); err != nil || saved == "" {
 			t.Fatalf("dentro do limite: %v", err)
 		}
 	}
@@ -207,7 +207,7 @@ func TestLimiteDePrintsPorMinuto(t *testing.T) {
 		t.Errorf("ler não tem esse limite: %v", err)
 	}
 	now = now.Add(time.Minute + time.Second)
-	if _, saved, err := e.Svc.AgentBrowse(ctx, sb.ID, "s1", shoot); err != nil || !saved {
+	if _, saved, err := e.Svc.AgentBrowse(ctx, sb.ID, "s1", shoot); err != nil || saved == "" {
 		t.Errorf("um minuto depois: %v", err)
 	}
 }
@@ -256,11 +256,11 @@ func TestPrintsSaoDoDono(t *testing.T) {
 	now := time.Now()
 	e.Svc.UseClock(func() time.Time { return now })
 	sb := browserSandbox(t, e)
-	if _, saved, err := e.Svc.AgentBrowse(ctx, sb.ID, "s1", protocol.BrowserRequest{Action: protocol.BrowserRead}); saved || err != nil {
+	if _, saved, err := e.Svc.AgentBrowse(ctx, sb.ID, "s1", protocol.BrowserRequest{Action: protocol.BrowserRead}); saved != "" || err != nil {
 		t.Errorf("ler não guarda nada: %v %v", saved, err)
 	}
 	reply, saved, err := e.Svc.AgentBrowse(ctx, sb.ID, "s1", shoot)
-	if err != nil || !saved || len(reply.Image) == 0 || stub.session != "s1" {
+	if err != nil || saved == "" || len(reply.Image) == 0 || stub.session != "s1" {
 		t.Fatalf("print: %v %v %q", saved, err, stub.session)
 	}
 	list, err := e.Svc.Prints(ctx, e.Ana, sb.ID)
@@ -297,7 +297,7 @@ func TestPrintsSaoDoDono(t *testing.T) {
 		t.Error(err)
 	}
 	db.Fail("AddPrint")
-	if reply, saved, err := e.Svc.AgentBrowse(ctx, sb.ID, "s1", shoot); err != nil || saved || len(reply.Image) == 0 {
+	if reply, saved, err := e.Svc.AgentBrowse(ctx, sb.ID, "s1", shoot); err != nil || saved != "" || len(reply.Image) == 0 {
 		t.Errorf("sem guardar, o agente ainda recebe: %v %v", saved, err)
 	}
 	for _, method := range []string{"Limits", "ListTeams", "PrunePrints"} {
@@ -320,7 +320,7 @@ func TestPrazoDosPrintsPorTime(t *testing.T) {
 	for id, team := range map[string]string{"sbx-time": "loja", "sbx-minha": ""} {
 		if err := errors.Join(e.Store.AddMember(ctx, "loja", e.Ana.ID, cp.TeamMember),
 			e.Store.CreateSandbox(ctx, cp.Sandbox{ID: id, OwnerID: e.Ana.ID, TeamID: team, Blueprint: "tela", State: cp.StateRunning}, cp.Quota{}),
-			e.Store.AddPrint(ctx, cp.Print{ID: id, SandboxID: id, MediaType: "image/png", CreatedAt: old}, []byte("x"), 5)); err != nil && !errors.Is(err, cp.ErrConflict) {
+			e.Store.AddPrint(ctx, cp.Print{ID: id, SandboxID: id, MediaType: "image/png", CreatedAt: old}, []byte("x"), nil, 5)); err != nil && !errors.Is(err, cp.ErrConflict) {
 			t.Fatal(err)
 		}
 	}
@@ -344,12 +344,12 @@ func TestPrintEstranhoNaoEntra(t *testing.T) {
 		"HTML": []byte("<script>alert(1)</script>"), "vazio": nil, "larga demais": pngImage(t, 5000), "pesada demais": append(pngImage(t, 1), make([]byte, protocol.MaxPrintSize)...),
 	} {
 		stub.reply = protocol.BrowserReply{Image: data, ImageType: "image/png"}
-		if reply, saved, err := e.Svc.AgentBrowse(ctx, sb.ID, "s1", shoot); !errors.As(err, &known) || saved || reply.Image != nil {
+		if reply, saved, err := e.Svc.AgentBrowse(ctx, sb.ID, "s1", shoot); !errors.As(err, &known) || saved != "" || reply.Image != nil {
 			t.Errorf("%s: %v %v", name, saved, err)
 		}
 	}
 	stub.reply = protocol.BrowserReply{Image: pngImage(t, 1), URL: "http://localhost/%zz", Title: strings.Repeat("é", 500)}
-	if _, saved, err := e.Svc.AgentBrowse(ctx, sb.ID, "s1", shoot); !saved || err != nil {
+	if _, saved, err := e.Svc.AgentBrowse(ctx, sb.ID, "s1", shoot); saved == "" || err != nil {
 		t.Fatalf("print: %v", err)
 	}
 	if list, _ := e.Svc.Prints(ctx, e.Ana, sb.ID); len(list) != 1 || list[0].URL != "" || len([]rune(list[0].Title)) != 120 {

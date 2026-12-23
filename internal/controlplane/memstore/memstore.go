@@ -77,6 +77,7 @@ type Store struct {
 	handoffs       []cp.Handoff      // na ordem de criação
 	briefs         map[string]cp.SandboxBrief
 	prints         map[string][]savedPrint // por sandbox, do mais antigo para o mais novo
+	printPosts     []cp.PrintPost          // na ordem de criação
 	flowCards      map[cardKey]cp.FlowCard
 	reviews        map[string]cp.Review
 	fixes          map[string]cp.ChangeFix
@@ -291,6 +292,7 @@ func (s *Store) DeleteSandbox(_ context.Context, id string) error {
 	delete(s.briefs, id)
 	delete(s.links, id)
 	delete(s.prints, id)
+	s.printPosts = slices.DeleteFunc(s.printPosts, func(p cp.PrintPost) bool { return p.SandboxID == id })
 	delete(s.agentAccess, id)
 	delete(s.marks, id)
 	s.keepTeam(id, last.TeamID)

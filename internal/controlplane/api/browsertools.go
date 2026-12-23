@@ -48,14 +48,24 @@ type browserScreenshotInput struct {
 	Full bool `json:"full_page,omitempty" jsonschema:"a página inteira, e não só o que está à vista"`
 }
 
+type publishPrintInput struct {
+	Print string `json:"print" jsonschema:"o id que browser_screenshot devolveu, de um print desta sessão"`
+	Alt   string `json:"alt" jsonschema:"o que a imagem mostra, para quem não a vê, em até 200 letras; só texto simples"`
+}
+
+type publishPrintOutput struct {
+	Change string `json:"change"`
+	URL    string `json:"url"`
+}
+
 // addBrowserTools dão ao agente o navegador da sandbox, igual em qualquer client.
 func (s *Server) addBrowserTools(srv *mcp.Server, sandboxID, session string) {
 	browse := func(ctx context.Context, req protocol.BrowserRequest) (*mcp.CallToolResult, any, error) {
-		reply, saved, err := s.svc.AgentBrowse(ctx, sandboxID, session, req)
+		reply, print, err := s.svc.AgentBrowse(ctx, sandboxID, session, req)
 		if err != nil {
 			return nil, nil, s.agentError(ctx, sandboxID, err)
 		}
-		return browserResult(req, reply, saved), nil, nil
+		return browserResult(req, reply, print), nil, nil
 	}
 	additive := false
 	acts := func(title string) *mcp.ToolAnnotations {
@@ -109,9 +119,27 @@ func (s *Server) addBrowserTools(srv *mcp.Server, sandboxID, session string) {
 	})
 }
 
+// addPublishPrintTool só existe nas tarefas de um gatilho que deixa o agente publicar prints.
+func (s *Server) addPublishPrintTool(srv *mcp.Server, sandboxID, session string) {
+	additive := false
+	mcp.AddTool(srv, &mcp.Tool{
+		Name: "publish_screenshot",
+		Description: "Publica no merge request ou pull request desta tarefa um print que você tirou nesta sessão. Abra o MR antes. " +
+			"Quem vê o repositório passa a ver a imagem, que não dá para apagar daqui: antes, olhe o print inteiro e não publique se houver senha, chave, token, " +
+			"e-mail, nome ou outro dado de alguém. O número por MR é limitado: escolha os que mostram o resultado.",
+		Annotations: &mcp.ToolAnnotations{Title: "Publicar um print no MR", DestructiveHint: &additive},
+	}, func(ctx context.Context, _ *mcp.CallToolRequest, in publishPrintInput) (*mcp.CallToolResult, publishPrintOutput, error) {
+		post, err := s.automation.PublishPrint(ctx, sandboxID, session, in.Print, in.Alt)
+		if err != nil {
+			return nil, publishPrintOutput{}, s.agentError(ctx, sandboxID, err)
+		}
+		return nil, publishPrintOutput{Change: post.Ref, URL: post.URL}, nil
+	})
+}
+
 // browserResult escreve a resposta para o agente. O que é da plataforma vem antes; o que
 // veio da página fica entre marcas que ela não tem como adivinhar.
-func browserResult(req protocol.BrowserRequest, reply protocol.BrowserReply, saved bool) *mcp.CallToolResult {
+func browserResult(req protocol.BrowserRequest, reply protocol.BrowserReply, print string) *mcp.CallToolResult {
 	var out strings.Builder
 	line := func(format string, args ...any) { fmt.Fprintf(&out, format+"\n", args...) }
 	line("Feito.")
@@ -126,8 +154,8 @@ func browserResult(req protocol.BrowserRequest, reply protocol.BrowserReply, sav
 	}
 	switch {
 	case req.Action != protocol.BrowserScreenshot:
-	case saved:
-		line("O print ficou guardado para a pessoa, em Prints, na sessão.")
+	case print != "":
+		line("O print ficou guardado para a pessoa, em Prints, na sessão. Id: %s.", print)
 	default:
 		line("O print não pôde ser guardado para a pessoa; só você o recebeu.")
 	}

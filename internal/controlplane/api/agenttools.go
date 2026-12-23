@@ -329,6 +329,9 @@ func (s *Server) agentServer(ctx context.Context, sandboxID, session string) *mc
 	s.addPreviewTool(srv, sandboxID)
 	if browses {
 		s.addBrowserTools(srv, sandboxID, session)
+		if s.automation != nil && s.automation.PublishesPrints(ctx, sandboxID) {
+			s.addPublishPrintTool(srv, sandboxID, session)
+		}
 	}
 	s.addLinkTool(srv, sandboxID)
 	s.addMergeRequestTool(srv, sandboxID, session)

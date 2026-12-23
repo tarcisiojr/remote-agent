@@ -22,7 +22,7 @@ func Provider(base string, client *Client) scm.Provider {
 	return scm.Provider{
 		ID: scm.GitLab, Name: "GitLab", BaseURL: base, PublicURL: PublicURL, GitUser: "oauth2",
 		Change: "MR", Mark: "!", CreateAction: "merge_request.create",
-		Client: client, OAuth: client, VerifyHook: verifyHook, ParseHook: parseHook,
+		Client: client, OAuth: client, Images: client, VerifyHook: verifyHook, ParseHook: parseHook,
 	}
 }
 

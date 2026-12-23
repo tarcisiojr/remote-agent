@@ -33,7 +33,7 @@ func testPrints(t *testing.T, s cp.Store) {
 		id := fmt.Sprintf("%s-p%d", sandbox, n)
 		return s.AddPrint(ctx, cp.Print{
 			ID: id, SandboxID: sandbox, Session: "s1", URL: "http://localhost/", Title: "Loja", MediaType: "image/png", Width: 10, Height: 5, CreatedAt: at.Add(time.Duration(n) * time.Minute),
-		}, []byte(id), 3)
+		}, []byte(id), []byte("mini "+id), 3)
 	}
 	expect := func(what, sandbox string, since time.Time, want string) {
 		t.Helper()
@@ -60,6 +60,17 @@ func testPrints(t *testing.T, s cp.Store) {
 	p, image, err := s.PrintImage(ctx, "sbx-1", "sbx-1-p4", at)
 	if err != nil || string(image) != "sbx-1-p4" || p.Session != "s1" || p.URL != "http://localhost/" || p.Title != "Loja" || p.MediaType != "image/png" || p.Width != 10 || p.Height != 5 || !p.CreatedAt.Equal(at.Add(4*time.Minute)) {
 		t.Errorf("print: %+v %q %v", p, image, err)
+	}
+	if thumb, err := s.PrintThumb(ctx, "sbx-1", "sbx-1-p4", at); err != nil || string(thumb) != "mini sbx-1-p4" {
+		t.Errorf("miniatura: %q %v", thumb, err)
+	}
+	for name, at := range map[string]struct {
+		sandbox string
+		since   time.Time
+	}{"vencida": {"sbx-1", at.Add(4 * time.Minute)}, "de outra sandbox": {"sbx-2", at}} {
+		if _, err := s.PrintThumb(ctx, at.sandbox, "sbx-1-p4", at.since); !errors.Is(err, cp.ErrNotFound) {
+			t.Errorf("miniatura %s: %v", name, err)
+		}
 	}
 	for name, get := range map[string]func() (cp.Print, []byte, error){
 		"vencido":          func() (cp.Print, []byte, error) { return s.PrintImage(ctx, "sbx-1", "sbx-1-p2", at.Add(2*time.Minute)) },
@@ -95,6 +106,11 @@ func testPrints(t *testing.T, s cp.Store) {
 	}
 	if list, _ := s.Prints(ctx, "sbx-1", time.Time{}); len(list) != 2 {
 		t.Errorf("a troca que falhou perdeu prints: %+v", list)
+	}
+
+	must(s.AddPrint(ctx, cp.Print{ID: "antigo", SandboxID: "sbx-1", MediaType: "image/png", CreatedAt: at.Add(time.Hour)}, []byte("x"), nil, 3))
+	if thumb, err := s.PrintThumb(ctx, "sbx-1", "antigo", at); err != nil || len(thumb) != 0 {
+		t.Errorf("sem miniatura: %q %v", thumb, err)
 	}
 
 	must(s.DeleteSandbox(ctx, "sbx-1"))
