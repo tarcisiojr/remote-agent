@@ -24,6 +24,7 @@ flowchart TB
     main[cmd/controlplane] --> api
     api[api<br/>HTTP e ferramentas MCP] --> automation & blueprints & connections & memory & profiles & access & teams & sharing & tokens & themes & webhooks & cp
     automation --> blueprints
+    teams --> policyfile --> cp
     automation & blueprints & connections & memory & profiles & access & teams & sharing & tokens & themes & webhooks --> cp
     cp[controlplane<br/>domínio comum e ciclo de vida das sandboxes] --> scm & provider
     pgstore & relayclient & secrets --> cp
@@ -39,6 +40,7 @@ As dependências seguem as setas, nunca o contrário. `controlplane` não conhec
 | `gitpush` | O que um `git push` muda, lido do começo do pedido |
 | `access` | Contas, senhas, provedores de login e sessões do navegador |
 | `teams` | Organização, times e membros |
+| `policyfile` | As regras de segurança num arquivo: leitura, comparação e os perfis prontos |
 | `sharing` | Convites para acompanhar uma sessão: quem recebe, quando acabam e quem está vendo. Também as sugestões que o dono aceita, o controle que ele dá e os trabalhos passados adiante |
 | `tokens` | Tokens de API e as regras deles |
 | `webhooks` | Webhooks de saída: quem cria, a assinatura, a conferência do destino e a entrega. Quem põe os eventos na fila é o store |
@@ -74,7 +76,7 @@ As dependências seguem as setas, nunca o contrário. `controlplane` não conhec
 | Tabela ou coluna | Uma [migração](#migrações-do-banco) nova |
 | Evento de webhook | Em `events.go`: o nome, o tipo do corpo e, se vier do banco, a função que o descobre comparando o antes e o depois; em `api/eventhooks.go`, o resumo; em [Webhooks](webhooks.md), uma linha; na interface, `web/src/lib/webhooks.ts`. Depois, `make openapi` |
 | Rota na API | Uma linha em `s.routes`, que vira a especificação ([API REST](api-rest.md#quem-pode-o-quê)), e `make openapi` |
-| Regra de segurança | O campo em `TeamPolicy`; em `rules.go`, o valor com a origem; em `rulechanges.go`, quando ele afrouxa. Os testes dos dois falham enquanto faltar. Se o padrão muda quem já usa, uma migração grava o valor antigo. Na interface, `web/src/lib/security.ts` e `web/src/features/settings/security`. Depois, a tabela do [guia](../operations/politicas-de-seguranca.md) |
+| Regra de segurança | O campo em `TeamPolicy`; em `rules.go`, o valor com a origem; em `rulechanges.go`, quando ele afrouxa. Os testes dos dois falham enquanto faltar. Se o padrão muda quem já usa, uma migração grava o valor antigo. Na interface, `web/src/lib/security.ts` e `web/src/features/settings/security`. Depois, a tabela do [guia](../operations/politicas-de-seguranca.md) Ela entra também nos perfis de `policyfile/profiles` e, com nome e efeito ao fechar, em `web/src/lib/policy-rules.ts`; os testes falham enquanto faltar |
 | Lista na API | Ver [API REST](api-rest.md#para-criar-uma-lista) |
 | Outro agente além do Claude Code | Ainda não há uma interface: ela nasce com o segundo agente. `internal/claudecode` mostra o que precisa ser abstraído |
 

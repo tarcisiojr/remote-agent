@@ -41,6 +41,38 @@ Pela API, só o administrador muda, e tokens são recusados nessas rotas. Os cam
 
 Envie também a `revision` que você leu. Se outra pessoa mudou as regras nesse meio-tempo, a resposta é 409 e nada é gravado.
 
+## Perfis prontos e arquivo
+
+Em **Configurações → Segurança**, com a organização em **Regras de**, quem administra troca as regras de uma vez em **Perfis e arquivo**. Nada muda antes da comparação: ela lista cada regra que muda, com as que ficam mais abertas à frente, e diz o que acontece com o que já está ligado ou compartilhado.
+
+| Perfil | O que traz |
+|---|---|
+| **Padrão** | O valor de uma instalação nova em todas as regras |
+| **Restrito** | Fecha Docker, preview, navegador, revisor, convites, controle, passar o trabalho adiante, webhooks do que é dos times, contas de time, quadro, skills pessoais e tokens de API; protege o branch padrão e recusa as opções de push em todas as sandboxes; impede imagens com falhas médias ou piores e as não verificadas |
+
+O nome do perfil não garante nada: leia a comparação. O Restrito não traz valor para os branches protegidos por nome, a contagem das falhas sem correção, a label dos MRs e os prazos, quantidades e tamanhos, que ficam como estão. Antes de aplicá-lo, confira se a [base de falhas](seguranca-blueprints.md) está em dia: sem ela, nenhuma versão nova de blueprint passa a valer.
+
+**O arquivo** é um JSON com as regras da organização, as dos tokens de API e as dos perfis e skills. Use **Exportar** para guardar as de hoje ou levá-las a outra instalação, e **Comparar um arquivo** para trazê-las:
+
+```json
+{
+  "format": "remote-agents/policy",
+  "version": 1,
+  "scope": "organization",
+  "rules": {
+    "git": { "protectDefault": "all", "protected": ["release/*"] },
+    "sandbox": { "docker": false }
+  }
+}
+```
+
+- **A regra ausente fica como está**, e a comparação a mostra. O arquivo exportado traz todas.
+- **É tudo ou nada.** Uma regra desconhecida, uma versão mais nova ou um valor inválido recusa o arquivo inteiro, dizendo onde. O limite é de 64 KB.
+- **Se as regras mudaram depois da comparação**, nada é aplicado: compare de novo.
+- **Não leva segredos, pessoas nem times**, mas leva os nomes dos branches protegidos e a label dos MRs. Confira-os antes de publicar o arquivo.
+
+**O que o arquivo e os perfis não cobrem:** os destinos de rede, os repositórios liberados, os endereços dos webhooks, os tempos e limites e as formas de entrar, que dependem da instalação; e as regras de cada time, que continuam valendo e só fecham mais.
+
 ## Branches protegidos
 
 O push é recusado antes de sair da plataforma, e o agente lê o motivo no próprio git:
@@ -95,6 +127,8 @@ Procure `organization.update` e `team.update`. O detalhe diz o que mudou, e o qu
 Web: git.protectDefault de all para herdado (afrouxou); sandbox.docker de herdado para false
 ```
 
+Um perfil ou arquivo aplicado fica em `organization.policy_apply`, com o nome do perfil, ou `arquivo`, e cada regra que mudou.
+
 Os pushes, recusados ou não, estão em `git.push`.
 
 ## O que as regras não fazem
@@ -126,4 +160,4 @@ Os pushes, recusados ou não, estão em `git.push`.
 | A sandbox usa exatamente a imagem que foi construída | Quem trocasse a etiqueta no registry escolheria o que roda com a conta das pessoas |
 | Mudanças de segurança vão para a auditoria | Uma regra que apagasse o próprio rastro não serviria |
 
-O porquê do desenho está no [ADR 0023](../adr/0023-politicas-de-seguranca.md).
+O porquê do desenho está no [ADR 0023](../adr/0023-politicas-de-seguranca.md), e o dos perfis e do arquivo, no [ADR 0041](../adr/0041-politica-por-arquivo.md).
