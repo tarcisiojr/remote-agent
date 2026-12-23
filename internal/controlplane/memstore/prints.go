@@ -75,8 +75,9 @@ func (s *Store) DeletePrint(_ context.Context, sandboxID, id string) error {
 	return nil
 }
 
-// MovePrints passa os prints de uma sandbox, e o que foi publicado deles, para a que a substitui.
-func (s *Store) MovePrints(_ context.Context, from, to string) error {
+// MoveWork passa os prints de uma sandbox, o que foi publicado deles e os vínculos para a que a
+// substitui.
+func (s *Store) MoveWork(_ context.Context, from, to string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if _, ok := s.sandboxes[to]; !ok {
@@ -93,6 +94,12 @@ func (s *Store) MovePrints(_ context.Context, from, to string) error {
 			s.printPosts[i].SandboxID = to
 		}
 	}
+	for _, l := range s.links[from] {
+		if !slices.ContainsFunc(s.links[to], func(o cp.Link) bool { return o.URL == l.URL }) {
+			s.links[to] = append(s.links[to], l)
+		}
+	}
+	delete(s.links, from)
 	return nil
 }
 

@@ -318,6 +318,11 @@ func (s *Service) NotifyTriggerStopped(t Trigger, reason string) {
 	s.Notify(t.OwnerID, "*"+what+"* · "+notify.Plain(cmp.Or(t.Name, RepoName(t.RepoURL)))+": "+notify.Plain(reason))
 }
 
+// NotifyPrintsStopped avisa o dono que o agente deixou de publicar prints nas tarefas do gatilho.
+func (s *Service) NotifyPrintsStopped(t Trigger, reason string) {
+	s.Notify(t.OwnerID, "*O agente não publica mais prints* · "+notify.Plain(cmp.Or(t.Name, RepoName(t.RepoURL)))+": "+notify.Plain(reason)+". Para voltar, ligue a opção de novo no gatilho.")
+}
+
 // NotifyBlueprint conta a uma pessoa o que houve na manutenção de um blueprint. A saída do
 // teste não vai: quem edita a lê na tela.
 func (s *Service) NotifyBlueprint(userID, name, what string) {

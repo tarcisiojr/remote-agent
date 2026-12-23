@@ -32,6 +32,14 @@ func (a *AutomationRoutes) Register(mux *http.ServeMux, s *Server) {
 		},
 		route{pattern: "GET /api/v1/triggers/{id}/webhook", summary: "Mostra ao dono o endereço e o segredo do webhook", handler: a.triggerWebhook, out: triggerView{}},
 		route{pattern: "PATCH /api/v1/triggers/{id}", summary: "Muda os campos enviados", note: "Trocar a conta de código (`connectionId`) é só pelo navegador. Se o gatilho age com a conta do time, um token de API não o altera (403).", handler: a.patchTrigger, scopes: write, body: automation.TriggerPatch{}, out: triggerView{}},
+		route{
+			pattern: "GET /api/v1/triggers/{id}/print-audience", summary: "Diz quem veria os prints que o agente publicasse", handler: a.triggerPrintAudience, scopes: read, out: automation.PrintAudience{},
+			note: "`audience` é o que `prints.audience` precisa repetir ao ligar a publicação: `project`, `internal`, `link` ou `public`.",
+		},
+		route{
+			pattern: "GET /api/v1/print-audience", summary: "Diz o mesmo antes de criar o gatilho", handler: a.newPrintAudience, out: automation.PrintAudience{},
+			query: []param{{name: "repoUrl", about: "O repositório", required: true}, {name: "teamId", about: "O time do gatilho"}, {name: "connectionId", about: "A conta de código dele"}},
+		},
 		route{pattern: "GET /api/v1/triggers/{id}/reviews", summary: "Lista as últimas revisões de código de um gatilho", handler: a.listReviews, scopes: read, list: &reviewList, out: reviewView{}},
 		route{pattern: "DELETE /api/v1/triggers/{id}", summary: "Apaga um gatilho", handler: a.deleteTrigger, scopes: write},
 		route{pattern: "GET /api/v1/tasks", summary: "Lista as tarefas dos agentes", handler: a.listTasks, scopes: []cp.Scope{cp.TasksRead}, list: &taskList, out: taskView{}},
@@ -141,6 +149,25 @@ func (a *AutomationRoutes) createTrigger(w http.ResponseWriter, r *http.Request)
 		view.Secret = secret
 	}
 	writeJSON(w, http.StatusCreated, view)
+}
+
+func (a *AutomationRoutes) triggerPrintAudience(w http.ResponseWriter, r *http.Request) {
+	out, err := a.Automation.TriggerPrintAudience(r.Context(), UserFrom(r), r.PathValue("id"))
+	writeAudience(w, out, err)
+}
+
+func (a *AutomationRoutes) newPrintAudience(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	out, err := a.Automation.NewPrintAudience(r.Context(), UserFrom(r), q.Get("repoUrl"), q.Get("teamId"), q.Get("connectionId"))
+	writeAudience(w, out, err)
+}
+
+func writeAudience(w http.ResponseWriter, out automation.PrintAudience, err error) {
+	if err != nil {
+		writeDomainError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, out)
 }
 
 // triggerWebhook mostra ao dono o que configurar no servidor de código.

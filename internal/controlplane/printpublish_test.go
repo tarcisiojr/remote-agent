@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/binary"
 	"errors"
+	"fmt"
 	"hash/crc32"
 	"image"
 	"image/color"
@@ -61,7 +62,7 @@ func setupPosting(t *testing.T) *posting {
 	must(t, p.Store.AddPrint(ctx, cp.Print{ID: p.print, SandboxID: p.sb.ID, Session: "s1", Title: "Loja", MediaType: "image/png", CreatedAt: time.Now()}, tagged(t, "GPS da pessoa"), nil, 5))
 	p.link("!9", "https://gitlab.com/acme/loja/-/merge_requests/9")
 	p.code.Set(func(f *cptest.FakeReviews) {
-		f.Change = scm.Change{Open: true, Title: "Muda a loja", URL: "https://gitlab.com/acme/loja/-/merge_requests/9", SourceBranch: "agent/x"}
+		f.Change = scm.Change{IID: 9, Open: true, Title: "Muda a loja", URL: "https://gitlab.com/acme/loja/-/merge_requests/9", SourceBranch: "agent/x"}
 	})
 	return p
 }
@@ -156,7 +157,7 @@ func TestPublicacaoRecusada(t *testing.T) {
 		"não se sabe quem veria": {func(p *posting) {
 			p.code.SetImages(func(f *cptest.FakeImages) { f.Fails = map[string]error{"ImageAudience": refusal} })
 		}, refusal},
-		"o servidor não respondeu sobre o MR": {func(p *posting) {
+		"o servidor não respondeu sobre o MR do vínculo": {func(p *posting) {
 			p.code.Set(func(f *cptest.FakeReviews) { f.Fails = map[string]error{"GetChange": refusal} })
 		}, refusal},
 		"o banco não reserva":    {func(p *posting) { p.db.Fail("AddPrintPost") }, storetest.ErrInjected},
@@ -210,12 +211,12 @@ func TestEnvioQueParaNoMeio(t *testing.T) {
 		t.Error("o comentário pode ter saído: a imagem dele fica")
 	}
 	notes(p, nil)
-	if _, err := p.publish(""); !errors.Is(err, cp.ErrPrintPosted) {
+	if _, err := p.publish(""); !errors.Is(err, cp.ErrPrintPending) {
 		t.Errorf("repetir publicaria duas vezes: %v", err)
 	}
 
 	p = setupPosting(t)
-	p.db.Fail("FinishPrintPost", "DropPrintPost")
+	p.db.Fail("FinishPrintPost")
 	if _, err := p.publish(""); err != nil {
 		t.Errorf("o print saiu, e a pessoa precisa saber: %v", err)
 	}
@@ -288,5 +289,170 @@ func TestMiniatura(t *testing.T) {
 	db.Fail("PrintPosts")
 	if _, err := e.Svc.Prints(ctx, e.Ana, sb.ID); err == nil {
 		t.Error("a lista não esconde que falta dizer onde os prints saíram")
+	}
+}
+
+// Um 502 pode vir depois do comentário: a imagem fica, repetir logo não publica de novo, e
+// depois do prazo a plataforma procura o comentário antes de fazer outro.
+func TestComentarioSemConfirmacao(t *testing.T) {
+	for _, status := range []int{http.StatusBadGateway, http.StatusGatewayTimeout} {
+		for _, saved := range []bool{true, false} {
+			p := setupPosting(t)
+			now := time.Now()
+			p.Svc.UseClock(func() time.Time { return now })
+			down := &scm.HTTPError{Server: "GitLab", Status: status}
+			p.code.Set(func(f *cptest.FakeReviews) { f.Fails, f.NoteLost = map[string]error{"PutChangeNote": down}, saved })
+			if _, err := p.publish(""); !errors.Is(err, down) {
+				t.Fatalf("%d: %v", status, err)
+			}
+			p.code.Set(func(f *cptest.FakeReviews) { f.Fails = nil })
+			if _, err := p.publish(""); !errors.Is(err, cp.ErrPrintPending) {
+				t.Errorf("%d: repetir logo: %v", status, err)
+			}
+			sent, dropped := p.sent()
+			if len(sent) != 1 || len(dropped) != 0 {
+				t.Errorf("%d: o comentário pode usar a imagem: %d enviadas, %d apagadas", status, len(sent), len(dropped))
+			}
+			now = now.Add(11 * time.Minute)
+			p.code.Set(func(f *cptest.FakeReviews) { f.Fails = map[string]error{"Mentions": down} })
+			if !saved {
+				if _, err := p.publish(""); !errors.Is(err, down) {
+					t.Errorf("%d: sem saber se saiu, não repete: %v", status, err)
+				}
+				now = now.Add(11 * time.Minute)
+			}
+			p.code.Set(func(f *cptest.FakeReviews) { f.Fails = nil })
+			if _, err := p.publish(""); err != nil {
+				t.Errorf("%d: depois do prazo: %v", status, err)
+			}
+			sent, _ = p.sent()
+			if notes, _ := p.code.Posted(); len(notes) != 1 || len(sent) != 1 || !strings.Contains(notes[0], sent[0].Name) {
+				t.Errorf("%d: um comentário e uma imagem, a do primeiro pedido: %q", status, notes)
+			}
+			if _, err := p.publish(""); !errors.Is(err, cp.ErrPrintPosted) {
+				t.Errorf("%d: confirmado: %v", status, err)
+			}
+		}
+	}
+}
+
+// O que muda com a imagem a caminho impede o comentário, e ela é retirada.
+func TestOQueMudaDuranteOEnvio(t *testing.T) {
+	ctx := context.Background()
+	for name, c := range map[string]struct {
+		change func(p *posting)
+		want   error
+	}{
+		"o print foi apagado":        {func(p *posting) { must(t, p.Svc.DeletePrint(ctx, p.Ana, p.sb.ID, p.print)) }, cp.ErrNotFound},
+		"o repositório ficou aberto": {func(p *posting) { p.code.SetImages(func(f *cptest.FakeImages) { f.Audience = scm.AudiencePublic }) }, cp.ErrPrintAudience},
+		"o banco não registra":       {func(p *posting) { p.db.Fail("SendPrintPost") }, storetest.ErrInjected},
+	} {
+		p := setupPosting(t)
+		p.code.SetImages(func(f *cptest.FakeImages) { f.OnUpload = func() { c.change(p) } })
+		if _, err := p.publish(""); !errors.Is(err, c.want) {
+			t.Errorf("%s: %v", name, err)
+		}
+		_, dropped := p.sent()
+		if notes, _ := p.code.Posted(); len(notes) != 0 || len(dropped) != 1 || len(auditOf(t, p.Env, "print.publish_failed")) != 1 {
+			t.Errorf("%s: %d comentários, %d imagens apagadas", name, len(notes), len(dropped))
+		}
+	}
+}
+
+// Sem uma recusa, a imagem pode ter ficado no servidor: a auditoria diz.
+func TestEnvioSemRespostaFicaNaAuditoria(t *testing.T) {
+	for _, c := range []struct {
+		err  error
+		want int
+	}{
+		{&scm.HTTPError{Server: "GitLab", Status: http.StatusBadGateway}, 1}, {context.DeadlineExceeded, 1}, {scm.ErrUploadAddress, 1},
+		{&scm.HTTPError{Server: "GitLab", Status: http.StatusForbidden}, 0}, {scm.ErrRateLimited, 0},
+	} {
+		p := setupPosting(t)
+		p.code.SetImages(func(f *cptest.FakeImages) { f.Fails = map[string]error{"UploadImage": c.err} })
+		if _, err := p.publish(""); !errors.Is(err, c.err) {
+			t.Errorf("%v: %v", c.err, err)
+		}
+		if got := auditOf(t, p.Env, "print.publish_failed"); len(got) != c.want || c.want > 0 && !strings.Contains(got[0].Detail, "pode ter sido enviada") {
+			t.Errorf("%v: auditoria %+v", c.err, got)
+		}
+		p.code.SetImages(func(f *cptest.FakeImages) { f.Fails = nil })
+		if _, err := p.publish(""); err != nil {
+			t.Errorf("%v: nada saiu no MR, e dá para repetir: %v", c.err, err)
+		}
+	}
+}
+
+// Os vínculos de outros projetos não escondem o MR certo nem viram destino.
+func TestVinculosDeOutrosProjetos(t *testing.T) {
+	p := setupPosting(t)
+	for i := range 8 {
+		p.link("!9", fmt.Sprintf("https://gitlab.com/acme/outro-%d/-/merge_requests/9", i))
+		p.link("!9", fmt.Sprintf("https://gitlab.com/x-%d/acme/loja/-/merge_requests/9", i))
+	}
+	got, err := p.Svc.PrintTargets(context.Background(), p.Ana, p.sb.ID)
+	if err != nil || len(got.Targets) != 1 || got.Targets[0].Number != 9 {
+		t.Fatalf("destinos: %+v %v", got.Targets, err)
+	}
+	other := setupPosting(t)
+	must(t, other.Store.CreateSandbox(context.Background(), cp.Sandbox{ID: "sbx-2", OwnerID: other.Ana.ID, Blueprint: "linux-claude", RepoURL: "https://gitlab.com/acme/site.git", State: cp.StateRunning}, cp.Quota{}))
+	must(t, other.Store.PutLink(context.Background(), "sbx-2", cp.Link{Kind: cp.LinkChange, Source: cp.ProviderGitLab, Ref: "!9", URL: "https://gitlab.com/acme/loja/-/merge_requests/9"}))
+	if got, err := other.Svc.PrintTargets(context.Background(), other.Ana, "sbx-2"); err != nil || len(got.Targets) != 0 {
+		t.Errorf("o MR 9 do outro projeto: %+v %v", got.Targets, err)
+	}
+}
+
+// O MR do branch da tarefa vale sem vínculo nenhum: aberto com git push -o, por exemplo.
+func TestMRDoBranchDaTarefaSemVinculo(t *testing.T) {
+	ctx := context.Background()
+	p := setupPosting(t)
+	must(t, p.Store.CreateSandbox(ctx, cp.Sandbox{ID: "sbx-2", OwnerID: p.Ana.ID, Blueprint: "linux-claude", RepoURL: p.sb.RepoURL, State: cp.StateRunning}, cp.Quota{}))
+	none := func(what string) {
+		t.Helper()
+		if got, err := p.Svc.PrintTargets(ctx, p.Ana, "sbx-2"); err != nil || len(got.Targets) != 0 {
+			t.Errorf("%s: %+v %v", what, got.Targets, err)
+		}
+	}
+	none("sem tarefa nem vínculo")
+	must(t, p.Store.CreateTrigger(ctx, cp.Trigger{ID: "trg-1", Provider: cp.ProviderGitLab, OwnerID: p.Ana.ID, RepoURL: p.sb.RepoURL, Blueprint: "linux-claude"}))
+	must(t, p.Store.CreateTask(ctx, cp.Task{ID: "tsk-1", TriggerID: "trg-1", OwnerID: p.Ana.ID, SandboxID: "sbx-2", IssueIID: 7, Branch: "agent/x", State: cp.TaskRunning}))
+	if got, err := p.Svc.PrintTargets(ctx, p.Ana, "sbx-2"); err != nil || len(got.Targets) != 1 || got.Targets[0].Ref != "!9" {
+		t.Errorf("pelo branch: %+v %v", got.Targets, err)
+	}
+	p.code.Set(func(f *cptest.FakeReviews) { f.Change.Fork = true })
+	none("o branch de mesmo nome num fork")
+	for _, method := range []string{"ListTasks", "ListLinks"} {
+		p.db.Fail(method)
+		if _, err := p.Svc.PrintTargets(ctx, p.Ana, "sbx-2"); err == nil {
+			t.Errorf("%s falhou, e a lista veio", method)
+		}
+	}
+}
+
+func TestTrocaDeSandboxMantemODestino(t *testing.T) {
+	ctx := context.Background()
+	p := setupPosting(t)
+	withBigger(t, p.Env)
+	moved, err := p.Svc.MoveSandbox(ctx, p.Ana, p.sb.ID, "maior", true, nil)
+	must(t, err)
+	p.Svc.Wait()
+	if _, err := p.Store.GetSandbox(ctx, p.sb.ID); !errors.Is(err, cp.ErrNotFound) {
+		t.Fatalf("a anterior: %v", err)
+	}
+	p.sb = moved
+	if post, err := p.publish(""); err != nil || post.Ref != "!9" {
+		t.Errorf("o MR aberto antes da troca: %+v %v", post, err)
+	}
+}
+
+func TestImagemQueNaoSeAbre(t *testing.T) {
+	ctx := context.Background()
+	e, _, stub := browserEnv(t)
+	sb := browserSandbox(t, e)
+	var deep bytes.Buffer
+	must(t, png.Encode(&deep, image.NewNRGBA64(image.Rect(0, 0, 4, 4))))
+	stub.reply = protocol.BrowserReply{Image: deep.Bytes()}
+	if _, _, err := e.Svc.AgentBrowse(ctx, sb.ID, "s1", shoot); err == nil {
+		t.Error("16 bits por cor ocupam o dobro da memória")
 	}
 }

@@ -39,6 +39,7 @@ var tokenRoutes = map[string][]cp.Scope{
 	"PATCH /triggers/{id}":                       {cp.TriggersWrite},
 	"DELETE /triggers/{id}":                      {cp.TriggersWrite},
 	"GET /triggers/{id}/boards":                  {cp.TriggersRead},
+	"GET /triggers/{id}/print-audience":          {cp.TriggersRead},
 	"GET /triggers/{id}/reviews":                 {cp.TriggersRead},
 	"POST /triggers/{id}/flow/check":             {cp.TriggersWrite},
 	"PUT /triggers/{id}/flow":                    {cp.TriggersWrite},
@@ -130,7 +131,7 @@ var browserRoutes = []string{
 	"GET /teams/{id}/connections/{connectionId}/permissions", "GET /teams/{id}/connections/{connectionId}/usage",
 	"GET /teams/{id}/connections/{connectionId}/repositories", "POST /teams/{id}/connections/{connectionId}/repositories/impact",
 	"GET /teams/{id}/repositories", "PUT /teams/{id}/repositories", "POST /teams/{id}/repositories/impact",
-	"GET /me", "PUT /me/password", "GET /me/logins", "DELETE /me/logins", "DELETE /me/logins/{id}", "GET /me/login", "POST /me/login/activity", "GET /triggers/{id}/webhook",
+	"GET /me", "PUT /me/password", "GET /me/logins", "DELETE /me/logins", "DELETE /me/logins/{id}", "GET /me/login", "POST /me/login/activity", "GET /triggers/{id}/webhook", "GET /print-audience",
 	"GET /tokens", "POST /tokens", "DELETE /tokens/{id}", "GET /token-policy", "PUT /token-policy", "GET /access/tokens",
 	// Os webhooks de saída abrem um canal que sobrevive ao token.
 	"GET /webhooks", "POST /webhooks", "PATCH /webhooks/{id}", "DELETE /webhooks/{id}", "POST /webhooks/{id}/secret", "POST /webhooks/{id}/ping",

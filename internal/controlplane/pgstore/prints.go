@@ -64,15 +64,19 @@ func (s *Store) DeletePrint(ctx context.Context, sandboxID, id string) error {
 	return err
 }
 
-// MovePrints passa os prints de uma sandbox, e o que foi publicado deles, para a que a substitui.
-func (s *Store) MovePrints(ctx context.Context, from, to string) error {
+// MoveWork passa os prints de uma sandbox, o que foi publicado deles e os vínculos para a que a
+// substitui.
+func (s *Store) MoveWork(ctx context.Context, from, to string) error {
 	return s.inTx(ctx, func(tx pgx.Tx) error {
 		for _, table := range []string{"sandbox_prints", "print_posts"} {
 			if _, err := tx.Exec(ctx, "UPDATE "+table+" SET sandbox_id = $2 WHERE sandbox_id = $1", from, to); err != nil {
 				return err
 			}
 		}
-		return nil
+		// A nova pode já ter o vínculo: o agente dela trabalha desde que subiu.
+		_, err := tx.Exec(ctx, `UPDATE sandbox_links l SET sandbox_id = $2 WHERE sandbox_id = $1
+			AND NOT EXISTS (SELECT FROM sandbox_links n WHERE n.sandbox_id = $2 AND n.url = l.url)`, from, to)
+		return err
 	})
 }
 

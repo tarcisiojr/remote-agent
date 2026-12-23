@@ -169,7 +169,7 @@ func TestTrocaDeSandboxLevaOsPrints(t *testing.T) {
 			t.Fatal(err)
 		}
 		if fails {
-			db.Fail("MovePrints")
+			db.Fail("MoveWork")
 		}
 		moved, err := e.Svc.MoveSandbox(ctx, e.Ana, old.ID, "linux-claude", true, nil)
 		if err != nil {

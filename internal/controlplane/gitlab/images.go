@@ -2,6 +2,8 @@ package gitlab
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -59,4 +61,59 @@ func (c *Client) DropImage(ctx context.Context, base, token, project, address st
 		return scm.ErrUploadAddress
 	}
 	return c.do(ctx, base, token, http.MethodDelete, "/projects/"+url.PathEscape(project)+address, nil, nil)
+}
+
+// OpenChanges procura os MRs abertos do branch. O de um fork pode ter um com o mesmo nome:
+// ele vem marcado.
+func (c *Client) OpenChanges(ctx context.Context, base, token, project, branch string) ([]scm.Change, error) {
+	var list []struct {
+		IID          int    `json:"iid"`
+		Title        string `json:"title"`
+		WebURL       string `json:"web_url"`
+		SourceBranch string `json:"source_branch"`
+		SourceID     int    `json:"source_project_id"`
+		TargetID     int    `json:"target_project_id"`
+	}
+	query := url.Values{"state": {"opened"}, "source_branch": {branch}, "order_by": {"created_at"}, "sort": {"desc"}, "per_page": {"100"}}
+	if err := c.do(ctx, base, token, http.MethodGet, "/projects/"+url.PathEscape(project)+"/merge_requests?"+query.Encode(), nil, &list); err != nil {
+		return nil, err
+	}
+	out := []scm.Change{}
+	for _, mr := range list {
+		out = append(out, scm.Change{IID: mr.IID, Title: mr.Title, URL: mr.WebURL, SourceBranch: mr.SourceBranch, Open: true, Fork: mr.SourceID != mr.TargetID})
+	}
+	return out, nil
+}
+
+// ChangePath é o caminho da página do MR.
+func (c *Client) ChangePath(project string, iid int) string {
+	return fmt.Sprintf("%s/-/merge_requests/%d", project, iid)
+}
+
+// maxNotePages é quantas páginas de comentários se leem: mil comentários, dos mais novos.
+const maxNotePages = 10
+
+var errManyNotes = errors.New("o MR tem comentários demais para conferir se o print já saiu")
+
+// Mentions procura o texto nos comentários do MR.
+func (c *Client) Mentions(ctx context.Context, base, token, project string, iid int, text string) (bool, error) {
+	const perPage = 100
+	for page := 1; page <= maxNotePages; page++ {
+		var notes []struct {
+			Body string `json:"body"`
+		}
+		path := fmt.Sprintf("%s/notes?order_by=created_at&sort=desc&page=%d&per_page=%d", changePath(project, iid), page, perPage)
+		if err := c.do(ctx, base, token, http.MethodGet, path, nil, &notes); err != nil {
+			return false, err
+		}
+		for _, n := range notes {
+			if strings.Contains(n.Body, text) {
+				return true, nil
+			}
+		}
+		if len(notes) < perPage {
+			return false, nil
+		}
+	}
+	return false, errManyNotes
 }

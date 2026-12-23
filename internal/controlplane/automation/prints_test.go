@@ -6,6 +6,7 @@ import (
 	"errors"
 	"image"
 	"image/png"
+	"net/http"
 	"strings"
 	"testing"
 	"time"
@@ -50,6 +51,9 @@ func setupPrinting(t *testing.T, prints *cp.TriggerPrints) *printing {
 	p.Connect(t, accounts)
 	p.BuildAuto(p.db, cptest.Accounts{Username: "ana"})
 	p.allow(cp.SandboxRules{PublishPrints: new(true)})
+	if prints != nil && prints.Audience == "" {
+		prints.Audience = scm.AudienceProject
+	}
 	var err error
 	p.tr, _, err = p.Auto.CreateTrigger(ctx, p.Ana, automation.CreateTriggerRequest{RepoURL: "https://gitlab.com/grupo/api.git", Blueprint: "linux-claude", Prints: prints})
 	p.must(err)
@@ -64,14 +68,13 @@ func setupPrinting(t *testing.T, prints *cp.TriggerPrints) *printing {
 	for id, session := range map[string]string{"p1": p.task.Session, "p2": p.task.Session, "outra": "outra", "sem-sessao": ""} {
 		p.must(p.Store.AddPrint(ctx, cp.Print{ID: id, SandboxID: p.task.SandboxID, Session: session, MediaType: "image/png", CreatedAt: time.Now()}, shot.Bytes(), nil, 9))
 	}
-	p.must(p.Store.PutLink(ctx, p.task.SandboxID, cp.Link{Kind: cp.LinkChange, Source: cp.ProviderGitLab, Ref: "!9", URL: "https://gitlab.com/grupo/api/-/merge_requests/9", State: cp.LinkOpen, CreatedAt: time.Now()}))
 	p.branch(p.task.Branch)
 	return p
 }
 
 func (p *printing) branch(name string) {
 	p.Commenter.Set(func(f *cptest.FakeReviews) {
-		f.Change = scm.Change{Open: true, SourceBranch: name, URL: "https://gitlab.com/grupo/api/-/merge_requests/9"}
+		f.Change = scm.Change{IID: 9, Open: true, SourceBranch: name, URL: "https://gitlab.com/grupo/api/-/merge_requests/9"}
 	})
 }
 
@@ -143,7 +146,7 @@ func TestAgenteNaoPublicaForaDoQueOGatilhoDeixa(t *testing.T) {
 		t.Errorf("sem tarefa: %v", err)
 	}
 	p = setupPrinting(t, &cp.TriggerPrints{})
-	for _, method := range []string{"GetTrigger", "PrintImage", "ListLinks", "Organization"} {
+	for _, method := range []string{"GetTrigger", "PrintImage", "ListTasks", "Organization"} {
 		p.db.Fail(method)
 		if _, err := p.publish("p1"); err == nil {
 			t.Errorf("%s falhou, e o print saiu", method)
@@ -165,15 +168,16 @@ func TestOpcaoDePrintsNoGatilho(t *testing.T) {
 		_, err := p.Auto.UpdateTrigger(ctx, p.Ana, id, change)
 		return err
 	}
-	p.must(patch(p.tr.ID, automation.TriggerPatch{Prints: &cp.TriggerPrints{Max: 5}}))
+	p.must(patch(p.tr.ID, automation.TriggerPatch{Prints: &cp.TriggerPrints{Max: 5, Audience: scm.AudienceProject}}))
 	if got, _ := p.Store.GetTrigger(ctx, p.tr.ID); got.Prints == nil || got.Prints.Max != 5 {
 		t.Errorf("mudado: %+v", got.Prints)
 	}
 	schedule := cptest.NewSchedule(t, p.AutoEnv)
 	for name, err := range map[string]error{
-		"liga e desliga":  patch(p.tr.ID, automation.TriggerPatch{Prints: &cp.TriggerPrints{}, PrintsOff: true}),
-		"acima do máximo": patch(p.tr.ID, automation.TriggerPatch{Prints: &cp.TriggerPrints{Max: cp.MaxPrintPosts + 1}}),
-		"num agendamento": patch(schedule.ID, automation.TriggerPatch{Prints: &cp.TriggerPrints{}}),
+		"liga e desliga":    patch(p.tr.ID, automation.TriggerPatch{Prints: &cp.TriggerPrints{}, PrintsOff: true}),
+		"acima do máximo":   patch(p.tr.ID, automation.TriggerPatch{Prints: &cp.TriggerPrints{Max: cp.MaxPrintPosts + 1, Audience: scm.AudienceProject}}),
+		"sem dizer quem vê": patch(p.tr.ID, automation.TriggerPatch{Prints: &cp.TriggerPrints{}}),
+		"num agendamento":   patch(schedule.ID, automation.TriggerPatch{Prints: &cp.TriggerPrints{}}),
 	} {
 		if !errors.Is(err, cp.ErrInvalidInput) {
 			t.Errorf("%s: %v", name, err)
@@ -194,5 +198,169 @@ func TestOpcaoDePrintsNoGatilho(t *testing.T) {
 	p.db.Fail("SetTriggerPrints")
 	if err := patch(p.tr.ID, automation.TriggerPatch{PrintsOff: true}); !errors.Is(err, storetest.ErrInjected) {
 		t.Errorf("banco fora do ar: %v", err)
+	}
+}
+
+// Quem liga lê quem verá as imagens. Se o projeto fica mais aberto, nada sai, a opção se
+// desliga e o dono é avisado; se fica mais fechado, segue.
+func TestProjetoQueFicaMaisAberto(t *testing.T) {
+	ctx := context.Background()
+	open := func(p *printing, a scm.Audience) {
+		p.Commenter.SetImages(func(f *cptest.FakeImages) { f.Audience = a })
+	}
+	p := setupPrinting(t, &cp.TriggerPrints{})
+	if got, err := p.Auto.TriggerPrintAudience(ctx, p.Ana, p.tr.ID); err != nil || got.Audience != scm.AudienceProject {
+		t.Errorf("quem vê hoje: %+v %v", got, err)
+	}
+	if _, err := p.Auto.TriggerPrintAudience(ctx, p.Bia, p.tr.ID); err == nil {
+		t.Error("só quem muda o gatilho pergunta")
+	}
+	if got, err := p.Auto.NewPrintAudience(ctx, p.Ana, p.tr.RepoURL, "", ""); err != nil || got.Audience != scm.AudienceProject {
+		t.Errorf("antes de criar: %+v %v", got, err)
+	}
+	for _, repo := range []string{"", "ftp://x", "https://github.com/acme/loja"} {
+		if _, err := p.Auto.NewPrintAudience(ctx, p.Ana, repo, "", ""); !errors.Is(err, cp.ErrInvalidInput) {
+			t.Errorf("%q: %v", repo, err)
+		}
+	}
+	if _, err := p.Auto.NewPrintAudience(ctx, p.Ana, p.tr.RepoURL, "time-alheio", ""); err == nil {
+		t.Error("num time de que a pessoa não é")
+	}
+	if _, err := p.Auto.TriggerPrintAudience(ctx, p.Ana, cptest.NewSchedule(t, p.AutoEnv).ID); !errors.Is(err, cp.ErrInvalidInput) {
+		t.Errorf("num agendamento: %v", err)
+	}
+	open(p, scm.AudiencePublic)
+	if _, err := p.Auto.UpdateTrigger(ctx, p.Ana, p.tr.ID, automation.TriggerPatch{Prints: &cp.TriggerPrints{Audience: scm.AudienceProject}}); !errors.Is(err, cp.ErrConflict) {
+		t.Errorf("a pessoa leu outra coisa: %v", err)
+	}
+
+	told := &notices{}
+	p.Svc.UseNotifier(told, "")
+	var refused *cp.BrowserError
+	if _, err := p.publish("p1"); !errors.As(err, &refused) || !strings.Contains(err.Error(), "mais aberto") {
+		t.Errorf("publicou num projeto mais aberto: %v", err)
+	}
+	p.Svc.Wait()
+	if got, _ := p.Store.GetTrigger(ctx, p.tr.ID); got.Prints != nil || told.about("não publica mais prints") != 1 {
+		t.Errorf("a opção: %+v, avisos %v", got.Prints, told.got)
+	}
+	p.Commenter.SetImages(func(f *cptest.FakeImages) {
+		if len(f.Sent) != 0 {
+			t.Error("a imagem saiu")
+		}
+	})
+
+	p = setupPrinting(t, &cp.TriggerPrints{})
+	open(p, scm.AudiencePublic)
+	p.db.Fail("SetTriggerPrints")
+	if _, err := p.publish("p1"); !errors.Is(err, storetest.ErrInjected) {
+		t.Errorf("sem conseguir desligar: %v", err)
+	}
+	p = setupPrinting(t, &cp.TriggerPrints{})
+	p.Commenter.SetImages(func(f *cptest.FakeImages) { f.Fails = map[string]error{"ImageAudience": scm.ErrRateLimited} })
+	if _, err := p.Auto.TriggerPrintAudience(ctx, p.Ana, p.tr.ID); !errors.Is(err, scm.ErrRateLimited) {
+		t.Errorf("sem saber quem vê: %v", err)
+	}
+}
+
+func TestProjetoQueFicaMaisFechado(t *testing.T) {
+	p := setupPrinting(t, nil)
+	p.Commenter.SetImages(func(f *cptest.FakeImages) { f.Audience = scm.AudiencePublic })
+	_, err := p.Auto.UpdateTrigger(context.Background(), p.Ana, p.tr.ID, automation.TriggerPatch{Prints: &cp.TriggerPrints{Audience: scm.AudiencePublic}})
+	p.must(err)
+	p.Commenter.SetImages(func(f *cptest.FakeImages) { f.Audience = scm.AudienceProject })
+	if _, err := p.publish("p1"); err != nil {
+		t.Errorf("menos gente vê: %v", err)
+	}
+}
+
+// Desligar o gatilho ou a regra com a imagem a caminho impede o comentário.
+func TestDesligarDuranteOEnvioDoAgente(t *testing.T) {
+	for name, change := range map[string]func(p *printing){
+		"a regra": func(p *printing) { p.allow(cp.SandboxRules{PublishPrints: new(false)}) },
+		"o gatilho": func(p *printing) {
+			_, err := p.Auto.UpdateTrigger(context.Background(), p.Ana, p.tr.ID, automation.TriggerPatch{PrintsOff: true})
+			p.must(err)
+		},
+		"o print": func(p *printing) { p.must(p.Store.DeletePrint(context.Background(), p.task.SandboxID, "p1")) },
+	} {
+		p := setupPrinting(t, &cp.TriggerPrints{})
+		p.Commenter.SetImages(func(f *cptest.FakeImages) { f.OnUpload = func() { change(p) } })
+		if _, err := p.publish("p1"); err == nil {
+			t.Errorf("%s mudou, e o print saiu", name)
+		}
+		notes, _ := p.Commenter.Posted()
+		p.Commenter.SetImages(func(f *cptest.FakeImages) {
+			if len(notes) != 0 || len(f.Dropped) != 1 {
+				t.Errorf("%s: %d comentários, %d imagens apagadas", name, len(notes), len(f.Dropped))
+			}
+		})
+	}
+}
+
+// Um 502 não prova que o comentário não saiu: ele gasta a vez do agente, e repetir não duplica.
+func TestAgenteSemConfirmacaoDoComentario(t *testing.T) {
+	for _, status := range []int{http.StatusBadGateway, http.StatusGatewayTimeout} {
+		p := setupPrinting(t, &cp.TriggerPrints{Max: 1})
+		p.Commenter.Set(func(f *cptest.FakeReviews) {
+			f.Fails, f.NoteLost = map[string]error{"PutChangeNote": &scm.HTTPError{Server: "GitLab", Status: status}}, true
+		})
+		if _, err := p.publish("p1"); scm.StatusOf(err) != status {
+			t.Fatalf("%d: %v", status, err)
+		}
+		p.Commenter.Set(func(f *cptest.FakeReviews) { f.Fails = nil })
+		if _, err := p.publish("p1"); !errors.Is(err, cp.ErrPrintPending) {
+			t.Errorf("%d: o mesmo print: %v", status, err)
+		}
+		p.Svc.UseClock(func() time.Time { return time.Now().Add(time.Hour) })
+		if _, err := p.publish("p2"); !errors.Is(err, cp.ErrPrintPostLimit) {
+			t.Errorf("%d: o primeiro conta no limite: %v", status, err)
+		}
+		if _, err := p.publish("p1"); err != nil {
+			t.Errorf("%d: o comentário foi achado: %v", status, err)
+		}
+		notes, _ := p.Commenter.Posted()
+		p.Commenter.SetImages(func(f *cptest.FakeImages) {
+			if len(notes) != 1 || len(f.Sent) != 1 || len(f.Dropped) != 0 {
+				t.Errorf("%d: %d comentários, %d imagens, %d apagadas", status, len(notes), len(f.Sent), len(f.Dropped))
+			}
+		})
+	}
+}
+
+// A plataforma que cai entre reservar e enviar não gasta a vez do agente para sempre.
+func TestReservaInterrompidaVence(t *testing.T) {
+	p := setupPrinting(t, &cp.TriggerPrints{Max: 1})
+	now := time.Now()
+	_, err := p.Store.AddPrintPost(context.Background(), cp.PrintPost{ID: "caiu", SandboxID: p.task.SandboxID, PrintID: "p2", Ref: "!9", URL: "https://gitlab.com/grupo/api/-/merge_requests/9", ByAgent: true, CreatedAt: now}, 1, now.Add(-time.Hour), now.Add(-time.Hour))
+	p.must(err)
+	if _, err := p.publish("p1"); !errors.Is(err, cp.ErrPrintPostLimit) {
+		t.Errorf("a reserva ainda vale: %v", err)
+	}
+	p.Svc.UseClock(func() time.Time { return now.Add(11 * time.Minute) })
+	if _, err := p.publish("p1"); err != nil {
+		t.Errorf("a reserva venceu: %v", err)
+	}
+}
+
+func TestTrocaDeSandboxMantemOMRDoAgente(t *testing.T) {
+	ctx := context.Background()
+	p := setupPrinting(t, &cp.TriggerPrints{})
+	bigger(t, p.AutoEnv)
+	_, err := p.Auto.MoveSandbox(ctx, p.task.SandboxID, "maior", "preciso de Docker")
+	p.must(err)
+	p.Auto.Wait()
+	p.Svc.Wait()
+	old := p.task.SandboxID
+	p.task, err = p.Store.FindTaskByIssue(ctx, p.tr.ID, 7)
+	p.must(err)
+	if p.task.SandboxID == old {
+		t.Fatal("a tarefa não trocou de sandbox")
+	}
+	if post, err := p.publish("p1"); err != nil || post.Ref != "!9" {
+		t.Errorf("pelo agente: %+v %v", post, err)
+	}
+	if post, err := p.Svc.PublishPrint(ctx, p.Ana, p.task.SandboxID, "p2", cp.PublishPrintRequest{Number: 9, Audience: scm.AudienceProject}); err != nil || post.Ref != "!9" {
+		t.Errorf("pelo dono: %+v %v", post, err)
 	}
 }

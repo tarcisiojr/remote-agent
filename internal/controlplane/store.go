@@ -476,9 +476,9 @@ type PrintStore interface {
 	// PrintThumb traz a miniatura; vazia num print anterior a elas.
 	PrintThumb(ctx context.Context, sandboxID, id string, since time.Time) ([]byte, error)
 	DeletePrint(ctx context.Context, sandboxID, id string) error
-	// MovePrints passa os prints de uma sandbox, e o que foi publicado deles, para a que a
-	// substitui.
-	MovePrints(ctx context.Context, from, to string) error
+	// MoveWork passa os prints de uma sandbox, o que foi publicado deles e os vínculos para a
+	// que a substitui.
+	MoveWork(ctx context.Context, from, to string) error
 	// PrunePrints apaga os tirados até before nas sandboxes do time; vazio, nas pessoais.
 	PrunePrints(ctx context.Context, teamID string, before time.Time) error
 }

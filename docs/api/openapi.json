@@ -956,6 +956,17 @@
         },
         "additionalProperties": false
       },
+      "AutomationPrintAudience": {
+        "type": "object",
+        "properties": {
+          "audience": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "audience"
+        ]
+      },
       "AutomationScheduleRequestInput": {
         "type": "object",
         "properties": {
@@ -9351,10 +9362,14 @@
         "properties": {
           "max": {
             "type": "integer"
+          },
+          "audience": {
+            "type": "string"
           }
         },
         "required": [
-          "max"
+          "max",
+          "audience"
         ]
       },
       "TriggerPrintsInput": {
@@ -9362,6 +9377,9 @@
         "properties": {
           "max": {
             "type": "integer"
+          },
+          "audience": {
+            "type": "string"
           }
         },
         "additionalProperties": false
@@ -19528,6 +19546,68 @@
         ]
       }
     },
+    "/api/v1/print-audience": {
+      "get": {
+        "description": "Só pelo navegador: não aceita token de API.",
+        "operationId": "getPrintAudience",
+        "parameters": [
+          {
+            "description": "O repositório",
+            "in": "query",
+            "name": "repoUrl",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "O time do gatilho",
+            "in": "query",
+            "name": "teamId",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "A conta de código dele",
+            "in": "query",
+            "name": "connectionId",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AutomationPrintAudience"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Diz o mesmo antes de criar o gatilho",
+        "tags": [
+          "print-audience"
+        ]
+      }
+    },
     "/api/v1/profile-items/{id}": {
       "delete": {
         "description": "Um token de API só alcança o que é do seu próprio perfil.\n\nToken de API com `profile:write`.",
@@ -28399,6 +28479,54 @@
           }
         ],
         "summary": "Confere um fluxo sem ligá-lo",
+        "tags": [
+          "triggers"
+        ]
+      }
+    },
+    "/api/v1/triggers/{id}/print-audience": {
+      "get": {
+        "description": "`audience` é o que `prints.audience` precisa repetir ao ligar a publicação: `project`, `internal`, `link` ou `public`.\n\nToken de API com `triggers:read`.",
+        "operationId": "getTriggersByIdPrintAudience",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AutomationPrintAudience"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "apiToken": [
+              "triggers:read"
+            ]
+          }
+        ],
+        "summary": "Diz quem veria os prints que o agente publicasse",
         "tags": [
           "triggers"
         ]

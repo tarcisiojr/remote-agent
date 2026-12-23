@@ -5,6 +5,10 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -60,5 +64,61 @@ func TestEnviarImagemAoGitLab(t *testing.T) {
 	}
 	if err := c.DropImage(ctx, base, "tok", "g/p", "/issues/1"); !errors.Is(err, scm.ErrUploadAddress) {
 		t.Errorf("só apaga envios: %v", err)
+	}
+}
+
+func TestMRsDoBranchNoGitLab(t *testing.T) {
+	ctx := context.Background()
+	var query url.Values
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		query = r.URL.Query()
+		_, _ = w.Write([]byte(`[
+			{"iid":9,"title":"Muda a loja","web_url":"https://gitlab.com/g/p/-/merge_requests/9","source_branch":"agent/x","source_project_id":1,"target_project_id":1},
+			{"iid":8,"source_branch":"agent/x","source_project_id":2,"target_project_id":1}]`))
+	}))
+	defer ts.Close()
+	c := NewWithHTTP(ts.Client())
+	list, err := c.OpenChanges(ctx, ts.URL, "tok", "g/p", "agent/x&state=all")
+	if err != nil || len(list) != 2 || list[0].IID != 9 || list[0].Title != "Muda a loja" || !list[0].Open || list[0].Fork || !list[1].Fork {
+		t.Errorf("abertos: %+v %v", list, err)
+	}
+	if query.Get("source_branch") != "agent/x&state=all" || query.Get("state") != "opened" {
+		t.Errorf("o branch não muda a consulta: %v", query)
+	}
+	if got := c.ChangePath("g/p", 9); got != "g/p/-/merge_requests/9" {
+		t.Errorf("caminho: %s", got)
+	}
+	c, base, _ := reviewServer(t, nil)
+	if _, err := c.OpenChanges(ctx, base, "tok", "g/p", "x"); scm.StatusOf(err) != http.StatusNotFound {
+		t.Errorf("sem acesso: %v", err)
+	}
+}
+
+func TestProcurarOEnvioNosComentarios(t *testing.T) {
+	ctx := context.Background()
+	page := "[" + strings.TrimSuffix(strings.Repeat(`{"body":"outro"},`, 100), ",") + "]"
+	for name, c := range map[string]struct {
+		pages []string
+		found bool
+		fails bool
+	}{
+		"na segunda página":  {[]string{page, `[{"body":"![x](/uploads/a/b.png)"}]`}, true, false},
+		"em nenhuma":         {[]string{page, `[]`}, false, false},
+		"sem acesso":         {[]string{page}, false, true},
+		"comentários demais": {slices.Repeat([]string{page}, 11), false, true},
+	} {
+		asked := 0
+		ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if asked++; asked > len(c.pages) || r.URL.Query().Get("page") != strconv.Itoa(asked) {
+				w.WriteHeader(http.StatusNotFound)
+				return
+			}
+			_, _ = w.Write([]byte(c.pages[asked-1]))
+		}))
+		found, err := NewWithHTTP(ts.Client()).Mentions(ctx, ts.URL, "tok", "g/p", 9, "/uploads/a/b.png")
+		ts.Close()
+		if found != c.found || (err != nil) != c.fails {
+			t.Errorf("%s: %v %v", name, found, err)
+		}
 	}
 }

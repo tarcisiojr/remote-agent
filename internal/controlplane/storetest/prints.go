@@ -95,13 +95,13 @@ func testPrints(t *testing.T, s cp.Store) {
 
 	// Quem troca de sandbox leva os prints, com a data deles.
 	must(add("sbx-2", 2))
-	must(s.MovePrints(ctx, "sbx-1", "sbx-2"))
+	must(s.MoveWork(ctx, "sbx-1", "sbx-2"))
 	expect("ficaram na anterior", "sbx-1", time.Time{}, "")
 	if list, err := s.Prints(ctx, "sbx-2", time.Time{}); err != nil || len(list) != 2 || list[0].ID != "sbx-1-p3" || list[0].SandboxID != "sbx-2" || list[1].ID != "sbx-2-p2" {
 		t.Errorf("levados: %+v %v", list, err)
 	}
-	must(s.MovePrints(ctx, "sbx-2", "sbx-1"))
-	if err := s.MovePrints(ctx, "sbx-1", "sbx-nada"); err == nil {
+	must(s.MoveWork(ctx, "sbx-2", "sbx-1"))
+	if err := s.MoveWork(ctx, "sbx-1", "sbx-nada"); err == nil {
 		t.Error("levou os prints para uma sandbox que não existe")
 	}
 	if list, _ := s.Prints(ctx, "sbx-1", time.Time{}); len(list) != 2 {

@@ -110,7 +110,7 @@ func (s *Service) AgentBrowse(ctx context.Context, sandboxID, session string, re
 	if reply, err = s.browser.Browser(ctx, sb.ID, session, req); err != nil || req.Action != protocol.BrowserScreenshot {
 		return reply, "", err
 	}
-	p, thumb, err := newPrint(sb.ID, session, reply, s.now())
+	p, thumb, err := newPrint(ctx, sb.ID, session, reply, s.now())
 	if err != nil {
 		return protocol.BrowserReply{}, "", err
 	}
@@ -123,8 +123,8 @@ func (s *Service) AgentBrowse(ctx context.Context, sandboxID, session string, re
 }
 
 // newPrint confere a imagem, que vem da sandbox, e faz a miniatura.
-func newPrint(sandboxID, session string, reply protocol.BrowserReply, now time.Time) (p Print, thumb []byte, err error) {
-	err = openPrint(reply.Image, func(img image.Image, format string) error {
+func newPrint(ctx context.Context, sandboxID, session string, reply protocol.BrowserReply, now time.Time) (p Print, thumb []byte, err error) {
+	err = openPrint(ctx, reply.Image, func(img image.Image, format string) error {
 		p = Print{
 			ID: ids.Hex(16), SandboxID: sandboxID, Session: session, URL: printAddress(reply.URL), Title: printText(reply.Title, maxPrintTitle),
 			MediaType: "image/" + format, Width: img.Bounds().Dx(), Height: img.Bounds().Dy(), CreatedAt: now.UTC(),
@@ -132,6 +132,9 @@ func newPrint(sandboxID, session string, reply protocol.BrowserReply, now time.T
 		thumb = thumbnail(img)
 		return nil
 	})
+	if err != nil && !errors.Is(err, errPrintImage) {
+		return Print{}, nil, err
+	}
 	if err != nil {
 		return Print{}, nil, &BrowserError{Message: "a sandbox devolveu um print que não é uma imagem válida"}
 	}

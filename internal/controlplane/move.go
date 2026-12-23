@@ -189,9 +189,9 @@ func (s *Service) stopForMove(ctx context.Context, old Sandbox) error {
 
 // dropMoved apaga a sandbox anterior depois que a nova subiu e recebeu os prints dela.
 func (s *Service) dropMoved(ctx context.Context, user User, old, moved Sandbox) {
-	if err := s.store.MovePrints(ctx, old.ID, moved.ID); err != nil {
+	if err := s.store.MoveWork(ctx, old.ID, moved.ID); err != nil {
 		// Apagá-la agora levaria os prints junto: ela fica suspensa, e a pessoa decide.
-		s.log.ErrorContext(ctx, "os prints não foram para a sandbox nova; a anterior não será apagada", "sandbox", old.ID, "nova", moved.ID, "erro", err)
+		s.log.ErrorContext(ctx, "os prints e os vínculos não foram para a sandbox nova; a anterior não será apagada", "sandbox", old.ID, "nova", moved.ID, "erro", err)
 		return
 	}
 	if err := s.store.UpdateSandbox(ctx, old.ID, StateSuspended, StateDeleting, "", ""); err != nil {

@@ -8,12 +8,14 @@ import (
 	"image"
 	"image/png"
 	"net/http"
+	"net/url"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	cp "remote-agents/internal/controlplane"
+	"remote-agents/internal/controlplane/scm"
 )
 
 // withPrint cria uma tarefa da Ana com o MR 9 aberto e dois prints da sessão dela.
@@ -91,7 +93,7 @@ func TestDonoPublicaPrintPelaAPI(t *testing.T) {
 func TestFerramentaDePublicarPrint(t *testing.T) {
 	const tool = "publish_screenshot"
 	h := newFullHarness(t)
-	withPrint(t, h, &cp.TriggerPrints{Max: 1})
+	withPrint(t, h, &cp.TriggerPrints{Max: 1, Audience: scm.AudiencePublic})
 	tools := connectSession(t, h.ts.URL, "sbx-1", "s1")
 	if out, failed := callTool(t, tools, tool, map[string]any{"print": "prt-1", "alt": "A tela"}); failed || !strings.Contains(out, "https://gitlab/mr/9") {
 		t.Errorf("publicar: %s", out)
@@ -109,6 +111,17 @@ func TestFerramentaDePublicarPrint(t *testing.T) {
 	for _, offered := range list.Tools {
 		if offered.Name == tool {
 			t.Error("sem o gatilho ligar, a ferramenta não existe")
+		}
+	}
+}
+
+func TestQuemVeriaOsPrintsDoGatilho(t *testing.T) {
+	h := newFullHarness(t)
+	c, _ := withPrint(t, h, nil)
+	repo := url.QueryEscape(h.gl.URL + "/grupo/api")
+	for path, want := range map[string]int{"/triggers/trg-1/print-audience": http.StatusOK, "/print-audience?repoUrl=" + repo: http.StatusOK, "/print-audience": http.StatusUnprocessableEntity} {
+		if status, body := do(t, c, http.MethodGet, h.ts.URL+"/api/v1"+path, "", nil); status != want || want == http.StatusOK && !strings.Contains(body, `"audience":"public"`) {
+			t.Errorf("%s: %d %s", path, status, body)
 		}
 	}
 }

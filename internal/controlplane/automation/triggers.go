@@ -314,7 +314,11 @@ func (a *Service) UpdateTrigger(ctx context.Context, user cp.User, id string, p 
 		if p.PrintsOff {
 			return cp.Trigger{}, fmt.Errorf("%w: envie prints ou printsOff, e não os dois", cp.ErrInvalidInput)
 		}
-		if err := a.checkPrints(ctx, t, p.Prints); err != nil {
+		uses := t
+		if p.ConnectionID != nil {
+			uses.ConnectionID = conn.ID
+		}
+		if err := a.checkPrints(ctx, uses, p.Prints); err != nil {
 			return cp.Trigger{}, err
 		}
 	}
@@ -398,7 +402,7 @@ func (a *Service) UpdateTrigger(ctx context.Context, user cp.User, id string, p 
 		t.Prints = p.Prints
 		detail := "o agente não publica prints"
 		if t.Prints != nil {
-			detail = fmt.Sprintf("o agente publica até %d prints por MR", t.Prints.Max)
+			detail = fmt.Sprintf("o agente publica até %d prints por MR, visíveis para %s", t.Prints.Max, t.Prints.Audience.Who())
 		}
 		a.svc.Audit(ctx, user, "trigger.prints", id, detail)
 	}

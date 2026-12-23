@@ -70,9 +70,12 @@ type AgentPrint struct {
 	Session string
 	// Branch é o da tarefa: só o MR que sai dele serve.
 	Branch string
-	// Max é quantos o gatilho deixa em cada MR.
-	Max int
+	// Allows lê do gatilho, de novo a cada vez, o que ele deixa.
+	Allows func(ctx context.Context) (TriggerPrints, error)
 }
+
+// ErrPrintAudience é a imagem que mais gente veria do que a pessoa leu.
+var ErrPrintAudience = fmt.Errorf("%w: quem pode ver a imagem mudou desde que isto foi conferido; confira e publique de novo", ErrConflict)
 
 // printPlace é o repositório da sandbox no servidor de código.
 type printPlace struct {
@@ -104,24 +107,70 @@ func (p printPlace) audience(ctx context.Context) (scm.Audience, error) {
 	return audience, nil
 }
 
-// changes são os MRs abertos ligados à sandbox, dos mais novos. O vínculo só sugere, porque
-// o agente também grava um: o título, o endereço e o branch vêm do servidor de código.
+// from são os MRs abertos do branch, como o servidor os conhece.
+func (p printPlace) from(ctx context.Context, branch string) ([]PrintTarget, error) {
+	list, err := p.provider.Images.OpenChanges(ctx, p.account.BaseURL, p.account.Token, p.project, branch)
+	if err != nil {
+		return nil, &SCMError{p.provider.ID, err}
+	}
+	out := []PrintTarget{}
+	for _, change := range list {
+		if change.Open && !change.Fork {
+			out = append(out, p.target(change))
+		}
+	}
+	return out, nil
+}
+
+func (p printPlace) target(c scm.Change) PrintTarget {
+	return PrintTarget{Number: c.IID, Ref: p.provider.Mark + strconv.Itoa(c.IID), Title: shorten(c.Title, maxLinkTitle), URL: c.URL, Branch: c.SourceBranch}
+}
+
+// changes são os MRs abertos da sandbox: os dos branches das tarefas dela e, depois, os dos
+// vínculos, que cobrem o branch que o agente criou numa sessão. O vínculo só sugere, porque o
+// agente também grava um: o título, o endereço e o branch vêm do servidor de código.
 func (s *Service) changes(ctx context.Context, sb Sandbox, p printPlace) ([]PrintTarget, error) {
+	tasks, err := s.store.ListTasks(ctx, sb.OwnerID)
+	if err != nil {
+		return nil, err
+	}
+	branches := []string{}
+	for _, t := range tasks {
+		if t.SandboxID == sb.ID {
+			branches = append(branches, t.Branch)
+		}
+	}
+	out, seen := []PrintTarget{}, map[int]bool{}
+	for _, branch := range append(branches, sb.Branch) {
+		if branch == "" {
+			continue
+		}
+		list, err := p.from(ctx, branch)
+		if err != nil {
+			return nil, err
+		}
+		for _, t := range list {
+			if !seen[t.Number] {
+				seen[t.Number] = true
+				out = append(out, t)
+			}
+		}
+	}
 	links, err := s.store.ListLinks(ctx, sb.ID)
 	if err != nil {
 		return nil, err
 	}
 	slices.SortStableFunc(links, func(a, b Link) int { return b.CreatedAt.Compare(a.CreatedAt) })
-	out, seen := []PrintTarget{}, map[int]bool{}
 	for _, l := range links {
-		mark, number, ok := strings.Cut(l.Ref, p.provider.Mark)
-		n, err := strconv.Atoi(number)
-		if l.Kind != LinkChange || l.Source != p.provider.ID || !ok || mark != "" || err != nil || n <= 0 || seen[n] || !scm.SameHost(l.URL, p.account.BaseURL) {
-			continue
-		}
-		if seen[n] = true; len(seen) > maxPrintTargets {
+		if len(out) >= maxPrintTargets {
 			break
 		}
+		path := scm.RepoPath(l.URL)
+		n, err := strconv.Atoi(path[strings.LastIndex(path, "/")+1:])
+		if l.Kind != LinkChange || err != nil || n <= 0 || seen[n] || !scm.SameHost(l.URL, p.account.BaseURL) || path != p.provider.Images.ChangePath(p.project, n) {
+			continue
+		}
+		seen[n] = true
 		change, err := p.provider.Client.GetChange(ctx, p.account.BaseURL, p.account.Token, p.project, n)
 		if scm.StatusOf(err) == http.StatusNotFound {
 			continue
@@ -130,10 +179,10 @@ func (s *Service) changes(ctx context.Context, sb Sandbox, p printPlace) ([]Prin
 			return nil, &SCMError{p.provider.ID, err}
 		}
 		if change.Open && !change.Fork {
-			out = append(out, PrintTarget{Number: n, Ref: p.provider.Mark + number, Title: shorten(change.Title, maxLinkTitle), URL: change.URL, Branch: change.SourceBranch})
+			out = append(out, p.target(change))
 		}
 	}
-	return out, nil
+	return out[:min(len(out), maxPrintTargets)], nil
 }
 
 // PrintTargets diz à pessoa onde um print da sandbox dela pode sair e quem o veria.
@@ -177,7 +226,11 @@ func (s *Service) PublishPrint(ctx context.Context, user User, sandboxID, id str
 	if err != nil {
 		return PrintPost{}, err
 	}
-	place, targets, err := s.openPlace(ctx, sb)
+	place, err := s.imagePlace(ctx, sb)
+	if err != nil {
+		return PrintPost{}, err
+	}
+	targets, err := s.changes(ctx, sb, place)
 	if err != nil {
 		return PrintPost{}, err
 	}
@@ -190,14 +243,21 @@ func (s *Service) PublishPrint(ctx context.Context, user User, sandboxID, id str
 		return PrintPost{}, err
 	}
 	if audience != req.Audience {
-		return PrintPost{}, fmt.Errorf("%w: quem pode ver a imagem mudou desde que você abriu a tela; confira e publique de novo", ErrConflict)
+		return PrintPost{}, ErrPrintAudience
 	}
 	footer := ""
 	if place.account.TeamID != "" { // no servidor, o comentário aparece como o robô
 		footer = authorship.PublishedFooter(user.Name)
 	}
 	return s.post(ctx, place, posting{
-		sandbox: sb, actor: user, print: print, data: data, target: targets[i], audience: audience, detail: "pela pessoa",
+		sandbox: sb, actor: user, print: print, data: data, target: targets[i], audience: audience, widest: audience, since: since, detail: "pela pessoa",
+		allowed: func(ctx context.Context) error {
+			_, since, err := s.printsOf(ctx, user, sb.ID)
+			if err == nil {
+				_, err = s.store.PrintThumb(ctx, sb.ID, id, since)
+			}
+			return err
+		},
 		text: func(image string) string { return authorship.Compose(image, footer, "") }, alt: req.Alt,
 	})
 }
@@ -221,31 +281,31 @@ func (s *Service) PublishAgentPrint(ctx context.Context, sandboxID string, req A
 	if err != nil {
 		return PrintPost{}, err
 	}
-	allowed, err := s.PublishesPrints(ctx, sb)
+	allowed, since, err := s.agentPublishes(ctx, sb, req)
 	if err != nil {
 		return PrintPost{}, err
 	}
-	if !allowed.Value {
-		return PrintPost{}, &BrowserError{Message: allowed.Origin.who() + " não deixa o agente publicar prints; a pessoa pode publicá-los pela sessão"}
-	}
-	policy, err := s.PolicyFor(ctx, sb.TeamID)
-	if err != nil {
-		return PrintPost{}, err
-	}
-	print, data, err := s.store.PrintImage(ctx, sb.ID, req.PrintID, policy.printsSince(s.now()))
+	print, data, err := s.store.PrintImage(ctx, sb.ID, req.PrintID, since)
 	if errors.Is(err, ErrNotFound) || err == nil && (print.Session == "" || print.Session != req.Session) {
-		return PrintPost{}, &BrowserError{Message: "não há um print desta sessão com esse id; tire um com browser_screenshot"}
+		return PrintPost{}, errNotYourPrint
 	}
 	if err != nil {
 		return PrintPost{}, err
 	}
-	place, targets, err := s.openPlace(ctx, sb)
+	place, err := s.imagePlace(ctx, sb)
 	if err != nil {
 		return PrintPost{}, err
 	}
-	i := slices.IndexFunc(targets, func(t PrintTarget) bool { return req.Branch != "" && t.Branch == req.Branch })
-	if i < 0 {
-		return PrintPost{}, &BrowserError{Message: "a tarefa ainda não tem um " + place.provider.Change + " aberto a partir do branch " + req.Branch + "; abra-o com open_merge_request e publique depois"}
+	noChange := &BrowserError{Message: "a tarefa ainda não tem um " + place.provider.Change + " aberto a partir do branch " + req.Branch + "; abra-o com open_merge_request e publique depois"}
+	if req.Branch == "" {
+		return PrintPost{}, noChange
+	}
+	targets, err := place.from(ctx, req.Branch)
+	if err != nil {
+		return PrintPost{}, err
+	}
+	if len(targets) == 0 {
+		return PrintPost{}, noChange
 	}
 	audience, err := place.audience(ctx)
 	if err != nil {
@@ -257,23 +317,45 @@ func (s *Service) PublishAgentPrint(ctx context.Context, sandboxID string, req A
 		mark = s.TeamMark(ctx, mark, owner)
 	}
 	return s.post(ctx, place, posting{
-		sandbox: sb, actor: owner, print: print, data: data, target: targets[i], audience: audience, byAgent: true, limit: req.Max,
+		sandbox: sb, actor: owner, print: print, data: data, target: targets[0], audience: audience, widest: allowed.Audience, since: since, byAgent: true, limit: allowed.Max,
+		allowed: func(ctx context.Context) error {
+			_, since, err := s.agentPublishes(ctx, sb, req)
+			if err == nil {
+				_, err = s.store.PrintThumb(ctx, sb.ID, print.ID, since)
+			}
+			return err
+		},
 		detail: "pelo agente " + s.AuthorDetail(ctx, sb.ID, req.Session),
 		text:   func(image string) string { return rules.Compose(rules.Comment, mark, image, "") }, alt: req.Alt,
 	})
 }
 
-// openPlace é o repositório que aceita imagens, com os MRs abertos da sandbox.
-func (s *Service) openPlace(ctx context.Context, sb Sandbox) (printPlace, []PrintTarget, error) {
-	place, err := s.printPlace(ctx, sb)
+var errNotYourPrint = &BrowserError{Message: "não há um print desta sessão com esse id; tire um com browser_screenshot"}
+
+// agentPublishes confere o gatilho e as regras de agora, e diz desde quando os prints valem.
+func (s *Service) agentPublishes(ctx context.Context, sb Sandbox, req AgentPrint) (TriggerPrints, time.Time, error) {
+	allowed, err := req.Allows(ctx)
 	if err != nil {
-		return place, nil, err
+		return allowed, time.Time{}, err
 	}
-	if place.provider.Images == nil {
-		return place, nil, fmt.Errorf("%w: %s", ErrInvalidInput, place.provider.NoImages)
+	rule, err := s.PublishesPrints(ctx, sb)
+	if err != nil {
+		return allowed, time.Time{}, err
 	}
-	targets, err := s.changes(ctx, sb, place)
-	return place, targets, err
+	if !rule.Value {
+		return allowed, time.Time{}, &BrowserError{Message: rule.Origin.who() + " não deixa o agente publicar prints; a pessoa pode publicá-los pela sessão"}
+	}
+	policy, err := s.PolicyFor(ctx, sb.TeamID)
+	return allowed, policy.printsSince(s.now()), err
+}
+
+// imagePlace é o repositório da sandbox, se o servidor dele aceita imagens.
+func (s *Service) imagePlace(ctx context.Context, sb Sandbox) (printPlace, error) {
+	place, err := s.printPlace(ctx, sb)
+	if err == nil && place.provider.Images == nil {
+		err = fmt.Errorf("%w: %s", ErrInvalidInput, place.provider.NoImages)
+	}
+	return place, err
 }
 
 // posting é um print a caminho de um MR.
@@ -284,51 +366,121 @@ type posting struct {
 	data     []byte
 	target   PrintTarget
 	audience scm.Audience
-	alt      string
-	byAgent  bool
-	limit    int
+	// widest é a audiência mais aberta que a pessoa aceitou, e since, desde quando o print vale.
+	widest  scm.Audience
+	since   time.Time
+	alt     string
+	byAgent bool
+	limit   int
+	// allowed confere de novo se dá para publicar: o acesso, as regras e o print.
+	allowed func(ctx context.Context) error
 	// text monta o comentário em volta da imagem, e detail diz na auditoria quem publicou.
 	text   func(image string) string
 	detail string
 }
 
-// post reserva a vez, envia a imagem e comenta. O que se sabe que não saiu devolve a vez;
-// na dúvida, ela fica gasta, para um pedido repetido não publicar de novo.
+// post reserva a vez, envia a imagem e comenta. O que se sabe que não saiu devolve a vez; na
+// dúvida, ela fica gasta, e o pedido seguinte procura o comentário antes de fazer outro.
 func (s *Service) post(ctx context.Context, p printPlace, in posting) (PrintPost, error) {
-	data, format, err := redrawn(in.data)
+	data, format, err := redrawn(ctx, in.data)
+	if errors.Is(err, errPrintImage) {
+		err = fmt.Errorf("%w: %w", ErrInvalidInput, err)
+	}
 	if err != nil {
-		return PrintPost{}, fmt.Errorf("%w: %w", ErrInvalidInput, err)
+		return PrintPost{}, err
 	}
 	now := s.now().UTC()
-	out := PrintPost{ID: ids.New("ppo-"), SandboxID: in.sandbox.ID, PrintID: in.print.ID, Ref: in.target.Ref, URL: in.target.URL, ByAgent: in.byAgent, CreatedAt: now}
-	if err := s.store.AddPrintPost(ctx, out, in.limit, now.Add(-postingTime)); err != nil {
+	out, err := s.store.AddPrintPost(ctx, PrintPost{
+		ID: ids.New("ppo-"), SandboxID: in.sandbox.ID, PrintID: in.print.ID, Ref: in.target.Ref, URL: in.target.URL, ByAgent: in.byAgent, CreatedAt: now,
+	}, in.limit, in.since, now.Add(-postingTime))
+	if err != nil {
 		return PrintPost{}, err
 	}
 	base, token := p.account.BaseURL, p.account.Token
-	address, err := p.provider.Images.UploadImage(ctx, base, token, p.project, scm.Image{
-		Name: "print-" + ids.Hex(8) + "." + format, MediaType: "image/" + format, Data: data,
-	})
-	after := context.WithoutCancel(ctx)
-	if err != nil {
-		s.dropPost(after, out.ID)
-		return PrintPost{}, &SCMError{p.provider.ID, err}
+	address, saved := out.Upload, false
+	if address == "" {
+		address, err = s.upload(ctx, p, in, out.ID, scm.Image{Name: "print-" + ids.Hex(8) + "." + format, MediaType: "image/" + format, Data: data})
+	} else if saved, err = p.provider.Images.Mentions(ctx, base, token, p.project, in.target.Number, address); err != nil {
+		err = &SCMError{p.provider.ID, err}
+	} else if !saved {
+		err = s.mayPost(ctx, p, in)
 	}
-	text := in.text("![" + printAlt(in.alt, in.print.Title) + "](" + address + ")")
-	if _, err := p.provider.Client.PutChangeNote(ctx, base, token, p.project, in.target.Number, "", text); err != nil {
-		if scm.StatusOf(err) != 0 {
-			s.dropPost(after, out.ID)
-			if left := p.provider.Images.DropImage(after, base, token, p.project, address); left != nil {
-				s.log.WarnContext(ctx, "a imagem ficou no servidor de código sem o comentário", "sandbox", in.sandbox.ID, "projeto", p.project, "erro", left)
+	if err != nil {
+		return PrintPost{}, err
+	}
+	after := context.WithoutCancel(ctx)
+	if !saved {
+		text := in.text("![" + printAlt(in.alt, in.print.Title) + "](" + address + ")")
+		if _, err := p.provider.Client.PutChangeNote(ctx, base, token, p.project, in.target.Number, "", text); err != nil {
+			// Só uma recusa prova que o comentário não saiu: um 502 pode vir depois dele.
+			what := "o comentário não foi confirmado, e a imagem enviada continua no servidor: " + address
+			if notSent(err) {
+				what = "o comentário foi recusado; " + s.undo(after, p, in, out.ID, address)
 			}
+			s.auditFailed(after, in, what)
+			return PrintPost{}, &SCMError{p.provider.ID, err}
 		}
-		s.Audit(after, in.actor, "print.publish_failed", in.sandbox.ID, in.target.URL+" a imagem foi enviada, e o comentário não foi confirmado")
-		return PrintPost{}, &SCMError{p.provider.ID, err}
 	}
 	s.Audit(after, in.actor, "print.publish", in.sandbox.ID, fmt.Sprintf("%s print=%s visível=%s %s%s", in.target.URL, in.print.ID, in.audience, in.detail, TeamAccountNote(p.account.Connection)))
 	if err := s.store.FinishPrintPost(after, out.ID, s.now().UTC()); err != nil {
 		s.log.ErrorContext(ctx, "o print saiu, e a sessão não vai mostrar isso", "sandbox", in.sandbox.ID, "erro", err)
 	}
 	return out, nil
+}
+
+// upload envia a imagem e registra que o comentário pode sair. Se algo mudou enquanto ela ia,
+// ela é retirada: sem o comentário, ninguém a viu.
+func (s *Service) upload(ctx context.Context, p printPlace, in posting, id string, img scm.Image) (string, error) {
+	after := context.WithoutCancel(ctx)
+	if err := s.mayPost(ctx, p, in); err != nil {
+		s.dropPost(after, id)
+		return "", err
+	}
+	address, err := p.provider.Images.UploadImage(ctx, p.account.BaseURL, p.account.Token, p.project, img)
+	if err != nil {
+		s.dropPost(after, id)
+		if !notSent(err) {
+			s.auditFailed(after, in, "sem comentário; a imagem "+img.Name+" pode ter sido enviada")
+		}
+		return "", &SCMError{p.provider.ID, err}
+	}
+	if err = s.mayPost(ctx, p, in); err == nil {
+		err = s.store.SendPrintPost(after, id, address, s.now().UTC())
+	}
+	if err != nil {
+		s.auditFailed(after, in, "algo mudou durante o envio, e o comentário não foi feito; "+s.undo(after, p, in, id, address))
+		return "", err
+	}
+	return address, nil
+}
+
+// notSent diz se o servidor recusou o pedido, e por isso nada saiu.
+func notSent(err error) bool { return scm.Refused(err) || errors.Is(err, scm.ErrRateLimited) }
+
+// mayPost confere, logo antes de cada passo sem volta, se ainda dá para publicar.
+func (s *Service) mayPost(ctx context.Context, p printPlace, in posting) error {
+	if err := in.allowed(ctx); err != nil {
+		return err
+	}
+	audience, err := p.audience(ctx)
+	if err == nil && audience.Wider(in.widest) {
+		err = ErrPrintAudience
+	}
+	return err
+}
+
+// undo devolve a vez, tenta retirar a imagem que ninguém chegou a ver e diz se conseguiu.
+func (s *Service) undo(ctx context.Context, p printPlace, in posting, id, address string) string {
+	s.dropPost(ctx, id)
+	if err := p.provider.Images.DropImage(ctx, p.account.BaseURL, p.account.Token, p.project, address); err != nil {
+		s.log.WarnContext(ctx, "a imagem ficou no servidor de código sem o comentário", "sandbox", in.sandbox.ID, "projeto", p.project, "erro", err)
+		return "a imagem enviada ficou no servidor: " + address
+	}
+	return "a imagem enviada foi apagada"
+}
+
+func (s *Service) auditFailed(ctx context.Context, in posting, what string) {
+	s.Audit(ctx, in.actor, "print.publish_failed", in.sandbox.ID, in.target.URL+" print="+in.print.ID+" "+what)
 }
 
 func (s *Service) dropPost(ctx context.Context, id string) {

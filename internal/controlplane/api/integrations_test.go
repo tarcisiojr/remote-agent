@@ -83,6 +83,8 @@ func (f *fakeGitLabAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write([]byte(`{"url":"/uploads/0123456789abcdef0123456789abcdef/print.png"}`))
 	case r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/merge_requests/9"):
 		_, _ = w.Write([]byte(`{"iid":9,"title":"Muda a loja","state":"opened","web_url":"https://gitlab/mr/9","source_branch":"agent/x","source_project_id":1,"target_project_id":1}`))
+	case r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/merge_requests"):
+		_, _ = w.Write([]byte(`[{"iid":9,"title":"Muda a loja","web_url":"https://gitlab/mr/9","source_branch":"agent/x","source_project_id":1,"target_project_id":1}]`))
 	case strings.HasSuffix(r.URL.Path, "/merge_requests"):
 		w.WriteHeader(http.StatusCreated)
 		_ = json.NewEncoder(w).Encode(map[string]any{"iid": 3, "web_url": "https://gitlab/mr/3"})

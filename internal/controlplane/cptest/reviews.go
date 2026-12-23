@@ -3,6 +3,7 @@ package cptest
 import (
 	"context"
 	"fmt"
+	"strings"
 	"sync"
 
 	"remote-agents/internal/controlplane/scm"
@@ -24,8 +25,10 @@ type FakeReviews struct {
 	// OnFiles roda quando o diff é lido, como um push que chega no meio.
 	OnFiles func(f *FakeReviews)
 	Notes   map[string]string
-	Lines   map[string]scm.LineComment
-	next    int
+	// NoteLost guarda o comentário e devolve o erro de PutChangeNote, como um 502 que vem depois dele.
+	NoteLost bool
+	Lines    map[string]scm.LineComment
+	next     int
 }
 
 // Set muda o servidor simulado.
@@ -64,6 +67,32 @@ func (f *FakeReviews) GetChange(_ context.Context, _, _, _ string, iid int) (scm
 	return c, f.Fails["GetChange"]
 }
 
+// OpenChanges devolve o MR, se ele está aberto e sai do branch.
+func (f *FakeReviews) OpenChanges(_ context.Context, _, _, _, branch string) ([]scm.Change, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if !f.Change.Open || f.Change.SourceBranch != branch {
+		return nil, f.Fails["OpenChanges"]
+	}
+	return []scm.Change{f.Change}, f.Fails["OpenChanges"]
+}
+
+func (f *FakeReviews) ChangePath(project string, iid int) string {
+	return fmt.Sprintf("%s/-/merge_requests/%d", project, iid)
+}
+
+// Mentions procura o texto nos comentários publicados.
+func (f *FakeReviews) Mentions(_ context.Context, _, _, _ string, _ int, text string) (bool, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for _, note := range f.Notes {
+		if strings.Contains(note, text) {
+			return true, nil
+		}
+	}
+	return false, f.Fails["Mentions"]
+}
+
 // ChangeFiles devolve o diff.
 func (f *FakeReviews) ChangeFiles(_ context.Context, _, _, _ string, _, limit int) ([]scm.FileDiff, error) {
 	f.mu.Lock()
@@ -92,8 +121,9 @@ func (f *FakeReviews) ThreadsBlockMerge(context.Context, string, string, string,
 func (f *FakeReviews) PutChangeNote(_ context.Context, _, _, _ string, _ int, id, text string) (string, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	if err := f.Fails["PutChangeNote"]; err != nil {
-		return "", err
+	lost := f.Fails["PutChangeNote"]
+	if lost != nil && !f.NoteLost {
+		return "", lost
 	}
 	if _, ok := f.Notes[id]; id != "" && !ok {
 		return "", &scm.HTTPError{Server: "teste", Status: 404}
@@ -105,7 +135,7 @@ func (f *FakeReviews) PutChangeNote(_ context.Context, _, _, _ string, _ int, id
 		f.Notes = map[string]string{}
 	}
 	f.Notes[id] = text
-	return id, nil
+	return id, lost
 }
 
 // PutLineComment guarda um comentário numa linha.

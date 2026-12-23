@@ -1016,8 +1016,8 @@ func (f *Faulty) Prints(ctx context.Context, sandboxID string, since time.Time) 
 	return query(f, "Prints", func() ([]cp.Print, error) { return f.Store.Prints(ctx, sandboxID, since) })
 }
 
-func (f *Faulty) MovePrints(ctx context.Context, from, to string) error {
-	return run(f, "MovePrints", func() error { return f.Store.MovePrints(ctx, from, to) })
+func (f *Faulty) MoveWork(ctx context.Context, from, to string) error {
+	return run(f, "MoveWork", func() error { return f.Store.MoveWork(ctx, from, to) })
 }
 
 func (f *Faulty) PrunePrints(ctx context.Context, teamID string, before time.Time) error {

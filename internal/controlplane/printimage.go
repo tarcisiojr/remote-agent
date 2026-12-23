@@ -2,8 +2,10 @@ package controlplane
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"image"
+	"image/color"
 	"image/draw"
 	"image/jpeg"
 	"image/png"
@@ -21,25 +23,34 @@ const (
 )
 
 // printTurns limita quantas imagens se abrem ao mesmo tempo: uma de 4096 por 4096 pontos
-// ocupa 64 MB na memória.
+// ocupa 64 MB na memória, e a parte que vira miniatura, mais 36 MB.
 var printTurns = make(chan struct{}, 2)
 
 var errPrintImage = errors.New("o print não é uma imagem válida")
 
 // openPrint confere e abre uma imagem que veio da sandbox. O tipo é o que ela é, e não o
-// que ela diz ser. use roda com a vez tomada.
-func openPrint(data []byte, use func(img image.Image, format string) error) error {
+// que ela diz ser. use roda com a vez tomada. As de 16 bits por cor, que o navegador não faz,
+// ocupariam o dobro: são recusadas.
+func openPrint(ctx context.Context, data []byte, use func(img image.Image, format string) error) error {
 	config, _, err := image.DecodeConfig(bytes.NewReader(data))
-	if err != nil || len(data) > protocol.MaxPrintSize || config.Width > maxPrintSide || config.Height > maxPrintSide {
+	if err != nil || len(data) > protocol.MaxPrintSize || config.Width > maxPrintSide || config.Height > maxPrintSide || deepColor(config.ColorModel) {
 		return errPrintImage
 	}
-	printTurns <- struct{}{}
+	select {
+	case printTurns <- struct{}{}:
+	case <-ctx.Done():
+		return ctx.Err()
+	}
 	defer func() { <-printTurns }()
 	img, format, err := image.Decode(bytes.NewReader(data))
 	if err != nil {
 		return errPrintImage
 	}
 	return use(img, format)
+}
+
+func deepColor(m color.Model) bool {
+	return m == color.RGBA64Model || m == color.NRGBA64Model || m == color.Gray16Model
 }
 
 // thumbnail reduz o topo da imagem, que é o que a lista mostra. Vazia, não coube.
@@ -86,8 +97,8 @@ func shrink(from *image.RGBA, width int) *image.RGBA {
 
 // redrawn refaz a imagem só com os pontos dela: texto, localização e qualquer outro dado
 // que venha no arquivo ficam de fora do que sai da plataforma.
-func redrawn(data []byte) (out []byte, format string, err error) {
-	err = openPrint(data, func(img image.Image, kind string) error {
+func redrawn(ctx context.Context, data []byte) (out []byte, format string, err error) {
+	err = openPrint(ctx, data, func(img image.Image, kind string) error {
 		var buf bytes.Buffer
 		var err error
 		if format = kind; format == "png" {

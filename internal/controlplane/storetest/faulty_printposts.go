@@ -11,8 +11,12 @@ func (f *Faulty) SetTriggerPrints(ctx context.Context, id string, p *cp.TriggerP
 	return run(f, "SetTriggerPrints", func() error { return f.Store.SetTriggerPrints(ctx, id, p) })
 }
 
-func (f *Faulty) AddPrintPost(ctx context.Context, p cp.PrintPost, limit int, stale time.Time) error {
-	return run(f, "AddPrintPost", func() error { return f.Store.AddPrintPost(ctx, p, limit, stale) })
+func (f *Faulty) AddPrintPost(ctx context.Context, p cp.PrintPost, limit int, since, stale time.Time) (cp.PrintPost, error) {
+	return query(f, "AddPrintPost", func() (cp.PrintPost, error) { return f.Store.AddPrintPost(ctx, p, limit, since, stale) })
+}
+
+func (f *Faulty) SendPrintPost(ctx context.Context, id, upload string, at time.Time) error {
+	return run(f, "SendPrintPost", func() error { return f.Store.SendPrintPost(ctx, id, upload, at) })
 }
 
 func (f *Faulty) FinishPrintPost(ctx context.Context, id string, at time.Time) error {

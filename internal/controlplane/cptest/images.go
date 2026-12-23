@@ -19,6 +19,8 @@ type FakeImages struct {
 	// Sent são as imagens recebidas, e Dropped, os endereços apagados.
 	Sent    []scm.Image
 	Dropped []string
+	// OnUpload roda com a imagem já recebida, como algo que muda no meio do envio.
+	OnUpload func()
 }
 
 // SetImages muda o servidor simulado, ou o lê.
@@ -36,12 +38,17 @@ func (f *FakeImages) ImageAudience(context.Context, string, string, string) (scm
 
 func (f *FakeImages) UploadImage(_ context.Context, _, _, _ string, img scm.Image) (string, error) {
 	f.mu.Lock()
-	defer f.mu.Unlock()
 	if err := f.Fails["UploadImage"]; err != nil {
+		f.mu.Unlock()
 		return "", err
 	}
 	f.Sent = append(f.Sent, img)
-	return fmt.Sprintf("/uploads/%032d/%s", len(f.Sent), img.Name), nil
+	address, then := fmt.Sprintf("/uploads/%032d/%s", len(f.Sent), img.Name), f.OnUpload
+	f.mu.Unlock()
+	if then != nil {
+		then()
+	}
+	return address, nil
 }
 
 func (f *FakeImages) DropImage(_ context.Context, _, _, _, address string) error {
