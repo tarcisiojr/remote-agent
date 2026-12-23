@@ -9,6 +9,7 @@ import { AUTO_BLUEPRINT, blueprintItems, describeBlueprint } from "@/lib/bluepri
 import { AccountField, RepoBlocked } from "@/features/connections/account-field"
 import { RepoUrlInput } from "@/features/connections/repo-search"
 import { useAccountChoice, useConnections } from "@/features/connections/use-connections"
+import { useSuggestion } from "@/features/playbooks/use-suggestion"
 import { useWork, WorkField } from "@/features/playbooks/work-field"
 import { TeamField } from "@/features/teams/team-field"
 import { api, type Trigger, type TriggerListen, type TriggerPlaybook } from "@/lib/api"
@@ -46,7 +47,13 @@ export function NewTriggerForm({
   onCancel,
   onCreated,
 }: {
-  copy?: { from: string; draft: TriggerDraft; teamAccount?: string; playbook?: TriggerPlaybook | null }
+  copy?: {
+    from: string
+    draft: TriggerDraft
+    detached?: string
+    teamAccount?: string
+    playbook?: TriggerPlaybook | null
+  }
   onCancel: () => void
   onCreated: (trigger: Trigger) => void
 }) {
@@ -71,6 +78,9 @@ export function NewTriggerForm({
   const [work, setWork] = useState<Work>({ instructions: from?.instructions ?? "", playbook: from?.playbook })
   const pinned = copy?.playbook ? { choice: copy.playbook, content: copy.playbook.content } : undefined
   const { content } = useWork(work, pinned)
+  const suggestRepo = useSuggestion(repoUrl, "", setRepoUrl)
+  const suggestBlueprint = useSuggestion(blueprint, AUTO_BLUEPRINT, setBlueprint)
+  const suggestAgent = useSuggestion(agent, "", setAgent)
   const [listen, setListen] = useState<TriggerListen>(from?.listen || "task")
   const [mention, setMention] = useState(from?.mention || DEFAULT_MENTION)
   const [review, setReview] = useState(reviewChoice(from?.review))
@@ -269,7 +279,21 @@ export function NewTriggerForm({
             />
           )}
           <div className="flex flex-col gap-5 sm:col-span-2">
-            <WorkField id="trigger-work" work={work} onChange={setWork} pinned={pinned} teamId={teamId} lends fromEvent>
+            <WorkField
+              id="trigger-work"
+              work={work}
+              onChange={setWork}
+              pinned={pinned}
+              teamId={teamId}
+              lends
+              fromEvent
+              onChosen={(p) => {
+                suggestRepo(p?.repoUrl)
+                suggestBlueprint(blueprints.data?.find((b) => b.id === p?.blueprint && !b.blocked)?.id)
+                suggestAgent(agents.find((a) => a.id === p?.agent && !a.blocked)?.id)
+              }}
+              detached={copy?.detached}
+            >
               <InstructionsField
                 id="trigger-instructions"
                 tool={tool ?? undefined}

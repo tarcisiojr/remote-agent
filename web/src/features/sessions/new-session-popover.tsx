@@ -12,6 +12,7 @@ import { useSandboxBrief } from "@/features/handoff/use-handoffs"
 import { PlaybookPromptField } from "@/features/playbooks/playbook-prompt-field"
 import { SavedPromptField } from "@/features/playbooks/saved-prompt-field"
 import { usePlaybookPrompt, useSandboxPrompt } from "@/features/playbooks/use-playbooks"
+import { useSuggestion } from "@/features/playbooks/use-suggestion"
 import { api, type Agent } from "@/lib/api"
 import { agentLabel } from "@/lib/agent-label"
 import { queryKeys } from "@/lib/query-keys"
@@ -53,7 +54,8 @@ export function NewSessionPopover({
 }) {
   const [open, setOpen] = useState(false)
   const [name, setName] = useState("")
-  const [agent, setAgent] = useState(ENVIRONMENT_AGENT)
+  // Nulo, a pessoa não escolheu.
+  const [picked, setPicked] = useState<string | null>(null)
   const queryClient = useQueryClient()
   const agents = useQuery({ queryKey: queryKeys.agents, queryFn: () => api.listAgents(), enabled: open })
   const choices = (agents.data ?? []).filter((a) => a.enabled)
@@ -62,9 +64,16 @@ export function NewSessionPopover({
   const playbook = usePlaybookPrompt(teamId, open)
   // Vazio, a pessoa não escolheu: só a primeira sessão começa com o que já está pronto.
   const [start, setStart] = useState<"brief" | "saved" | "nothing" | null>(null)
-  const acceptsBrief = choices.find((a) => a.id === agent)?.prompt !== "none"
   // Uma sessão começa com uma mensagem só; o playbook escolhido agora vale mais.
   const ready = first ? (brief ? "brief" : "saved") : "nothing"
+  const offered = (id?: string) => choices.find((a) => a.id === id && !a.blocked)?.id
+  // O pedido guardado traz o agente que o playbook dele sugeriu.
+  const ofSaved = !playbook.chosen && (start ?? ready) === "saved" ? offered(saved?.agent) : undefined
+  const agent = picked ?? ofSaved ?? ENVIRONMENT_AGENT
+  const suggestAgent = useSuggestion(picked ?? ENVIRONMENT_AGENT, ENVIRONMENT_AGENT, (id) =>
+    setPicked(id === ENVIRONMENT_AGENT ? null : id)
+  )
+  const acceptsBrief = choices.find((a) => a.id === agent)?.prompt !== "none"
   const startsWith = acceptsBrief && !playbook.chosen ? (start ?? ready) : "nothing"
   const usesBrief = !!brief && startsWith === "brief"
   const usesSaved = !!saved && startsWith === "saved"
@@ -84,7 +93,7 @@ export function NewSessionPopover({
       ])
       setOpen(false)
       setName("")
-      setAgent(ENVIRONMENT_AGENT)
+      setPicked(null)
       setStart(null)
       playbook.reset()
       onCreated(sandboxId, result.name)
@@ -128,7 +137,7 @@ export function NewSessionPopover({
               )}
             </Field>
             {choices.length > 1 && (
-              <AgentField id={`${inputId}-agent`} agents={choices} value={agent} onChange={setAgent} />
+              <AgentField id={`${inputId}-agent`} agents={choices} value={agent} onChange={setPicked} />
             )}
             {brief && !playbook.chosen && (
               <BriefField
@@ -140,19 +149,14 @@ export function NewSessionPopover({
             )}
             {saved && !playbook.chosen && (
               <SavedPromptField
-                text={saved}
+                text={saved.text}
                 accepts={acceptsBrief}
                 checked={usesSaved}
                 onChange={(on) => setStart(on ? "saved" : "nothing")}
               />
             )}
             {acceptsBrief ? (
-              <PlaybookPromptField
-                prompt={playbook}
-                onChosen={(p) => {
-                  if (agent === ENVIRONMENT_AGENT && choices.some((a) => a.id === p.agent)) setAgent(p.agent!)
-                }}
-              />
+              <PlaybookPromptField prompt={playbook} onChosen={(p) => suggestAgent(offered(p?.agent))} />
             ) : (
               playbook.list.length > 0 && (
                 <FieldDescription>

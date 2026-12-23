@@ -1,7 +1,7 @@
 import type { ReactNode } from "react"
 
 import { OptionSelect } from "@/components/option-select"
-import { Field, FieldDescription, FieldLabel } from "@/components/ui/field"
+import { Field, FieldDescription, FieldError, FieldLabel } from "@/components/ui/field"
 import type { Playbook, PlaybookChoice } from "@/lib/api"
 import { fillPlaybook, initialValues, playbooksFor, type Work } from "@/lib/playbooks"
 import { levelLabel } from "@/lib/profiles"
@@ -37,6 +37,8 @@ export function WorkField({
   teamId,
   lends,
   fromEvent = false,
+  onChosen,
+  detached,
   children,
 }: {
   id: string
@@ -49,6 +51,10 @@ export function WorkField({
   lends: boolean
   /** Os campos podem vir do evento. */
   fromEvent?: boolean
+  /** Para aproveitar o que o playbook sugere; sem playbook, para desfazer. */
+  onChosen?: (playbook?: Playbook) => void
+  /** O nome do playbook que a cópia não pôde levar: as instruções trazem o texto dele. */
+  detached?: string
   /** O campo das instruções soltas. */
   children: ReactNode
 }) {
@@ -56,7 +62,19 @@ export function WorkField({
   const { playbook } = work
   const usable = playbooksFor(list, teamId)
   const set = (to: Partial<PlaybookChoice>) => playbook && onChange({ ...work, playbook: { ...playbook, ...to } })
-  if (!playbook && (usable.length === 0 || !lends)) return children
+  const elsewhere = !!playbook && !usable.some((p) => p.id === playbook.id) && list.some((p) => p.id === playbook.id)
+  const loose = (
+    <>
+      {children}
+      {detached && (
+        <FieldDescription>
+          O playbook {detached} não vale na cópia: foi apagado, mudou de versão ou não está ao seu alcance. As
+          instruções trazem o texto dele, pronto e solto. Confira antes de criar.
+        </FieldDescription>
+      )}
+    </>
+  )
+  if (!playbook && (usable.length === 0 || !lends)) return loose
   const options = [
     { value: LOOSE, label: "Escrever as instruções" },
     ...usable.map((p) => ({ value: p.id, label: p.name, group: levelLabel(p.level) })),
@@ -75,6 +93,7 @@ export function WorkField({
           onChange={(v) => {
             if (v === playbook?.id) return
             const next = usable.find((p) => p.id === v)
+            onChosen?.(next?.playbook)
             onChange({
               ...work,
               playbook: next && { id: next.id, version: next.version, values: initialValues(next.playbook), event: {} },
@@ -87,8 +106,11 @@ export function WorkField({
             {gone && " O original foi apagado ou não está ao seu alcance."}
           </FieldDescription>
         )}
+        {elsewhere && (
+          <FieldError>Este playbook é de um time e só vale nele. Escolha outro ou escreva as instruções.</FieldError>
+        )}
       </Field>
-      {!playbook && children}
+      {!playbook && loose}
       {playbook && !content && (
         <FieldDescription>O conteúdo desta versão não está disponível. Escolha o playbook de novo.</FieldDescription>
       )}

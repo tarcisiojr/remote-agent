@@ -341,7 +341,8 @@ function Suggestions({
           Sugestões (opcional)
         </h3>
         <p className="text-sm text-muted-foreground">
-          Já vêm escolhidas para quem usa, que pode trocar. Não dão acesso a nada.
+          Já vêm escolhidas ao criar uma sandbox, um gatilho ou um agendamento, e o agente também na sessão. Quem usa
+          pode trocar, e elas não dão acesso a nada.
         </p>
       </div>
       <Field data-invalid={repoError ? true : undefined}>

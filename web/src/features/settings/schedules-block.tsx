@@ -12,6 +12,7 @@ import { Textarea } from "@/components/ui/textarea"
 import { AccountField, RepoBlocked } from "@/features/connections/account-field"
 import { RepoUrlInput } from "@/features/connections/repo-search"
 import { useAccountChoice } from "@/features/connections/use-connections"
+import { useSuggestion } from "@/features/playbooks/use-suggestion"
 import { usePinnedSummary, useWork, WorkField } from "@/features/playbooks/work-field"
 import { TeamField } from "@/features/teams/team-field"
 import { useOrigin } from "@/features/teams/use-teams"
@@ -23,7 +24,7 @@ import { formatRelative } from "@/lib/session-status"
 import { validateRepoUrl } from "@/lib/repo-url"
 import { ActsAs } from "./automation/commanding"
 import { ConfirmDialog } from "./confirm-delete-button"
-import { scheduleCopy } from "./duplicate/drafts"
+import { detachWork, scheduleCopy } from "./duplicate/drafts"
 import { DuplicateForm } from "./duplicate/duplicate-form"
 import { RowMenu } from "./duplicate/row-menu"
 import { useCopyContext, useDuplicate } from "./duplicate/use-duplicate"
@@ -57,6 +58,7 @@ function toInput(s: Schedule): ScheduleInput {
 interface ScheduleCopy {
   from: string
   draft: ScheduleInput
+  detached?: string
   teamAccount?: string
   /** O conteúdo do playbook que a cópia traz. */
   playbookContent?: Playbook
@@ -116,13 +118,18 @@ export function SchedulesBlock() {
                 copy.leave()
                 setEditing(s)
               }}
-              onDuplicate={(from) => {
+              onDuplicate={async (from) => {
                 setEditing(null)
+                const work = await detachWork(
+                  scheduleCopy(s, list.data, context),
+                  { instructions: s.instructions, content: s.playbookContent },
+                  api.renderPlaybook
+                )
                 copy.start(
                   {
                     id: s.id,
                     from: s.name,
-                    draft: scheduleCopy(s, list.data, context),
+                    ...work,
                     teamAccount: s.teamAccount,
                     playbookContent: s.playbookContent,
                   },
@@ -305,6 +312,9 @@ function ScheduleForm({
   const pinnedContent = schedule?.playbookContent ?? copy?.playbookContent
   const pinned = source?.playbook && pinnedContent && { choice: source.playbook, content: pinnedContent }
   const { content } = useWork(draft, pinned)
+  const suggestRepo = useSuggestion(draft.repoUrl, "", (repoUrl) => set({ repoUrl }))
+  const suggestBlueprint = useSuggestion(blueprint, AUTO_BLUEPRINT, (blueprint) => set({ blueprint }))
+  const suggestAgent = useSuggestion(draft.agent ?? "", "", (agent) => set({ agent }))
   const cron = toCron(recurrence)
   const valid =
     !!draft.name.trim() &&
@@ -357,6 +367,13 @@ function ScheduleForm({
           pinned={pinned}
           teamId={draft.teamId}
           lends={lends}
+          onChosen={(p) => {
+            if (schedule) return // o que já roda não muda de ambiente por causa do texto
+            suggestRepo(p?.repoUrl)
+            suggestBlueprint(blueprints.data?.find((b) => b.id === p?.blueprint && !b.blocked)?.id)
+            suggestAgent(agents.find((a) => a.id === p?.agent && !a.blocked)?.id)
+          }}
+          detached={copy?.detached}
         >
           <Field>
             <FieldLabel htmlFor="schedule-instructions">O que o agente deve fazer</FieldLabel>

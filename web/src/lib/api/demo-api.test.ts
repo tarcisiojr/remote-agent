@@ -942,7 +942,7 @@ it("um playbook vira pedido da primeira sessão e trabalho de gatilhos e agendam
   const usesOf = async () => (await api.getProfile("organization")).playbooks.map((p) => p.uses)
   const [before] = await usesOf()
   const { id } = await api.createSandbox({ blueprint: "auto", prompt: "Corrija", playbookId: "prf-defeito" })
-  await expect(api.getSandboxPrompt(id)).resolves.toBe("Corrija")
+  await expect(api.getSandboxPrompt(id)).resolves.toMatchObject({ text: "Corrija" })
   await api.createSession(id, undefined, undefined, { withPrompt: true })
   await expect(api.getSandboxPrompt(id)).resolves.toBeNull()
   await expect(usesOf()).resolves.toEqual([before! + 1])

@@ -7,6 +7,7 @@ import { OWNER_CAN, renderWithQuery } from "@/test/render"
 import { rowAction } from "@/test/row-menu"
 import { NewTriggerForm } from "../settings/automation/new-trigger-form"
 import { InstructionsEditor } from "../settings/automation/trigger-fields"
+import { detachWork } from "../settings/duplicate/drafts"
 import { SchedulesBlock } from "../settings/schedules-block"
 
 const { api, toast } = vi.hoisted(() => ({
@@ -19,6 +20,7 @@ const { api, toast } = vi.hoisted(() => ({
       "listAgents",
       "listBlueprints",
       "listPlaybooks",
+      "renderPlaybook",
       "listConnections",
       "matchConnection",
       "listTeamAccounts",
@@ -89,6 +91,7 @@ const schedule = {
 beforeEach(() => {
   vi.resetAllMocks()
   api.listPlaybooks.mockResolvedValue([usable(1, V1)])
+  api.renderPlaybook.mockResolvedValue("")
   api.listAgents.mockResolvedValue([])
   api.listBlueprints.mockResolvedValue([])
   api.listConnections.mockResolvedValue([])
@@ -219,6 +222,7 @@ it("a cópia de um agendamento leva o playbook na mesma versão", async () => {
   renderWithQuery(<SchedulesBlock />)
   await screen.findByText(/^Playbook Corrigir, versão 1/)
   await rowAction("Semanal", "Duplicar")
+  await screen.findByRole("form", { name: "Duplicar Semanal" })
   expect(preview()).toHaveTextContent("Corrija testes em main")
   await userEvent.click(screen.getByRole("button", { name: "Criar pausada" }))
   await waitFor(() => expect(api.saveSchedule).toHaveBeenCalled())
@@ -226,4 +230,71 @@ it("a cópia de um agendamento leva o playbook na mesma versão", async () => {
     null,
     expect.objectContaining({ paused: true, playbook: expect.objectContaining({ id: "p1", version: 1 }) }),
   ])
+})
+
+// Apagado ou de outra pessoa (404), de outro time ou proibido nele (422): criar falharia.
+it.each([404, 422])("a cópia nasce com o texto solto se o playbook não vale nela (%i)", async (status) => {
+  api.listPlaybooks.mockResolvedValue([])
+  api.renderPlaybook.mockRejectedValue(Object.assign(new Error("não encontrado"), { status }))
+  renderWithQuery(<SchedulesBlock />)
+  await screen.findByText(/^Playbook Corrigir, versão 1/)
+  await rowAction("Semanal", "Duplicar")
+  expect(await screen.findByLabelText("O que o agente deve fazer")).toHaveValue("Corrija testes em main")
+  expect(screen.getByText(/O playbook Corrigir não vale na cópia/)).toBeVisible()
+  await userEvent.click(screen.getByRole("button", { name: "Criar pausada" }))
+  await waitFor(() => expect(api.saveSchedule).toHaveBeenCalled())
+  const sent = api.saveSchedule.mock.calls[0][1]
+  expect(sent.instructions).toBe("Corrija testes em main")
+  expect(sent.playbook).toBeUndefined()
+  expect(sent).not.toHaveProperty("detached")
+})
+
+it("sem conseguir conferir, a cópia segue com o playbook", async () => {
+  api.renderPlaybook.mockRejectedValue(new Error("rede"))
+  renderWithQuery(<SchedulesBlock />)
+  await screen.findByText(/^Playbook Corrigir, versão 1/)
+  await rowAction("Semanal", "Duplicar")
+  await screen.findByRole("form", { name: "Duplicar Semanal" })
+  expect(preview()).toHaveTextContent("Corrija testes em main")
+})
+
+it("a cópia solta de um gatilho diz o que vem do evento, sem apontar para dados que não vão", async () => {
+  api.renderPlaybook.mockRejectedValue(Object.assign(new Error("não encontrado"), { status: 404 }))
+  const render = api.renderPlaybook
+  const { draft, detached } = await detachWork(
+    { instructions: "", playbook: choice, teamId: "web" },
+    { instructions: trigger.instructions, content: V1 },
+    render
+  )
+  expect(render).toHaveBeenCalledWith("p1", { version: 1, values: { alvo: "main", sintoma: "x" }, teamId: "web" })
+  expect(draft).toEqual({
+    instructions: "Corrija [Sintoma: texto do evento] em main",
+    playbook: undefined,
+    teamId: "web",
+  })
+  expect(detached).toBe("Corrigir")
+})
+
+it("o gatilho novo aproveita as sugestões, e a volta às instruções as desfaz", async () => {
+  api.listAgents.mockResolvedValue([{ id: "opencode", name: "OpenCode", prompt: "argument", enabled: true }])
+  api.listBlueprints.mockResolvedValue([{ id: "go", name: "Go" }])
+  const suggests = { ...V1, agent: "opencode", blueprint: "go", repoUrl: "https://github.com/acme/api" }
+  api.listPlaybooks.mockResolvedValue([usable(1, suggests)])
+  renderWithQuery(<NewTriggerForm onCancel={vi.fn()} onCreated={vi.fn()} />)
+  await screen.findByRole("combobox", { name: "De onde vem o pedido" })
+  await pick("De onde vem o pedido", "Corrigir")
+  expect(screen.getByRole("combobox", { name: /^Agente/ })).toHaveTextContent("OpenCode")
+  expect(screen.getByRole("combobox", { name: "Blueprint" })).toHaveTextContent("Go")
+  expect(screen.getByLabelText("Repositório")).toHaveValue("https://github.com/acme/api")
+  await pick("De onde vem o pedido", "Escrever as instruções")
+  expect(screen.getByRole("combobox", { name: /^Agente/ })).not.toHaveTextContent("OpenCode")
+  expect(screen.getByRole("combobox", { name: "Blueprint" })).not.toHaveTextContent("Go")
+  expect(screen.getByLabelText("Repositório")).toHaveValue("")
+})
+
+it("avisa quando o playbook é de outro time", async () => {
+  api.listPlaybooks.mockResolvedValue([usable(1, V1, { level: "team", teamId: "web" })])
+  renderWithQuery(<SchedulesBlock />)
+  await userEvent.click(await screen.findByRole("button", { name: "Editar Semanal" }))
+  expect(await screen.findByText(/é de um time e só vale nele/)).toBeVisible()
 })

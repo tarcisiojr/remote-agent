@@ -12,7 +12,7 @@ import { allows } from "@/lib/permissions"
 import { isTool, sourceName } from "@/lib/trigger-source"
 import { formatRelative } from "@/lib/session-status"
 import { ConfirmDialog } from "../confirm-delete-button"
-import { triggerCopy, type TriggerDraft } from "../duplicate/drafts"
+import { detachWork, triggerCopy, type TriggerDraft } from "../duplicate/drafts"
 import { DuplicateForm } from "../duplicate/duplicate-form"
 import { RowMenu } from "../duplicate/row-menu"
 import { useCopyContext, useDuplicate } from "../duplicate/use-duplicate"
@@ -42,6 +42,7 @@ export function Triggers() {
     id: string
     from: string
     draft: TriggerDraft
+    detached?: string
     teamAccount?: string
     playbook?: Trigger["playbook"]
   }>()
@@ -90,14 +91,19 @@ export function Triggers() {
       {created && <WebhookInstructions trigger={created} onDone={() => setCreated(null)} />}
       <TriggerList
         showEmpty={!creating && !created}
-        onDuplicate={(t, all, from) => {
+        onDuplicate={async (t, all, from) => {
           setCreating(false)
           setCreated(null)
+          const work = await detachWork(
+            triggerCopy(t, all, context),
+            { instructions: t.instructions, content: t.playbook?.content },
+            api.renderPlaybook
+          )
           copy.start(
             {
               id: t.id,
               from: triggerTitle(t),
-              draft: triggerCopy(t, all, context),
+              ...work,
               teamAccount: t.teamAccount,
               playbook: t.playbook,
             },

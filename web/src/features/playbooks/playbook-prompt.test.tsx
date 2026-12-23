@@ -124,9 +124,10 @@ it("mexer num campo descarta o texto, e o erro do servidor aparece no lugar", as
   api.renderPlaybook.mockRejectedValue(new Error("o pedido passa de 8000 caracteres"))
   await userEvent.click(panel.getByRole("button", { name: "Ver o pedido pronto" }))
   expect(await panel.findByText("o pedido passa de 8000 caracteres")).toBeVisible()
+  // Sem o playbook, a sugestão dele também sai.
   await pick(panel, "Playbook", "Nenhum")
   await create(panel)
-  expect(api.createSession).toHaveBeenCalledWith("sbx-1", undefined, "opencode", {})
+  expect(api.createSession).toHaveBeenCalledWith("sbx-1", undefined, undefined, {})
 })
 
 it("sem campos, o texto aparece assim que se escolhe", async () => {
@@ -137,7 +138,7 @@ it("sem campos, o texto aparece assim que se escolhe", async () => {
 })
 
 it("a primeira sessão começa com o pedido escolhido ao criar a sandbox", async () => {
-  api.getSandboxPrompt.mockResolvedValue("Atualize tudo")
+  api.getSandboxPrompt.mockResolvedValue({ text: "Atualize tudo" })
   const panel = await session()
   const box = await panel.findByRole("checkbox", { name: "Começar com o pedido escolhido ao criar" })
   expect(box).toBeChecked()
@@ -147,7 +148,7 @@ it("a primeira sessão começa com o pedido escolhido ao criar a sandbox", async
 })
 
 it("uma sessão começa com uma mensagem só", async () => {
-  api.getSandboxPrompt.mockResolvedValue("Atualize tudo")
+  api.getSandboxPrompt.mockResolvedValue({ text: "Atualize tudo" })
   api.getSandboxBrief.mockResolvedValue({ fromName: "Ana", text: "Falta o teste", createdAt: "2026-12-22T10:00:00Z" })
   const panel = await session()
   const saved = await panel.findByRole("checkbox", { name: "Começar com o pedido escolhido ao criar" })
@@ -161,7 +162,7 @@ it("uma sessão começa com uma mensagem só", async () => {
 })
 
 it("o agente que não recebe mensagem fica com o texto para copiar e sem playbooks", async () => {
-  api.getSandboxPrompt.mockResolvedValue("Atualize tudo")
+  api.getSandboxPrompt.mockResolvedValue({ text: "Atualize tudo" })
   const panel = await session()
   await pick(panel, "Agente", "mudo")
   expect(panel.getByText(/por isso não usa playbooks/)).toBeVisible()
@@ -194,4 +195,44 @@ it("a sandbox guarda o pedido e aproveita o blueprint sugerido", async () => {
   expect(api.createSandbox).toHaveBeenCalledWith(
     expect.objectContaining({ blueprint: "go", prompt: "Corrija: caiu", playbookId: "p1" })
   )
+})
+
+it("o agente sugerido chega à primeira sessão, e a pessoa pode trocar", async () => {
+  api.getSandboxPrompt.mockResolvedValue({ text: "Atualize tudo", agent: "opencode" })
+  const panel = await session()
+  await waitFor(() => expect(panel.getByLabelText("Agente")).toHaveTextContent("opencode"))
+  await create(panel)
+  expect(api.createSession).toHaveBeenLastCalledWith("sbx-1", undefined, "opencode", { withPrompt: true })
+  await userEvent.click(screen.getByRole("button", { name: "Nova" }))
+  const again = within(await screen.findByRole("dialog", { name: "Nova sessão" }))
+  await pick(again, "Agente", "O do ambiente")
+  await create(again)
+  expect(api.createSession).toHaveBeenLastCalledWith("sbx-1", undefined, undefined, { withPrompt: true })
+})
+
+it("trocar de playbook desfaz as sugestões do anterior, e não o que a pessoa escolheu", async () => {
+  api.listBlueprints.mockResolvedValue([
+    { id: "go", name: "Go" },
+    { id: "node", name: "Node" },
+  ])
+  api.listPlaybooks.mockResolvedValue([
+    usable("a", { name: "A", blueprint: "go", repoUrl: "https://example.com/acme/a" }),
+    usable("b", { name: "B", repoUrl: "https://example.com/acme/b" }),
+  ])
+  renderWithQuery(<NewSandboxPopover />)
+  await userEvent.click(screen.getByRole("button", { name: "Nova sandbox" }))
+  const panel = within(await screen.findByRole("dialog", { name: "Nova sandbox" }))
+  const repo = panel.getByLabelText("Repositório")
+  await pick(panel, "Playbook", "A")
+  await waitFor(() => expect(panel.getByLabelText("Blueprint")).toHaveTextContent("Go"))
+  expect(repo).toHaveValue("https://example.com/acme/a")
+  await pick(panel, "Playbook", "B")
+  expect(repo).toHaveValue("https://example.com/acme/b")
+  expect(panel.getByLabelText("Blueprint")).not.toHaveTextContent("Go")
+  await pick(panel, "Playbook", "Nenhum")
+  expect(repo).toHaveValue("")
+  await userEvent.type(repo, "https://example.com/acme/meu")
+  await pick(panel, "Playbook", "A")
+  await pick(panel, "Playbook", "Nenhum")
+  expect(repo).toHaveValue("https://example.com/acme/meu")
 })

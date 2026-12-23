@@ -49,8 +49,8 @@
       "maxFiles": 50,
       "maxLevelKb": 1024,
       "maxPlaybooks": 50,
-        "maxSkills": 30,
-        "personalPlaybooks": true,
+      "maxSkills": 30,
+      "personalPlaybooks": true,
       "personalSkills": true
     },
     "review": {
@@ -114,7 +114,7 @@
     "profiles": {
       "commands": false,
       "personalPlaybooks": false,
-        "personalSkills": false
+      "personalSkills": false
     },
     "review": {
       "enabled": false,

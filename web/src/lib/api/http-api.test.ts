@@ -766,7 +766,7 @@ describe("perfis", () => {
       .mockResolvedValueOnce(jsonResponse(404, {}))
       .mockResolvedValueOnce(jsonResponse(500, {}))
     const api = createHttpApi(fetcher)
-    await expect(api.getSandboxPrompt("s1")).resolves.toBe("Faça")
+    await expect(api.getSandboxPrompt("s1")).resolves.toEqual({ text: "Faça" })
     await expect(api.getSandboxPrompt("s1")).resolves.toBeNull()
     await expect(api.getSandboxPrompt("s1")).rejects.toMatchObject({ status: 500 })
     expect(fetcher.mock.calls[0][0]).toBe("/api/v1/sandboxes/s1/prompt")

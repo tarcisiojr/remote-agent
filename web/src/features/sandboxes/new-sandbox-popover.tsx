@@ -14,8 +14,9 @@ import { RepoUrlInput } from "@/features/connections/repo-search"
 import { useAccountChoice, useMyTeamAccounts } from "@/features/connections/use-connections"
 import { PlaybookPromptField } from "@/features/playbooks/playbook-prompt-field"
 import { usePlaybookPrompt } from "@/features/playbooks/use-playbooks"
+import { useSuggestion } from "@/features/playbooks/use-suggestion"
 import { TeamField } from "@/features/teams/team-field"
-import { api } from "@/lib/api"
+import { api, type Playbook } from "@/lib/api"
 import { AUTO_BLUEPRINT } from "@/lib/blueprint-choice"
 import { validateRepoUrl } from "@/lib/repo-url"
 import { BLUEPRINT_SIZE } from "@/lib/lifecycle"
@@ -42,6 +43,12 @@ export function NewSandboxPopover({ onCreated }: { onCreated?: (id: string) => v
   const queryClient = useQueryClient()
   const playbook = usePlaybookPrompt(teamId, open)
   const blueprints = useQuery({ queryKey: queryKeys.blueprints, queryFn: () => api.listBlueprints(), enabled: open })
+  const suggestRepo = useSuggestion(repoUrl, "", setRepoUrl)
+  const suggestBlueprint = useSuggestion(blueprint, AUTO_BLUEPRINT, setBlueprint)
+  const suggest = (p?: Playbook) => {
+    suggestRepo(p?.repoUrl)
+    suggestBlueprint(blueprints.data?.find((b) => b.id === p?.blueprint && !b.blocked)?.id)
+  }
   const size = useSizeChoice(teamId, open)
   const repoError = validateRepoUrl(repoUrl.trim())
   const account = useAccountChoice(repoUrl.trim(), "", teamId)
@@ -66,6 +73,7 @@ export function NewSandboxPopover({ onCreated }: { onCreated?: (id: string) => v
       await queryClient.invalidateQueries({ queryKey: queryKeys.sandboxes })
       toast.success(`Criando ${sbx.id}`, { description: "A sandbox aparece na lista assim que estiver pronta." })
       setOpen(false)
+      suggest()
       setTitle("")
       setRepoUrl("")
       setRepoTouched(false)
@@ -129,13 +137,7 @@ export function NewSandboxPopover({ onCreated }: { onCreated?: (id: string) => v
             <PlaybookPromptField
               prompt={playbook}
               note="Fica guardado até a primeira sessão, que começa com ele."
-              onChosen={(p) => {
-                // O que a pessoa já escolheu vale mais que a sugestão.
-                if (p.repoUrl && !repoUrl.trim()) setRepoUrl(p.repoUrl)
-                if (blueprint === AUTO_BLUEPRINT && blueprints.data?.some((b) => b.id === p.blueprint && !b.blocked)) {
-                  setBlueprint(p.blueprint!)
-                }
-              }}
+              onChosen={suggest}
             />
             <BlueprintField id="new-sandbox-blueprint" value={blueprint} onChange={setBlueprint} />
             <Field data-invalid={shownRepoError ? true : undefined}>
@@ -197,7 +199,14 @@ export function NewSandboxPopover({ onCreated }: { onCreated?: (id: string) => v
               help="O time vê que ela existe, e os maintainers podem suspender e apagar. O terminal continua só seu."
               risk="Neste time, eles também retomam a sandbox."
               value={teamId}
-              onChange={setTeamId}
+              onChange={(next) => {
+                // O playbook de um time não acompanha a sandbox para outro.
+                if (playbook.chosen?.level === "team") {
+                  playbook.reset()
+                  suggest()
+                }
+                setTeamId(next)
+              }}
             />
             <TeamBudgetNote budget={size.budget} personal />
             <SizeField id="new-sandbox-size" choice={size} />

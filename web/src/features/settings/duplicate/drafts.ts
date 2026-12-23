@@ -15,7 +15,7 @@ import type {
 } from "@/lib/api/types"
 import type { ScopeLevel, ScopeResource } from "@/lib/api-tokens"
 import { copyName, copySlug } from "@/lib/copy-name"
-import { workOf } from "@/lib/playbooks"
+import { fillPlaybook, workOf } from "@/lib/playbooks"
 import { renameSkill } from "@/lib/profiles"
 import { isTool, type ToolSource } from "@/lib/trigger-source"
 import { draftOf, type Draft } from "../agent-form"
@@ -74,6 +74,40 @@ export function scheduleCopy(s: Schedule, all: Schedule[], ctx: CopyContext): Sc
     paused: true,
     connectionId: ownAccount(s, ctx),
     teamId: sharedTeam(s.teamId, ctx),
+  }
+}
+
+/** O rascunho da cópia, com ou sem o playbook do original. */
+export interface CopiedWork<T> {
+  draft: T
+  /** O nome do playbook que não vale na cópia: o rascunho traz o texto dele. */
+  detached?: string
+}
+
+/**
+ * Solta o texto pronto quando o servidor recusaria o playbook na cópia: apagado, de
+ * outra pessoa ou time, ou numa versão que já não está guardada.
+ */
+export async function detachWork<T extends Pick<ScheduleInput, "instructions" | "playbook" | "teamId">>(
+  draft: T,
+  original: { instructions: string; content?: Playbook },
+  render: (id: string, req: { version: number; values: Record<string, string>; teamId: string }) => Promise<unknown>
+): Promise<CopiedWork<T>> {
+  const { playbook } = draft
+  const { content } = original
+  if (!playbook || !content) return { draft }
+  const event = playbook.event
+  // O que vem do evento ainda não existe: qualquer texto serve para a conferência.
+  const values = { ...playbook.values, ...Object.fromEntries(Object.keys(event).map((key) => [key, "x"])) }
+  try {
+    await render(playbook.id, { version: playbook.version, values, teamId: draft.teamId ?? "" })
+    return { draft }
+  } catch (err) {
+    const { status } = err as { status?: number }
+    if (status !== 404 && status !== 422) return { draft } // não deu para saber: criar dirá
+    const instructions =
+      Object.keys(event).length > 0 ? fillPlaybook(content, playbook.values, event) : original.instructions
+    return { draft: { ...draft, playbook: undefined, instructions }, detached: content.name }
   }
 }
 

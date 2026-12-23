@@ -2763,7 +2763,7 @@ export interface PlatformApi {
   /** null se a sandbox não veio de outra pessoa. */
   getSandboxBrief(sandboxId: string): Promise<SandboxBrief | null>
   /** O pedido que a primeira sessão ainda não usou; nulo, não há. */
-  getSandboxPrompt(sandboxId: string): Promise<string | null>
+  getSandboxPrompt(sandboxId: string): Promise<SandboxPrompt | null>
   /** Escreve uma sugestão numa sessão de outra pessoa. */
   suggest(shareId: string, text: string): Promise<Suggestion>
   /** As sugestões de quem pede, com as respostas das últimas 24 horas. */
@@ -2785,6 +2785,13 @@ export interface BusySandbox {
 }
 
 /** Erro devolvido pela API, com código estável para a interface decidir o que mostrar. */
+/** O pedido guardado ao criar a sandbox. */
+export interface SandboxPrompt {
+  text: string
+  /** O agente que o playbook sugeriu. */
+  agent?: string
+}
+
 export class ApiError extends Error {
   readonly status: number
   readonly code: string

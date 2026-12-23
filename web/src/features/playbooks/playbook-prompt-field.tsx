@@ -21,8 +21,8 @@ export function PlaybookPromptField({
   prompt: PlaybookPrompt
   /** O que acontece com o pedido depois de criar. */
   note?: string
-  /** Para aproveitar o que o playbook sugere. */
-  onChosen?: (playbook: Playbook) => void
+  /** Para aproveitar o que o playbook sugere; sem playbook, para desfazer. */
+  onChosen: (playbook?: Playbook) => void
 }) {
   const id = useId()
   const { query, list, chosen, text, missing } = prompt
@@ -41,10 +41,7 @@ export function PlaybookPromptField({
             ...list.map((p) => ({ value: p.id, label: p.name, group: levelLabel(p.level) })),
           ]}
           value={chosen?.id ?? NONE}
-          onChange={(v) => {
-            const playbook = prompt.choose(v)
-            if (playbook) onChosen?.(playbook)
-          }}
+          onChange={(v) => onChosen(prompt.choose(v))}
         />
         <FieldDescription>
           {chosen ? chosen.description : "Opcional. Um pedido pronto, com que o agente começa."}

@@ -35,6 +35,7 @@ import {
   type HandoffOffer,
   type ReceivedHandoff,
   type SandboxBrief,
+  type SandboxPrompt,
   type SessionShare,
   type Suggestion,
   type SandboxLoss,
@@ -1442,7 +1443,7 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
 
   const { countPlaybook, ...profiles } = demoProfiles(now)
   /** O pedido que a primeira sessão de cada sandbox ainda não usou. */
-  const prompts = new Map<string, string>()
+  const prompts = new Map<string, SandboxPrompt>()
   /** O playbook escolhido, com o conteúdo da versão, e as instruções que saem dele. */
   const pinPlaybook = async (choice: PlaybookChoice): Promise<{ playbook: TriggerPlaybook; instructions: string }> => {
     const { playbook: content } = await profiles.getProfileItem(choice.id, choice.version)
@@ -2281,7 +2282,10 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
         teamId: req.teamId,
         size: req.size,
       })
-      if (req.prompt) prompts.set(id, req.prompt)
+      if (req.prompt) {
+        const suggested = req.playbookId ? (await profiles.getProfileItem(req.playbookId)).playbook?.agent : undefined
+        prompts.set(id, { text: req.prompt, agent: suggested })
+      }
       countPlaybook(req.playbookId)
       return info(find(id))
     },
@@ -2308,7 +2312,7 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
       if (sbx.sessions.some((s) => s.name === finalName)) {
         throw new ApiError(409, "session_exists", `Já existe uma sessão "${finalName}".`)
       }
-      const first = withPrompt ? prompts.get(sandboxId) : prompt
+      const first = withPrompt ? prompts.get(sandboxId)?.text : prompt
       if (withPrompt) prompts.delete(sandboxId)
       countPlaybook(playbookId)
       const t = now()

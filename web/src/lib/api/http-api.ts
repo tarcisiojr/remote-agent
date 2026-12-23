@@ -32,6 +32,7 @@ import {
   type QueueItem,
   type ReceivedHandoff,
   type SandboxBrief,
+  type SandboxPrompt,
   type SharedAttachment,
   type SharedSession,
   type Suggestion,
@@ -563,7 +564,7 @@ export function createHttpApi(fetcher: typeof fetch = fetch): PlatformApi {
     },
     getSandboxPrompt: async (sandboxId) => {
       try {
-        return (await request<{ text: string }>(`${sbx(sandboxId)}/prompt`, undefined, fetcher)).text
+        return await request<SandboxPrompt>(`${sbx(sandboxId)}/prompt`, undefined, fetcher)
       } catch (err) {
         if (err instanceof ApiError && err.status === 404) return null
         throw err
