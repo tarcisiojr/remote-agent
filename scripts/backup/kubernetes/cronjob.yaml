@@ -49,7 +49,7 @@ spec:
             seccompProfile: { type: RuntimeDefault }
           containers:
             - name: backup
-              image: registry.example.com/remote-agents/backup:0.6.0 # AJUSTE: a sua, de preferência por digest
+              image: registry.example.com/remote-agents/backup:0.7.0 # AJUSTE: a sua, de preferência por digest
               args: [criar]
               # CP_DATABASE_URL e OPENBAO_TOKEN, só de leitura.
               envFrom: [{ secretRef: { name: remote-agents-backup } }]

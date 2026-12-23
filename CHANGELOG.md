@@ -4,6 +4,12 @@ O que muda para quem instala e usa o Remote Agents. O formato segue o [Keep a Ch
 
 ## [Não lançado]
 
+## [0.7.0] - 2026-12-23
+
+As tarefas abertas por issues e agendamentos deixam de receber as variáveis da pessoa sem ela escolher. A conta de código de um time pode ser um GitHub App instalado, com acesso curto e por repositório, no lugar de um token colado.
+
+**O GitHub App do time** foi testado com um servidor simulado, e ainda não com o GitHub de verdade. Experimente primeiro num repositório de teste.
+
 ### Adicionado
 
 - **Escolher que variáveis suas as tarefas recebem**, em cada gatilho e agendamento: nenhuma, só as marcadas, ou todas. Só o dono muda e vê os nomes. Se faltar uma, o agente a pede, e você a libera só naquela sandbox, pelo alerta ou em **Variáveis**: [como usar](docs/operations/variaveis.md#nas-tarefas-de-issues-e-agendamentos).
@@ -262,7 +268,8 @@ A primeira versão. A plataforma funciona no ambiente local e no Kubernetes, mas
 
 - Uma sandbox com mais de 30 dias deixava de conectar para sempre, no Docker e no Kubernetes. Agora ela continua conectada, e as que já tinham parado voltam ao retomar.
 
-[Não lançado]: https://github.com/tarcisiojr/remote-agents/compare/v0.6.0...main
+[Não lançado]: https://github.com/tarcisiojr/remote-agents/compare/v0.7.0...main
+[0.7.0]: https://github.com/tarcisiojr/remote-agents/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/tarcisiojr/remote-agents/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/tarcisiojr/remote-agents/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/tarcisiojr/remote-agents/compare/v0.3.0...v0.4.0
