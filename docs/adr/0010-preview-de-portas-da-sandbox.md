@@ -25,6 +25,6 @@ O agente sobe a aplicação dentro da sandbox (por exemplo, `make up` e `make we
 
 ## Consequências
 
-- Em produção, o domínio de preview deve ser **outro domínio registrável** (por exemplo, `empresa-preview.dev`): assim, nem cookies plantados alcançam a plataforma. No ambiente local e na VM de teste, os endereços ficam em `*.preview.localhost`, que o navegador resolve sozinho.
+- Em produção, o domínio de preview deve ser **outro domínio registrável** (por exemplo, `empresa-preview.dev`): assim, nem cookies plantados alcançam a plataforma. O [ADR 0050](0050-preview-no-convite.md) acrescenta a proteção dos nomes dos cookies e o preview de quem recebe um convite. No ambiente local e na VM de teste, os endereços ficam em `*.preview.localhost`, que o navegador resolve sozinho.
 - Uma aplicação que chama outra porta por endereço absoluto (`http://localhost:8090/api`) não funciona pelo preview. O agente é orientado a usar caminhos relativos ou o proxy do servidor de desenvolvimento.
 - O control plane passa a carregar o tráfego dos previews; se pesar, o proxy de preview sai para um serviço próprio, com a mesma lógica.

@@ -107,5 +107,6 @@ Plataforma para provisionar ambientes remotos (VMs e pods) e operar **clients de
 | [0046](adr/0046-tarefas-em-espera.md) | Quem espera na fila é conferido na hora de começar, e a vaga alterna entre os gatilhos | Aceito |
 | [0047](adr/0047-print-no-mr.md) | O print no MR: o dono vê antes, e o agente só com o gatilho e a regra ligados; no GitHub ainda não dá | Aceito |
 | [0048](adr/0048-playbooks.md) | Playbooks: pedidos prontos nos perfis, texto final conferido antes de enviar e versão fixa na automação | Aceito |
+| [0050](adr/0050-preview-no-convite.md) | Preview numa sessão compartilhada: um endereço por pessoa e porta, com corte na hora, e cookies que um vizinho não planta | Aceito |
 
 Modelo de ADR: [adr/template.md](adr/template.md).

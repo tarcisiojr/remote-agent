@@ -8,10 +8,22 @@ O que muda para quem instala e usa o Remote Agents. O formato segue o [Keep a Ch
 
 - **Playbooks**, em **Configurações → Perfis e skills**: pedidos prontos, com campos a preencher, da organização, do time ou seus. Ao criar uma sandbox ou sessão, escolha um, preencha e leia o texto final antes de enviar, com qualquer agente que receba uma mensagem ao abrir. Há quatro exemplos para começar, e nenhum é criado sozinho. A organização pode desligar os pessoais: [como usar](docs/operations/playbooks.md).
 - **Gatilhos e agendamentos podem seguir um playbook**, preso a uma versão. A nova só vale quando o dono a aceita, vendo a diferença. O que vem de uma issue ou de um alerta entra marcado como texto de terceiros.
+- **Abrir a aplicação da sandbox a quem acompanha uma sessão**: em **Compartilhar → Preview**, o dono escolhe a porta e a pessoa a abre no navegador dela, num endereço que só funciona para ela. **Ela age na aplicação como o dono agiria**, com o que a sandbox alcança, e a tela diz isso ao ligar. Fechar corta na hora, inclusive um WebSocket ou um download no meio. Vem desligado: a organização liga a regra `sharing.preview`, em **Configurações → Times**, e o time só a fecha. Os convites que já existem não ganham nada: [como usar](docs/operations/compartilhar-sessao.md#abrir-o-preview).
 
 ### Alterado
 
 - **API:** `PUT /profile-policy` passa a exigir `personalPlaybooks` e `maxPlaybooks`, e `PUT /teams/{id}/profile-policy`, `personalPlaybooks`. As duas rotas só valem pelo navegador.
+
+### Segurança
+
+- **A página de um preview não consegue mais trocar o login de quem a abre.** Com o preview num domínio vizinho ao da interface, um script podia gravar um cookie com o nome do da plataforma. Com HTTPS, os cookies da plataforma agora têm o prefixo `__Host-`, que o navegador só aceita do próprio endereço.
+- **Um cookie da aplicação fica no endereço dela.** O preview tira o `Domain` do que ela grava, os cookies com nome da plataforma, a ordem de apagar os dados do site e o endereço do preview no `Referer`. Um script ainda grava cookies comuns no domínio pai: use um [domínio só para previews](docs/architecture/08-implantacao.md#preview-das-portas).
+
+### O que muda ao atualizar
+
+- **Todos entram de novo uma vez**, nas instalações com HTTPS, porque o cookie do login mudou de nome. As sandboxes e as tarefas continuam.
+- **Um proxy na frente da interface** precisa mandar a ela o domínio de preview inteiro. O endereço de quem recebeu um convite não começa com `sbx-`.
+- Uma aplicação que dividia um cookie entre duas portas do preview, com `Domain`, deixa de recebê-lo na outra.
 
 ## [0.5.0] - 2026-12-23
 

@@ -323,7 +323,7 @@ O dono pode deixar outra pessoa ver uma sessão, sem digitar ([ADR 0021](../adr/
 | O convite não passa para outra sessão com o mesmo nome | Ele guarda quando a sessão nasceu, e só vale para ela. Sem a sandbox conectada para confirmar, a tela não abre |
 | Sem o banco, ninguém continua vendo por muito tempo | Cada conferência espera no máximo 10 segundos, e quem passa de um minuto sem confirmação é desconectado |
 | Descobrir quem tem conta pelo convite | O e-mail desconhecido e o de quem a política não deixa convidar recebem a mesma resposta |
-| Token de API não compartilha, não acompanha, não lê mudanças nem anexos e não conduz | Nenhuma das ações está em `scopes.go` |
+| Token de API não compartilha, não acompanha, não lê mudanças nem anexos, não abre o preview e não conduz | Nenhuma das ações está em `scopes.go` |
 
 Com o nível de sugerir ([ADR 0025](../adr/0025-sugerir-na-sessao.md)), a pessoa escreve um texto, e o dono decide:
 
@@ -353,6 +353,17 @@ O dono também pode mostrar as mudanças e os anexos ([ADR 0042](../adr/0042-mud
 | O que os agentes receberam e rodaram não aparece | `guestChanges` monta a resposta com a lista do que pode ir, sem o diário |
 | Muita gente lendo não ocupa a máquina do dono | Pedidos iguais usam uma consulta só, com no máximo duas por sandbox e 6 leituras por pessoa, em `sharing/reads.go` |
 | A auditoria não traz conteúdo | Quem ligou, desligou e baixou, com quem e quando, e o motivo quando foi a plataforma |
+
+E pode abrir o preview de uma porta ([ADR 0050](../adr/0050-preview-no-convite.md)), se a organização ligar a regra. A pessoa usa a aplicação como o dono usaria:
+
+| Regra | Onde é imposta |
+|---|---|
+| Uma pessoa, uma porta, e nada vem com o convite | `OpenSharedPreview`, em `authz.go`, e a porta guardada no convite. Outra porta, mesmo com o cookie, não abre |
+| O endereço não funciona repassado | O cookie diz a pessoa, o login, o convite e a porta. Sem ele, `/shared-sessions/{id}/preview` confere de quem é o convite. O link vale um minuto e uma vez |
+| O corte alcança o que já está aberto | Cada login tem uma visita, em `sharing/preview.go`, e os pedidos e WebSockets caem com ela. Um teste para cada motivo de fim, também com o banco fora por instantes |
+| A aplicação não recebe nada da plataforma | `preview/guest.go` e `stripCookies` tiram os cookies, o endereço de rede e o do convite, inclusive do `Referer` |
+| Um preview não usa outro com o cookie da pessoa | No endereço do convite, `foreign` recusa o pedido que parte de outra página |
+| Um preview não planta um cookie da plataforma | O prefixo `__Host-`, em `webcookie`, com HTTPS. A resposta da aplicação perde o `Domain` e os cookies com esses nomes |
 
 **O que não dá para garantir ao mostrar as mudanças:** o repositório é da sandbox, e o diff traz o que qualquer sessão dela mudou, também sem commit: um `.env` fora do `.gitignore` aparece. Qualquer programa da sandbox também pode pôr um arquivo na pasta de anexos. A tela diz as duas coisas. O que foi baixado não volta.
 

@@ -35,5 +35,5 @@ Quem digita num terminal tem um shell: "deixar ajudar" e "emprestar a conta" sã
 - Sandboxes criadas antes deste recurso têm um `agentd` que não o conhece, e a tela diz isso. É preciso criar outra: retomar não troca a imagem.
 - Quem acompanha vê a sessão no tamanho da tela do dono. Numa tela menor, a letra diminui até um limite, e depois a área rola.
 - A presença e as conexões de quem acompanha ficam na memória do control plane, que roda com uma réplica só. Reiniciá-lo derruba quem está vendo, e a tela reconecta sozinha.
-- Anexos, mudanças e preview continuam só do dono. Cada um seria um canal a mais, com permissão própria. As mudanças e os anexos vieram depois, no [ADR 0042](0042-mudancas-e-anexos-no-convite.md).
+- Anexos, mudanças e preview continuam só do dono. Cada um seria um canal a mais, com permissão própria. As mudanças e os anexos vieram depois, no [ADR 0042](0042-mudancas-e-anexos-no-convite.md), e o preview, no [ADR 0050](0050-preview-no-convite.md).
 - Quem administra e também desenvolve precisa ser convidado pelo nome: o convite ao time não basta.

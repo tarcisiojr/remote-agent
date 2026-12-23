@@ -12,7 +12,7 @@ Cada um mostra uma coisa diferente. O repositório é da sandbox, e não da sess
 ## Decisão
 
 - **Uma permissão para cada, e nenhuma vem com o convite.** O dono liga e desliga por pessoa, ou de uma vez para quem veio pelo convite a um time. Os convites que já existiam não ganham nada, e convidar de novo não muda o que está ligado.
-- **O preview fica para depois.** Ele pede uma origem por convite e um corte dentro de conexões que a aplicação da sandbox controla. Mudanças e anexos funcionam sem ele.
+- **O preview fica para depois.** Ele pede uma origem por convite e um corte dentro de conexões que a aplicação da sandbox controla. Mudanças e anexos funcionam sem ele. Veio depois, no [ADR 0050](0050-preview-no-convite.md).
 - **Só leitura, por rotas próprias** (`/shared-sessions/{id}/changes` e `/attachments`), que recebem o id do convite. Nenhuma rota do dono passou a aceitar outra pessoa.
 - **A organização decide o que se pode oferecer, e o time só restringe.** Mudanças vêm ligadas (`sharing.changes`): quem vê a tela já vê boa parte delas. Anexos vêm desligados (`sharing.attachments`).
 - **Desligar a regra apaga a permissão.** Ligar de novo não a devolve: o dono decidiu com outra regra em vigor. O mesmo vale se a sandbox muda de time, e por isso a permissão guarda o time em que foi dada.
