@@ -219,7 +219,8 @@ func (s *Store) WaitTask(ctx context.Context, id string, w cp.Wait) error {
 		}
 		t, err := scanTask(tx.QueryRow(ctx, `UPDATE tasks SET state = 'waiting', detail = $3, updated_at = now(), waiting_since = coalesce(waiting_since, now()),
 			wait_reason = $4, asked_at = coalesce(asked_at, now()),
-			pending = CASE WHEN pending = '' OR $2 = '' THEN pending || $2 ELSE pending || E'\n\n' || $2 END WHERE id = $1 RETURNING `+taskCols, id, w.Pending, w.Detail, cmp.Or(w.Reason, cp.ReasonLimit)))
+			asked_how = CASE WHEN $5 AND waiting_since IS NULL THEN '`+cp.AskedToGoOn+`' ELSE asked_how END,
+			pending = CASE WHEN pending = '' OR $2 = '' THEN pending || $2 ELSE pending || E'\n\n' || $2 END WHERE id = $1 RETURNING `+taskCols, id, w.Pending, w.Detail, cmp.Or(w.Reason, cp.ReasonLimit), w.GoesOn))
 		if err == nil {
 			err = setTaskUsage(ctx, tx, id, t.State)
 		}

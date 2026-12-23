@@ -225,7 +225,7 @@ func (a *Service) receiveIssue(ctx context.Context, t cp.Trigger, ev scm.IssueEv
 		return done(otherRepo)
 	}
 	how := cp.AskedByIssue
-	if ev.HasLabel(t.Label) {
+	if t.Listen != cp.ListenAll { // quem escuta tudo não precisa da label, e tirá-la não desfaz nada
 		how = cp.AskedByLabel
 	}
 	task, err := a.StartIssueTask(ctx, t, IssueInput{
@@ -256,7 +256,7 @@ func (a *Service) receiveNote(ctx context.Context, t cp.Trigger, ev scm.NoteEven
 	}
 	err := a.HandleNote(ctx, t, NoteInput{
 		Project: ev.Project, MRIID: ev.MRIID, IssueIID: ev.IssueIID, Title: ev.Title, Description: ev.Description, URL: ev.URL,
-		SourceBranch: ev.Branch, Author: ev.Author, Opener: ev.Opener, Body: ev.Body, Location: ev.Location,
+		SourceBranch: ev.Branch, Author: ev.Author, Opener: ev.Opener, Body: ev.Body, Location: ev.Location, At: ev.At,
 	})
 	switch {
 	case errors.Is(err, ErrAgentNote):

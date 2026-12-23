@@ -217,6 +217,9 @@ func (s *Store) WaitTask(_ context.Context, id string, w cp.Wait) error {
 	first := t.Since == nil
 	if first {
 		t.Since = &now
+		if w.GoesOn {
+			t.How = cp.AskedToGoOn
+		}
 	}
 	s.tasks[id] = t
 	s.setTaskUsage(id, t.State)
@@ -257,10 +260,10 @@ func (s *Store) changeWaiting(id string, change func(t *cp.Task) bool) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	t, ok := s.tasks[id]
+	t.UpdatedAt = time.Now().UTC()
 	if !ok || t.State != cp.TaskWaiting || !change(&t) {
 		return false
 	}
-	t.UpdatedAt = time.Now().UTC()
 	s.tasks[id] = t
 	return true
 }

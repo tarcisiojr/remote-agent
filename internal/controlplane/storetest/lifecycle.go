@@ -342,6 +342,32 @@ func testLeavingQueue(t *testing.T, s cp.Store) {
 		t.Errorf("um comentário em quem espera não muda por que a tarefa existe: %+v", got)
 	}
 
+	// Na fila, a hora do pedido é a do servidor de código, e nunca volta.
+	last := *find(1).AskedAt
+	must(s.SetTaskAsk(ctx, "tsk-q1", cp.TaskAsk{By: "bia", At: last.Add(-time.Hour)}))
+	if got := find(1); !got.AskedAt.Equal(last) {
+		t.Errorf("um evento atrasado: %v, e era %v", got.AskedAt, last)
+	}
+	must(s.SetTaskAsk(ctx, "tsk-q1", cp.TaskAsk{By: "bia", At: last.Add(time.Second)}))
+	if got := find(1); !got.AskedAt.Equal(last.Add(time.Second)) {
+		t.Errorf("a hora do evento: %v", got.AskedAt)
+	}
+	must(s.SetTaskAsk(ctx, "tsk-q3", cp.TaskAsk{By: "rui", How: cp.AskedByLabel, IssueSum: "s1", At: last.Add(-time.Hour)}))
+	if got := find(3); !got.AskedAt.Equal(last.Add(-time.Hour)) {
+		t.Errorf("fora da fila, vale a do pedido novo: %v", got.AskedAt)
+	}
+	must(s.CreateTask(ctx, cp.Task{ID: "tsk-q4", TriggerID: "trg-q", OwnerID: rui.ID, Project: "a/b", IssueIID: 4, Branch: "q4", State: cp.TaskStarting, TaskWait: cp.TaskWait{AskedAt: &last}}))
+	if got := find(4); got.AskedAt == nil || !got.AskedAt.Equal(last) {
+		t.Errorf("a hora do pedido que criou a tarefa: %v", got.AskedAt)
+	}
+
+	// Quem já andava entra na fila sem um pedido; quem já está nela continua com o seu.
+	must(s.WaitTask(ctx, "tsk-q4", cp.Wait{Detail: "sem vaga", GoesOn: true}))
+	must(s.WaitTask(ctx, "tsk-q2", cp.Wait{Detail: "sem vaga", GoesOn: true}))
+	if on, asked := find(4), find(2); on.How != cp.AskedToGoOn || asked.How != cp.AskedByLabel {
+		t.Errorf("quem pediu: %q e %q", on.How, asked.How)
+	}
+
 	// Só quem espera recebe mais texto.
 	for id, want := range map[string]bool{"tsk-q1": true, "tsk-q3": false, "nao": false} {
 		if ok, err := s.AddPending(ctx, id, "e mais isto"); err != nil || ok != want {

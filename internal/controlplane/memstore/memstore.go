@@ -710,7 +710,10 @@ func (s *Store) CreateTask(_ context.Context, t cp.Task) error {
 		}
 	}
 	now := time.Now().UTC()
-	t.CreatedAt, t.UpdatedAt, t.AskedAt = now, now, &now
+	t.CreatedAt, t.UpdatedAt = now, now
+	if t.AskedAt == nil {
+		t.AskedAt = &now
+	}
 	s.tasks[t.ID] = t
 	s.linkSandbox(t.SandboxID, t.ID)
 	s.countTask(t)
@@ -750,7 +753,14 @@ func (s *Store) SetTaskAsk(_ context.Context, id string, ask cp.TaskAsk) error {
 	if !ok {
 		return cp.ErrNotFound
 	}
-	t.RequestedBy, t.AskedAt = ask.By, new(time.Now().UTC())
+	at := ask.At.UTC()
+	if at.IsZero() {
+		at = time.Now().UTC()
+	}
+	t.RequestedBy = ask.By
+	if t.State != cp.TaskWaiting || t.AskedAt == nil || at.After(*t.AskedAt) {
+		t.AskedAt = &at
+	}
 	if t.State != cp.TaskWaiting {
 		t.How, t.IssueSum = ask.How, ask.IssueSum
 	}

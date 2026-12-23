@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"remote-agents/internal/controlplane/scm"
 )
@@ -118,6 +119,15 @@ func TestParseWebhook(t *testing.T) {
 	ev, err = parseHook(nil, []byte(`{"object_kind":"note","issue":{"iid":5},"object_attributes":{"note":"/agent x","noteable_type":"Issue"}}`))
 	if ne, ok := ev.(*scm.NoteEvent); err != nil || !ok || ne.IssueIID != 5 || ne.MRIID != 0 {
 		t.Fatalf("comentário na issue: %+v %v", ev, err)
+	}
+	want := time.Date(2026, 12, 23, 12, 0, 5, 0, time.UTC)
+	for text, want := range map[string]time.Time{"2026-12-23 12:00:05 UTC": want, "2026-12-23T12:00:05.000Z": want, "2026-12-23 09:00:05 -0300": want, "": {}, "ontem": {}} {
+		for _, kind := range []string{"Issue", "MergeRequest"} {
+			ev, err := parseHook(nil, fmt.Appendf(nil, `{"object_kind":"note","object_attributes":{"noteable_type":%q,"created_at":%q}}`, kind, text))
+			if ne, ok := ev.(*scm.NoteEvent); err != nil || !ok || !ne.At.Equal(want) {
+				t.Errorf("hora %q em %s: %+v %v", text, kind, ev, err)
+			}
+		}
 	}
 	for _, c := range []struct {
 		action, source string

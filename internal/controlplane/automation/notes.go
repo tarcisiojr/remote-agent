@@ -37,7 +37,8 @@ type NoteInput struct {
 	Opener       string // quem escreveu a issue; vazio se o evento não diz
 	Outsider     bool   // como em IssueInput
 	Body         string
-	Location     string // arquivo e linha comentados, se houver
+	Location     string    // arquivo e linha comentados, se houver
+	At           time.Time // quando foi escrito; zero, agora
 }
 
 // mentionPattern aceita marcas como "/agent", "@agente" e "#ia".
@@ -122,6 +123,9 @@ func (a *Service) HandleNote(ctx context.Context, t cp.Trigger, in NoteInput) er
 	if err != nil {
 		return err
 	}
+	if in.At.After(time.Now()) { // o relógio do servidor de código está adiantado
+		in.At = time.Time{}
+	}
 	account, err := a.authorize(ctx, t, in.Author)
 	if err != nil {
 		return err
@@ -140,7 +144,7 @@ func (a *Service) HandleNote(ctx context.Context, t cp.Trigger, in NoteInput) er
 		return err
 	}
 	if newTask {
-		issue := IssueInput{Project: in.Project, IID: in.IssueIID, Title: in.Title, Description: in.Description, URL: in.URL, Author: in.Author, Outsider: in.Outsider, How: cp.AskedByComment}
+		issue := IssueInput{Project: in.Project, IID: in.IssueIID, Title: in.Title, Description: in.Description, URL: in.URL, Author: in.Author, Outsider: in.Outsider, How: cp.AskedByComment, AskedAt: in.At}
 		task, err = a.startIssue(ctx, owner, t, issue, a.notePrompt(t, in, cp.Task{IssueIID: in.IssueIID}, text))
 		if !errors.Is(err, cp.ErrConflict) {
 			return err
@@ -153,7 +157,7 @@ func (a *Service) HandleNote(ctx context.Context, t cp.Trigger, in NoteInput) er
 	if err := a.countNote(ctx, task.ID); err != nil {
 		return err
 	}
-	ask := cp.TaskAsk{By: in.Author, How: cp.AskedByComment}
+	ask := cp.TaskAsk{By: in.Author, How: cp.AskedByComment, At: in.At}
 	if in.IssueIID > 0 { // no MR, o texto é outro
 		ask.IssueSum = cp.IssueSum(in.Title, in.Description)
 	}
@@ -320,6 +324,7 @@ func (a *Service) deliverBy(ctx context.Context, owner cp.User, t cp.Trigger, ta
 		if err := by.ready(ctx, task); err != nil {
 			return err
 		}
+		task.How = cp.AskedToGoOn // ninguém pediu: é um aviso da plataforma
 	}
 	if task.Session != "" {
 		send := func() error {
@@ -449,7 +454,7 @@ func (a *Service) restart(ctx context.Context, owner cp.User, t cp.Trigger, task
 		return cp.Task{}, err
 	}
 	a.svc.Audit(ctx, owner, "task.start", task.ID, fmt.Sprintf("%s#%d por %s, de novo", in.Project, in.IID, in.Author))
+	task.State, task.Detail, task.How = cp.TaskStarting, "", in.How
 	a.launch(owner, t, task, fmt.Sprintf("issue-%d", in.IID), RestartPrompt(t, task, in, ""))
-	task.State, task.Detail = cp.TaskStarting, ""
 	return task, nil
 }

@@ -676,8 +676,8 @@ func (s *Store) CreateTask(ctx context.Context, t cp.Task) error {
 	return s.inTx(ctx, func(tx pgx.Tx) error {
 		_, err := tx.Exec(ctx, `
 			INSERT INTO tasks (id, trigger_id, owner_id, sandbox_id, session, project, issue_iid, issue_url, title, branch, state, detail, event_key, requested_by, asked_at, asked_how, issue_sum)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, now(), $15, $16)`,
-			t.ID, t.TriggerID, t.OwnerID, t.SandboxID, t.Session, t.Project, t.IssueIID, t.IssueURL, t.Title, t.Branch, t.State, t.Detail, t.EventKey, t.RequestedBy, t.How, t.IssueSum)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, coalesce($17, now()), $15, $16)`,
+			t.ID, t.TriggerID, t.OwnerID, t.SandboxID, t.Session, t.Project, t.IssueIID, t.IssueURL, t.Title, t.Branch, t.State, t.Detail, t.EventKey, t.RequestedBy, t.How, t.IssueSum, t.AskedAt)
 		if err != nil {
 			return mapErr(err)
 		}
@@ -720,9 +720,10 @@ func (s *Store) UpdateTask(ctx context.Context, id, sandboxID, session, state, d
 }
 
 func (s *Store) SetTaskAsk(ctx context.Context, id string, ask cp.TaskAsk) error {
-	return s.changeOne(ctx, `UPDATE tasks SET requested_by = $2, asked_at = now(),
+	return s.changeOne(ctx, `UPDATE tasks SET requested_by = $2,
+		asked_at = CASE WHEN state = 'waiting' THEN greatest(asked_at, coalesce($5, now())) ELSE coalesce($5, now()) END,
 		asked_how = CASE WHEN state = 'waiting' THEN asked_how ELSE $3 END,
-		issue_sum = CASE WHEN state = 'waiting' THEN issue_sum ELSE $4 END WHERE id = $1`, id, ask.By, ask.How, ask.IssueSum)
+		issue_sum = CASE WHEN state = 'waiting' THEN issue_sum ELSE $4 END WHERE id = $1`, id, ask.By, ask.How, ask.IssueSum, orNull(ask.At))
 }
 
 func (s *Store) TaskRequester(ctx context.Context, id string) (string, error) {

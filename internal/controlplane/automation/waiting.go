@@ -61,7 +61,7 @@ func (a *Service) waits(ctx context.Context, task cp.Task, prompt string, err er
 		prompt = "" // já está guardado
 	}
 	reason, _ := cp.WaitReason(err)
-	if err := a.store.WaitTask(ctx, task.ID, cp.Wait{Pending: prompt, Detail: detail, Reason: reason}); err != nil {
+	if err := a.store.WaitTask(ctx, task.ID, cp.Wait{Pending: prompt, Detail: detail, Reason: reason, GoesOn: task.How == cp.AskedToGoOn}); err != nil {
 		a.log.Error("não foi possível pôr a tarefa em espera", "tarefa", task.ID, "erro", err)
 		return false
 	}
@@ -154,15 +154,17 @@ func (a *Service) StartWaiting(ctx context.Context) error {
 		return err
 	}
 	var errs []error
-	now, seen, known, slots := time.Now(), map[string]bool{}, rooms{}, teamSlots{}
-	for _, task := range cp.FairOrder(tasks, func(id string) *time.Time { return triggers[id].TurnAt }) {
+	// Só entra na ordem quem pode ser tentada agora: a que não pode gastaria a vez do gatilho.
+	now, known := time.Now(), rooms{}
+	ready, places := []cp.Task{}, map[string]place{}
+	for _, task := range tasks {
 		t := triggers[task.TriggerID]
-		if deadline(task, t).Before(now) {
+		_, trying := a.trying.Load(task.ID)
+		if !trying && deadline(task, t).Before(now) {
 			a.inBackground(func(ctx context.Context) { a.expire(ctx, t, task) })
 			continue
 		}
-		_, trying := a.trying.Load(task.ID)
-		if task.Restored || seen[task.OwnerID] || !trying && a.checkedSoon(task.ID, now) {
+		if task.Restored || !trying && a.checkedSoon(task.ID, now) {
 			continue
 		}
 		place, err := a.place(ctx, task, t.TeamID)
@@ -181,17 +183,23 @@ func (a *Service) StartWaiting(ctx context.Context) error {
 				continue
 			}
 		}
-		if !place.on {
+		ready, places[task.ID] = append(ready, task), place
+	}
+	seen, slots := map[string]bool{}, teamSlots{}
+	for _, task := range cp.FairOrder(ready, func(id string) *time.Time { return triggers[id].TurnAt }) {
+		if seen[task.OwnerID] {
+			continue
+		}
+		if place := places[task.ID]; !place.on {
 			if ok, err := slots.take(ctx, a.svc, place.team); err != nil || !ok {
 				errs = append(errs, err)
 				continue
 			}
 		}
 		seen[task.OwnerID] = true
-		if trying { // a rodada anterior ainda a confere, e o lugar é dela
+		if _, trying := a.trying.LoadOrStore(task.ID, true); trying { // a rodada anterior ainda a confere, e o lugar é dela
 			continue
 		}
-		a.trying.Store(task.ID, true)
 		a.inBackground(func(ctx context.Context) {
 			defer a.trying.Delete(task.ID)
 			a.startWaiting(ctx, task)
@@ -343,7 +351,7 @@ func (a *Service) startWaiting(ctx context.Context, waiting cp.Task) {
 	var out *leaving
 	switch {
 	case errors.As(checkErr, &out):
-		a.leave(ctx, cp.Platform, c.trigger, waiting, *out)
+		a.leave(ctx, cp.Platform, waiting, *out)
 		return
 	case checkErr != nil && !stops(checkErr):
 		a.checkLater(ctx, waiting, checkErr)

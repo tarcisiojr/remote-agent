@@ -60,7 +60,7 @@ func (a *Service) checkWaiting(ctx context.Context, task cp.Task) (c checked, er
 	if c.owner, err = a.owner(ctx, c.trigger); err != nil {
 		return c, err
 	}
-	if task.IssueIID > 0 {
+	if task.IssueIID > 0 && task.How != cp.AskedToGoOn {
 		c.news, err = a.checkIssue(ctx, c.trigger, task)
 	}
 	return c, err
@@ -77,7 +77,7 @@ func (a *Service) checkIssue(ctx context.Context, t cp.Trigger, task cp.Task) (n
 		// Nem um 404 a descarta: é também o que o servidor diz de um token sem acesso.
 		return "", fmt.Errorf("lendo a issue: %w", unsure(err))
 	}
-	if issue.State == scm.IssueClosed && (issue.ClosedAt.IsZero() || after(issue.ClosedAt, task)) {
+	if issue.State == scm.IssueClosed && (issue.ClosedAt.IsZero() || !issue.ClosedAt.Before(lastAsk(task))) {
 		return "", &leaving{detail: "a issue foi fechada enquanto a tarefa esperava", public: "a issue foi fechada enquanto ela esperava", stage: cp.StageDone}
 	}
 	if err := a.stillAsked(ctx, t, account, task, issue); err != nil {
@@ -102,8 +102,25 @@ func unsure(err error) error {
 	return err
 }
 
-// after diz se at é depois do último pedido de trabalho na tarefa.
-func after(at time.Time, task cp.Task) bool { return task.AskedAt == nil || at.After(*task.AskedAt) }
+// lastAsk é a hora do último pedido, também o de quem comentou enquanto a tarefa esperava. O
+// servidor de código pode contar só os segundos: quem fecha a issue com um comentário faz os
+// dois no mesmo, e vale o fechamento.
+func lastAsk(task cp.Task) time.Time {
+	if task.AskedAt == nil {
+		return time.Time{}
+	}
+	return task.AskedAt.Truncate(time.Second)
+}
+
+// queuedAsk é a hora do pedido que pôs a tarefa na fila: um comentário depois dele não diz
+// que a pessoa viu o MR que outra abriu.
+func queuedAsk(task cp.Task) time.Time {
+	asked := lastAsk(task)
+	if task.Since != nil && task.Since.Before(asked) {
+		return *task.Since
+	}
+	return asked
+}
 
 // stillAsked confere o que fez a tarefa existir: a label, o cartão na fila e quem pediu.
 func (a *Service) stillAsked(ctx context.Context, t cp.Trigger, account cp.GitAccount, task cp.Task, issue scm.Issue) error {
@@ -114,7 +131,7 @@ func (a *Service) stillAsked(ctx context.Context, t cp.Trigger, account cp.GitAc
 	switch {
 	case task.How == cp.AskedByLabel && !containsFold(issue.Labels, t.Label):
 		return &leaving{detail: "a issue perdeu a label " + t.Label + " enquanto a tarefa esperava", public: "a label que a pediu foi tirada da issue"}
-	case task.How == cp.AskedByCard && t.Flow != nil:
+	case (task.How == cp.AskedByCard || task.How == cp.AskedByBoard) && t.Flow != nil:
 		return a.stillQueued(ctx, t, task, issue, lostAccess)
 	case task.How == cp.AskedByCard:
 		if !canCommand(account, cmp.Or(task.RequestedBy, issue.Author)) {
@@ -126,7 +143,8 @@ func (a *Service) stillAsked(ctx context.Context, t cp.Trigger, account cp.GitAc
 	return nil
 }
 
-// stillQueued confere o cartão que pediu a tarefa e quem o moveu.
+// stillQueued confere o cartão que pediu a tarefa e quem o moveu, se foi essa pessoa que
+// pediu.
 func (a *Service) stillQueued(ctx context.Context, t cp.Trigger, task cp.Task, issue scm.Issue, lostAccess *leaving) error {
 	b, err := a.boardAccess(ctx, t)
 	if err != nil {
@@ -141,6 +159,9 @@ func (a *Service) stillQueued(ctx context.Context, t cp.Trigger, task cp.Task, i
 		return stage == cp.StageQueue || stage == cp.StageWorking
 	}) {
 		return &leaving{detail: "o cartão saiu da fila do quadro enquanto a tarefa esperava", public: "o cartão dela saiu da fila do quadro", stays: true}
+	}
+	if task.How == cp.AskedByBoard {
+		return nil
 	}
 	allowed, err := a.mayMove(ctx, b, issue, task.RequestedBy)
 	if err != nil {
@@ -165,7 +186,7 @@ func (a *Service) stillOpen(ctx context.Context, t cp.Trigger, account cp.GitAcc
 	}
 	p, _ := a.scm.ByID(t.Provider)
 	for _, c := range changes {
-		if after(c.CreatedAt, task) {
+		if c.CreatedAt.After(queuedAsk(task)) {
 			what := fmt.Sprintf("o %s %s%d, que fecha a issue, foi aberto enquanto ela esperava", p.Change, p.Mark, c.Number)
 			return &leaving{detail: what, public: what, stage: cp.StageReview}
 		}

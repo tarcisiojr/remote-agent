@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
+	"time"
 
 	"remote-agents/internal/controlplane/scm"
 )
@@ -44,6 +45,7 @@ type payload struct {
 		Action       string `json:"action"`
 		Note         string `json:"note"`
 		NoteableType string `json:"noteable_type"`
+		CreatedAt    string `json:"created_at"`
 		// Status e Ref só vêm nos pipelines.
 		Status string `json:"status"`
 		Ref    string `json:"ref"`
@@ -119,6 +121,17 @@ func entered(p payload, gained []string) []string {
 	return out
 }
 
+// hookTime lê uma data de webhook: conforme a versão, o GitLab a escreve de um jeito ou do
+// outro. Zero, ele não a mandou.
+func hookTime(text string) time.Time {
+	for _, layout := range []string{time.RFC3339, "2006-01-02 15:04:05 MST", "2006-01-02 15:04:05 -0700"} {
+		if at, err := time.Parse(layout, text); err == nil {
+			return at.UTC()
+		}
+	}
+	return time.Time{}
+}
+
 // verifyHook confere, em tempo constante, o segredo que o GitLab envia.
 func verifyHook(secret scm.HookSecret, header http.Header, _ []byte) bool {
 	sum := sha256.Sum256([]byte(header.Get("X-Gitlab-Token")))
@@ -184,7 +197,7 @@ func parseHook(_ http.Header, body []byte) (any, error) {
 		if p.ObjectAttributes.NoteableType == "Issue" {
 			return &scm.NoteEvent{
 				Project: p.Project.Path, IssueIID: p.Issue.IID, Title: p.Issue.Title, Description: p.Issue.Description, URL: p.Issue.URL, Opener: p.opener(p.Issue.AuthorID),
-				Author: p.User.Username, Body: p.ObjectAttributes.Note,
+				Author: p.User.Username, Body: p.ObjectAttributes.Note, At: hookTime(p.ObjectAttributes.CreatedAt),
 			}, nil
 		}
 		if p.ObjectAttributes.NoteableType != "MergeRequest" {
@@ -192,7 +205,7 @@ func parseHook(_ http.Header, body []byte) (any, error) {
 		}
 		return &scm.NoteEvent{
 			Project: p.Project.Path, MRIID: p.MergeRequest.IID, Branch: p.MergeRequest.SourceBranch,
-			Author: p.User.Username, Body: p.ObjectAttributes.Note,
+			Author: p.User.Username, Body: p.ObjectAttributes.Note, At: hookTime(p.ObjectAttributes.CreatedAt),
 		}, nil
 	}
 	return nil, nil

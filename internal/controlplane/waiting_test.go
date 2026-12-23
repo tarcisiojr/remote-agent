@@ -48,6 +48,17 @@ func TestResumoDaIssue(t *testing.T) {
 	if sum == "" || sum != cp.IssueSum("Bug", "a\r\nb\n") || sum == cp.IssueSum("Bug", "a\nc") || cp.IssueSum("", " ") != "" {
 		t.Error("só o texto muda o resumo, e não o fim de linha")
 	}
+	// O webhook do GitLab traz o endereço inteiro do anexo, e a API, só o fim.
+	const file = "/uploads/0123456789abcdef0123456789abcdef/tela.png"
+	api := cp.IssueSum("Bug", "Veja ![tela]("+file+") e [outra]("+file+")")
+	for _, base := range []string{"https://git.example.com/acme/api", "https://git.example.com/-/project/7", "http://git.example.com:8080"} {
+		if api != cp.IssueSum("Bug", "Veja ![tela]("+base+file+") e [outra]("+base+file+")") {
+			t.Errorf("o mesmo anexo, com %s", base)
+		}
+	}
+	if api == cp.IssueSum("Bug", "Veja ![tela](/uploads/ffff/tela.png) e [outra]("+file+")") {
+		t.Error("outro anexo muda o texto")
+	}
 }
 
 // Muitos webhooks chegam juntos, e a soma do gasto é uma consulta cara: uma só atende todos.

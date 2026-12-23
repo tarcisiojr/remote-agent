@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -26,6 +27,10 @@ const (
 	AskedByCard    = "card"
 	AskedByComment = "comment"
 	AskedByIssue   = "issue" // o gatilho escuta toda issue nova
+	AskedByBoard   = "board" // o dono ligou o quadro, e o cartão já estava na fila
+	// AskedToGoOn não é um pedido: a tarefa já andava, e a plataforma tem algo a dizer ao
+	// agente, como a falha do CI. O que a fez existir não se confere de novo.
+	AskedToGoOn = "go_on"
 )
 
 // TaskAsk é o pedido de trabalho numa tarefa.
@@ -33,6 +38,9 @@ type TaskAsk struct {
 	By       string // o usuário no servidor de código
 	How      string
 	IssueSum string // ver IssueSum; vazio, o pedido não trouxe o texto
+	// At é a hora do pedido no servidor de código; zero, agora. O evento pode chegar depois de
+	// a issue ser fechada, e a ordem dos dois importa.
+	At time.Time
 }
 
 // TaskWait é o que se guarda de uma tarefa para a fila.
@@ -50,10 +58,15 @@ type TaskWait struct {
 	Restored bool `json:"-"`
 }
 
+// uploadURL é o começo do endereço de um anexo: o webhook do GitLab o traz completo, e a API,
+// só a partir de /uploads/.
+var uploadURL = regexp.MustCompile(`https?://[^\s()<>\[\]"']*?/uploads/`)
+
 // IssueSum resume o título e o texto de uma issue, para saber se mudaram. Vazio, os dois
 // estão vazios.
 func IssueSum(title, body string) string {
 	text := strings.TrimSpace(strings.ReplaceAll(title+"\n"+body, "\r\n", "\n"))
+	text = uploadURL.ReplaceAllString(text, "/uploads/")
 	if text == "" {
 		return ""
 	}

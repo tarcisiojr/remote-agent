@@ -152,6 +152,8 @@ type IssueInput struct {
 	Opener      string // quem escreveu a issue; vazio se o evento não diz
 	// How é como a pessoa pediu (cp.AskedByLabel e os outros); vazio, não se confere depois.
 	How string
+	// AskedAt é a hora do pedido no servidor de código; zero, agora.
+	AskedAt time.Time
 	// Outsider indica que o texto não é, com certeza, de quem comanda o agente.
 	Outsider bool
 }
@@ -203,6 +205,9 @@ func (a *Service) createIssueTask(ctx context.Context, owner cp.User, t cp.Trigg
 		ID: ids.New("tsk-"), TriggerID: t.ID, OwnerID: owner.ID, Project: in.Project, IssueIID: in.IID,
 		IssueURL: in.URL, Title: in.Title, Branch: TaskBranch(in.IID), State: cp.TaskStarting, RequestedBy: in.Author,
 		TaskWait: cp.TaskWait{How: in.How, IssueSum: cp.IssueSum(in.Title, in.Description)},
+	}
+	if !in.AskedAt.IsZero() {
+		task.AskedAt = &in.AskedAt
 	}
 	if err := a.store.CreateTask(ctx, task); err != nil {
 		return cp.Task{}, err

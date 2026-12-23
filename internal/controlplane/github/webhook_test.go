@@ -8,6 +8,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"remote-agents/internal/controlplane/scm"
 )
@@ -25,8 +26,8 @@ func TestParseWebhook(t *testing.T) {
 		"comentário em issue": {"issue_comment", `{"action":"created",` + repo + `,"issue":{"number":3,"title":"T","body":"D","html_url":"u"}}`,
 			&scm.NoteEvent{Project: "dono/api", IssueIID: 3, Title: "T", Description: "D", URL: "u"}},
 		"comentário editado": {"issue_comment", `{"action":"edited",` + repo + `,"issue":{"number":3,"pull_request":{}}}`, nil},
-		"comentário em PR": {"issue_comment", `{"action":"created",` + repo + `,"issue":{"number":9,"pull_request":{}},"comment":{"body":"/agent x","user":{"login":"ana"}}}`,
-			&scm.NoteEvent{Project: "dono/api", MRIID: 9, Author: "ana", Body: "/agent x"}},
+		"comentário em PR": {"issue_comment", `{"action":"created",` + repo + `,"issue":{"number":9,"pull_request":{}},"comment":{"body":"/agent x","user":{"login":"ana"},"created_at":"2026-12-23T12:00:05Z"}}`,
+			&scm.NoteEvent{Project: "dono/api", MRIID: 9, Author: "ana", Body: "/agent x", At: time.Date(2026, 12, 23, 12, 0, 5, 0, time.UTC)}},
 		"revisão": {"pull_request_review_comment", `{"action":"created",` + repo + `,"pull_request":{"number":9,"head":{"ref":"agent/issue-3","repo":{"full_name":"dono/api"}}},
 			"comment":{"body":"/agent x","path":"a.go","line":4,"user":{"login":"ana"}}}`,
 			&scm.NoteEvent{Project: "dono/api", MRIID: 9, Branch: "agent/issue-3", Author: "ana", Body: "/agent x", Location: "a.go:4"}},

@@ -197,7 +197,7 @@ func (a *Service) enter(ctx context.Context, b boardAccess, card cp.FlowCard, by
 	}
 	how := cp.AskedByCard
 	if asked { // o dono pediu todos de uma vez: não importa quem os pôs ali
-		how = ""
+		how = cp.AskedByBoard
 	}
 	task, err := a.queueIssue(ctx, owner, b.trigger, IssueInput{
 		Project: b.project, IID: card.IssueIID, Title: issue.Title, Description: issue.Body, URL: issue.URL,
@@ -300,6 +300,11 @@ func (a *Service) resume(ctx context.Context, b boardAccess, owner cp.User, card
 	card.Paused = false
 	if task.State == cp.TaskWaiting || task.State == cp.TaskStarting {
 		card.Stage = cp.StageQueue
+		if task.Restored { // é o mesmo pedido que um comentário faria
+			if _, err := a.confirm(ctx, owner, task); err != nil {
+				return Outcome{}, err
+			}
+		}
 		return a.alreadyOn(ctx, card)
 	}
 	if !a.idle(ctx, task, card) {
@@ -417,7 +422,7 @@ func (a *Service) endAsked(ctx context.Context, task cp.Task) bool {
 }
 
 // endLeft termina as tarefas concluídas pelo quadro que um reinício deixou sem
-// terminar, em qualquer estado.
+// terminar, em qualquer estado, e tira da fila o cartão da que saiu dela.
 func (a *Service) endLeft(ctx context.Context) error {
 	triggers, err := a.store.FlowTriggers(ctx)
 	if err != nil {
@@ -428,14 +433,18 @@ func (a *Service) endLeft(ctx context.Context) error {
 		cards, err := a.store.FlowCards(ctx, t.ID)
 		errs = append(errs, err)
 		for _, card := range cards {
-			if !card.Ending {
+			if !card.Ending && card.Stage != cp.StageQueue {
 				continue
 			}
 			task, err := a.store.FindTaskByIssue(ctx, t.ID, card.IssueIID)
-			if err == nil {
-				a.endAsked(ctx, task)
-			} else if !errors.Is(err, cp.ErrNotFound) { // sem tarefa, não há o que terminar
+			switch {
+			case errors.Is(err, cp.ErrNotFound): // sem tarefa, não há o que terminar
+			case err != nil:
 				errs = append(errs, err)
+			case card.Ending:
+				a.endAsked(ctx, task)
+			case task.State == cp.TaskCanceled:
+				a.settleCard(ctx, task, leaving{})
 			}
 		}
 	}

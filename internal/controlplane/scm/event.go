@@ -3,6 +3,7 @@ package scm
 import (
 	"slices"
 	"strings"
+	"time"
 )
 
 // IssueEvent é uma issue aberta ou que mudou de labels.
@@ -42,7 +43,8 @@ type NoteEvent struct {
 	Fork     bool
 	Author   string
 	Body     string
-	Location string // "arquivo:linha" nos comentários de revisão
+	Location string    // "arquivo:linha" nos comentários de revisão
+	At       time.Time // quando foi escrito; zero se o evento não diz
 }
 
 // CloseEvent é um pedido de revisão fechado, com ou sem merge.

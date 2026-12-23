@@ -187,6 +187,9 @@ type Wait struct {
 	// Detail é o que a tela mostra, e Reason, o motivo no evento de quem entra na fila
 	// agora; vazio, é o limite da pessoa.
 	Detail, Reason string
+	// GoesOn diz que quem entra na fila agora é um trabalho que já andava, e não um pedido
+	// (AskedToGoOn).
+	GoesOn bool
 }
 
 // Quota é quantas sandboxes uma pessoa pode ter e quantas ligadas; 0 não limita.
@@ -408,7 +411,8 @@ type TaskStore interface {
 	// UpdateTask com uma sandbox a liga à tarefa, que vira a origem dela.
 	UpdateTask(ctx context.Context, id, sandboxID, session, state, detail string) error
 	// SetTaskAsk guarda o último pedido de trabalho na tarefa. Na fila, só muda quem pediu e
-	// quando: o que se confere ao começar continua sendo o do pedido que a pôs lá.
+	// quando, e a hora nunca volta: o que se confere ao começar continua sendo o do pedido que
+	// a pôs lá.
 	SetTaskAsk(ctx context.Context, id string, ask TaskAsk) error
 	// TaskRequester é quem a acionou por último; vazio, ninguém pediu na hora.
 	TaskRequester(ctx context.Context, id string) (string, error)

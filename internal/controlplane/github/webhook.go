@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"time"
 
 	"remote-agents/internal/controlplane/scm"
 )
@@ -35,10 +36,11 @@ type payload struct {
 		} `json:"user"`
 	} `json:"issue"`
 	Comment struct {
-		Body string `json:"body"`
-		Path string `json:"path"`
-		Line int    `json:"line"`
-		User struct {
+		CreatedAt time.Time `json:"created_at"`
+		Body      string    `json:"body"`
+		Path      string    `json:"path"`
+		Line      int       `json:"line"`
+		User      struct {
 			Login string `json:"login"`
 		} `json:"user"`
 	} `json:"comment"`
@@ -85,7 +87,7 @@ func parseHook(header http.Header, body []byte) (any, error) {
 	if err := json.Unmarshal(body, &p); err != nil {
 		return nil, fmt.Errorf("webhook do GitHub inválido: %w", err)
 	}
-	comment := &scm.NoteEvent{Project: p.Repository.FullName, Author: p.Comment.User.Login, Body: p.Comment.Body}
+	comment := &scm.NoteEvent{Project: p.Repository.FullName, Author: p.Comment.User.Login, Body: p.Comment.Body, At: p.Comment.CreatedAt}
 	switch header.Get("X-GitHub-Event") + "." + p.Action {
 	case "issues.labeled", "issues.opened":
 		ev := &scm.IssueEvent{

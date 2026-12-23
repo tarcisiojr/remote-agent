@@ -15,28 +15,26 @@ import (
 // ErrNotWaiting indica uma tarefa que já saiu da fila.
 var ErrNotWaiting = fmt.Errorf("%w: a tarefa já começou ou já saiu da fila", cp.ErrConflict)
 
-// waitingTask devolve a tarefa e o gatilho dela, se a pessoa puder fazer a ação nele: é o
-// gatilho que diz de que time ela é.
-func (a *Service) waitingTask(ctx context.Context, user cp.User, action cp.Action, id string) (cp.Task, cp.Trigger, error) {
+// waitingTask devolve a tarefa, se a pessoa puder fazer a ação no gatilho dela: é ele que diz
+// de que time ela é.
+func (a *Service) waitingTask(ctx context.Context, user cp.User, action cp.Action, id string) (cp.Task, error) {
 	task, err := a.store.GetTask(ctx, id)
 	if err != nil {
-		return cp.Task{}, cp.Trigger{}, err
+		return cp.Task{}, err
 	}
-	t, err := a.trigger(ctx, user, action, task.TriggerID)
-	if err != nil {
-		return cp.Task{}, cp.Trigger{}, err
+	if _, err := a.trigger(ctx, user, action, task.TriggerID); err != nil {
+		return cp.Task{}, err
 	}
 	if task.State != cp.TaskWaiting {
-		return cp.Task{}, cp.Trigger{}, ErrNotWaiting
+		return cp.Task{}, ErrNotWaiting
 	}
-	return task, t, nil
+	return task, nil
 }
 
 // triggerQueue são as tarefas do gatilho que esperam, se a pessoa puder fazer a ação nele.
-func (a *Service) triggerQueue(ctx context.Context, user cp.User, action cp.Action, id string) (cp.Trigger, []cp.Task, error) {
-	t, err := a.trigger(ctx, user, action, id)
-	if err != nil {
-		return cp.Trigger{}, nil, err
+func (a *Service) triggerQueue(ctx context.Context, user cp.User, action cp.Action, id string) ([]cp.Task, error) {
+	if _, err := a.trigger(ctx, user, action, id); err != nil {
+		return nil, err
 	}
 	all, err := a.store.WaitingTasks(ctx)
 	out := []cp.Task{}
@@ -45,7 +43,7 @@ func (a *Service) triggerQueue(ctx context.Context, user cp.User, action cp.Acti
 			out = append(out, task)
 		}
 	}
-	return t, out, err
+	return out, err
 }
 
 func canceledBy(user cp.User) leaving {
@@ -54,7 +52,7 @@ func canceledBy(user cp.User) leaving {
 
 // CancelTask tira da fila, a pedido da pessoa, uma tarefa que espera.
 func (a *Service) CancelTask(ctx context.Context, user cp.User, id string) error {
-	task, t, err := a.waitingTask(ctx, user, cp.CancelTask, id)
+	task, err := a.waitingTask(ctx, user, cp.CancelTask, id)
 	if err != nil {
 		return err
 	}
@@ -65,25 +63,21 @@ func (a *Service) CancelTask(ctx context.Context, user cp.User, id string) error
 	if err != nil {
 		return err
 	}
-	a.inBackground(func(ctx context.Context) { a.tellLeft(ctx, t, out, canceledBy(user)) })
+	a.tellCanceled(user, []cp.Task{out})
 	return nil
 }
 
 // CancelQueue tira da fila todas as tarefas de um gatilho e diz quantas saíram. A que
 // começou neste instante continua.
 func (a *Service) CancelQueue(ctx context.Context, user cp.User, triggerID string) (int, error) {
-	t, tasks, err := a.triggerQueue(ctx, user, cp.CancelTask, triggerID)
+	tasks, err := a.triggerQueue(ctx, user, cp.CancelTask, triggerID)
 	if err != nil {
 		return 0, err
 	}
 	var gone []cp.Task
 	defer func() {
-		if len(gone) > 0 { // uma de cada vez: são muitas chamadas ao servidor de código
-			a.inBackground(func(ctx context.Context) {
-				for _, task := range gone {
-					a.tellLeft(ctx, t, task, canceledBy(user))
-				}
-			})
+		if len(gone) > 0 {
+			a.tellCanceled(user, gone)
 		}
 	}()
 	for _, task := range tasks {
@@ -99,10 +93,27 @@ func (a *Service) CancelQueue(ctx context.Context, user cp.User, triggerID strin
 	return len(gone), nil
 }
 
+// tellCanceled conta em segundo plano as que a pessoa tirou da fila. A etapa de todas é
+// gravada antes de a primeira chamar o servidor de código, e os comentários saem um de cada
+// vez.
+func (a *Service) tellCanceled(user cp.User, tasks []cp.Task) {
+	l := canceledBy(user)
+	a.inBackground(func(ctx context.Context) {
+		for _, task := range tasks {
+			a.settleCard(ctx, task, l)
+		}
+		for _, task := range tasks {
+			unlock := a.lockTask(task.ID)
+			a.commentLeft(ctx, task, l)
+			unlock()
+		}
+	})
+}
+
 // ConfirmTask deixa começar uma tarefa que voltou de um backup. Ela age com a conta do dono:
 // só quem pode executar o gatilho confirma.
 func (a *Service) ConfirmTask(ctx context.Context, user cp.User, id string) error {
-	task, _, err := a.waitingTask(ctx, user, cp.RunTrigger, id)
+	task, err := a.waitingTask(ctx, user, cp.RunTrigger, id)
 	if err != nil {
 		return err
 	}
@@ -112,7 +123,7 @@ func (a *Service) ConfirmTask(ctx context.Context, user cp.User, id string) erro
 
 // ConfirmQueue é ConfirmTask para todas as de um gatilho, e diz quantas esperavam por isso.
 func (a *Service) ConfirmQueue(ctx context.Context, user cp.User, triggerID string) (int, error) {
-	_, tasks, err := a.triggerQueue(ctx, user, cp.RunTrigger, triggerID)
+	tasks, err := a.triggerQueue(ctx, user, cp.RunTrigger, triggerID)
 	n := 0
 	for _, task := range tasks {
 		ok, err := a.confirm(ctx, user, task)
@@ -149,11 +160,12 @@ func (a *Service) expire(ctx context.Context, t cp.Trigger, task cp.Task) {
 	if days == 1 {
 		what = "o prazo de espera, de 1 dia, venceu"
 	}
-	a.leave(ctx, cp.Platform, t, task, leaving{detail: what, public: what})
+	defer a.lockTask(task.ID)()
+	a.leave(ctx, cp.Platform, task, leaving{detail: what, public: what})
 }
 
-// leave tira a tarefa da fila e conta a quem interessa.
-func (a *Service) leave(ctx context.Context, by cp.User, t cp.Trigger, task cp.Task, l leaving) {
+// leave tira a tarefa da fila e conta a quem interessa. Quem chama tem a trava dela.
+func (a *Service) leave(ctx context.Context, by cp.User, task cp.Task, l leaving) {
 	out, err := a.take(ctx, by, task, l)
 	if err != nil {
 		if !errors.Is(err, cp.ErrNotFound) {
@@ -161,7 +173,8 @@ func (a *Service) leave(ctx context.Context, by cp.User, t cp.Trigger, task cp.T
 		}
 		return
 	}
-	a.tellLeft(ctx, t, out, l)
+	a.settleCard(ctx, out, l)
+	a.commentLeft(ctx, out, l)
 }
 
 // take tira a tarefa da fila. Só quem recebe a tarefa conta o que houve: ErrNotFound, outro
@@ -179,14 +192,28 @@ func (a *Service) take(ctx context.Context, by cp.User, task cp.Task, l leaving)
 	return out, nil
 }
 
-// tellLeft move o cartão e responde na issue. A resposta vem depois de a tarefa sair da
-// fila: um reinício no meio pode calá-la, mas nunca repeti-la. A que voltou de um backup sai
-// em silêncio: ela pode ter sido feita, e contada, depois da cópia.
-func (a *Service) tellLeft(ctx context.Context, t cp.Trigger, task cp.Task, l leaving) {
-	l.stays = l.stays || task.Restored
+// stillLeft diz se a saída que task registra ainda é a última coisa que houve com ela: a
+// pessoa pode ter pedido o trabalho de novo antes de a saída ser contada.
+func (a *Service) stillLeft(ctx context.Context, task cp.Task) bool {
+	now, err := a.store.GetTask(ctx, task.ID)
+	if err != nil {
+		if !errors.Is(err, cp.ErrNotFound) {
+			a.log.ErrorContext(ctx, "não foi possível reler a tarefa que saiu da fila", "tarefa", task.ID, "erro", err)
+		}
+		return false
+	}
+	return now.State == cp.TaskCanceled && now.UpdatedAt.Equal(task.UpdatedAt) && lastAsk(now).Equal(lastAsk(task)) && now.RequestedBy == task.RequestedBy
+}
+
+// settleCard tira da fila o cartão da tarefa que saiu dela. A etapa é gravada antes de o
+// cartão ser movido: um reinício não a perde. A tarefa é relida com o cartão preso, e quem a
+// pede de novo muda a tarefa antes dele: um aviso atrasado não desfaz o pedido novo.
+func (a *Service) settleCard(ctx context.Context, task cp.Task, l leaving) {
 	a.changeCard(ctx, task, func(card *cp.FlowCard) string {
 		switch {
-		case l.stays:
+		case !a.stillLeft(ctx, task):
+			return ""
+		case l.stays || task.Restored:
 			card.Stage = cp.StageFailed
 			return ""
 		case l.stage != "":
@@ -196,11 +223,21 @@ func (a *Service) tellLeft(ctx context.Context, t cp.Trigger, task cp.Task, l le
 		}
 		return cp.StageFailed
 	})
-	if task.Restored {
+}
+
+// commentLeft responde na issue. A resposta vem depois de a tarefa sair da fila: um reinício
+// no meio pode calá-la, mas nunca repeti-la. A que voltou de um backup sai em silêncio: ela
+// pode ter sido feita, e contada, depois da cópia. Quem chama tem a trava da tarefa.
+func (a *Service) commentLeft(ctx context.Context, task cp.Task, l leaving) {
+	if task.Restored || !a.stillLeft(ctx, task) {
 		return
 	}
+	what := "sem começar"
+	if task.How == cp.AskedToGoOn {
+		what = "antes de o agente continuar"
+	}
 	a.tellIssue(ctx, task, func(t cp.Trigger) string {
-		return "Esta tarefa saiu da fila sem começar: " + l.public + ". " + askAgain(t)
+		return "Esta tarefa saiu da fila " + what + ": " + l.public + ". " + askAgain(t)
 	})
 }
 

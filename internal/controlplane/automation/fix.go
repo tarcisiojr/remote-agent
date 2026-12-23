@@ -326,6 +326,10 @@ func (a *Service) lookAt(ctx context.Context, j *fixJob) error {
 	}
 	switch checks.State {
 	case scm.ChecksFailed:
+		if j.State == cp.FixWorking && j.Head == j.Handled && j.task.State == cp.TaskCanceled && j.task.How == cp.AskedToGoOn {
+			a.refundFix(ctx, j.ChangeFix, "a tarefa saiu da fila antes de o agente receber a falha; comente no MR ou na issue para ele continuar")
+			return nil
+		}
 		if j.Head == j.Handled && !j.Doubt { // é a falha que o agente já recebeu
 			a.later(ctx, j.ChangeFix, j.Detail)
 			return nil
