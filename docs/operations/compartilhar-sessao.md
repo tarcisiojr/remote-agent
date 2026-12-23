@@ -109,7 +109,7 @@ Uma faixa acima do seu terminal diz quem está no controle e até quando. **Mais
 
 Se você passar 5 minutos sem usar a plataforma, o controle acaba, mesmo com a tela aberta. Um administrador pode mudar esse tempo.
 
-Um minuto antes, a tela pergunta **Você ainda está aí?**. Clique em **Estou aqui** para a pessoa continuar, ou em **Retomar o controle**. Mexer na página também responde, e a resposta não digita nada no terminal. Só conta o uso no navegador em que a sessão está aberta.
+Um minuto antes, a tela pergunta **Você ainda está aí?**. Clique em **Estou aqui** para a pessoa continuar, ou em **Retomar o controle**. Mexer na página também renova o tempo, mas a pergunta fica até você escolher. A resposta não digita nada no terminal, e o foco não volta a ele sozinho: clique nele para digitar. Só conta o uso no navegador em que a sessão está aberta.
 
 O prazo é para esquecimentos. Antes de sair de perto, retome o controle ou feche a sessão.
 

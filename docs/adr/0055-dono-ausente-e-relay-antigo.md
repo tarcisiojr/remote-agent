@@ -16,8 +16,9 @@ Durante uma atualização, o control plane novo pode falar com um Relay de vers�
 - O sinal é o do tempo sem uso do login ([login](../operations/login.md)): clique, tecla, toque ou rolagem na interface, no máximo uma vez por minuto. Nada novo é coletado.
 - **Conta só o login que está com esta sessão aberta.** Usar a plataforma em outro computador não mostra que há alguém diante desta tela. Dar o controle conta como o primeiro sinal.
 - **O prazo é uma regra**, `sharing.driveIdleSeconds`: 5 minutos de fábrica, de 3 a 15, e 3 no perfil Restrito. O time só o diminui. Não há como desligá-lo.
-- **No último minuto, a tela pergunta "Você ainda está aí?"**. Qualquer uso da interface responde. A pergunta tira o foco do terminal e, ao fechar, não o devolve: a tecla da resposta não pode virar uma tecla da sessão, que retomaria o controle.
+- **No último minuto, a tela pergunta "Você ainda está aí?"**. Ela fica até a pessoa escolher, e qualquer uso da interface já renova o prazo: fechá-la nesse instante tiraria os botões de quem chega a eles pelo teclado. Tira o foco do terminal e não o devolve, nem se o controle acabar com ela aberta: a tecla da resposta não pode virar uma tecla da sessão, que retomaria o controle ou enviaria a linha que a outra pessoa deixou.
 - **Quem corta é o control plane**, com a tela do dono aberta ou não. Quem conduzia volta a só ver, com o motivo na tela, e a auditoria registra `dono ausente`.
+- **Sem saber do dono, ninguém digita.** Cada tecla confere até quando ele foi dado como presente. Passado esse instante, o control plane lê o uso de novo, em até 2 segundos; se não consegue, fecha a conexão de quem conduz. O controle continua, e a pessoa volta quando der para conferir e o dono estiver presente.
 
 **O Relay diz se sabe conduzir.** Ele manda `relayDrives` junto do estado das sandboxes. Sem esse campo, dar o controle responde 409 `platform_updating`, e assumir devolve a pessoa à tela de só ver. Nos dois casos, a tela pede para tentar em alguns minutos. O convite e o controle já dado continuam.
 

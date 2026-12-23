@@ -399,7 +399,7 @@ Com o controle ([ADR 0034](../adr/0034-conduzir-a-sessao.md)), a pessoa digita. 
 | Depois do corte, nenhuma tecla passa | `Drive.Type` confere o controle e o prazo a cada mensagem, e quem corta espera a que está passando |
 | O dono retoma ao digitar | O Relay corta antes de repassar a tecla dele |
 | Ninguém conduz sem o dono | O Relay só abre o canal com o terminal do dono aberto, confere que ele responde e fecha quando ele sai |
-| Aba esquecida não vale como dono presente | O control plane encerra o controle quando o login que está com a sessão aberta passa `sharing.driveIdleSeconds` sem uso, em `sharing/presence.go` ([ADR 0055](../adr/0055-dono-ausente-e-relay-antigo.md)) |
+| Aba esquecida não vale como dono presente | O control plane encerra o controle quando o login que está com a sessão aberta passa `sharing.driveIdleSeconds` sem uso, em `sharing/presence.go`. A tecla confere esse prazo, e sem resposta do banco ela não passa ([ADR 0055](../adr/0055-dono-ausente-e-relay-antigo.md)) |
 | O controle não abre mais nada | Canal próprio, só com teclas e tela. As rotas da sandbox continuam só do dono |
 | Os commits dizem quem conduziu | A primeira tecla é gravada antes de passar, e o que parece resposta automática do terminal não passa. O rodapé e a auditoria do push são do servidor; a linha do commit, da sandbox |
 | O que se digita não é gravado | A auditoria traz quem, quando e o motivo do fim |
