@@ -1405,6 +1405,8 @@ export interface TriggerReview {
 export interface TriggerPrints {
   /** Quantos ele publica em cada MR, de 1 a 10. */
   max: number
+  /** Quem a pessoa leu que veria as imagens. Se o projeto ficar mais aberto, a opção se desliga. */
+  audience: PrintAudience
 }
 
 /** A correção do CI de um gatilho. */
@@ -2609,6 +2611,10 @@ export interface PlatformApi {
   /** Endereço da miniatura, para a lista. */
   printThumbUrl(print: BrowserPrint): string
   deletePrint(print: BrowserPrint): Promise<void>
+  /** Quem veria os prints que o agente publicasse nas tarefas do gatilho. */
+  getTriggerPrintAudience(triggerId: string): Promise<{ audience: PrintAudience }>
+  /** O mesmo, antes de criar o gatilho. */
+  getPrintAudience(req: { repoUrl: string; teamId?: string; connectionId?: string }): Promise<{ audience: PrintAudience }>
   /** Os MRs e PRs abertos em que um print da sandbox pode sair. */
   getPrintTargets(sandboxId: string): Promise<PrintTargets>
   publishPrint(print: BrowserPrint, req: PublishPrintRequest): Promise<PrintPost>

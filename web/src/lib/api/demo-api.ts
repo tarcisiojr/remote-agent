@@ -2719,6 +2719,12 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
     },
     printUrl: demoPrintUrl,
     printThumbUrl: demoPrintUrl,
+    async getTriggerPrintAudience() {
+      return { audience: "public" as const }
+    },
+    async getPrintAudience() {
+      return { audience: "public" as const }
+    },
     async getPrintTargets(sandboxId) {
       return demoPrintTargets(find(sandboxId).repoUrl)
     },

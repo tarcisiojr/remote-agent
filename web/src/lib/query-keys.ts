@@ -120,6 +120,14 @@ export const queryKeys = {
   sandboxCost: (sandboxId: string) => ["sandbox-cost", sandboxId],
   work: (sandboxId: string) => ["work", sandboxId],
   changes: (sandboxId: string) => ["changes", sandboxId],
+  triggerPrintAudience: (triggerId: string) => ["print-audience", "trigger", triggerId],
+  printAudience: (repoUrl: string, teamId: string, connectionId?: string) => [
+    "print-audience",
+    "new",
+    repoUrl,
+    teamId,
+    connectionId ?? "",
+  ],
   prints: (sandboxId: string) => ["prints", sandboxId],
   printTargets: (sandboxId: string) => ["print-targets", sandboxId],
   /** Fica sob changes: atualizar as mudanças atualiza os diffs. */

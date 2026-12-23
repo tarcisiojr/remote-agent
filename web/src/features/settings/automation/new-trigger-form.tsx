@@ -82,9 +82,20 @@ export function NewTriggerForm({
   const repoError = validateRepoUrl(repoUrl.trim())
   const shownRepoError = repoTouched ? repoError : null
   const tool = source === "repo" ? null : source
+  const connectionId = account.picked ?? ((copy && account.selected) || undefined)
+  const publishes = !tool && provider !== "github" && prints !== "off"
+  const audience = useQuery({
+    queryKey: queryKeys.printAudience(repoUrl.trim(), teamId, connectionId),
+    queryFn: () => api.getPrintAudience({ repoUrl: repoUrl.trim(), teamId: teamId || undefined, connectionId }),
+    enabled: publishes && !!repoUrl.trim() && !repoError && !account.undecided && !account.blocked,
+    gcTime: 0,
+    staleTime: 0,
+    retry: false,
+  })
   const commanding = useCommanding(!tool && !!account.robot, repoUrl.trim(), teamId, parseUsernames(users))
   const valid =
     live &&
+    (!publishes || (!!audience.data && !audience.isFetching)) &&
     !commanding?.nobody &&
     !(account.gone && !account.picked && account.candidates.length > 0) &&
     !repoError &&
@@ -104,7 +115,7 @@ export function NewTriggerForm({
               mention: mention.trim(),
               review: reviewOf(review),
               fix: fixOf(fix),
-              prints: provider === "github" ? undefined : printsOf(prints),
+              prints: publishes ? printsOf(prints, audience.data?.audience) : undefined,
             }),
         repoUrl: repoUrl.trim(),
         blueprint,
@@ -112,14 +123,17 @@ export function NewTriggerForm({
         permissionMode: mode,
         instructions,
         waitDays: from?.waitDays,
-        connectionId: account.picked ?? ((copy && account.selected) || undefined),
+        connectionId,
         teamId: teamId || undefined,
       }),
     onSuccess: async (t) => {
       await queryClient.invalidateQueries({ queryKey: queryKeys.triggers })
       onCreated(t)
     },
-    onError: toastError("Não foi possível criar o gatilho"),
+    onError: (error) => {
+      toastError("Não foi possível criar o gatilho")(error)
+      if (publishes) void audience.refetch()
+    },
   })
 
   const bpItems = blueprintItems(blueprints.data)
@@ -246,6 +260,7 @@ export function NewTriggerForm({
               github={provider === "github"}
               value={prints}
               onChange={setPrints}
+              audience={audience}
             />
           )}
           <InstructionsField

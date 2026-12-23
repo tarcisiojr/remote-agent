@@ -10,16 +10,9 @@ import { Input } from "@/components/ui/input"
 import { Skeleton } from "@/components/ui/skeleton"
 import { LoadError } from "@/features/settings/load-error"
 import { api, type BrowserPrint, type PrintAudience, type PrintTargets } from "@/lib/api"
+import { audienceText, isOpenAudience } from "@/lib/print-audience"
 import { queryKeys } from "@/lib/query-keys"
 import { toastError } from "@/lib/toast-error"
-
-const AUDIENCE: Record<PrintAudience, (server: string) => string> = {
-  project: () => "Vê a imagem quem tem acesso ao repositório.",
-  internal: (server) => `Vê a imagem quem tem conta no ${server}, mesmo sem acesso ao repositório.`,
-  link: () => "Vê a imagem qualquer pessoa que tiver o endereço dela, mesmo sem conta.",
-  public: () => "O repositório é público: qualquer pessoa na internet vê a imagem.",
-}
-const isOpen = (audience: PrintAudience) => audience === "public" || audience === "link"
 
 /** Mostra onde o print vai aparecer e quem poderá vê-lo, antes de publicar. A imagem inteira fica logo abaixo. */
 export function PublishPrint({ print, name, onDone }: { print: BrowserPrint; name: string; onDone: () => void }) {
@@ -114,7 +107,7 @@ function PublishForm({
         queryClient.invalidateQueries({ queryKey: queryKeys.printTargets(print.sandboxId) }),
       ]),
   })
-  const AudienceIcon = isOpen(audience) ? GlobeIcon : EyeIcon
+  const AudienceIcon = isOpenAudience(audience) ? GlobeIcon : EyeIcon
   return (
     <form
       className="flex flex-col gap-4"
@@ -156,9 +149,9 @@ function PublishForm({
         <p className="flex items-start gap-2 font-medium text-pretty">
           <AudienceIcon
             aria-hidden
-            className={isOpen(audience) ? "mt-0.5 size-4 shrink-0 text-warning" : "mt-0.5 size-4 shrink-0"}
+            className={isOpenAudience(audience) ? "mt-0.5 size-4 shrink-0 text-warning" : "mt-0.5 size-4 shrink-0"}
           />
-          {AUDIENCE[audience](data.server)}
+          {audienceText(audience, data.server)}
         </p>
         <p className="text-pretty text-muted-foreground">
           Confira a imagem inteira, abaixo: senha, token e dados de alguém saem junto. Apagar o print aqui depois não o

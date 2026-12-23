@@ -486,6 +486,14 @@ export function createHttpApi(fetcher: typeof fetch = fetch): PlatformApi {
     printUrl: (print) => `${API_BASE}${printPath(print)}`,
     printThumbUrl: (print) => `${API_BASE}${printPath(print)}/thumbnail`,
     deletePrint: (print) => mutate(printPath(print), "DELETE", undefined, fetcher),
+    getTriggerPrintAudience: (id) =>
+      request(`/v1/triggers/${encodeURIComponent(id)}/print-audience`, undefined, fetcher),
+    getPrintAudience: (req) =>
+      request(
+        `/v1/print-audience?${new URLSearchParams(Object.entries(req).filter(([, v]) => v) as [string, string][])}`,
+        undefined,
+        fetcher
+      ),
     getPrintTargets: (sandboxId) => request(`${sbx(sandboxId)}/print-targets`, undefined, fetcher),
     publishPrint: (print, req) => mutate(`${printPath(print)}/publish`, "POST", req, fetcher),
     listTasks(cursor) {

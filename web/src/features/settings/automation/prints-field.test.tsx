@@ -7,7 +7,7 @@ import { OWNER_CAN, renderWithQuery } from "@/test/render"
 import { PrintsEditor } from "./prints-field"
 
 const { api, toast } = vi.hoisted(() => ({
-  api: { updateTrigger: vi.fn() },
+  api: { updateTrigger: vi.fn(), getTriggerPrintAudience: vi.fn() },
   toast: { success: vi.fn(), error: vi.fn() },
 }))
 vi.mock("@/lib/api", () => ({ api }))
@@ -24,6 +24,7 @@ const trigger = {
 beforeEach(() => {
   vi.clearAllMocks()
   api.updateTrigger.mockResolvedValue(trigger)
+  api.getTriggerPrintAudience.mockResolvedValue({ audience: "public" })
 })
 
 const choose = async (name: string) => {
@@ -38,18 +39,31 @@ it("quem liga lê que ninguém olha a imagem antes", async () => {
   expect(screen.queryByText("Ninguém olha a imagem antes.")).toBeNull()
   await choose("O agente publica até 3 prints por MR")
   expect(screen.getByText("Ninguém olha a imagem antes.")).toBeTruthy()
+  expect(await screen.findByText(/qualquer pessoa na internet vê a imagem/)).toBeTruthy()
   await save()
-  await waitFor(() => expect(api.updateTrigger).toHaveBeenCalledWith("trg-1", { prints: { max: 3 } }))
+  await waitFor(() =>
+    expect(api.updateTrigger).toHaveBeenCalledWith("trg-1", { prints: { max: 3, audience: "public" } })
+  )
 })
 
 it("desliga, mesmo com um limite que não está na lista", async () => {
   api.updateTrigger.mockRejectedValueOnce(new Error("sem permissão"))
-  renderWithQuery(<PrintsEditor trigger={{ ...trigger, prints: { max: 4 } }} />)
+  renderWithQuery(<PrintsEditor trigger={{ ...trigger, prints: { max: 4, audience: "project" } }} />)
   await userEvent.click(screen.getByRole("button", { name: /^Publica até 4 prints por MR/ }))
   await choose("Só a pessoa publica")
   await save()
   await waitFor(() => expect(api.updateTrigger).toHaveBeenCalledWith("trg-1", { printsOff: true }))
   await waitFor(() => expect(toast.error).toHaveBeenCalled())
+})
+
+it("sem saber quem veria as imagens, não deixa ligar", async () => {
+  api.getTriggerPrintAudience.mockRejectedValueOnce(new Error("GitLab indisponível"))
+  renderWithQuery(<PrintsEditor trigger={trigger} />)
+  await userEvent.click(screen.getByRole("button", { name: /^Não publica prints/ }))
+  await choose("O agente publica até 1 print por MR")
+  await userEvent.click(await screen.findByRole("button", { name: /Tentar/ }))
+  expect(await screen.findByText(/qualquer pessoa na internet/)).toBeTruthy()
+  expect(screen.getByRole<HTMLButtonElement>("button", { name: "Salvar" }).disabled).toBe(false)
 })
 
 it("no GitHub, diz por que não dá e não deixa ligar", async () => {
@@ -60,7 +74,9 @@ it("no GitHub, diz por que não dá e não deixa ligar", async () => {
 })
 
 it("quem só vê o gatilho lê o que ele faz", () => {
-  renderWithQuery(<PrintsEditor trigger={{ ...trigger, can: [], prints: { max: 1 } } as Trigger} />)
+  renderWithQuery(
+    <PrintsEditor trigger={{ ...trigger, can: [], prints: { max: 1, audience: "project" } } as Trigger} />
+  )
   expect(screen.getByText("Publica até 1 print por MR")).toBeTruthy()
   expect(screen.queryByRole("button")).toBeNull()
 })
