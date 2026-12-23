@@ -14,7 +14,12 @@ O que muda para quem instala e usa o Remote Agents. O formato segue o [Keep a Ch
 
 ### Segurança
 
-- **Trocar de blueprint não abre um serviço interno.** Afeta a 0.2.0, num caso raro: um nome completo liberado só a um blueprint e, depois, coberto por um curinga da organização. A troca feita pelo agente para esse blueprint levava ao serviço da rede interna. Agora a sandbox guarda o limite que tinha.
+- **Trocar de blueprint não abre um serviço da rede interna.** Afeta a 0.2.0, só quando um nome completo que leva à rede interna foi liberado a um blueprint, um curinga da organização também o cobre, e o agente troca uma sandbox de outro blueprint para esse. Ela chegava ao serviço sem ninguém ter aprovado. Agora o limite guardado diz quais nomes completos quem administra liberou, e o que só está na lista de um blueprint não conta.
+- **Encerrar um nome completo corta também as conexões abertas.** Afeta a 0.2.0, só quando um curinga continua cobrindo um nome da rede interna que deixou de estar liberado por inteiro, para a organização ou para um blueprint. As conexões novas eram recusadas, mas a que já estava aberta seguia até alguém a fechar. Agora ela cai em até 20 segundos. Atualize o proxy de saída.
+
+### O que muda ao atualizar
+
+- **Uma sandbox que o agente trocou de blueprint antes desta versão** deixa de alcançar um serviço da rede interna liberado só ao blueprint dela, se ela guarda um limite: ele não diz quem liberou o nome. Crie uma sandbox nova. O que a organização liberou pelo nome completo continua.
 
 ## [0.2.0] - 2026-12-23
 

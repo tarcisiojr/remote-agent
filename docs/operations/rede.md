@@ -42,6 +42,7 @@ Quem administra recebe um aviso e responde em **Configurações → Rede**, em *
 
 Na sandbox de um time, a pessoa escolhe para quem pede: as sandboxes do time ou quem usa o blueprint.
 
+- O nome completo de um serviço interno também pode ser pedido em **Rede do time**, depois que a rede o recusou a uma sandbox sua.
 - O pedido sem resposta vence em 30 dias. Cada pessoa tem até 20 à espera.
 - Sete dias antes de uma liberação vencer, quem pediu e quem administra são avisados.
 - **Liberados por blueprint e por time** lista o que está valendo, e dá para encerrar a qualquer momento.
