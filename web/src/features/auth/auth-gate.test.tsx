@@ -203,10 +203,13 @@ const draft = () => (screen.getByLabelText("Rascunho") as HTMLTextAreaElement).v
 it("do aviso, entra de novo por cima da tela, sem perder o que estava escrito", async () => {
   let dialog = await openWriting()
   expect(draft()).toBe("meia frase")
+  // O aviso que abriu o login leva um instante para sair da tela.
+  await waitFor(() => expect(screen.queryByText(/Seu login acaba às/)).toBeNull())
   await userEvent.click(dialog.getByRole("button", { name: "Agora não" }))
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
   expect(draft()).toBe("meia frase")
 
+  // Quem desistiu ainda precisa de um jeito de renovar: o aviso volta.
   await userEvent.click(await screen.findByRole("button", { name: "Entrar de novo" }))
   dialog = within(await screen.findByRole("dialog"))
   loginEndsIn(43_200)

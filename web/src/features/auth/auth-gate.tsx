@@ -66,7 +66,7 @@ export function AuthGate({ children }: { children: ReactNode }) {
   return (
     // Outra pessoa pode ter entrado neste navegador: a tela dela começa do zero.
     <MeContext.Provider key={me.data.id} value={me.data}>
-      <LoginWatch onEnterAgain={() => setAgain(true)} />
+      <LoginWatch entering={again} onEnterAgain={() => setAgain(true)} />
       {children}
       {again && <EnterAgain onClose={() => setAgain(false)} />}
     </MeContext.Provider>

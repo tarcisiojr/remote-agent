@@ -41,7 +41,7 @@ const wait = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms))
 const press = () => window.dispatchEvent(new KeyboardEvent("keydown", { key: "a" }))
 const open = async () => {
   const onEnterAgain = vi.fn()
-  const view = renderWithQuery(<LoginWatch onEnterAgain={onEnterAgain} />)
+  const view = renderWithQuery(<LoginWatch entering={false} onEnterAgain={onEnterAgain} />)
   await wait(0)
   return { onEnterAgain, ...view }
 }

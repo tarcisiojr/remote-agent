@@ -70,8 +70,8 @@ export function EnterAgain({ onClose }: { onClose: () => void }) {
         <LoginForms
           otherTab
           onEntered={() => {
-            void queryClient.invalidateQueries({ queryKey: queryKeys.loginTime })
-            onClose()
+            // Só fecha com o prazo novo: com o antigo, o aviso apareceria de novo.
+            void queryClient.invalidateQueries({ queryKey: queryKeys.loginTime }).then(() => close.current())
           }}
         />
         <Button variant="ghost" className="pointer-coarse:h-11" onClick={onClose}>

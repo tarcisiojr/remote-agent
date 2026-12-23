@@ -95,8 +95,8 @@ function useActivity(): () => void {
   return send
 }
 
-/** Mantém o login de quem está usando e avisa antes de ele acabar. */
-export function LoginWatch({ onEnterAgain }: { onEnterAgain: () => void }) {
+/** Mantém o login de quem está usando e avisa antes de ele acabar. `entering`: a pessoa está entrando de novo. */
+export function LoginWatch({ entering, onEnterAgain }: { entering: boolean; onEnterAgain: () => void }) {
   const touch = useActivity()
   // A organização pode ter diminuído o prazo.
   const { data, dataUpdatedAt, refetch } = useQuery({ ...loginTimeQuery, refetchInterval: LEAD })
@@ -112,6 +112,11 @@ export function LoginWatch({ onEnterAgain }: { onEnterAgain: () => void }) {
     enterAgain.current = onEnterAgain
   })
 
+  // Abrir a tela de entrar fecha o aviso: quem desiste dela precisa dele de volta.
+  useEffect(() => {
+    if (entering) dismiss()
+  }, [entering, dismiss])
+
   useEffect(() => {
     if (!data) return
     const idle = data.idleAt < data.endsAt
@@ -125,7 +130,7 @@ export function LoginWatch({ onEnterAgain }: { onEnterAgain: () => void }) {
         dismiss()
       } else if (now >= end || now - dataUpdatedAt > FRESH) {
         void refetch()
-      } else if (Math.abs(end - warned.current) > FRESH) {
+      } else if (!entering && Math.abs(end - warned.current) > FRESH) {
         warned.current = end
         warn(idle, end, idle ? touch : () => enterAgain.current())
       }
@@ -135,7 +140,7 @@ export function LoginWatch({ onEnterAgain }: { onEnterAgain: () => void }) {
     }
     tick()
     return () => window.clearTimeout(timer)
-  }, [data, dataUpdatedAt, refetch, touch, dismiss])
+  }, [data, dataUpdatedAt, entering, refetch, touch, dismiss])
 
   useEffect(() => dismiss, [dismiss])
   return null
