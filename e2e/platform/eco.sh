@@ -13,6 +13,7 @@
 #   enviar-em BRANCH o mesmo, no branch pedido
 #   publicar BRANCH commita, envia o branch e abre o MR com a ferramenta da plataforma
 #   perguntar TEXTO pergunta à pessoa com a ferramenta da plataforma
+#   mudar BLUEPRINT pede para continuar numa sandbox desse blueprint
 #   responder TEXTO comenta na issue com a ferramenta da plataforma
 #   procurar TEXTO  se TEXTO está no ambiente dos processos ou nos arquivos da pessoa
 #
@@ -71,6 +72,7 @@ atender() {
       fi
       ;;
     "perguntar "*) usar ask_human '{"question":"'"${line#perguntar }"'"}' && printf '\nperguntado\n' ;;
+    "mudar "*) usar move_to_blueprint '{"blueprint":"'"${line#mudar }"'","reason":"teste"}' && printf '\nmudança pedida\n' ;;
     "responder "*) usar comment_issue '{"text":"'"${line#responder }"'"}' && printf '\nrespondido\n' ;;
     *) echo "eco: $line" ;;
   esac
