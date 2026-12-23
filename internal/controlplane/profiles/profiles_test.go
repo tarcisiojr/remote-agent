@@ -534,6 +534,22 @@ func TestEntrega(t *testing.T) {
 	}
 }
 
+// A revisão é de todos: o que a pessoa tem de pessoal, ou dispensou, não muda nela.
+func TestRevisorNaoRecebeOPessoal(t *testing.T) {
+	e := setup(t, nil)
+	e.create(t, e.Admin, "organization", "org")
+	e.create(t, e.lead, "time", "do-time")
+	e.create(t, e.Ana, "me", "da-ana")
+	sb, err := e.Svc.StartReviewer(ctx, e.Ana, cp.ReviewerRequest{ReviewID: "rev-1", Title: "R", Blueprint: "linux-claude", TeamID: "time"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cptest.WaitState(t, e.Env, sb.ID, cp.StateRunning)
+	if b, err := e.ForSandbox(ctx, sb.ID); err != nil || names(b) != "org do-time" {
+		t.Errorf("%q %v", names(b), err)
+	}
+}
+
 func TestEntregaRecusada(t *testing.T) {
 	e := setup(t, nil)
 	sb := e.sandbox(t, "")

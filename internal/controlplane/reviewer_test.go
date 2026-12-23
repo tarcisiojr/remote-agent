@@ -3,6 +3,7 @@ package controlplane_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -129,5 +130,26 @@ func TestChavesDoAgenteNaRevisao(t *testing.T) {
 	}
 	if _, err := command("rev-3", true); err != nil || len(relay.got) != 2 {
 		t.Errorf("a organização deixou: %v %q", err, relay.got)
+	}
+}
+
+// O agente que não precisa de login revisa o fork, e a pasta de login não vai junto.
+func TestForkSemLoginNaoLevaAPasta(t *testing.T) {
+	ctx, e := context.Background(), trialSetup(t)
+	if _, err := e.Svc.SaveAgent(ctx, e.Admin, cp.Agent{ID: "livre", Name: "Livre", Args: []string{"livre"}, Prompt: cp.PromptArgument}, true); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.Svc.SetAgents(ctx, e.Admin, &cp.AgentSettings{Enabled: []string{"claude", "livre"}, Default: "claude"}); err != nil {
+		t.Fatal(err)
+	}
+	for i, fork := range []bool{true, false} {
+		sb, err := e.Svc.StartReviewer(ctx, e.Ana, cp.ReviewerRequest{ReviewID: fmt.Sprint("rev-", i), Title: "R", Blueprint: "linux-claude", Agent: "livre", RepoURL: trialRepo, Branch: "main", Fork: fork})
+		if err != nil {
+			t.Fatal(err)
+		}
+		cptest.WaitState(t, e, sb.ID, cp.StateRunning)
+		if got := e.Prov.Specs[i].LoginVolume; (got == "") != fork {
+			t.Errorf("fork %t: pasta de login %q", fork, got)
+		}
 	}
 }

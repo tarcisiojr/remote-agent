@@ -127,9 +127,8 @@ func TestMudancaQueDeixouDeValer(t *testing.T) {
 func TestPedidoNumaMudancaFechada(t *testing.T) {
 	e := setupReview(t, cp.TriggerReview{})
 	e.set(func(f *cptest.FakeReviews) { f.Change.Open = false })
-	if out := e.comment("ana", "/agent revise"); !strings.Contains(out, "não está aberta") {
-		t.Error(out)
-	}
+	e.comment("ana", "/agent revise")
+	e.state(cp.ReviewFailed, "fechada")
 }
 
 func TestServidorForaTentaDeNovoEDesiste(t *testing.T) {
@@ -154,7 +153,6 @@ func TestServidorForaTentaDeNovoEDesiste(t *testing.T) {
 
 func TestPublicacaoDesiste(t *testing.T) {
 	e := setupReview(t, cp.TriggerReview{})
-	e.Auto.PublishRetry = 0
 	e.open("c1111111aaaa")
 	e.set(func(f *cptest.FakeReviews) { f.Fails = map[string]error{"PutLineComment": errors.New("fora do ar")} })
 	e.submit("resumo", finding(2, "senha"))

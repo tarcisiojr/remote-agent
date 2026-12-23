@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -11,10 +12,6 @@ import (
 	"remote-agents/internal/controlplane/authorship"
 	"remote-agents/internal/controlplane/scm"
 )
-
-// maxReviewTries é quantas vezes se tenta de novo o que falhou por fora: o servidor de
-// código que não respondeu ou a vaga que a pessoa tomou.
-const maxReviewTries = 5
 
 // reviewJob é uma revisão com o que é preciso para trabalhar nela, lido agora: a conta e
 // as regras podem ter mudado desde o pedido.
@@ -26,10 +23,24 @@ type reviewJob struct {
 	account cp.GitAccount
 	project string
 	client  scm.Client
+	// queued é a ponta com que a revisão estava na fila.
+	queued string
+}
+
+// load põe em j a revisão lida ou gravada agora. O que outra conta publicou, a de agora
+// pode não poder editar: os ids são esquecidos, e o texto dos comentários fica.
+func (j *reviewJob) load(r cp.Review) {
+	if account := j.account.ID + "/" + j.account.Username; r.Account != account {
+		r.Account, r.Note, r.Comments = account, "", slices.Clone(r.Comments)
+		for i := range r.Comments {
+			r.Comments[i].ID, r.Comments[i].Thread = "", ""
+		}
+	}
+	j.Review = r
 }
 
 func (a *Service) reviewJob(ctx context.Context, r cp.Review) (reviewJob, error) {
-	j := reviewJob{Review: r}
+	j := reviewJob{Review: r, queued: r.Head}
 	var err error
 	if j.trigger, err = a.store.GetTrigger(ctx, r.TriggerID); err != nil {
 		return j, err
@@ -54,6 +65,7 @@ func (a *Service) reviewJob(ctx context.Context, r cp.Review) (reviewJob, error)
 		return j, err
 	}
 	j.client = a.client(j.trigger)
+	j.load(r)
 	return j, nil
 }
 
@@ -61,14 +73,14 @@ func (a *Service) reviewJob(ctx context.Context, r cp.Review) (reviewJob, error)
 func hopeless(err error) bool {
 	var missing *cp.AccountMissingError
 	return errors.Is(err, errReviewOff) || errors.Is(err, cp.ErrForbidden) || errors.Is(err, cp.ErrInvalidInput) || errors.As(err, &missing) || cp.RepoDenied(err) ||
-		errors.Is(err, scm.ErrUnauthorized) && !errors.Is(err, scm.ErrRateLimited) || scm.StatusOf(err) == 404
+		errors.Is(err, scm.ErrUnauthorized) && scm.Refused(err) || scm.StatusOf(err) == 404
 }
 
 // startReview começa a revisão que espera, se houver vaga.
 func (a *Service) startReview(ctx context.Context, id string) {
 	defer a.lockTask(id)()
 	r, err := a.store.GetReview(ctx, id)
-	if err != nil || r.State != cp.ReviewWaiting {
+	if err != nil || r.State != cp.ReviewWaiting || !due(r) {
 		return // apagada com o gatilho, ou outro chegou antes
 	}
 	j, err := a.reviewJob(ctx, r)
@@ -82,11 +94,10 @@ func (a *Service) startReview(ctx context.Context, id string) {
 	case errors.As(err, &wait):
 		a.holdReview(ctx, r, wait.reason)
 	case errors.Is(err, errReviewEnded):
-	case hopeless(err) || r.Tries+1 >= maxReviewTries:
-		a.endReview(ctx, j, cp.ReviewFailed, err.Error())
+	case gaveUp(r, err):
+		a.giveUp(ctx, j, "não foi possível ler a mudança no servidor de código", err.Error(), err)
 	default:
-		a.log.WarnContext(ctx, "a revisão não começou; tentando de novo", "revisao", id, "erro", err)
-		_, _ = a.changeReview(ctx, id, func(r *cp.Review) error { r.Tries++; r.Detail = err.Error(); return nil })
+		a.retryReview(ctx, r, err)
 	}
 }
 
@@ -95,22 +106,32 @@ type waitError struct{ reason string }
 
 func (e *waitError) Error() string { return e.reason }
 
-// errReviewEnded é a revisão que terminou antes de o agente começar.
-var errReviewEnded = errors.New("a revisão terminou")
-
 func (a *Service) holdReview(ctx context.Context, r cp.Review, reason string) {
 	if r.Detail == reason {
 		return
 	}
-	if _, err := a.changeReview(ctx, r.ID, func(r *cp.Review) error { r.Detail = reason; return nil }); err != nil {
-		a.log.WarnContext(ctx, "o motivo da espera não foi guardado", "revisao", r.ID, "erro", err)
+	a.noteReview(ctx, r.ID, func(r *cp.Review) error {
+		if r.State != cp.ReviewWaiting {
+			return errUnchanged
+		}
+		r.Detail = reason
+		return nil
+	})
+}
+
+// noRoom é o motivo da espera por vaga. Com o limite em um, ela não acaba sozinha.
+func noRoom(err error) *waitError {
+	var full *cp.RunningLimitError
+	if errors.As(err, &full) && full.Limit == 1 {
+		return &waitError{"o limite é de uma sandbox ligada por pessoa, e o revisor precisa de uma vaga além da que fica livre para o dono. Quem administra pode aumentá-lo em Tempos e limites"}
 	}
+	return &waitError{"esperando uma vaga: o revisor só começa se ainda sobrar uma livre para o dono do gatilho"}
 }
 
 // prepareReview confere a vaga e o limite, lê a mudança e marca a revisão como começada.
 func (a *Service) prepareReview(ctx context.Context, j *reviewJob) error {
-	if err := a.svc.Room(ctx, j.owner.ID, j.trigger.TeamID, false); cp.NoRoom(err) {
-		return &waitError{"esperando uma vaga entre as sandboxes ligadas"}
+	if err := a.svc.ReviewerRoom(ctx, j.owner.ID); cp.NoRoom(err) {
+		return noRoom(err)
 	} else if err != nil {
 		return err
 	}
@@ -121,18 +142,11 @@ func (a *Service) prepareReview(ctx context.Context, j *reviewJob) error {
 	if err != nil {
 		return err
 	}
-	automatic := j.RequestedBy == ""
-	switch {
-	case !change.Open:
-		return a.endReview(ctx, *j, cp.ReviewFailed, "a mudança foi fechada")
-	case automatic && change.Draft:
-		return a.endReview(ctx, *j, cp.ReviewFailed, "a mudança voltou a ser rascunho")
-	case automatic && change.Fork:
-		return a.endReview(ctx, *j, cp.ReviewFailed, "a mudança vem de um fork, e ninguém pediu a revisão")
-	case change.Head == j.Reviewed:
-		return a.endReview(ctx, *j, cp.ReviewDone, "")
-	}
+	change.Title, change.Description = cleanText(change.Title), cleanText(change.Description)
 	j.Head, j.Title, j.URL = change.Head, change.Title, change.URL
+	if err := a.checkWanted(ctx, *j, change); err != nil {
+		return err
+	}
 	files, err := j.client.ChangeFiles(ctx, j.account.BaseURL, j.account.Token, j.project, j.IID, int(j.policy.MaxDiffKB.Value)<<10)
 	if errors.Is(err, scm.ErrChangeTooLarge) {
 		return a.failReview(ctx, *j, fmt.Sprintf("a mudança passa do limite de %d KB de diff. Divida-a em partes menores", j.policy.MaxDiffKB.Value), "")
@@ -148,10 +162,47 @@ func (a *Service) prepareReview(ctx context.Context, j *reviewJob) error {
 	if now.Head != change.Head {
 		return &waitError{"a mudança recebeu commits durante a leitura"}
 	}
-	change.Title, change.Description = cleanText(change.Title), cleanText(change.Description)
-	j.Title, j.Change, j.Files = change.Title, &change, cleanFiles(files)
+	j.Change, j.Files = &change, cleanFiles(files)
 	if !reviewable(j.Files) {
 		return a.failReview(ctx, *j, "a mudança não acrescenta linhas de texto que dê para comentar", "")
+	}
+	return a.beginReview(ctx, j)
+}
+
+// checkWanted encerra a revisão que a mudança, como está agora, não deve ter.
+func (a *Service) checkWanted(ctx context.Context, j reviewJob, change scm.Change) error {
+	automatic := j.RequestedBy == ""
+	switch {
+	case !change.Open:
+		return a.skipReview(ctx, j, changeClosed)
+	case automatic && change.Draft:
+		return a.skipReview(ctx, j, "a mudança voltou a ser rascunho")
+	case automatic && change.Fork:
+		return a.skipReview(ctx, j, "a mudança vem de um fork, e ninguém pediu a revisão")
+	case change.Head == j.Reviewed:
+		if !automatic {
+			a.RecordEvent(ctx, j.TriggerID, fmt.Sprintf("ignorado: a última versão de %s já foi revisada", a.changeName(j)))
+		}
+		return a.endReview(ctx, j, cp.ReviewDone, "")
+	case !change.Fork:
+		return nil
+	}
+	maintains, err := j.client.Maintains(ctx, j.account.BaseURL, j.account.Token, j.project, j.RequestedBy)
+	if err != nil {
+		return fmt.Errorf("conferindo quem pediu a revisão: %w", err)
+	}
+	if !maintains {
+		return a.skipReview(ctx, j, fmt.Sprintf("a mudança vem de um fork, e %s não administra o repositório", j.RequestedBy))
+	}
+	return nil
+}
+
+// beginReview marca a revisão como começada. Só uma do gatilho passa por aqui de cada
+// vez: as que começam juntas contam umas às outras no limite por hora.
+func (a *Service) beginReview(ctx context.Context, j *reviewJob) error {
+	defer a.lockTask("revisões de " + j.trigger.ID)()
+	if err := a.reviewRate(ctx, j.trigger); err != nil {
+		return err
 	}
 	saved, err := a.changeReview(ctx, j.ID, func(r *cp.Review) error {
 		if r.State != cp.ReviewWaiting {
@@ -169,14 +220,19 @@ func (a *Service) prepareReview(ctx context.Context, j *reviewJob) error {
 				r.Comments[i].Head = ""
 			}
 		}
-		if r.Next == j.Head {
-			r.Next, r.NextBy = "", ""
+		if r.Head != j.queued { // um push chegou durante a leitura
+			r.Next = r.Head
 		}
-		r.State, r.Starts, r.Detail = cp.ReviewStarting, starts, ""
+		if r.Next == j.Head {
+			r.Next = ""
+		}
+		r.State, r.Starts, r.Detail, r.RetryAt, r.Unready = cp.ReviewStarting, starts, "", nil, 0
 		r.Head, r.Title, r.URL, r.Change, r.Files = j.Head, j.Title, j.URL, j.Change, j.Files
 		return nil
 	})
-	j.Review = saved
+	if err == nil {
+		j.load(saved)
+	}
 	return err
 }
 
@@ -241,7 +297,7 @@ func (a *Service) runReview(ctx context.Context, j reviewJob) {
 	}
 	switch {
 	case cp.NoRoom(err):
-		a.requeueReview(ctx, j.Review, "esperando uma vaga entre as sandboxes ligadas", false)
+		a.requeueReview(ctx, j.Review, noRoom(err).reason, false)
 		return
 	case errors.Is(err, cp.ErrForkLogin):
 		_ = a.failReview(ctx, j, "a mudança vem de um fork, e o agente configurado precisa de um login ou de uma chave, que as regras da organização não deixam levar a um fork", err.Error())
@@ -250,7 +306,12 @@ func (a *Service) runReview(ctx context.Context, j reviewJob) {
 		_ = a.failReview(ctx, j, "o ambiente do revisor não abriu", err.Error())
 		return
 	}
-	if j.Review, err = a.changeReview(ctx, j.ID, func(r *cp.Review) error { r.SandboxID = sb.ID; return nil }); err == nil {
+	err = a.stepReview(ctx, &j, func(r *cp.Review) { r.SandboxID = sb.ID })
+	if errors.Is(err, errReviewClosed) { // o MR fechou enquanto ela era criada
+		a.dropReviewer(ctx, sb.ID)
+		return
+	}
+	if err == nil {
 		err = a.waitReady(ctx, sb.ID)
 	}
 	if errors.Is(err, cp.ErrNotFound) { // cedeu a vaga, ou o gatilho foi apagado
@@ -265,6 +326,21 @@ func (a *Service) runReview(ctx context.Context, j reviewJob) {
 	}
 }
 
+// stepReview grava um passo da revisão, se ela ainda está no estado de j.
+func (a *Service) stepReview(ctx context.Context, j *reviewJob, step func(r *cp.Review)) error {
+	r, err := a.changeReview(ctx, j.ID, func(r *cp.Review) error {
+		if r.State != j.State {
+			return errReviewClosed
+		}
+		step(r)
+		return nil
+	})
+	if err == nil {
+		j.load(r)
+	}
+	return err
+}
+
 func (a *Service) openReviewer(ctx context.Context, j *reviewJob, sb cp.Sandbox) error {
 	cmd, err := a.svc.ReviewCommand(ctx, j.owner, sb, cp.TaskCommandRequest{
 		Agent: j.trigger.Agent, PermissionMode: j.trigger.PermissionMode, Conversation: taskConversation(sb.ID), Prompt: reviewPrompt(*j),
@@ -273,9 +349,8 @@ func (a *Service) openReviewer(ctx context.Context, j *reviewJob, sb cp.Sandbox)
 		return err
 	}
 	// Antes de abrir: o agente pode entregar em seguida.
-	j.Review, err = a.changeReview(ctx, j.ID, func(r *cp.Review) error {
+	err = a.stepReview(ctx, j, func(r *cp.Review) {
 		r.State, r.Deadline = cp.ReviewRunning, new(time.Now().UTC().Add(time.Duration(j.policy.MaxMinutes.Value)*time.Minute))
-		return nil
 	})
 	if err != nil {
 		return err
@@ -294,7 +369,7 @@ func (a *Service) reviewMark(ctx context.Context, j reviewJob) authorship.Mark {
 // requeueReview devolve à fila a revisão que perdeu a sandbox. counts diz se a tentativa
 // conta: na falta de vaga, não.
 func (a *Service) requeueReview(ctx context.Context, r cp.Review, reason string, counts bool) {
-	_, err := a.changeReview(ctx, r.ID, func(r *cp.Review) error {
+	a.noteReview(ctx, r.ID, func(r *cp.Review) error {
 		if !r.Open() || r.State == cp.ReviewPublishing {
 			return errUnchanged
 		}
@@ -307,59 +382,6 @@ func (a *Service) requeueReview(ctx context.Context, r cp.Review, reason string,
 		r.State, r.Detail, r.SandboxID, r.Deadline, r.Change, r.Files = cp.ReviewWaiting, reason, "", nil, nil, nil
 		return nil
 	})
-	if err != nil && !errors.Is(err, errUnchanged) && !errors.Is(err, cp.ErrNotFound) {
-		a.log.WarnContext(ctx, "a revisão não voltou à fila", "revisao", r.ID, "erro", err)
-	}
-}
-
-// endReview encerra a revisão e apaga a sandbox. Se outra ponta esperava, ela entra na
-// fila. Devolve sempre errReviewEnded, para quem ainda ia continuar.
-func (a *Service) endReview(ctx context.Context, j reviewJob, state, detail string) error {
-	sandboxID := j.SandboxID
-	r, err := a.changeReview(ctx, j.ID, func(r *cp.Review) error {
-		if r.State != j.State {
-			return errReviewClosed
-		}
-		sandboxID = r.SandboxID
-		if j.Head != "" {
-			r.Head = j.Head
-		}
-		if state == cp.ReviewDone {
-			r.Reviewed = r.Head
-		}
-		next, by := r.Next, r.NextBy
-		r.State, r.Detail, r.Tries, r.SandboxID, r.Deadline, r.RequestedBy = state, detail, 0, "", nil, ""
-		r.Change, r.Files, r.Result, r.Next, r.NextBy = nil, nil, nil, "", ""
-		if next != "" && next != r.Head {
-			r.State, r.Head, r.RequestedBy, r.Detail = cp.ReviewWaiting, next, by, ""
-		}
-		return nil
-	})
-	if err != nil { // a rodada seguinte de Reviews a encontra
-		a.log.WarnContext(ctx, "a revisão não foi encerrada", "revisao", j.ID, "erro", err)
-		return errReviewEnded
-	}
-	if detail != "" {
-		a.RecordEvent(ctx, j.TriggerID, fmt.Sprintf("atenção: a revisão de %s não terminou: %s", a.changeName(j), detail))
-	}
-	a.dropReviewer(ctx, sandboxID)
-	if r.State == cp.ReviewWaiting {
-		a.inBackground(func(ctx context.Context) { a.startReview(ctx, r.ID) })
-	}
-	return errReviewEnded
-}
-
-func (a *Service) dropReviewer(ctx context.Context, sandboxID string) {
-	if sandboxID == "" {
-		return
-	}
-	sb, err := a.store.GetSandbox(ctx, sandboxID)
-	if err == nil {
-		err = a.svc.DropLocked(ctx, sb)
-	}
-	if err != nil && !errors.Is(err, cp.ErrNotFound) { // Reviews tenta de novo
-		a.log.WarnContext(ctx, "a sandbox do revisor não foi apagada", "sandbox", sandboxID, "erro", err)
-	}
 }
 
 // Reviews cuida das revisões em andamento: começa as que esperam, encerra as que
@@ -386,6 +408,9 @@ func (a *Service) Reviews(ctx context.Context) error {
 }
 
 func (a *Service) followReview(ctx context.Context, r cp.Review) {
+	if !due(r) {
+		return
+	}
 	now := time.Now()
 	switch r.State {
 	case cp.ReviewWaiting:
@@ -396,7 +421,7 @@ func (a *Service) followReview(ctx context.Context, r cp.Review) {
 			a.requeueReview(ctx, r, "a sandbox não ficou pronta a tempo", true)
 		}
 	case cp.ReviewPublishing:
-		if now.Sub(r.UpdatedAt) > a.PublishRetry {
+		if r.RetryAt != nil || now.Sub(r.UpdatedAt) > a.ReviewRetry {
 			a.inBackground(func(ctx context.Context) { a.publishReview(ctx, r.ID) })
 		}
 	case cp.ReviewRunning:

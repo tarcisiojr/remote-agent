@@ -34,11 +34,14 @@ func (a *Service) SubmitReview(ctx context.Context, sandboxID string, result cp.
 	if result, err = checkResult(j, result); err != nil {
 		return err
 	}
+	if err := a.svc.CheckReviewText(ctx, j.owner, sandboxID, j.trigger.Agent, result.Text()); err != nil {
+		return err
+	}
 	_, err = a.changeReview(ctx, r.ID, func(r *cp.Review) error {
 		if r.State != cp.ReviewRunning || r.SandboxID != sandboxID {
 			return errReviewClosed
 		}
-		r.State, r.Result, r.Tries = cp.ReviewPublishing, &result, 0
+		r.State, r.Result, r.Tries, r.RetryAt = cp.ReviewPublishing, &result, 0, nil
 		return nil
 	})
 	if err != nil {
@@ -99,9 +102,7 @@ func checkResult(j reviewJob, result cp.ReviewResult) (cp.ReviewResult, error) {
 			delete(previous, f.Previous)
 		}
 	}
-	slices.SortStableFunc(result.Findings, func(a, b cp.Finding) int {
-		return slices.Index(cp.FindingSeverities, a.Severity) - slices.Index(cp.FindingSeverities, b.Severity)
-	})
+	slices.SortStableFunc(result.Findings, bySeverity)
 	return result, nil
 }
 
@@ -128,7 +129,7 @@ func addedLine(files []scm.FileDiff, path string, line int) (string, bool) {
 func (a *Service) publishReview(ctx context.Context, id string) {
 	defer a.lockTask(id)()
 	r, err := a.store.GetReview(ctx, id)
-	if err != nil || r.State != cp.ReviewPublishing || r.Result == nil || r.Change == nil {
+	if err != nil || r.State != cp.ReviewPublishing || !due(r) || r.Result == nil || r.Change == nil {
 		return
 	}
 	j, err := a.reviewJob(ctx, r)
@@ -140,23 +141,32 @@ func (a *Service) publishReview(ctx context.Context, id string) {
 		a.svc.Audit(ctx, j.owner, "review.publish", j.trigger.ID, fmt.Sprintf("%s commit=%s comentários=%d", j.URL, j.Head, len(j.Result.Findings)))
 		a.RecordEvent(ctx, j.trigger.ID, fmt.Sprintf("ok: revisão publicada em %s", a.changeName(j)))
 		_ = a.endReview(ctx, j, cp.ReviewDone, "")
-	case hopeless(err) || r.Tries+1 >= maxReviewTries:
+	case errors.Is(err, errReviewClosed): // interrompida no meio
+	case errors.Is(err, errClosed):
+		_ = a.skipReview(ctx, j, changeClosed)
+	case gaveUp(r, err):
 		a.commentFailed(ctx, j.trigger, j.account, err)
-		_ = a.endReview(ctx, j, cp.ReviewFailed, "a revisão não foi publicada: "+err.Error())
+		a.giveUp(ctx, j, "os comentários não puderam ser publicados", "a revisão não foi publicada: "+err.Error(), err)
 	default:
-		a.log.WarnContext(ctx, "a revisão não foi publicada; tentando de novo", "revisao", id, "erro", err)
-		_, _ = a.changeReview(ctx, id, func(r *cp.Review) error { r.Tries++; r.Detail = err.Error(); return nil })
+		a.retryReview(ctx, r, err)
 	}
 }
 
 func (a *Service) publish(ctx context.Context, j *reviewJob) error {
+	now, err := j.client.GetChange(ctx, j.account.BaseURL, j.account.Token, j.project, j.IID)
+	if err != nil && !errors.Is(err, scm.ErrChangeNotReady) {
+		return err
+	}
+	if !now.Open {
+		return errClosed
+	}
 	// Na dúvida, nada vai na linha: uma conversa aberta poderia travar o merge.
 	blocks, err := j.client.ThreadsBlockMerge(ctx, j.account.BaseURL, j.account.Token, j.project, j.Change.TargetBranch)
 	if err != nil {
 		a.log.WarnContext(ctx, "não deu para saber se conversas abertas travam o merge; tudo vai no resumo", "revisao", j.ID, "erro", err)
 	}
 	for _, f := range j.Result.Findings {
-		if err := a.publishFinding(ctx, j, f, !blocks && err == nil); err != nil {
+		if err := a.publishFinding(ctx, j, f, !blocks && err == nil, blocks && err == nil); err != nil {
 			return err
 		}
 	}
@@ -168,18 +178,10 @@ func (a *Service) publish(ctx context.Context, j *reviewJob) error {
 
 // saveComments grava o que já está publicado.
 func (a *Service) saveComments(ctx context.Context, j *reviewJob) error {
-	comments, numbers, note := j.Comments, j.Numbers, j.Note
-	r, err := a.changeReview(ctx, j.ID, func(r *cp.Review) error {
-		if r.State != j.State {
-			return errReviewClosed
-		}
-		r.Comments, r.Numbers, r.Note = comments, numbers, note
-		return nil
+	comments, numbers, note, account := j.Comments, j.Numbers, j.Note, j.Account
+	return a.stepReview(ctx, j, func(r *cp.Review) {
+		r.Comments, r.Numbers, r.Note, r.Account = comments, numbers, note, account
 	})
-	if err == nil {
-		j.Review = r
-	}
-	return err
 }
 
 // match acha o comentário anterior que o novo repete: o que o agente disse ou o da mesma
@@ -197,8 +199,9 @@ func match(comments []cp.PostedComment, head string, f cp.Finding, code string) 
 }
 
 // publishFinding publica um comentário ou troca o texto do anterior. inline diz se um
-// novo pode ir na linha.
-func (a *Service) publishFinding(ctx context.Context, j *reviewJob, f cp.Finding, inline bool) error {
+// novo pode ir na linha, e blocks, que os que já estão nas linhas travam o merge: eles
+// passam para o resumo, e a conversa é resolvida.
+func (a *Service) publishFinding(ctx context.Context, j *reviewJob, f cp.Finding, inline, blocks bool) error {
 	code, _ := addedLine(j.Files, f.Path, f.Line)
 	i, published := match(j.Comments, j.Head, f, code)
 	if published {
@@ -212,7 +215,12 @@ func (a *Service) publishFinding(ctx context.Context, j *reviewJob, f cp.Finding
 		c.Number = j.Numbers
 	}
 	c.Finding, c.Code, c.Head = f, code, j.Head
-	if c.ID != "" || inline {
+	if c.ID != "" && blocks {
+		if _, err := a.putLine(ctx, j, c, movedText(f), true); err != nil && scm.StatusOf(err) != 404 {
+			return err
+		}
+		c.ID, c.Thread = "", ""
+	} else if c.ID != "" || inline {
 		posted, err := a.putLine(ctx, j, c, findingText(f), false)
 		switch status := scm.StatusOf(err); {
 		case err == nil:
@@ -283,6 +291,9 @@ func (a *Service) putNote(ctx context.Context, j *reviewJob, text string) error 
 // nada do ambiente. detail é para quem cuida do gatilho; vazio, é o mesmo. A falha nunca
 // vira um status no commit.
 func (a *Service) failReview(ctx context.Context, j reviewJob, reason, detail string) error {
+	if now, err := a.store.GetReview(ctx, j.ID); err != nil || now.State != j.State {
+		return a.endReview(ctx, j, cp.ReviewFailed, reason) // interrompida ou apagada: nada a publicar
+	}
 	if err := a.putNote(ctx, &j, failureText(j, reason)); err != nil && !errors.Is(err, errReviewClosed) {
 		a.commentFailed(ctx, j.trigger, j.account, err)
 	}

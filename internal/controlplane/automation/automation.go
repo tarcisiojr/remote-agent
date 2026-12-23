@@ -79,21 +79,21 @@ type Service struct {
 	PollInterval time.Duration
 	// SettleTime é quanto o agente leva para ler o teclado depois de abrir.
 	SettleTime time.Duration
-	// PublishRetry é quanto se espera antes de publicar de novo uma revisão.
-	PublishRetry time.Duration
-	events       sync.Mutex // evita duas tarefas do mesmo evento
-	taskLocks    sync.Map   // por tarefa: uma abertura ou entrega de cada vez
-	placing      sync.Mutex // uma rodada de movimentos atrasados por vez
-	boardTurns   sync.Map   // boardTurn por gatilho
-	queueTold    sync.Map   // por queueNotice: o que já foi avisado da fila do quadro
-	warned       sync.Map   // por gatilho: a última parada avisada ao dono
+	// ReviewRetry é a primeira espera antes de tentar de novo uma revisão; as outras crescem.
+	ReviewRetry time.Duration
+	events      sync.Mutex // evita duas tarefas do mesmo evento
+	taskLocks   sync.Map   // por tarefa: uma abertura ou entrega de cada vez
+	placing     sync.Mutex // uma rodada de movimentos atrasados por vez
+	boardTurns  sync.Map   // boardTurn por gatilho
+	queueTold   sync.Map   // por queueNotice: o que já foi avisado da fila do quadro
+	warned      sync.Map   // por gatilho: a última parada avisada ao dono
 }
 
 // New cria o executor de tarefas.
 func New(d Deps) *Service {
 	return &Service{
 		keys: d.Keys, svc: d.Sandboxes, blueprints: d.Blueprints, store: d.Store, sessions: d.Sessions, accounts: d.Accounts, scm: d.SCM, profiles: d.Profiles, log: d.Log, PublicURL: d.PublicURL,
-		ReadyTimeout: 15 * time.Minute, PollInterval: 2 * time.Second, SettleTime: 8 * time.Second, PublishRetry: time.Minute,
+		ReadyTimeout: 15 * time.Minute, PollInterval: 2 * time.Second, SettleTime: 8 * time.Second, ReviewRetry: time.Minute,
 	}
 }
 

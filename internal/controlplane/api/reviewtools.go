@@ -95,7 +95,8 @@ type reviewView struct {
 	State  string `json:"state"`
 	// Detail explica a espera ou a falha.
 	Detail string `json:"detail,omitempty"`
-	// Commit é o que está em revisão, ou o último revisado.
+	// Commit é o que está em revisão, ou o último revisado. Vazio, ele ainda não foi lido ou
+	// a mudança não chegou a ser revisada.
 	Commit      string    `json:"commit"`
 	RequestedBy string    `json:"requestedBy,omitempty"`
 	Comments    int       `json:"comments"`

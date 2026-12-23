@@ -56,6 +56,15 @@ type ReviewResult struct {
 	Findings []Finding `json:"findings"`
 }
 
+// Text junta tudo o que o agente escreveu.
+func (r ReviewResult) Text() string {
+	text := r.Summary
+	for _, f := range r.Findings {
+		text += "\n" + f.Text
+	}
+	return text
+}
+
 // PostedComment é um comentário do revisor que está no MR.
 type PostedComment struct {
 	Finding
@@ -79,7 +88,8 @@ type Review struct {
 	IID       int
 	TriggerID string
 	State     string
-	// Head é a ponta em revisão, e Reviewed, a última cuja revisão foi publicada.
+	// Head é a ponta em revisão, e Reviewed, a última cuja revisão foi publicada. Head
+	// fica vazio num pedido cuja ponta ainda não foi lida e no que acabou sem revisar.
 	Head, Reviewed string
 	SandboxID      string
 	// Deadline é até quando o agente pode entregar.
@@ -96,19 +106,26 @@ type ReviewData struct {
 	URL   string `json:"url,omitempty"`
 	// RequestedBy é quem pediu, no servidor de código; vazio, foi automática.
 	RequestedBy string `json:"requestedBy,omitempty"`
-	// Next é a ponta a revisar depois desta, e NextBy, quem a pediu.
+	// Next é a ponta a revisar depois desta. NextBy é quem fez outro pedido enquanto isso;
+	// sem Next, ele quer a ponta que houver.
 	Next   string `json:"next,omitempty"`
 	NextBy string `json:"nextBy,omitempty"`
 	// Detail explica o estado: por que espera ou por que falhou.
 	Detail string `json:"detail,omitempty"`
 	// Tries conta as tentativas no estado atual.
 	Tries int `json:"tries,omitempty"`
+	// RetryAt é quando tentar de novo; vazio, já.
+	RetryAt *time.Time `json:"retryAt,omitempty"`
+	// Unready conta as esperas pelo diff que o servidor ainda calcula.
+	Unready int `json:"unready,omitempty"`
 	// Starts são os inícios da última hora, para o limite do gatilho.
 	Starts []time.Time `json:"starts,omitempty"`
 	// Change e Files são o que o agente lê; saem quando a revisão termina.
 	Change *scm.Change    `json:"change,omitempty"`
 	Files  []scm.FileDiff `json:"files,omitempty"`
 	Result *ReviewResult  `json:"result,omitempty"`
+	// Account é a conta que publicou Note e Comments: outra pode não poder editá-los.
+	Account string `json:"account,omitempty"`
 	// Note é o comentário do resumo, que cada revisão reescreve.
 	Note     string          `json:"note,omitempty"`
 	Comments []PostedComment `json:"comments,omitempty"`

@@ -27,31 +27,65 @@ func settledText(f cp.Finding, head string) string {
 	return fmt.Sprintf("**Não se aplica mais** desde a revisão do commit %s.\n\n%s", short(head), findingText(f))
 }
 
+// movedText fica na linha quando as conversas abertas passam a travar o merge.
+func movedText(f cp.Finding) string {
+	return "**Agora no resumo da revisão**, para esta conversa não impedir o merge.\n\n" + findingText(f)
+}
+
 func short(sha string) string { return sha[:min(len(sha), 8)] }
 
 // codePath é um caminho escrito por terceiros, num trecho de código.
-func codePath(path string) string { return "`" + quiet(strings.ReplaceAll(path, "`", "'")) + "`" }
+func codePath(path string) string {
+	if r := []rune(path); len(r) > maxShownPath {
+		path = "…" + string(r[len(r)-maxShownPath:])
+	}
+	return "`" + quiet(strings.ReplaceAll(path, "`", "'")) + "`"
+}
+
+// maxShownPath corta os caminhos muito longos.
+const maxShownPath = 200
+
+// maxSummaryNote é o tamanho do resumo, em bytes, com folga para a assinatura: o GitHub recusa
+// mais de 65.536 caracteres.
+const maxSummaryNote = 60_000
+
+// listComments põe no resumo os comentários que não estão numa linha, dos mais graves
+// para os menos, até room bytes.
+func listComments(comments []cp.PostedComment, room int) string {
+	comments = slices.DeleteFunc(slices.Clone(comments), func(c cp.PostedComment) bool { return c.ID != "" })
+	slices.SortStableFunc(comments, func(a, b cp.PostedComment) int { return bySeverity(a.Finding, b.Finding) })
+	var listed []string
+	for i, c := range comments {
+		text := strings.ReplaceAll(quiet(c.Text), "\n", "\n  ")
+		item := fmt.Sprintf("- **%s** em %s, linha %d\n\n  %s", severityNames[c.Severity], codePath(c.Path), c.Line, text)
+		if room -= len(item) + 2; room < 0 {
+			listed = append(listed, fmt.Sprintf("**O resumo chegou ao tamanho máximo.** Comentários que não couberam: %d, entre os menos graves.", len(comments)-i))
+			break
+		}
+		listed = append(listed, item)
+	}
+	return strings.Join(listed, "\n\n")
+}
+
+func bySeverity(a, b cp.Finding) int {
+	return slices.Index(cp.FindingSeverities, a.Severity) - slices.Index(cp.FindingSeverities, b.Severity)
+}
 
 // resultText é o comentário de resumo. blocks diz que as conversas abertas travam o merge.
 func resultText(j reviewJob, blocks bool) string {
-	parts := []string{"### Revisão do código", quiet(j.Result.Summary), countText(j.Result.Findings)}
-	var listed []string
-	for _, c := range j.Comments {
-		if c.Head == j.Head && c.ID == "" {
-			text := strings.ReplaceAll(quiet(c.Text), "\n", "\n  ")
-			listed = append(listed, fmt.Sprintf("- **%s** em %s, linha %d\n\n  %s", severityNames[c.Severity], codePath(c.Path), c.Line, text))
-		}
-	}
-	if len(listed) > 0 {
-		if blocks {
-			parts = append(parts, "Os comentários estão aqui, e não nas linhas, para que conversas abertas não impeçam o merge:")
-		}
-		parts = append(parts, strings.Join(listed, "\n\n"))
-	}
+	head := strings.Join([]string{"### Revisão do código", quiet(j.Result.Summary), countText(j.Result.Findings)}, "\n\n")
+	tail := fmt.Sprintf("Revisão do commit %s. Ela não aprova a mudança nem impede o merge.", short(j.Head))
 	if hidden := hiddenFiles(j.Files); hidden != "" {
-		parts = append(parts, hidden)
+		tail = hidden + "\n\n" + tail
 	}
-	return strings.Join(append(parts, fmt.Sprintf("Revisão do commit %s. Ela não aprova a mudança nem impede o merge.", short(j.Head))), "\n\n")
+	listed := listComments(j.Comments, maxSummaryNote-len(head)-len(tail))
+	switch {
+	case listed == "":
+		return head + "\n\n" + tail
+	case blocks:
+		listed = "Os comentários estão aqui, e não nas linhas, para que conversas abertas não impeçam o merge:\n\n" + listed
+	}
+	return head + "\n\n" + listed + "\n\n" + tail
 }
 
 // countText conta os comentários por gravidade.
@@ -94,12 +128,30 @@ func hiddenFiles(files []scm.FileDiff) string {
 	return "Ficaram de fora, porque o servidor não mostra o diff deles: " + strings.Join(names, ", ") + more + "."
 }
 
+// failureText diz por que a revisão não terminou, sem apagar do resumo os comentários
+// anteriores que só estão nele.
 func failureText(j reviewJob, reason string) string {
-	text := fmt.Sprintf("### Revisão do código\n\nA revisão do commit %s não terminou: %s. Isso não impede o merge.", short(j.Head), reason)
-	if j.Reviewed != "" {
-		text += fmt.Sprintf("\n\nOs comentários nas linhas são da revisão anterior, do commit %s.", short(j.Reviewed))
+	of := ""
+	if j.Head != "" {
+		of = " do commit " + short(j.Head)
 	}
-	return text
+	text := fmt.Sprintf("### Revisão do código\n\nA revisão%s não terminou: %s. Isso não impede o merge.", of, reason)
+	if len(j.Comments) == 0 {
+		return text
+	}
+	before := "Os comentários são de antes"
+	if j.Reviewed != "" {
+		before = "Os comentários são da revisão anterior, do commit " + short(j.Reviewed)
+	}
+	listed := listComments(j.Comments, maxSummaryNote-len(text))
+	inLines := slices.ContainsFunc(j.Comments, func(c cp.PostedComment) bool { return c.ID != "" })
+	switch {
+	case listed == "":
+		return text + "\n\n" + before + " e estão nas linhas."
+	case inLines:
+		return text + "\n\n" + before + ". Parte está nas linhas, e o resto, aqui:\n\n" + listed
+	}
+	return text + "\n\n" + before + ":\n\n" + listed
 }
 
 // ReviewChange é o que o revisor lê da mudança.

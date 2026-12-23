@@ -50,10 +50,11 @@ func (a *Service) receiveChange(ctx context.Context, t cp.Trigger, ev scm.Change
 	return a.queueReview(ctx, t, ev.IID, ev.Head, "")
 }
 
-// receiveReviewRequest trata o pedido de revisão num comentário. Ele vem de quem comanda
-// o gatilho e, num fork, de quem também administra o repositório.
+// receiveReviewRequest trata o pedido de revisão num comentário. O servidor de código não
+// é consultado aqui: se ele falhasse agora, o pedido se perderia. Quem lê a mudança e
+// confere o pedido num fork é a fila.
 func (a *Service) receiveReviewRequest(ctx context.Context, t cp.Trigger, ev scm.NoteEvent) (Outcome, error) {
-	account, err := a.authorize(ctx, t, ev.Author)
+	_, err := a.authorize(ctx, t, ev.Author)
 	switch {
 	case errors.Is(err, ErrAgentNote):
 		return Outcome{quiet: true}, nil
@@ -62,30 +63,14 @@ func (a *Service) receiveReviewRequest(ctx context.Context, t cp.Trigger, ev scm
 	case err != nil:
 		return Outcome{}, err
 	}
-	change, err := a.client(t).GetChange(ctx, account.BaseURL, account.Token, ev.Project, ev.MRIID)
-	if err != nil {
-		return Outcome{}, fmt.Errorf("lendo a mudança: %w", err)
-	}
-	if !change.Open {
-		return done("ignorado: a mudança não está aberta")
-	}
-	if change.Fork {
-		maintains, err := a.client(t).Maintains(ctx, account.BaseURL, account.Token, ev.Project, ev.Author)
-		if err != nil {
-			return Outcome{}, fmt.Errorf("conferindo quem pediu a revisão: %w", err)
-		}
-		if !maintains {
-			return done("ignorado: a mudança vem de um fork, e %s não administra o repositório", ev.Author)
-		}
-	}
-	return a.queueReview(ctx, t, ev.MRIID, change.Head, ev.Author)
+	return a.queueReview(ctx, t, ev.MRIID, "", ev.Author)
 }
 
 // reviewRepo é o repositório do gatilho como as revisões o guardam.
 func reviewRepo(t cp.Trigger) string { return strings.ToLower(cp.RepoName(t.RepoURL)) }
 
-// queueReview põe a ponta na fila. by é quem pediu; vazio, foi automático. A mesma ponta
-// só é revisada de novo a pedido, e se a revisão falhou.
+// queueReview põe na fila a ponta head, de um evento, ou a que houver, de um pedido de by.
+// A mesma ponta só é revisada de novo a pedido, e se a revisão falhou.
 func (a *Service) queueReview(ctx context.Context, t cp.Trigger, iid int, head, by string) (Outcome, error) {
 	policy, err := a.svc.PolicyFor(ctx, t.TeamID)
 	if err != nil {
@@ -111,22 +96,28 @@ func (a *Service) queueReview(ctx context.Context, t cp.Trigger, iid int, head, 
 			}
 			r.Note, r.Comments = "", nil // são de outra conta, que esta pode não poder editar
 		}
-		busy := r.Version > 0 && r.Open()
+		busy, asked := r.Version > 0 && r.Open(), by != ""
 		switch {
-		case busy && r.Head == head || r.Next == head:
+		case !asked && busy && (r.Head == head || r.Next == head):
 			return done("ignorado: esta versão já está sendo revisada")
-		case r.Reviewed == head:
+		case !asked && !busy && r.Reviewed == head:
 			return done("ignorado: esta versão já foi revisada")
-		case !busy && r.Head == head && by == "":
+		case !asked && !busy && r.Head == head:
 			return done("ignorado: a revisão desta versão falhou; comente para pedir outra")
+		case asked && busy && (r.State != cp.ReviewWaiting || r.RequestedBy != "" && r.RequestedBy != by):
+			// O pedido de quem não pode, num fork, não tira a vez de quem pode.
+			r.NextBy = by
 		case busy && r.State != cp.ReviewWaiting:
-			r.Next, r.NextBy = head, by
+			r.Next = head
 		default:
-			r.TriggerID, r.State, r.Head, r.Detail, r.Tries = t.ID, cp.ReviewWaiting, head, "", 0
-			r.RequestedBy = cmp.Or(by, r.RequestedBy)
 			if !busy {
-				r.RequestedBy = by
+				r.RequestedBy, r.RetryAt = "", nil // na fila, a hora que o servidor pediu vale
 			}
+			if !busy || !asked {
+				r.Head = head
+			}
+			r.TriggerID, r.State, r.Detail, r.Tries, r.Unready = t.ID, cp.ReviewWaiting, "", 0, 0
+			r.RequestedBy = cmp.Or(by, r.RequestedBy)
 		}
 		if _, err = a.store.PutReview(ctx, r); errors.Is(err, cp.ErrConflict) {
 			continue // outro evento do mesmo MR chegou junto

@@ -263,10 +263,16 @@ func (a *Service) receiveClose(ctx context.Context, t cp.Trigger, ev scm.CloseEv
 	if !sameProject(t, ev.Project) {
 		return unrelated(t), nil
 	}
-	err := a.HandleClose(ctx, t, CloseInput{
+	stopped, err := a.interruptReview(ctx, t, ev.MRIID)
+	if err != nil {
+		return Outcome{}, err
+	}
+	err = a.HandleClose(ctx, t, CloseInput{
 		Project: ev.Project, MRIID: ev.MRIID, URL: ev.URL, Branch: ev.Branch, Merged: ev.Merged, Author: ev.Author,
 	})
 	switch {
+	case errors.Is(err, cp.ErrNotFound) && stopped:
+		return done("ok: a mudança fechou, e a revisão dela parou")
 	case errors.Is(err, cp.ErrNotFound): // não é de uma tarefa
 		return unrelated(t), nil
 	case errors.Is(err, ErrAgentNote):

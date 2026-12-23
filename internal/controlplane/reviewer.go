@@ -2,9 +2,11 @@ package controlplane
 
 import (
 	"context"
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"strings"
+	"unicode"
 
 	"remote-agents/internal/controlplane/provider"
 )
@@ -93,19 +95,108 @@ func (s *Service) ReviewCommand(ctx context.Context, owner User, sb Sandbox, req
 	if err != nil {
 		return AgentLaunch{}, err
 	}
-	policy, err := s.PolicyFor(ctx, sb.TeamID)
+	names, err := s.reviewKeys(ctx, sb, launch.agent)
 	if err != nil {
 		return AgentLaunch{}, err
 	}
-	if sb.reviewsFork() && !policy.Review.ForkLogin.Value {
-		return launch, nil
-	}
-	for _, name := range launch.agent.Env {
+	for _, name := range names {
 		if _, err := s.deliverSaved(ctx, owner, sb.ID, name); err != nil {
 			return AgentLaunch{}, err
 		}
 	}
 	return launch, nil
+}
+
+// reviewKeys são as variáveis da pessoa que a sandbox do revisor recebe.
+func (s *Service) reviewKeys(ctx context.Context, sb Sandbox, agent Agent) ([]string, error) {
+	policy, err := s.PolicyFor(ctx, sb.TeamID)
+	if err != nil || sb.reviewsFork() && !policy.Review.ForkLogin.Value {
+		return nil, err
+	}
+	return agent.Env, nil
+}
+
+// CheckReviewText recusa o texto do revisor que traz uma das chaves que a sandbox dele
+// recebeu, como é ou em base64. É uma mitigação: outra codificação passa, e o login que o
+// agente guarda em arquivo a plataforma não conhece.
+func (s *Service) CheckReviewText(ctx context.Context, owner User, sandboxID, agent, text string) error {
+	if s.secrets == nil {
+		return nil
+	}
+	sb, err := s.store.GetSandbox(ctx, sandboxID)
+	if err != nil {
+		return err
+	}
+	launch, err := s.agentCommand(ctx, sb, agent)
+	if err != nil {
+		return err
+	}
+	names, err := s.reviewKeys(ctx, sb, launch.agent)
+	if err != nil || len(names) == 0 {
+		return err
+	}
+	saved, err := s.secrets.Env(ctx, owner.ID)
+	if err != nil {
+		return fmt.Errorf("lendo as variáveis da pessoa: %w", err)
+	}
+	for _, name := range names {
+		if carriesSecret(text, saved[name]) {
+			return fmt.Errorf("%w: o texto traz o valor de %s; tire-o e envie de novo", ErrInvalidInput, name)
+		}
+	}
+	return nil
+}
+
+// minSecret é o menor valor que se procura: um curto apareceria num texto qualquer.
+const minSecret = 8
+
+// carriesSecret diz se o texto traz o segredo, como é ou em base64, também partido em
+// linhas ou no meio de um texto maior.
+func carriesSecret(text, secret string) bool {
+	joined := func(s string) string {
+		return strings.Join(strings.FieldsFunc(s, func(r rune) bool { return unicode.IsSpace(r) || r == '`' }), "")
+	}
+	text, raw := joined(text), joined(secret)
+	if len(raw) < minSecret {
+		return false
+	}
+	if strings.Contains(text, raw) {
+		return true
+	}
+	text = strings.NewReplacer("-", "+", "_", "/").Replace(text)
+	for before := range 3 { // o que vem antes do segredo muda o alinhamento
+		code := base64.RawStdEncoding.EncodeToString(append(make([]byte, before), secret...))
+		if strings.Contains(text, code[(before*8+5)/6:(before+len(secret))*8/6]) {
+			return true
+		}
+	}
+	return false
+}
+
+// ReviewerRoom diz se cabe a sandbox de um revisor, com a mesma conta de quando ela é
+// criada: precisa sobrar uma vaga além dela. Sem vaga, NoRoom reconhece o erro.
+func (s *Service) ReviewerRoom(ctx context.Context, ownerID string) error {
+	limits, err := s.Limits(ctx)
+	if err != nil {
+		return err
+	}
+	list, err := s.store.ListSandboxes(ctx, OwnedBy(ownerID))
+	if err != nil {
+		return err
+	}
+	on, reserves := 0, 0
+	for _, sb := range list {
+		switch {
+		case !sb.State.On():
+		case sb.Pool != "":
+			reserves++
+		default:
+			on++
+		}
+	}
+	quota := limits.quota(0)
+	quota.Reserve = true
+	return quota.Check(len(list), on, reserves)
 }
 
 // Reviewers são as sandboxes de revisores que existem agora.

@@ -3,7 +3,6 @@ package automation_test
 import (
 	"context"
 	"errors"
-	"net/http"
 	"strings"
 	"testing"
 	"time"
@@ -44,16 +43,6 @@ func TestQuemPodePedirARevisao(t *testing.T) {
 	e.comment("ana", "/agent revisar\n\n<!-- remote-agents -->")
 	if _, err := e.Store.FindReview(context.Background(), "gitlab.com/grupo/api", 7); !errors.Is(err, cp.ErrNotFound) {
 		t.Fatalf("ninguém que possa pediu: %v", err)
-	}
-	header := http.Header{"X-Gitlab-Token": {e.secret}, "X-Gitlab-Event": {"Note Hook"}}
-	body := []byte(`{"object_kind":"note","user":{"username":"ana"},"project":{"path_with_namespace":"grupo/api"},"object_attributes":{"note":"/agent revisar","noteable_type":"MergeRequest"},"merge_request":{"iid":7,"source_branch":"x"}}`)
-	for _, method := range []string{"GetChange", "Maintains"} {
-		e.set(func(f *cptest.FakeReviews) {
-			f.Change.Fork, f.Fails = true, map[string]error{method: errors.New("fora do ar")}
-		})
-		if _, err := e.Auto.ReceiveRepo(context.Background(), cp.ProviderGitLab, e.tr.ID, header, body); err == nil {
-			t.Errorf("%s: sem saber quem pediu, o servidor de código manda de novo", method)
-		}
 	}
 }
 
@@ -118,6 +107,7 @@ func TestGatilhoApagadoLevaARevisao(t *testing.T) {
 // O banco que cai no meio não derruba a rodada, e a revisão continua de onde estava.
 func TestBancoForaNaRodada(t *testing.T) {
 	a, db := cptest.SetupFaulty(t, nil)
+	a.Auto.ReviewRetry = 0
 	e := reviewing{AutoEnv: a, t: t}
 	e.tr, e.secret = cptest.NewTrigger(t, a)
 	if err := a.Store.SetTriggerReview(context.Background(), e.tr.ID, &cp.TriggerReview{}); err != nil {

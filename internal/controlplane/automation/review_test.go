@@ -28,6 +28,7 @@ type reviewing struct {
 func setupReview(t *testing.T, r cp.TriggerReview) reviewing {
 	t.Helper()
 	e := reviewing{AutoEnv: cptest.SetupAuto(t, cptest.Accounts{Username: "ana"}), t: t}
+	e.Auto.ReviewRetry = 0
 	e.tr, e.secret = cptest.NewTrigger(t, e.AutoEnv)
 	var err error
 	if e.tr, err = e.Auto.UpdateTrigger(context.Background(), e.Ana, e.tr.ID, automation.TriggerPatch{Review: &r}); err != nil {
@@ -145,8 +146,10 @@ func TestRevisaoComentaNaLinhaENoResumo(t *testing.T) {
 	if r = e.state(cp.ReviewDone, ""); r.Reviewed != "c1111111aaaa" || r.Files != nil || len(e.reviewers()) != 0 {
 		t.Errorf("fim: %+v", r)
 	}
-	if out := e.comment("ana", "/agent revisar"); !strings.Contains(out, "já foi revisada") {
-		t.Error(out)
+	e.comment("ana", "/agent revisar")
+	e.state(cp.ReviewDone, "")
+	if tr, _ := e.Store.GetTrigger(context.Background(), e.tr.ID); !strings.Contains(tr.LastEvent, "já foi revisada") || len(e.Sessions.Created) != 1 {
+		t.Errorf("a mesma versão não é revisada de novo: %q", tr.LastEvent)
 	}
 }
 
@@ -222,8 +225,10 @@ func TestQuandoNaoRevisa(t *testing.T) {
 func TestForkSoAPedidoDeQuemAdministraESemSegredo(t *testing.T) {
 	e := setupReview(t, cp.TriggerReview{})
 	e.Commenter.Set(func(f *cptest.FakeReviews) { f.Change.Fork = true })
-	if out := e.comment("ana", "/agent revisar"); !strings.Contains(out, "não administra") {
-		t.Fatal(out)
+	e.comment("ana", "/agent revisar")
+	e.state(cp.ReviewFailed, "ana não administra")
+	if notes, _ := e.Commenter.Posted(); len(notes) != 0 {
+		t.Fatalf("a recusa não vai ao PR: %q", notes)
 	}
 	e.Commenter.Set(func(f *cptest.FakeReviews) { f.Maintainers = []string{"ana"} })
 	e.comment("ana", "/agent revisar.")
@@ -358,7 +363,6 @@ func TestPublicacaoTentaDeNovoSemRepetir(t *testing.T) {
 	e.submit("resumo", finding(2, "senha"))
 	e.state(cp.ReviewPublishing, "fora do ar")
 	e.Commenter.Set(func(f *cptest.FakeReviews) { f.Fails = nil })
-	e.Auto.PublishRetry = 0
 	if err := e.Auto.Reviews(context.Background()); err != nil {
 		t.Fatal(err)
 	}
