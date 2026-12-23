@@ -1,8 +1,9 @@
 import type { Page } from "@playwright/test"
 
+import type { Api } from "../../support/api.ts"
 import { REPO_URL } from "../../support/platform.ts"
 import { readsFromScm } from "../../support/scm.ts"
-import { expect, test } from "../../support/test.ts"
+import { expect, test, type Person } from "../../support/test.ts"
 import { expectConnected, signIn } from "../../support/ui.ts"
 
 const TRIAL_MS = 150_000
@@ -16,6 +17,21 @@ async function save(page: Page, content: string) {
   await page.getByRole("button", { name: "Salvar versão" }).click()
 }
 
+/** Abre no editor uma cópia do blueprint do catálogo. */
+async function openCopy(page: Page, admin: Api, owner: Person) {
+  const { results } = await admin.send<{ results: { id: string; source: string }[] }>("GET", "/api/v1/blueprints?_limit=200")
+  const original = results.find((b) => b.source === "builtin")!
+  const blueprint = await owner.api.send<{ id: string; name: string }>("POST", `/api/v1/blueprints/${original.id}/duplicate`)
+  await signIn(page, owner)
+  await page.getByRole("button", { name: "Configurações" }).click()
+  await page
+    .getByRole("navigation", { name: "Seções das configurações" })
+    .getByRole("button", { name: "Blueprints", exact: true })
+    .click()
+  await page.getByRole("button", { name: `Abrir blueprint ${blueprint.name}`, exact: true }).click()
+  return blueprint
+}
+
 test("a versão só vale depois de passar no teste, e a que falha diz por quê", async ({ page, admin, newPerson }) => {
   test.setTimeout(480_000)
   const boss = await newPerson("Rui", "admin")
@@ -25,17 +41,7 @@ test("a versão só vale depois de passar no teste, e a que falha diz por quê",
     name: "Pessoal",
     repositories: { all: true, only: [] },
   })
-  const { results } = await admin.send<{ results: { id: string; source: string }[] }>("GET", "/api/v1/blueprints?_limit=200")
-  const original = results.find((b) => b.source === "builtin")!
-  const blueprint = await boss.api.send<{ id: string; name: string }>("POST", `/api/v1/blueprints/${original.id}/duplicate`)
-
-  await signIn(page, boss)
-  await page.getByRole("button", { name: "Configurações" }).click()
-  await page
-    .getByRole("navigation", { name: "Seções das configurações" })
-    .getByRole("button", { name: "Blueprints", exact: true })
-    .click()
-  await page.getByRole("button", { name: `Abrir blueprint ${blueprint.name}`, exact: true }).click()
+  const blueprint = await openCopy(page, admin, boss)
 
   await test.step("a pessoa liga o teste e escolhe o repositório, com a conta dela", async () => {
     await page.getByRole("switch", { name: "Testar antes de publicar" }).click()
@@ -82,5 +88,56 @@ test("a versão só vale depois de passar no teste, e a que falha diz por quê",
         return opened.length === 3 && opened.every((e) => deleted.has(e.target))
       })
       .toBe(true)
+  })
+})
+
+test("a plataforma refaz a imagem com os mesmos arquivos, e uma edição passa na frente", async ({ page, admin, newPerson }) => {
+  test.setTimeout(480_000)
+  const owner = await newPerson("Rui")
+  const blueprint = await openCopy(page, admin, owner)
+  const versions = async () =>
+    (await owner.api.send<{ versions: { version: number; status: string; automatic?: boolean; author: string; dockerfile: string }[] }>(
+      "GET",
+      `/api/v1/blueprints/${blueprint.id}`
+    )).versions
+  const refresh = page.getByRole("switch", { name: "Atualizar automaticamente" })
+
+  await test.step("sem um Dockerfile não há o que refazer; com ele, a pessoa liga a atualização", async () => {
+    await page.getByRole("switch", { name: "Testar antes de publicar" }).click()
+    await expect(page.getByText("Este blueprint usa uma imagem pronta. Não há o que refazer.")).toBeVisible()
+    await page.getByRole("button", { name: "Adicionar Dockerfile" }).click()
+    // O modelo instala um pacote, e o teste não sai para a internet.
+    const dockerfile = page.getByLabel("Dockerfile", { exact: true })
+    const base = (await dockerfile.inputValue()).split("\n")[0]
+    await dockerfile.fill(`${base}\nRUN date > ~/refeita\nUSER dev\n`)
+    const devcontainer = page.getByLabel("devcontainer.json", { exact: true })
+    const file = JSON.parse(await devcontainer.inputValue()) as { customizations?: { "remote-agents"?: object } }
+    // O teste demora o bastante para uma edição chegar no meio dele.
+    file.customizations = { "remote-agents": { ...file.customizations?.["remote-agents"], checks: ["sleep 15"] } }
+    await save(page, JSON.stringify(file, null, 2))
+    await expect(page.getByText(/^Versão \d+ em vigor\./)).toBeVisible({ timeout: TRIAL_MS })
+    await refresh.click()
+    await expect(refresh).toBeChecked()
+    await expect(page.getByText(/A partir de: .* às 03:00\./)).toBeVisible()
+  })
+  const [first] = await versions()
+
+  await test.step("a versão refeita tem os mesmos arquivos e só vale depois do teste", async () => {
+    await page.getByRole("button", { name: "Atualizar agora" }).click()
+    await expect(page.getByText(/Atualização com os mesmos arquivos|Testando a versão/).first()).toBeVisible()
+    await expect(page.getByText(`Versão ${first.version + 1} em vigor.`)).toBeVisible({ timeout: TRIAL_MS })
+    await expect(page.getByText("Atualizado", { exact: true })).toBeVisible()
+    await expect(page.getByText("Há uma versão mais nova.")).toBeHidden()
+    expect((await versions())[0]).toMatchObject({ automatic: true, author: "Plataforma", dockerfile: first.dockerfile })
+  })
+
+  await test.step("salvar no meio cancela a atualização, e vale o que a pessoa salvou", async () => {
+    await page.getByRole("button", { name: "Atualizar agora" }).click()
+    await expect(page.getByText(`Testando a versão ${first.version + 2}.`)).toBeVisible({ timeout: TRIAL_MS })
+    await page.getByLabel("Dockerfile", { exact: true }).fill(`${first.dockerfile}# editado\n`)
+    await page.getByRole("button", { name: "Salvar versão" }).click()
+    await expect(page.getByText("Cancelada por uma edição")).toBeVisible()
+    await expect(page.getByText(`Versão ${first.version + 3} em vigor.`)).toBeVisible({ timeout: TRIAL_MS })
+    expect((await versions()).map((v) => v.status).slice(0, 2)).toEqual(["ready", "failed"])
   })
 })
