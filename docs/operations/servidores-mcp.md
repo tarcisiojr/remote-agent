@@ -2,7 +2,7 @@
 
 Um servidor MCP dá ferramentas de fora ao agente: buscar na documentação, consultar erros, ler um painel. Cadastre-o uma vez em **Configurações → Perfis e skills → Servidores MCP**, e ele chega às sandboxes, em qualquer agente que os aceite. O porquê do desenho está no [ADR 0051](../adr/0051-servidores-mcp-pela-plataforma.md).
 
-**A credencial não entra na sandbox.** O pedido do agente sai pela plataforma, que a acrescenta.
+**A plataforma não entrega a credencial à sandbox.** O pedido do agente sai por ela, que acrescenta os cabeçalhos. Se o servidor repetir um valor na resposta, ele chega ao agente como `***`. Isso não vale para valores de menos de 8 caracteres nem para um servidor que os codifique: use tokens longos e servidores em que você confia.
 
 ## O que serve hoje
 
@@ -23,7 +23,9 @@ O Claude Code e o OpenCode recebem os servidores, assim como os agentes cadastra
 | Time | administrador e maintainers | sandboxes criadas naquele time |
 | Seu perfil | só você | suas sandboxes |
 
-Quem recebe um servidor vê o nome, o endereço e os nomes dos cabeçalhos, nunca os valores. Se dois níveis têm um servidor com o mesmo nome, vale o de cima.
+Quem recebe um servidor vê o nome, o endereço e os nomes dos cabeçalhos, nunca os valores. Se dois níveis têm um servidor ligado com o mesmo nome, vale o de cima, mesmo que ele não chegue a uma sandbox. A linha do outro diz isso.
+
+Quem deixou de operar agentes ainda vê os próprios em **Seu perfil** e pode apagá-los, com a credencial.
 
 > **Do lado do servidor, todos são a mesma conta:** a da credencial cadastrada. Use uma com o mínimo de acesso, de preferência só de leitura.
 
@@ -47,17 +49,19 @@ As sandboxes que ligarem a partir daí já o recebem. Nas abertas, aparece **Há
 
 Ao mudar o endereço para outro servidor, a tela pede de novo o valor de todos os cabeçalhos. A credencial guardada nunca segue para outro lugar.
 
+Se outra pessoa mudar o servidor enquanto você o edita, a tela avisa e não salva por cima.
+
 ## Tarefas sem ninguém por perto
 
 As tarefas que começam por issue, comentário ou agendamento **não** usam um servidor, até alguém ligar **Usar sem ninguém por perto** nele. O que ele devolve é escrito por terceiros, e ali ninguém confere antes de o agente seguir. Ligue só para servidores cujo conteúdo você controla.
 
 ## Quando uma ferramenta muda
 
-A plataforma guarda um resumo do nome, da descrição e dos parâmetros de cada ferramenta na última conferência. Se um agente encontra uma diferente, ou nova, quem salvou o servidor é avisado e a tela mostra qual. **Os agentes já recebem a versão nova:** o aviso é para você ler. Testar de novo a dá por conferida.
+A plataforma guarda um resumo do nome, da descrição e dos parâmetros de cada ferramenta na última conferência. Se um agente encontra uma diferente, ou nova, quem salvou o servidor é avisado e a tela mostra qual. Se essa pessoa não cuida mais dele, o aviso vai aos maintainers do time ou à administração. É um aviso só, até alguém testar, e a tela aponta até 50 ferramentas. **Os agentes já recebem a versão nova:** o aviso é para você ler. Testar de novo a dá por conferida.
 
 ## Se o teste falhar
 
-A tela dá o motivo, nunca o que o servidor respondeu.
+A tela dá o motivo, nunca o que o servidor respondeu. O erro da conexão ou do cofre fica no registro do control plane, com o id do servidor.
 
 | Mensagem | O que conferir |
 |---|---|
@@ -98,11 +102,12 @@ São independentes das dos [webhooks](../development/webhooks.md#destinos-intern
 
 ## Auditoria
 
-O cadastro, a mudança e o apagar ficam na [auditoria](auditoria.md) (`mcp.create`, `mcp.update`, `mcp.delete`), assim como as ferramentas que mudaram (`mcp.changed`) e cada uso (`mcp.use`), com o servidor, a ferramenta e a sessão. Os argumentos e as respostas nunca são guardados. Dos servidores pessoais, a administração vê que houve a mudança ou o uso (`mcp.personal_*`), sem o detalhe. No arquivo exportado e nos webhooks, o nome da sessão não sai.
+O cadastro, a mudança e o apagar ficam na [auditoria](auditoria.md) (`mcp.create`, `mcp.update`, `mcp.delete`), assim como as ferramentas que mudaram (`mcp.changed`) e cada uso (`mcp.use`), com o servidor, a ferramenta e a sessão. Se outra pessoa já [conduziu a sandbox](../adr/0034-conduzir-a-sessao.md), o registro traz o nome dela: não dá para saber de quem foi cada pedido. Das recusas de ferramentas fora da lista ficam até 20 por hora em cada sandbox. Os argumentos e as respostas nunca são guardados. Dos servidores pessoais, a administração vê que houve a mudança ou o uso (`mcp.personal_*`), sem o detalhe. No arquivo exportado e nos webhooks, o nome da sessão não sai.
 
 ## Se o agente não vir o servidor
 
 - A sessão começou antes dele: aplique o perfil novo e abra outra.
+- O painel da sessão diz que **a sandbox é de antes** dos servidores MCP: crie outra.
 - A linha dele diz **desligado** ou **não chega aos agentes**: abra-a para ver o motivo.
 - "este servidor MCP não está liberado para tarefas que rodam sem ninguém por perto": é a opção [acima](#tarefas-sem-ninguém-por-perto).
 - Depois de [restaurar um backup](backup.md), todos voltam desligados e sem credencial. Abra cada um, informe os cabeçalhos e ligue.

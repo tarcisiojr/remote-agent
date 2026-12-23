@@ -26,7 +26,7 @@ Plataforma para provisionar ambientes remotos (VMs e pods) e operar **clients de
 | [Observabilidade](operations/observabilidade.md) | Prontidão, métricas do Prometheus, alertas, painel e registros |
 | [Perfis e skills](operations/perfis-e-skills.md) | Instruções e skills da organização, do time e de cada pessoa: exemplo completo, regras e importação |
 | [Playbooks](operations/playbooks.md) | Pedidos prontos com campos a preencher: criar, usar numa sandbox ou sessão e prender a um gatilho ou agendamento |
-| [Servidores MCP](operations/servidores-mcp.md) | Ferramentas de fora para os agentes, sem a credencial na sandbox: cadastrar, testar, regras e servidores internos |
+| [Servidores MCP](operations/servidores-mcp.md) | Ferramentas de fora para os agentes, sem entregar a credencial à sandbox: cadastrar, testar, regras e servidores internos |
 | [Repositórios liberados](operations/repositorios.md) | Limitar os repositórios em que os agentes trabalham, na organização, no time e na conta |
 | [Conectar contas de código sem colar token](operations/conectar-por-oauth.md) | Cadastrar a aplicação do GitLab e o GitHub App, as permissões de cada um, quando a conta pede para conectar de novo e como exigir |
 | [Contas de código do time](operations/contas-de-time.md) | Criar um robô para o time, limitar os repositórios dele, trocar o token e o que acontece quando alguém sai |

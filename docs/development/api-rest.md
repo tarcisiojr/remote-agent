@@ -485,9 +485,9 @@ nível faz está em [Perfis e skills](../operations/perfis-e-skills.md).
 | `GET /profile-items/{id}/versions` | As últimas 20 versões, com autor, data e hash |
 | `POST /profile-items/{id}/restore` | Volta à `version` guardada, que vira a mais nova |
 | `PUT /profile-items/{id}/dismissed` | Dispensa, só para você, uma skill do time ou da organização |
-| `GET /profiles/{level}/mcp-servers` | Servidores MCP do perfil, sem o valor dos cabeçalhos. `blocked` diz por que um deles não chega às sandboxes: `policy`, `network` ou `secret` |
+| `GET /profiles/{level}/mcp-servers` | Servidores MCP do perfil, sem o valor dos cabeçalhos. `blocked` diz por que um deles não chega às sandboxes: `policy`, `network`, `secret`, `name` (a organização tem um com este nome) ou `team` (um time seu tem) |
 | `POST /profiles/{level}/mcp-servers` | Cadastra `{name, description, url, headers, tools, enabled, unattended}`; `tools` vazia libera todas as ferramentas |
-| `PUT /mcp-servers/{id}` | Altera. Um cabeçalho sem `value` fica com o que já tinha, desde que o endereço continue no mesmo servidor |
+| `PUT /mcp-servers/{id}` | Altera a partir da `version` lida; se já há outra, responde 409. Um cabeçalho sem `value` fica com o que já tinha, desde que o endereço continue no mesmo servidor |
 | `DELETE /mcp-servers/{id}` | Apaga, com os cabeçalhos |
 | `POST /mcp-servers/{id}/test` | Pergunta ao servidor que ferramentas ele tem; `reason` diz por que ele não respondeu, sem repetir a resposta |
 | `GET /profile-preview` | O que o agente de uma sandbox nova receberia, com `teamId` e `blueprint` |

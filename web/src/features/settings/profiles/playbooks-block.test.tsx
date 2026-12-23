@@ -20,7 +20,6 @@ const { api, toast } = vi.hoisted(() => ({
       "listProfileVersions",
       "listPlaybookExamples",
       "listMcpServers",
-      "listAgents",
       "createPlaybook",
       "updatePlaybook",
       "getPlaybookUses",
