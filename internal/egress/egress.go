@@ -192,7 +192,11 @@ func (p *Proxy) decide(ctx context.Context, remote, hostport, defaultPort string
 	}
 	var caller protocol.EgressCaller
 	if who != nil {
-		caller, err = who.find(ctx, v.ip, callerAge)
+		wait := callerWait
+		if !v.policy.narrowed { // já está recusada
+			wait = reportWait
+		}
+		caller, err = who.find(ctx, v.ip, callerAge, wait)
 		if err != nil {
 			p.Log.Warn("egress: não se soube de quem é a conexão", "origem", remote, "erro", err)
 		}

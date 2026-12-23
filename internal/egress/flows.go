@@ -139,7 +139,7 @@ func (p *Proxy) reviewSource(ctx context.Context, ip string, flows []*flow) {
 	allow, caller := policy.allow, protocol.EgressCaller{}
 	if policy.narrowed {
 		var err error
-		if caller, err = p.callers.Load().find(ctx, ip, 0); err != nil {
+		if caller, err = p.callers.Load().find(ctx, ip, 0, callerWait); err != nil {
 			return // sem resposta não se sabe de nada; as conexões novas já são recusadas
 		}
 		allow = parseHosts(caller.Allow)

@@ -242,7 +242,7 @@ func TestRespostaGuardada(t *testing.T) {
 			return protocol.EgressCaller{Kind: protocol.CallerSandbox, Sandbox: "sbx-" + ip}, nil
 		}}
 		find := func(ip string) error {
-			got, err := c.find(t.Context(), ip, callerAge)
+			got, err := c.find(t.Context(), ip, callerAge, callerWait)
 			if err == nil && got.Sandbox != "sbx-"+ip {
 				t.Fatalf("resposta de outro endereço: %+v", got)
 			}
@@ -284,7 +284,7 @@ func TestRespostaGuardada(t *testing.T) {
 		gone, cancel := context.WithCancel(t.Context())
 		cancel()
 		c.entry("a").turn <- struct{}{}
-		if _, err := c.find(gone, "a", callerAge); !errors.Is(err, context.Canceled) {
+		if _, err := c.find(gone, "a", callerAge, callerWait); !errors.Is(err, context.Canceled) {
 			t.Fatal(err)
 		}
 
@@ -296,6 +296,34 @@ func TestRespostaGuardada(t *testing.T) {
 		c.entry("outro")
 		if len(c.byIP) != 1 {
 			t.Fatalf("%d endereços guardados", len(c.byIP))
+		}
+	})
+}
+
+// Sem listas, perguntar só serve para dizer de quem foi a recusa: um control plane travado
+// não a atrasa.
+func TestRecusaSemListasNaoEsperaMuito(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		p := New(ParseAllowlist("pypi.org"), quiet)
+		p.callers.Store(&callers{ask: func(ctx context.Context, _ string) (protocol.EgressCaller, error) {
+			<-ctx.Done()
+			return protocol.EgressCaller{}, ctx.Err()
+		}})
+		refused := func() time.Duration {
+			start := time.Now()
+			if v := p.decide(t.Context(), "10.0.0.1:1", "evil.example:443", "443"); v.denied != DecisionDeniedHost {
+				t.Fatalf("%+v", v)
+			}
+			return time.Since(start)
+		}
+		if took := refused(); took > reportWait {
+			t.Fatalf("a recusa demorou %v", took)
+		}
+		p.policy.Store(&policy{narrowed: true})
+		time.Sleep(callerAge)
+		start := time.Now()
+		if v := p.decide(t.Context(), "10.0.0.1:1", "evil.example:443", "443"); v.denied != DecisionDeniedCaller || time.Since(start) != callerWait {
+			t.Fatalf("com listas, espera a resposta: %+v em %v", v, time.Since(start))
 		}
 	})
 }

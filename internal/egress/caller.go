@@ -19,6 +19,8 @@ const (
 	callerStale = 5 * time.Minute
 	// callerWait limita uma pergunta. O control plane espera por quem acabou de subir.
 	callerWait = 8 * time.Second
+	// reportWait é o de uma pergunta que só serve para dizer de quem foi a recusa.
+	reportWait = time.Second
 	// maxCallers é quantos endereços se guardam antes de esquecer os parados.
 	maxCallers = 1000
 	// maxSources limita os endereços enviados numa sincronia.
@@ -80,9 +82,10 @@ func (c *callers) entry(ip string) *callerEntry {
 	return e
 }
 
-// find diz de quem é o endereço, com uma resposta de no máximo age. Sem o control plane,
+// find diz de quem é o endereço, com uma resposta de no máximo age, e espera até wait por
+// uma nova. Sem o control plane,
 // vale a última, até callerStale; depois disso, ou sem nenhuma, é um erro.
-func (c *callers) find(ctx context.Context, ip string, age time.Duration) (protocol.EgressCaller, error) {
+func (c *callers) find(ctx context.Context, ip string, age, wait time.Duration) (protocol.EgressCaller, error) {
 	e := c.entry(ip)
 	select {
 	case e.turn <- struct{}{}:
@@ -93,7 +96,7 @@ func (c *callers) find(ctx context.Context, ip string, age time.Duration) (proto
 	fresh := !e.tried.IsZero() && time.Since(e.tried) < age
 	if !fresh {
 		// Quem pediu pode desistir; a resposta serve às próximas conexões.
-		asking, cancel := context.WithTimeout(context.WithoutCancel(ctx), callerWait)
+		asking, cancel := context.WithTimeout(context.WithoutCancel(ctx), wait)
 		var answer protocol.EgressCaller
 		answer, e.err = c.ask(asking, ip)
 		cancel()
