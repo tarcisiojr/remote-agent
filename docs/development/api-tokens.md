@@ -132,7 +132,7 @@ variáveis: trate um token desses como a sua senha.
 
 | Status | `code` | O que houve |
 |---|---|---|
-| 401 | `invalid_token` | O token não existe, venceu ou foi revogado, a organização desligou os tokens, a sua conta está bloqueada ou com senha provisória, ou faz tempo que você não entra na plataforma. A mensagem diz qual |
+| 401 | `invalid_token` | O token não existe, venceu ou foi revogado, a organização desligou os tokens, a sua conta está bloqueada, com senha provisória ou sem o [segundo fator](../operations/segundo-fator.md) que a organização exige, ou faz tempo que você não entra na plataforma. A mensagem diz qual |
 | 403 | `insufficient_scope` | Falta um escopo. A mensagem e o cabeçalho `WWW-Authenticate` dizem qual |
 | 403 | `token_not_allowed` | A rota, ou o que se pediu nela, não é para tokens |
 | 403 | `forbidden` | O token tem o escopo, mas você não tem a permissão |

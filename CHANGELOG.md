@@ -4,6 +4,24 @@ O que muda para quem instala e usa o Remote Agents. O formato segue o [Keep a Ch
 
 ## [Não lançado]
 
+### Adicionado
+
+- **Segundo fator para quem entra com senha**, com um aplicativo de códigos e códigos de recuperação. Cada pessoa liga o seu em **Configurações → Senha e segundo fator**, e é avisada quando alguém que sabe a senha dela erra o código 5 vezes: [como usar](docs/operations/segundo-fator.md).
+- **Regra `login.secondFactor`**, em **Configurações → Segurança**: opcional, obrigatório para quem administra ou para todas as contas com senha. Quem ainda não tem o liga no próximo login. Vem opcional, e o perfil Restrito o exige de todos.
+- **Um provedor de login pode ter de provar o segundo fator**, pelos campos `acr` ou `amr` do token. Vale também para o SSO da instalação, por `CP_OIDC_REQUIRE_ACR` e `CP_OIDC_REQUIRE_AMR`.
+- **Quem administra zera o segundo fator** de quem perdeu o celular. Para o único administrador, há o comando `second-factor-reset` no servidor.
+- **A pessoa é avisada quando quem administra gera uma senha nova para a conta dela.**
+
+### Corrigido
+
+- Ir a outro aplicativo ou aba e voltar, no meio do login, não apaga mais o que a pessoa já tinha preenchido.
+
+### O que muda ao atualizar
+
+- **Nada muda no login até alguém ligar o segundo fator.**
+- **O perfil Restrito passa a exigir o segundo fator.** Quem já o aplicou continua como está. Para aplicá-lo de novo, ligue antes o seu.
+- **Restaurar um backup** também apaga os códigos de recuperação do segundo fator, que cada pessoa gera de novo.
+
 ## [0.8.0] - 2026-12-23
 
 O provedor de login pode pôr e tirar pessoas dos times, pelos grupos de lá. O cluster pode recusar imagens sem a assinatura esperada. Quem conduz a sessão de outra pessoa perde o controle se o dono se afasta.

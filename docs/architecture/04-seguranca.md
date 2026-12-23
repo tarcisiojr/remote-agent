@@ -155,12 +155,18 @@ Detalhes no [ADR 0026](../adr/0026-verificacao-e-assinatura-das-imagens.md) e no
 
 - SSO corporativo (OIDC) com MFA/WebAuthn.
 - O administrador acrescenta, em **Configurações → Acesso**, o login próprio (e-mail e senha), o Google e outros provedores OpenID Connect:
-  - senhas com Argon2id, de 12 caracteres ou mais, trocadas no primeiro acesso, com até 10 tentativas a cada 15 minutos por conta. O login próprio ainda não tem segundo fator: prefira um provedor com MFA;
+  - senhas com Argon2id, de 12 caracteres ou mais, trocadas no primeiro acesso, com até 10 tentativas a cada 15 minutos por conta. As do login próprio podem ter segundo fator (abaixo);
   - no Google, a lista de domínios e e-mails é obrigatória, e o domínio vale pela organização da conta (`hd`), não pelo texto do e-mail. Nos demais provedores, a lista só aceita e-mail verificado;
   - contas de provedores diferentes nunca se juntam, mesmo com o mesmo e-mail;
   - os grupos de um provedor podem dar e tirar times a cada login ([ADR 0053](../adr/0053-grupos-do-login-ligados-a-times.md), [como usar](../operations/grupos-do-login.md)). Um grupo só vale no provedor em que foi ligado, e um campo ausente ou ilegível não tira ninguém. **Limite:** quem perde o grupo continua no time até o próximo login, e a plataforma confia que a pessoa não edita o campo no provedor;
   - bloquear uma pessoa encerra as sessões dela na hora e para os gatilhos de que ela é dona.
 - **O login no navegador tem prazo** ([ADR 0045](../adr/0045-login-no-navegador.md), [como usar](../operations/login.md)): 12 horas de fábrica, e a organização escolhe a validade e o tempo sem uso. Só o que a pessoa faz conta como uso. Quando ele acaba, o terminal, os previews e as sessões compartilhadas abertos com ele caem.
+- **Segundo fator no login com senha** ([ADR 0057](../adr/0057-segundo-fator.md), [como usar](../operations/segundo-fator.md)): códigos por tempo, opcionais de fábrica, que a organização pode exigir de quem administra ou de todos.
+  - A senha certa sem o código não cria login. Fica um login à espera, preso ao navegador, curto, de uso único e com 5 tentativas, que só abre as rotas que o terminam.
+  - Um código aceito não vale de novo, nem em dois pedidos ao mesmo tempo. A chave fica no cofre, e os códigos de recuperação só como hash.
+  - Quando a regra passa a exigir, os logins e os tokens de API de quem não tem fator param. Senha nova, troca de senha e restauração de backup não o tiram.
+  - De um provedor, a plataforma pode exigir a prova no ID token (`acr` ou `amr`).
+  - **Limites:** ele não protege de uma página falsa que repasse o código na hora, e, no primeiro login depois da exigência, quem o liga prova só a senha.
 - **Cada pessoa vê onde está conectada e sai de lá**, e a administração encerra os logins de alguém sem ver quais eram. Do dispositivo fica só o nome do navegador e do sistema. Quem sai de todos sai também do SSO, no navegador em que está. **Limite:** encerrar um login à distância não encerra a sessão no provedor.
 - Papéis da organização e dos times, decididos num lugar só: ver [Papéis e times](#papéis-e-times).
 - Acesso via ZTNA / reverse proxy autenticado, não por VPN aberta.

@@ -11,6 +11,8 @@ Quem administra os muda em **Configurações → Segurança**, em **Login no nav
 | Validade do login | `login.maxSeconds` | 1 hora a 30 dias, em segundos | 12 horas |
 | Tempo sem uso | `login.idleSeconds` | 5 minutos a 30 dias, em segundos; `0` não limita | sem limite |
 
+No mesmo lugar, a organização pode exigir o [segundo fator](segundo-fator.md) de quem entra com senha.
+
 - **Diminuir vale na hora, também para quem já entrou.** Aumentar só vale para os próximos logins.
 - **"Sem uso" conta a pessoa:** digitar, clicar, tocar ou rolar na plataforma, inclusive no terminal. Não contam a tela que se atualiza sozinha, o terminal que só recebe texto, o movimento do mouse nem o uso de um [preview](politicas-de-seguranca.md#docker-preview-navegador-e-variáveis): quem passa o tempo só nele precisa voltar à plataforma antes do prazo.
 - O perfil **Restrito** traz 8 horas e 30 minutos sem uso, e mantém um prazo menor que a organização já tenha escolhido.
@@ -41,6 +43,8 @@ Não guarda o endereço IP, a localização nem o texto completo com que o naveg
 ## Encerrar os logins de alguém
 
 Em **Configurações → Acesso**, o botão de encerrar os logins tira a pessoa de todos os navegadores na hora. Quem administra não vê quais eram. Ela **pode entrar de novo**, e os tokens de API dela continuam: para impedir os dois, use **Bloquear**.
+
+Quem perdeu o celular precisa de outra ação, na mesma lista: [zerar o segundo fator](segundo-fator.md#perdeu-o-celular).
 
 Na auditoria: `auth.login` para cada entrada, `auth.logout_place` quando a pessoa encerra pela lista e `person.logins_end` quando a administração encerra.
 
