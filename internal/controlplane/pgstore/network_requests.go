@@ -9,11 +9,11 @@ import (
 	cp "remote-agents/internal/controlplane"
 )
 
-const networkRequestCols = `r.id, r.blueprint_id, r.host, r.reason, r.requested_by::text, u.name, r.status, r.decided_by,
+const networkRequestCols = `r.id, coalesce(r.blueprint_id, ''), coalesce(r.team_id, ''), r.host, r.reason, r.internal, r.requested_by::text, u.name, r.status, r.decided_by,
 	coalesce(r.decided_at, '0001-01-01T00:00:00Z'), r.note, r.created_at, r.expires_at`
 
 func scanNetworkRequest(row pgx.CollectableRow) (r cp.NetworkRequest, err error) {
-	err = row.Scan(&r.ID, &r.BlueprintID, &r.Host, &r.Reason, &r.RequestedBy, &r.RequestedByName, &r.Status, &r.DecidedBy,
+	err = row.Scan(&r.ID, &r.BlueprintID, &r.TeamID, &r.Host, &r.Reason, &r.Internal, &r.RequestedBy, &r.RequestedByName, &r.Status, &r.DecidedBy,
 		&r.DecidedAt, &r.Note, &r.CreatedAt, &r.ExpiresAt)
 	return r, err
 }
@@ -35,15 +35,15 @@ func (s *Store) CreateNetworkRequest(ctx context.Context, r cp.NetworkRequest, m
 		if err := tx.QueryRow(ctx, "SELECT name FROM users WHERE id::text = $1 FOR UPDATE", r.RequestedBy).Scan(&name); err != nil {
 			return mapErr(err)
 		}
-		tag, err := tx.Exec(ctx, `INSERT INTO network_requests (id, blueprint_id, host, reason, requested_by, status, created_at, expires_at)
-			SELECT $1, $2, $3, $4, $5, 'pending', $6, $7
+		tag, err := tx.Exec(ctx, `INSERT INTO network_requests AS r (id, blueprint_id, host, reason, requested_by, status, created_at, expires_at, team_id, internal)
+			SELECT $1, nullif($2, ''), $3, $4, $5, 'pending', $6, $7, nullif($9, ''), $10
 			WHERE (SELECT count(*) FROM network_requests WHERE requested_by = $5 AND status = 'pending') < $8
-			ON CONFLICT (blueprint_id, host) WHERE status = 'pending' DO NOTHING`,
-			r.ID, r.BlueprintID, r.Host, r.Reason, r.RequestedBy, r.CreatedAt, r.ExpiresAt, maxPending)
+			ON CONFLICT (blueprint_id, team_id, host) WHERE status = 'pending' DO UPDATE SET internal = r.internal OR excluded.internal`,
+			r.ID, r.BlueprintID, r.Host, r.Reason, r.RequestedBy, r.CreatedAt, r.ExpiresAt, maxPending, r.TeamID, r.Internal)
 		if err != nil {
 			return mapErr(err)
 		}
-		out, err = oneNetworkRequest(ctx, tx, "r.blueprint_id = $1 AND r.host = $2 AND r.status = 'pending'", r.BlueprintID, r.Host)
+		out, err = oneNetworkRequest(ctx, tx, "coalesce(r.blueprint_id, '') = $1 AND coalesce(r.team_id, '') = $2 AND r.host = $3 AND r.status = 'pending'", r.BlueprintID, r.TeamID, r.Host)
 		if tag.RowsAffected() == 0 && err != nil {
 			return cp.ErrTooManyRequests
 		}
@@ -54,8 +54,8 @@ func (s *Store) CreateNetworkRequest(ctx context.Context, r cp.NetworkRequest, m
 
 func (s *Store) NetworkRequests(ctx context.Context, f cp.NetworkRequestFilter) ([]cp.NetworkRequest, error) {
 	rows, err := s.pool.Query(ctx, "SELECT "+networkRequestCols+` FROM network_requests r JOIN users u ON u.id = r.requested_by
-		WHERE ($1 = '' OR r.id = $1) AND ($2 = '' OR r.requested_by::text = $2) AND ($3 = '' OR r.blueprint_id = $3) AND ($4 = '' OR r.status = $4)
-		ORDER BY r.created_at DESC, r.id`, f.ID, f.RequestedBy, f.BlueprintID, f.Status)
+		WHERE ($1 = '' OR r.id = $1) AND ($2 = '' OR r.requested_by::text = $2) AND ($3 = '' OR r.blueprint_id = $3) AND ($4 = '' OR r.status = $4) AND ($5 = '' OR r.team_id = $5)
+		ORDER BY r.created_at DESC, r.id`, f.ID, f.RequestedBy, f.BlueprintID, f.Status, f.TeamID)
 	if err != nil {
 		return nil, err
 	}
@@ -79,10 +79,10 @@ func (s *Store) DecideNetworkRequest(ctx context.Context, id string, d cp.Networ
 			return nil
 		}
 		g := d.Grant
-		_, err = tx.Exec(ctx, `INSERT INTO network_grants (blueprint_id, host, reason, requested_by, created_by, created_at, expires_at)
-			VALUES ($1, $2, $3, $4, $5, $6, $7)
-			ON CONFLICT (blueprint_id, host) DO UPDATE SET reason = $3, requested_by = $4, created_by = $5, created_at = $6, expires_at = $7, noticed = false`,
-			g.BlueprintID, g.Host, g.Reason, g.RequestedBy, g.CreatedBy, g.CreatedAt, orNull(g.ExpiresAt))
+		_, err = tx.Exec(ctx, `INSERT INTO network_grants (blueprint_id, host, reason, requested_by, created_by, created_at, expires_at, team_id)
+			VALUES (nullif($1, ''), $2, $3, $4, $5, $6, $7, nullif($8, ''))
+			ON CONFLICT (blueprint_id, team_id, host) DO UPDATE SET reason = $3, requested_by = $4, created_by = $5, created_at = $6, expires_at = $7, noticed = false`,
+			g.BlueprintID, g.Host, g.Reason, g.RequestedBy, g.CreatedBy, g.CreatedAt, orNull(g.ExpiresAt), g.TeamID)
 		return err
 	})
 	return out, err
@@ -113,11 +113,14 @@ func (s *Store) SweepNetworkRequests(ctx context.Context, now, old time.Time) (e
 	return expired, err
 }
 
-const networkGrantCols = `blueprint_id, host, reason, coalesce(requested_by::text, ''), created_by, created_at,
+const networkGrantCols = `coalesce(blueprint_id, ''), coalesce(team_id, ''), host, reason, coalesce(requested_by::text, ''), created_by, created_at,
 	coalesce(expires_at, '0001-01-01T00:00:00Z'), noticed`
 
+// oneGrant acha uma liberação pelo blueprint ou time dela e pelo destino.
+const oneGrant = "coalesce(blueprint_id, '') = $1 AND coalesce(team_id, '') = $2 AND host = $3"
+
 func scanNetworkGrant(row pgx.CollectableRow) (g cp.NetworkGrant, err error) {
-	err = row.Scan(&g.BlueprintID, &g.Host, &g.Reason, &g.RequestedBy, &g.CreatedBy, &g.CreatedAt, &g.ExpiresAt, &g.Noticed)
+	err = row.Scan(&g.BlueprintID, &g.TeamID, &g.Host, &g.Reason, &g.RequestedBy, &g.CreatedBy, &g.CreatedAt, &g.ExpiresAt, &g.Noticed)
 	return g, err
 }
 
@@ -133,7 +136,7 @@ func (s *Store) CloseNetworkHost(ctx context.Context, host string, rule *cp.Netw
 		} else if tag.RowsAffected() == 0 {
 			return cp.ErrNotFound
 		}
-		rows, err := tx.Query(ctx, "SELECT "+networkGrantCols+" FROM network_grants ORDER BY blueprint_id, host FOR UPDATE")
+		rows, err := tx.Query(ctx, "SELECT "+networkGrantCols+" FROM network_grants ORDER BY 1, 2, 3 FOR UPDATE")
 		if err != nil {
 			return err
 		}
@@ -145,7 +148,7 @@ func (s *Store) CloseNetworkHost(ctx context.Context, host string, rule *cp.Netw
 			if len(cp.IntersectHosts([]string{host}, []string{g.Host})) == 0 {
 				continue
 			}
-			if _, err := tx.Exec(ctx, "DELETE FROM network_grants WHERE blueprint_id = $1 AND host = $2", g.BlueprintID, g.Host); err != nil {
+			if _, err := tx.Exec(ctx, "DELETE FROM network_grants WHERE "+oneGrant, g.BlueprintID, g.TeamID, g.Host); err != nil {
 				return err
 			}
 			ended = append(ended, g)
@@ -155,24 +158,24 @@ func (s *Store) CloseNetworkHost(ctx context.Context, host string, rule *cp.Netw
 	return ended, err
 }
 
-func (s *Store) NetworkGrants(ctx context.Context, blueprintID string) ([]cp.NetworkGrant, error) {
-	rows, err := s.pool.Query(ctx, "SELECT "+networkGrantCols+" FROM network_grants WHERE $1 = '' OR blueprint_id = $1 ORDER BY blueprint_id, host", blueprintID)
+func (s *Store) NetworkGrants(ctx context.Context, of cp.NetworkTarget) ([]cp.NetworkGrant, error) {
+	rows, err := s.pool.Query(ctx, "SELECT "+networkGrantCols+" FROM network_grants WHERE ($1 = '' AND $2 = '') OR blueprint_id = $1 OR team_id = $2 ORDER BY 1, 2, 3", of.BlueprintID, of.TeamID)
 	if err != nil {
 		return nil, err
 	}
 	return pgx.CollectRows(rows, scanNetworkGrant)
 }
 
-func (s *Store) DeleteNetworkGrant(ctx context.Context, blueprintID, host string) error {
-	tag, err := s.pool.Exec(ctx, "DELETE FROM network_grants WHERE blueprint_id = $1 AND host = $2", blueprintID, host)
+func (s *Store) DeleteNetworkGrant(ctx context.Context, of cp.NetworkTarget, host string) error {
+	tag, err := s.pool.Exec(ctx, "DELETE FROM network_grants WHERE "+oneGrant, of.BlueprintID, of.TeamID, host)
 	if err == nil && tag.RowsAffected() == 0 {
 		return cp.ErrNotFound
 	}
 	return err
 }
 
-func (s *Store) NoticeNetworkGrant(ctx context.Context, blueprintID, host string) (bool, error) {
-	tag, err := s.pool.Exec(ctx, "UPDATE network_grants SET noticed = true WHERE blueprint_id = $1 AND host = $2 AND NOT noticed", blueprintID, host)
+func (s *Store) NoticeNetworkGrant(ctx context.Context, of cp.NetworkTarget, host string) (bool, error) {
+	tag, err := s.pool.Exec(ctx, "UPDATE network_grants SET noticed = true WHERE NOT noticed AND "+oneGrant, of.BlueprintID, of.TeamID, host)
 	return tag.RowsAffected() == 1, err
 }
 

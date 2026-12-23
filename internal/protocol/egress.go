@@ -55,8 +55,8 @@ type EgressCaller struct {
 	Sandbox string `json:"sandbox,omitempty"`
 	// Allow são os destinos de quem chama, já calculados.
 	Allow []string `json:"allow"`
-	// Granted são os destinos liberados só ao blueprint de quem chama. Allow junta o que
-	// se repete, e um curinga esconderia que o nome exato também foi liberado.
+	// Granted são os destinos liberados pelo nome completo ao blueprint ou ao time de quem
+	// chama. Allow junta o que se repete, e um curinga esconderia que o nome também foi liberado.
 	Granted []string `json:"granted,omitempty"`
 	// Layers são as listas de que Allow saiu, na ordem: a primeira que não tem o
 	// destino é a causa da recusa. Servem só para explicar.

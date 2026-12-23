@@ -132,11 +132,11 @@ func (s *Service) Caller(ctx context.Context, ip string) (protocol.EgressCaller,
 	if err != nil {
 		return protocol.EgressCaller{}, err
 	}
-	r, err := s.reachOf(ctx, org, sb.Blueprint, sb.NetworkLimit)
+	r, err := s.sandboxReach(ctx, org, sb)
 	if err != nil {
 		return protocol.EgressCaller{}, err
 	}
-	out.Allow, out.Granted, out.Layers = r.hosts(), r.granted(), r.layers()
+	out.Allow, out.Granted, out.Layers = r.hosts(), r.exact(), r.layers()
 	return out, nil
 }
 

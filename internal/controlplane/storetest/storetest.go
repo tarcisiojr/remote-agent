@@ -1176,4 +1176,26 @@ func testWarmSandboxes(t *testing.T, s cp.Store) {
 	if _, err := s.ClaimWarmSandbox(ctx, "", "linux", "", 0); !errors.Is(err, cp.ErrNotFound) {
 		t.Fatalf("sem gatilho não há reserva: %v", err)
 	}
+	// O gatilho foi para um time: a reserva pessoal não serve mais, nem o contrário.
+	if err := s.CreateTeam(ctx, cp.Team{ID: "team-reserva", Name: "Reserva"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.AddMember(ctx, "team-reserva", ana.ID, cp.TeamMember); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.CreateTrigger(ctx, cp.Trigger{ID: "trg-time", OwnerID: ana.ID, TeamID: "team-reserva", Provider: "github", RepoURL: "https://github.com/acme/reserva", Blueprint: "linux"}); err != nil {
+		t.Fatal(err)
+	}
+	for _, sb := range []cp.Sandbox{{ID: "sbx-w6"}, {ID: "sbx-w7", TeamID: "team-reserva"}} {
+		sb.OwnerID, sb.Pool, sb.Blueprint, sb.State = ana.ID, "trg-time", "linux", cp.StateRunning
+		if err := s.CreateSandbox(ctx, sb, cp.Quota{}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if sb, err := s.ClaimWarmSandbox(ctx, "trg-time", "linux", "", 0); err != nil || sb.ID != "sbx-w7" {
+		t.Fatalf("a reserva do time do gatilho: %+v %v", sb, err)
+	}
+	if _, err := s.ClaimWarmSandbox(ctx, "trg-time", "linux", "", 0); !errors.Is(err, cp.ErrNotFound) {
+		t.Fatalf("a reserva do time antigo: %v", err)
+	}
 }

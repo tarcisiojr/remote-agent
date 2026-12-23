@@ -119,7 +119,7 @@ func (s *Store) DeleteBlueprint(_ context.Context, id string) error {
 	delete(s.upkeep, id)
 	s.runs = slices.DeleteFunc(s.runs, func(r cp.BlueprintRun) bool { return r.BlueprintID == id })
 	maps.DeleteFunc(s.network.requests, func(_ string, r cp.NetworkRequest) bool { return r.BlueprintID == id })
-	maps.DeleteFunc(s.network.grants, func(k grantKey, _ cp.NetworkGrant) bool { return k.blueprint == id })
+	maps.DeleteFunc(s.network.grants, func(k grantKey, _ cp.NetworkGrant) bool { return k.of.BlueprintID == id })
 	l, ok := s.network.lists[id]
 	if !ok {
 		return nil

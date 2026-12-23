@@ -137,7 +137,7 @@ var browserRoutes = []string{
 	"GET /limits", "PUT /limits", "DELETE /limits", "POST /limits/preview", "GET /policy", "GET /policy/docker",
 	"GET /network/hosts", "POST /network/hosts", "DELETE /network/hosts/{host}", "GET /network/blocks",
 	"GET /network/identity", "GET /network/requests", "POST /network/requests", "DELETE /network/requests/{id}", "POST /network/requests/{id}/approve", "POST /network/requests/{id}/reject",
-	"GET /network/grants", "DELETE /network/grants/{blueprint}/{host}", "GET /sandboxes/{id}/network",
+	"GET /network/grants", "DELETE /network/grants/{blueprint}/{host}", "GET /teams/{id}/network", "DELETE /teams/{id}/network/{host}", "GET /sandboxes/{id}/network",
 
 	"GET /themes", "POST /themes", "PUT /themes/active", "GET /themes/{id}/theme.css", "DELETE /themes/{id}",
 	"GET /notifications", "PUT /notifications/google-chat", "DELETE /notifications/google-chat",

@@ -73,11 +73,11 @@ var (
 		key:     "host",
 	}
 	networkRequestList = listSpec{
-		filters: map[string]fieldKind{"host": textField, "blueprintId": textField, "status": textField, "mine": boolField, "createdAt": timeField, "expiresAt": timeField},
+		filters: map[string]fieldKind{"host": textField, "blueprintId": textField, "teamId": textField, "internal": boolField, "status": textField, "mine": boolField, "createdAt": timeField, "expiresAt": timeField},
 		sort:    []string{"createdAt", "expiresAt", "host"},
 	}
 	networkGrantList = listSpec{
-		filters: map[string]fieldKind{"host": textField, "blueprintId": textField, "createdAt": timeField, "expiresAt": timeField},
+		filters: map[string]fieldKind{"host": textField, "blueprintId": textField, "teamId": textField, "createdAt": timeField, "expiresAt": timeField},
 		sort:    []string{"host", "createdAt", "expiresAt"},
 		key:     "host",
 	}

@@ -839,16 +839,16 @@ func (f *Faulty) SweepNetworkRequests(ctx context.Context, now, old time.Time) (
 	return query(f, "SweepNetworkRequests", func() ([]cp.NetworkRequest, error) { return f.Store.SweepNetworkRequests(ctx, now, old) })
 }
 
-func (f *Faulty) NetworkGrants(ctx context.Context, blueprintID string) ([]cp.NetworkGrant, error) {
-	return query(f, "NetworkGrants", func() ([]cp.NetworkGrant, error) { return f.Store.NetworkGrants(ctx, blueprintID) })
+func (f *Faulty) NetworkGrants(ctx context.Context, of cp.NetworkTarget) ([]cp.NetworkGrant, error) {
+	return query(f, "NetworkGrants", func() ([]cp.NetworkGrant, error) { return f.Store.NetworkGrants(ctx, of) })
 }
 
-func (f *Faulty) DeleteNetworkGrant(ctx context.Context, blueprintID, host string) error {
-	return run(f, "DeleteNetworkGrant", func() error { return f.Store.DeleteNetworkGrant(ctx, blueprintID, host) })
+func (f *Faulty) DeleteNetworkGrant(ctx context.Context, of cp.NetworkTarget, host string) error {
+	return run(f, "DeleteNetworkGrant", func() error { return f.Store.DeleteNetworkGrant(ctx, of, host) })
 }
 
-func (f *Faulty) NoticeNetworkGrant(ctx context.Context, blueprintID, host string) (bool, error) {
-	return query(f, "NoticeNetworkGrant", func() (bool, error) { return f.Store.NoticeNetworkGrant(ctx, blueprintID, host) })
+func (f *Faulty) NoticeNetworkGrant(ctx context.Context, of cp.NetworkTarget, host string) (bool, error) {
+	return query(f, "NoticeNetworkGrant", func() (bool, error) { return f.Store.NoticeNetworkGrant(ctx, of, host) })
 }
 
 func (f *Faulty) SweepNetworkGrants(ctx context.Context, now time.Time) ([]cp.NetworkGrant, error) {

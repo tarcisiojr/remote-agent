@@ -38,14 +38,17 @@ func (n *NetworkRoutes) Register(mux *http.ServeMux, s *Server) {
 			note: "Só os que continuam fora do alcance dela. `next` diz o que a pessoa pode fazer."},
 		route{pattern: "GET /api/v1/network/requests", summary: "Lista os pedidos de destinos", handler: n.handleRequests, list: &networkRequestList, out: network.Request{},
 			note: "Quem administra a rede vê todos; as outras pessoas, os que fizeram."},
-		route{pattern: "POST /api/v1/network/requests", summary: "Pede um destino para um blueprint", handler: n.handleRequest, body: network.NewRequest{}, needs: []string{"blueprintId", "host", "reason"}, status: http.StatusCreated, out: network.Request{},
-			note: "Se o mesmo destino já foi pedido para o blueprint, devolve o pedido que existe."},
+		route{pattern: "POST /api/v1/network/requests", summary: "Pede um destino para um blueprint ou um time", handler: n.handleRequest, body: network.NewRequest{}, needs: []string{"host", "reason"}, status: http.StatusCreated, out: network.Request{},
+			note: "Mande `blueprintId` ou `teamId`. Se o mesmo destino já foi pedido para ele, devolve o pedido que existe. Com `sandboxId`, a sandbox em que ele foi recusado, dá para pedir o nome completo de um destino que só um curinga libera."},
 		route{pattern: "DELETE /api/v1/network/requests/{id}", summary: "Retira um pedido", handler: n.handleWithdraw},
-		route{pattern: "POST /api/v1/network/requests/{id}/approve", summary: "Libera o destino para o blueprint", handler: n.handleApprove, action: cp.ManageNetwork, body: network.Approval{}, out: network.Request{},
+		route{pattern: "POST /api/v1/network/requests/{id}/approve", summary: "Libera o destino para o blueprint ou o time do pedido", handler: n.handleApprove, action: cp.ManageNetwork, body: network.Approval{}, out: network.Request{},
 			note: "`days` é 7, 30 ou 90; sem ele, 90. Para não ter prazo, mande `forever`."},
 		route{pattern: "POST /api/v1/network/requests/{id}/reject", summary: "Recusa um pedido", handler: n.handleReject, action: cp.ManageNetwork, body: network.Rejection{}, out: network.Request{}},
-		route{pattern: "GET /api/v1/network/grants", summary: "Lista os destinos liberados por blueprint", handler: n.handleGrants, action: cp.ManageNetwork, list: &networkGrantList, out: network.Grant{}},
+		route{pattern: "GET /api/v1/network/grants", summary: "Lista os destinos liberados por blueprint e por time", handler: n.handleGrants, action: cp.ManageNetwork, list: &networkGrantList, out: network.Grant{}},
 		route{pattern: "DELETE /api/v1/network/grants/{blueprint}/{host}", summary: "Encerra a liberação de um blueprint", handler: n.handleRevoke, action: cp.ManageNetwork},
+		route{pattern: "GET /api/v1/teams/{id}/network", summary: "Mostra os destinos da internet de um time", handler: n.handleTeamNetwork, out: network.TeamNetwork{},
+			note: "Só as sandboxes do time os alcançam, além dos da organização. Quem é do time vê; quem administra, também."},
+		route{pattern: "DELETE /api/v1/teams/{id}/network/{host}", summary: "Encerra a liberação de um time", handler: n.handleRevokeTeam, action: cp.ManageNetwork},
 	)
 	mux.HandleFunc("POST "+protocol.EgressPolicyPath, n.internal(n.handleEgressSync))
 	mux.HandleFunc("POST "+protocol.EgressCallerPath, n.internal(n.handleEgressCaller))

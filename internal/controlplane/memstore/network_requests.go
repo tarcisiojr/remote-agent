@@ -9,7 +9,10 @@ import (
 	cp "remote-agents/internal/controlplane"
 )
 
-type grantKey struct{ blueprint, host string }
+type grantKey struct {
+	of   cp.NetworkTarget
+	host string
+}
 
 type sandboxHost struct{ sandbox, host string }
 
@@ -20,12 +23,17 @@ func (s *Store) CreateNetworkRequest(_ context.Context, r cp.NetworkRequest, max
 	if !ok {
 		return cp.NetworkRequest{}, cp.ErrNotFound
 	}
+	if err := s.checkTeam(r.TeamID, r.RequestedBy); err != nil {
+		return cp.NetworkRequest{}, err
+	}
 	waiting := 0
-	for _, old := range s.network.requests {
+	for id, old := range s.network.requests {
 		if old.Status != cp.RequestPending {
 			continue
 		}
-		if old.BlueprintID == r.BlueprintID && old.Host == r.Host {
+		if old.Target() == r.Target() && old.Host == r.Host {
+			old.Internal = old.Internal || r.Internal
+			s.network.requests[id] = old
 			return old, nil
 		}
 		if old.RequestedBy == r.RequestedBy {
@@ -49,7 +57,7 @@ func (s *Store) NetworkRequests(_ context.Context, f cp.NetworkRequestFilter) ([
 	out := []cp.NetworkRequest{}
 	for _, r := range s.network.requests {
 		if (f.ID == "" || r.ID == f.ID) && (f.RequestedBy == "" || r.RequestedBy == f.RequestedBy) &&
-			(f.BlueprintID == "" || r.BlueprintID == f.BlueprintID) && (f.Status == "" || r.Status == f.Status) {
+			(f.BlueprintID == "" || r.BlueprintID == f.BlueprintID) && (f.TeamID == "" || r.TeamID == f.TeamID) && (f.Status == "" || r.Status == f.Status) {
 			out = append(out, r)
 		}
 	}
@@ -75,7 +83,7 @@ func (s *Store) DecideNetworkRequest(_ context.Context, id string, d cp.NetworkD
 		if s.network.grants == nil {
 			s.network.grants = map[grantKey]cp.NetworkGrant{}
 		}
-		s.network.grants[grantKey{d.Grant.BlueprintID, d.Grant.Host}] = *d.Grant
+		s.network.grants[grantKey{d.Grant.Target(), d.Grant.Host}] = *d.Grant
 	}
 	return r, nil
 }
@@ -128,25 +136,25 @@ func (s *Store) CloseNetworkHost(_ context.Context, host string, rule *cp.Networ
 	return ended, nil
 }
 
-func (s *Store) NetworkGrants(_ context.Context, blueprintID string) ([]cp.NetworkGrant, error) {
+func (s *Store) NetworkGrants(_ context.Context, of cp.NetworkTarget) ([]cp.NetworkGrant, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	out := []cp.NetworkGrant{}
 	for _, g := range s.network.grants {
-		if blueprintID == "" || g.BlueprintID == blueprintID {
+		if of == (cp.NetworkTarget{}) || of.BlueprintID != "" && g.BlueprintID == of.BlueprintID || of.TeamID != "" && g.TeamID == of.TeamID {
 			out = append(out, g)
 		}
 	}
 	slices.SortFunc(out, func(a, b cp.NetworkGrant) int {
-		return cmp.Or(cmp.Compare(a.BlueprintID, b.BlueprintID), cmp.Compare(a.Host, b.Host))
+		return cmp.Or(cmp.Compare(a.BlueprintID, b.BlueprintID), cmp.Compare(a.TeamID, b.TeamID), cmp.Compare(a.Host, b.Host))
 	})
 	return out, nil
 }
 
-func (s *Store) DeleteNetworkGrant(_ context.Context, blueprintID, host string) error {
+func (s *Store) DeleteNetworkGrant(_ context.Context, of cp.NetworkTarget, host string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	key := grantKey{blueprintID, host}
+	key := grantKey{of, host}
 	if _, ok := s.network.grants[key]; !ok {
 		return cp.ErrNotFound
 	}
@@ -154,10 +162,10 @@ func (s *Store) DeleteNetworkGrant(_ context.Context, blueprintID, host string) 
 	return nil
 }
 
-func (s *Store) NoticeNetworkGrant(_ context.Context, blueprintID, host string) (bool, error) {
+func (s *Store) NoticeNetworkGrant(_ context.Context, of cp.NetworkTarget, host string) (bool, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	key := grantKey{blueprintID, host}
+	key := grantKey{of, host}
 	g, ok := s.network.grants[key]
 	if !ok || g.Noticed {
 		return false, nil
@@ -240,4 +248,19 @@ func (s *Store) BlockedBlueprints(context.Context) (map[string][]string, error) 
 		}
 	}
 	return out, nil
+}
+
+// leaveTeamNetwork apaga os pedidos de quem saiu do time; userID vazio é o fim dele, que leva
+// também as liberações.
+func (s *Store) leaveTeamNetwork(teamID, userID string) {
+	for id, r := range s.network.requests {
+		if r.TeamID == teamID && (userID == "" || r.RequestedBy == userID) {
+			delete(s.network.requests, id)
+		}
+	}
+	for key := range s.network.grants {
+		if key.of.TeamID == teamID && userID == "" {
+			delete(s.network.grants, key)
+		}
+	}
 }

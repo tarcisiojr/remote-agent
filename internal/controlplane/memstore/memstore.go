@@ -235,6 +235,9 @@ func (s *Store) ClaimWarmSandbox(_ context.Context, pool, blueprint, connectionI
 		if pool == "" || sb.Pool != pool || sb.Blueprint != blueprint || sb.ConnectionID != connectionID || !ready {
 			continue
 		}
+		if t, ok := s.triggers[pool]; ok && t.TeamID != sb.TeamID {
+			continue
+		}
 		if found == nil || sb.CreatedAt.Before(found.CreatedAt) || sb.CreatedAt.Equal(found.CreatedAt) && sb.ID < found.ID {
 			found = &sb
 		}

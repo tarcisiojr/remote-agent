@@ -73,6 +73,10 @@ const (
 	ManageTeamAccounts Action = "team:accounts_manage"
 	// ViewTeamUsage vê o total do uso do time, sem dizer de quem é.
 	ViewTeamUsage Action = "team:usage"
+	// ViewTeamNetwork vê os destinos da internet liberados ao time, e
+	// RequestTeamNetwork pede outros. Quem decide é ManageNetwork.
+	ViewTeamNetwork    Action = "team:network"
+	RequestTeamNetwork Action = "team:network_request"
 )
 
 // Ações nos recursos das pessoas.
@@ -231,6 +235,9 @@ var rules = map[Action][]Relation{
 	ViewTeamAccounts:   {IsOrgAdmin, IsMember},
 	UseTeamAccount:     {IsMember},
 	ManageTeamAccounts: {IsOrgAdmin, IsMaintainer},
+
+	ViewTeamNetwork:    {IsOrgAdmin, IsMember},
+	RequestTeamNetwork: {IsMember},
 
 	// O terminal carrega a conta e os segredos do dono: abrir é só dele. O
 	// administrador vê que a sandbox existe, suspende e apaga. O maintainer

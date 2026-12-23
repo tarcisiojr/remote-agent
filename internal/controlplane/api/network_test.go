@@ -154,3 +154,48 @@ func TestPedidoDeDestinoPelaAPI(t *testing.T) {
 		expect(admin, "POST", path, `{`, 400)
 	}
 }
+
+func TestDestinosDoTimePelaAPI(t *testing.T) {
+	h := newHarness(t)
+	admin, dev := h.login(t, ops), h.login(t, ana)
+	expect := func(who *http.Client, method, path, body string, status int, contains ...string) string {
+		t.Helper()
+		got, out := do(t, who, method, h.ts.URL+"/api/v1"+path, body, csrf)
+		if got != status {
+			t.Fatalf("%s %s: %d %s", method, path, got, out)
+		}
+		for _, c := range contains {
+			if !strings.Contains(out, c) {
+				t.Fatalf("%s %s sem %s: %s", method, path, c, out)
+			}
+		}
+		return out
+	}
+	created := func(out string) string {
+		t.Helper()
+		var r struct{ ID string }
+		if err := json.Unmarshal([]byte(out), &r); err != nil {
+			t.Fatal(err)
+		}
+		return r.ID
+	}
+	egressSync(t, h, relayToken, `{"base":["pypi.org"],"identifies":true,"sources":["10.0.0.5"]}`)
+	team := created(expect(admin, "POST", "/teams", `{"name":"Plataforma"}`, 201))
+	path := "/teams/" + team + "/network"
+	ask := `{"teamId":"` + team + `","host":"registry.example.com","reason":"pacotes do time"}`
+	expect(dev, "GET", path, "", 404)
+	expect(dev, "POST", "/network/requests", ask, 404)
+	expect(admin, "POST", "/teams/"+team+"/members", `{"email":"`+ana.Email+`","role":"member"}`, 201)
+
+	expect(dev, "GET", path, "", 200, `"hosts":[]`, `"waiting":[]`)
+	expect(dev, "POST", "/network/requests", `{"host":"registry.example.com","reason":"pacotes do time"}`, 422)
+	id := created(expect(dev, "POST", "/network/requests", ask, 201, `"team":"Plataforma"`))
+	expect(dev, "POST", "/network/requests/"+id+"/approve", `{}`, 403)
+	expect(admin, "GET", "/network/requests?teamId="+team, "", 200, id)
+	expect(admin, "POST", "/network/requests/"+id+"/approve", `{"days":30}`, 200, `"status":"approved"`)
+	expect(dev, "GET", path, "", 200, `"host":"registry.example.com"`)
+	expect(dev, "DELETE", path+"/registry.example.com", "", 403)
+	expect(admin, "GET", "/network/grants?teamId="+team, "", 200, `"team":"Plataforma"`)
+	expect(admin, "DELETE", path+"/registry.example.com", "", 204)
+	expect(admin, "DELETE", path+"/registry.example.com", "", 404)
+}

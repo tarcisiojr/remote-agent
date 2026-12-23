@@ -53,7 +53,10 @@ type Store interface {
 	cp.NetworkStore
 	cp.NetworkListStore
 	cp.NetworkRequestStore
+	GetUser(ctx context.Context, id string) (cp.User, error)
 	ListUsers(ctx context.Context) ([]cp.User, error)
+	GetTeam(ctx context.Context, id string) (cp.Team, error)
+	ListTeams(ctx context.Context) ([]cp.Team, error)
 	GetSandbox(ctx context.Context, id string) (cp.Sandbox, error)
 	ListSandboxes(ctx context.Context, reach cp.Reach) ([]cp.Sandbox, error)
 }

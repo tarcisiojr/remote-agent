@@ -115,6 +115,8 @@ var teamMatrix = map[Action]string{
 	ManageTeamWebhooks: maintainers,
 	ViewTeamUsage:      join(maintainers, "admin", "auditor", former),
 	ViewTeamAccounts:   join(owner, members, "admin"),
+	ViewTeamNetwork:    join(owner, members, "admin"),
+	RequestTeamNetwork: join(owner, members),
 	UseTeamAccount:     join(owner, members),
 	ManageTeamAccounts: join(maintainers, "admin"),
 	ViewTeamProfile:    join(owner, members, "admin"),

@@ -137,11 +137,11 @@ func TestPedirAprovarEEncerrar(t *testing.T) {
 		t.Fatalf("liberações: %+v %v", grants, err)
 	}
 
-	if err := o.Revoke(t.Context(), o.caio, "bp-api", "repo.example.com"); err != nil {
+	if err := o.Revoke(t.Context(), o.caio, cp.NetworkTarget{BlueprintID: "bp-api"}, "repo.example.com"); err != nil {
 		t.Fatal(err)
 	}
 	o.reaches(t, "10.0.0.1", "repo.example.com", false)
-	if err := o.Revoke(t.Context(), o.caio, "bp-api", "repo.example.com"); !errors.Is(err, cp.ErrNotFound) {
+	if err := o.Revoke(t.Context(), o.caio, cp.NetworkTarget{BlueprintID: "bp-api"}, "repo.example.com"); !errors.Is(err, cp.ErrNotFound) {
 		t.Fatalf("encerrar de novo: %v", err)
 	}
 	want := []string{"network.request repo.example.com: blueprint API", "network.approve repo.example.com: blueprint API, até 20/03/2027", "network.grant_revoke repo.example.com: blueprint API"}
@@ -478,7 +478,7 @@ func TestRecusadosDaSandbox(t *testing.T) {
 			t.Errorf("%s: %q, esperado %q", id, got, want)
 		}
 	}
-	see(o.bia, "sbx-livre", "a.example.com organization request", "b.example.com organization pending", "git.github.com wildcard none", "pypi.org address none", "z.example.com organization request")
+	see(o.bia, "sbx-livre", "a.example.com organization request", "b.example.com organization pending", "git.github.com wildcard request", "pypi.org address none", "z.example.com organization request")
 	see(o.bia, "sbx-lista", "ghcr.io blueprint ask", "novo.example.com organization request")
 	see(o.ana, "sbx-ana", "a.example.com organization request", "ghcr.io blueprint include", "github.com limit none")
 	for _, who := range []cp.User{o.ana, o.caio} {
@@ -504,7 +504,7 @@ func TestRecusadosDaSandbox(t *testing.T) {
 	if _, err := o.Allow(ctx, o.caio, ".example.com"); err != nil {
 		t.Fatal(err)
 	}
-	see(o.bia, "sbx-livre", "git.github.com wildcard none", "pypi.org address none", "z.example.com address none")
+	see(o.bia, "sbx-livre", "git.github.com wildcard request", "pypi.org address none", "z.example.com address none")
 	// Quem perdeu o acesso ao blueprint não pede por ele.
 	o.Blueprints = func(context.Context, cp.User, string) (cp.Blueprint, error) {
 		return cp.Blueprint{}, cp.ErrInvalidInput
@@ -528,13 +528,16 @@ func TestPedidosComOBancoFora(t *testing.T) {
 	o.approve(t, o.ask(t, o.bia, "bp-api", "b.example.com").ID, Approval{Days: 7})
 	o.recordBlocks(ctx, []protocol.EgressBlock{{Sandbox: "sbx-1", Host: "x.example.com", Count: 1, LastAt: now}})
 	calls := map[string]func() error{
-		"pedir":     func() error { _, err := o.Request(ctx, o.bia, NewRequest{"bp-api", "z.example.com", why}); return err },
+		"pedir": func() error {
+			_, err := o.Request(ctx, o.bia, NewRequest{BlueprintID: "bp-api", Host: "z.example.com", Reason: why})
+			return err
+		},
 		"listar":    func() error { _, err := o.Requests(ctx, o.bia); return err },
 		"retirar":   func() error { return o.Withdraw(ctx, o.bia, r.ID) },
 		"aprovar":   func() error { _, err := o.Approve(ctx, o.caio, r.ID, Approval{}); return err },
 		"recusar":   func() error { _, err := o.Reject(ctx, o.caio, r.ID, Rejection{}); return err },
 		"liberados": func() error { _, err := o.Grants(ctx, o.caio); return err },
-		"encerrar":  func() error { return o.Revoke(ctx, o.caio, "bp-api", "b.example.com") },
+		"encerrar":  func() error { return o.Revoke(ctx, o.caio, cp.NetworkTarget{BlueprintID: "bp-api"}, "b.example.com") },
 		"sandbox":   func() error { _, err := o.Sandbox(ctx, o.bia, "sbx-1"); return err },
 		"blueprint": func() error { _, err := o.List(ctx, o.bia, "bp-api"); return err },
 		"origem":    func() error { _, err := o.Caller(ctx, "10.0.0.1"); return err },

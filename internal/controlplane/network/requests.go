@@ -13,6 +13,7 @@ import (
 	cp "remote-agents/internal/controlplane"
 	"remote-agents/internal/controlplane/notify"
 	"remote-agents/internal/ids"
+	"remote-agents/internal/protocol"
 )
 
 const (
@@ -49,7 +50,12 @@ type Request struct {
 	ID          string `json:"id"`
 	BlueprintID string `json:"blueprintId"`
 	Blueprint   string `json:"blueprint"`
-	Host        string `json:"host"`
+	// TeamID e Team vêm no lugar do blueprint se o pedido é para um time.
+	TeamID string `json:"teamId,omitempty"`
+	Team   string `json:"team,omitempty"`
+	Host   string `json:"host"`
+	// Internal diz que o nome leva à rede interna, pelo que o proxy recusou.
+	Internal bool `json:"internal,omitempty"`
 	// Reason e RequestedBy só vão a quem pediu e a quem decide.
 	Reason      string `json:"reason,omitempty"`
 	RequestedBy string `json:"requestedBy,omitempty"`
@@ -66,10 +72,12 @@ type Request struct {
 	ExpiresAt   time.Time `json:"expiresAt"`
 }
 
-// Grant é um destino liberado só a um blueprint.
+// Grant é um destino liberado só a um blueprint ou a um time.
 type Grant struct {
 	BlueprintID    string    `json:"blueprintId"`
 	Blueprint      string    `json:"blueprint"`
+	TeamID         string    `json:"teamId,omitempty"`
+	Team           string    `json:"team,omitempty"`
 	Host           string    `json:"host"`
 	Reason         string    `json:"reason"`
 	AcceptsUploads bool      `json:"acceptsUploads,omitempty"`
@@ -80,11 +88,15 @@ type Grant struct {
 	ExpiresAt time.Time `json:"expiresAt,omitzero"`
 }
 
-// NewRequest pede um destino para um blueprint.
+// NewRequest pede um destino para um blueprint ou para um time.
 type NewRequest struct {
-	BlueprintID string `json:"blueprintId"`
+	BlueprintID string `json:"blueprintId,omitempty"`
+	TeamID      string `json:"teamId,omitempty"`
 	Host        string `json:"host"`
 	Reason      string `json:"reason"`
+	// SandboxID é a sandbox da pessoa em que o destino foi recusado. É o que permite pedir o
+	// nome completo de um destino que um curinga já libera.
+	SandboxID string `json:"sandboxId,omitempty"`
 }
 
 // Approval diz por quanto tempo liberar. Sem Days, são 90 dias; não ter prazo precisa ser
@@ -117,14 +129,49 @@ func cleanNote(raw string) (string, error) {
 	return note, nil
 }
 
-// Request pede a quem administra que as sandboxes do blueprint alcancem o destino. Se
-// alguém já pediu, devolve o pedido que existe.
-func (s *Service) Request(ctx context.Context, user cp.User, in NewRequest) (Request, error) {
-	b, err := s.blueprint(ctx, user, in.BlueprintID)
-	if err != nil {
-		return Request{}, err
+// asked confere se a pessoa pode pedir pelo blueprint ou time, e devolve o nome dele. edits
+// diz que ela cuida da lista do blueprint.
+func (s *Service) asked(ctx context.Context, user cp.User, of cp.NetworkTarget) (to audience, edits bool, err error) {
+	if (of.BlueprintID == "") == (of.TeamID == "") {
+		return to, false, fmt.Errorf("%w: diga para qual blueprint ou para qual time", cp.ErrInvalidInput)
 	}
-	if err := cp.Authorize(user, cp.RequestNetworkHost, b.Resource()); err != nil {
+	if of.TeamID != "" {
+		if err := cp.Authorize(user, cp.RequestTeamNetwork, cp.Resource{TeamID: of.TeamID}); err != nil {
+			return to, false, err
+		}
+		t, err := s.store.GetTeam(ctx, of.TeamID)
+		return audience{of, t.Name}, false, err
+	}
+	b, err := s.blueprint(ctx, user, of.BlueprintID)
+	if err != nil {
+		return to, false, err
+	}
+	return audience{of, b.Name}, cp.Can(user, cp.EditBlueprintNetwork, b.Resource()), cp.Authorize(user, cp.RequestNetworkHost, b.Resource())
+}
+
+// pointsInside diz se o proxy recusou o destino à sandbox da pessoa porque o nome leva à
+// rede interna e só um curinga o libera. Quem aprova vê isto: não basta a pessoa dizer.
+func (s *Service) pointsInside(ctx context.Context, user cp.User, of cp.NetworkTarget, sandboxID, host string) (bool, error) {
+	if sandboxID == "" {
+		return false, nil
+	}
+	sb, err := s.ownSandbox(ctx, user, sandboxID)
+	if err != nil {
+		return false, err
+	}
+	if of.BlueprintID != "" && sb.Blueprint != of.BlueprintID || of.TeamID != "" && sb.TeamID != of.TeamID {
+		return false, fmt.Errorf("%w: a sandbox não é deste blueprint ou time", cp.ErrInvalidInput)
+	}
+	blocks, err := s.store.SandboxBlocks(ctx, sandboxID)
+	return slices.ContainsFunc(blocks, func(b cp.SandboxBlock) bool { return b.Host == host && b.Cause == protocol.CauseWildcard }), err
+}
+
+// Request pede a quem administra que as sandboxes do blueprint ou do time alcancem o
+// destino. Se alguém já pediu, devolve o pedido que existe.
+func (s *Service) Request(ctx context.Context, user cp.User, in NewRequest) (Request, error) {
+	of := cp.NetworkTarget{BlueprintID: in.BlueprintID, TeamID: in.TeamID}
+	to, edits, err := s.asked(ctx, user, of)
+	if err != nil {
 		return Request{}, err
 	}
 	host, err := cp.NormalizeHost(in.Host)
@@ -135,41 +182,69 @@ func (s *Service) Request(ctx context.Context, user cp.User, in NewRequest) (Req
 	if n := utf8.RuneCountInString(reason); n < minReason || n > maxReason {
 		return Request{}, fmt.Errorf("%w: diga para que serve, em %d a %d caracteres", cp.ErrInvalidInput, minReason, maxReason)
 	}
-	r, err := s.blueprintReach(ctx, b.ID)
-	switch {
-	case err != nil:
-		return Request{}, err
-	case cp.HostWithin(r.ceiling(), host):
-		return Request{}, ErrAlreadyOpen
-	case !r.listed(host) && !cp.Can(user, cp.EditBlueprintNetwork, b.Resource()):
-		return Request{}, ErrOutsideList
-	}
-	now := s.now().UTC()
-	fresh := cp.NetworkRequest{ID: ids.New("nrq-"), BlueprintID: b.ID, Host: host, Reason: reason, RequestedBy: user.ID, CreatedAt: now, ExpiresAt: now.Add(requestLife)}
-	saved, err := s.store.CreateNetworkRequest(ctx, fresh, maxPending)
-	if errors.Is(err, cp.ErrTooManyRequests) {
-		return Request{}, ErrRequestsFull
-	}
+	internal, err := s.pointsInside(ctx, user, of, in.SandboxID, host)
 	if err != nil {
 		return Request{}, err
 	}
-	if saved.ID == fresh.ID {
-		s.audit.Audit(ctx, user, "network.request", host, "blueprint "+b.Name)
-		s.notifyManagers(ctx, fmt.Sprintf("*%s* pediu acesso a %s no blueprint %s. Responda em Configurações > Rede.", notify.Plain(user.Name), host, notify.Plain(b.Name)), user.ID)
+	r, err := s.targetReach(ctx, of)
+	switch {
+	case err != nil:
+		return Request{}, err
+	case r.named(host), !internal && cp.HostWithin(r.ceiling(), host):
+		return Request{}, ErrAlreadyOpen
+	case !r.listed(host) && !edits:
+		return Request{}, ErrOutsideList
 	}
-	out := requestView(saved, user, b.Name, r)
+	now := s.now().UTC()
+	fresh := cp.NetworkRequest{ID: ids.New("nrq-"), BlueprintID: of.BlueprintID, TeamID: of.TeamID, Host: host, Internal: internal, Reason: reason, RequestedBy: user.ID, CreatedAt: now, ExpiresAt: now.Add(requestLife)}
+	saved, err := s.store.CreateNetworkRequest(ctx, fresh, maxPending)
+	switch {
+	case errors.Is(err, cp.ErrTooManyRequests):
+		return Request{}, ErrRequestsFull
+	case errors.Is(err, cp.ErrNotInTeam): // saiu do time agora
+		return Request{}, cp.ErrNotFound
+	case err != nil:
+		return Request{}, err
+	}
+	if saved.ID == fresh.ID {
+		what := "acesso a " + host
+		if internal {
+			what = "o nome completo " + host + ", que leva à rede interna,"
+		}
+		s.audit.Audit(ctx, user, "network.request", host, to.String()+insideNote(internal))
+		s.notifyManagers(ctx, fmt.Sprintf("*%s* pediu %s %s. Responda em Configurações > Rede.", notify.Plain(user.Name), what, to.in()), user.ID)
+	}
+	out := requestView(saved, user, to, r)
 	if !out.Mine && !cp.Can(user, cp.ManageNetwork, cp.OrgWide) {
 		out.Reason, out.RequestedBy = "", ""
 	}
 	return out, nil
 }
 
-func requestView(q cp.NetworkRequest, user cp.User, blueprint string, r reach) Request {
-	return Request{
-		ID: q.ID, BlueprintID: q.BlueprintID, Blueprint: blueprint, Host: q.Host, Reason: q.Reason, RequestedBy: q.RequestedByName,
+// insideNote marca na auditoria o nome que leva à rede interna.
+func insideNote(internal bool) string {
+	if internal {
+		return " (rede interna)"
+	}
+	return ""
+}
+
+func requestView(q cp.NetworkRequest, user cp.User, to audience, r reach) Request {
+	out := Request{
+		ID: q.ID, BlueprintID: q.BlueprintID, TeamID: q.TeamID, Host: q.Host, Internal: q.Internal, Reason: q.Reason, RequestedBy: q.RequestedByName,
 		Mine: q.RequestedBy == user.ID, Status: q.Status, AcceptsUploads: AcceptsUploads(q.Host), OutsideList: !r.listed(q.Host),
 		Note: q.Note, DecidedBy: q.DecidedBy, DecidedAt: q.DecidedAt, CreatedAt: q.CreatedAt, ExpiresAt: q.ExpiresAt,
 	}
+	out.Blueprint, out.Team = to.split()
+	return out
+}
+
+// split é o nome no campo do blueprint ou no do time.
+func (a audience) split() (blueprint, team string) {
+	if a.TeamID != "" {
+		return "", a.name
+	}
+	return a.name, ""
 }
 
 // Requests traz todos os pedidos a quem decide, e a cada pessoa os dela.
@@ -182,7 +257,7 @@ func (s *Service) Requests(ctx context.Context, user cp.User) ([]Request, error)
 	if err != nil || len(list) == 0 {
 		return []Request{}, err
 	}
-	names, err := s.blueprintNames(ctx)
+	names, err := s.names(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -192,7 +267,10 @@ func (s *Service) Requests(ctx context.Context, user cp.User) ([]Request, error)
 	}
 	out := make([]Request, 0, len(list))
 	for _, q := range list {
-		out = append(out, requestView(q, user, names.of(q.BlueprintID), lists[q.BlueprintID]))
+		if q.TeamID != "" && !cp.Can(user, cp.ViewTeamNetwork, cp.Resource{TeamID: q.TeamID}) {
+			continue // virou auditor: continua no time, e não vê os destinos dele
+		}
+		out = append(out, requestView(q, user, names.of(q.Target()), lists[q.BlueprintID]))
 	}
 	return out, nil
 }
@@ -213,30 +291,30 @@ func (s *Service) Withdraw(ctx context.Context, user cp.User, id string) error {
 	return nil
 }
 
-// pending devolve um pedido que ainda pode ser respondido, e o nome do blueprint dele.
-func (s *Service) pending(ctx context.Context, user cp.User, id string) (cp.NetworkRequest, string, error) {
+// pending devolve um pedido que ainda pode ser respondido, e para quem ele é.
+func (s *Service) pending(ctx context.Context, user cp.User, id string) (cp.NetworkRequest, audience, error) {
 	if err := cp.Authorize(user, cp.ManageNetwork, cp.OrgWide); err != nil {
-		return cp.NetworkRequest{}, "", err
+		return cp.NetworkRequest{}, audience{}, err
 	}
 	list, err := s.store.NetworkRequests(ctx, cp.NetworkRequestFilter{ID: id})
 	if err != nil {
-		return cp.NetworkRequest{}, "", err
+		return cp.NetworkRequest{}, audience{}, err
 	}
 	if len(list) == 0 {
-		return cp.NetworkRequest{}, "", cp.ErrNotFound
+		return cp.NetworkRequest{}, audience{}, cp.ErrNotFound
 	}
 	q := list[0]
 	if q.Status != cp.RequestPending || !s.now().Before(q.ExpiresAt) {
-		return q, "", ErrAnswered
+		return q, audience{}, ErrAnswered
 	}
-	names, err := s.blueprintNames(ctx)
+	names, err := s.names(ctx)
 	if err != nil {
-		return q, "", err
+		return q, audience{}, err
 	}
-	if _, ok := names[q.BlueprintID]; !ok { // saiu do catálogo
-		return q, "", cp.ErrNotFound
+	if !names.exists(q.Target()) { // saiu do catálogo
+		return q, audience{}, cp.ErrNotFound
 	}
-	return q, names.of(q.BlueprintID), nil
+	return q, names.of(q.Target()), nil
 }
 
 func (s *Service) decide(ctx context.Context, id string, d cp.NetworkDecision) (cp.NetworkRequest, error) {
@@ -247,10 +325,19 @@ func (s *Service) decide(ctx context.Context, id string, d cp.NetworkDecision) (
 	return q, err
 }
 
-// Approve libera o destino só para o blueprint do pedido. A lista dele continua valendo: o
-// que ela não inclui segue recusado.
+// answered diz se a organização inteira já alcança o que o pedido quer: um nome completo que
+// leva à rede interna não se resolve com um curinga.
+func (o organization) answered(q cp.NetworkRequest) bool {
+	if q.Internal {
+		return slices.Contains(o.hosts, q.Host)
+	}
+	return cp.HostWithin(o.hosts, q.Host)
+}
+
+// Approve libera o destino só para o blueprint ou o time do pedido. A lista de um blueprint
+// continua valendo: o que ela não inclui segue recusado.
 func (s *Service) Approve(ctx context.Context, user cp.User, id string, in Approval) (Request, error) {
-	q, name, err := s.pending(ctx, user, id)
+	q, to, err := s.pending(ctx, user, id)
 	if err != nil {
 		return Request{}, err
 	}
@@ -263,19 +350,19 @@ func (s *Service) Approve(ctx context.Context, user cp.User, id string, in Appro
 	if err != nil {
 		return Request{}, err
 	}
-	r, err := s.blueprintReach(ctx, q.BlueprintID)
+	r, err := s.targetReach(ctx, q.Target())
 	if err != nil {
 		return Request{}, err
 	}
 	d := cp.NetworkDecision{Status: cp.RequestApproved, By: user.Name, At: now, Note: note}
 	detail, answer := organizationWideAnswer, fmt.Sprintf("%s foi liberado para toda a organização.", q.Host)
-	if !cp.HostWithin(r.org.hosts, q.Host) {
+	if !r.org.answered(q) {
 		if err := s.requireIdentity(ctx); err != nil {
 			return Request{}, err
 		}
-		d.Grant = &cp.NetworkGrant{BlueprintID: q.BlueprintID, Host: q.Host, Reason: q.Reason, RequestedBy: q.RequestedBy, CreatedBy: user.Name, CreatedAt: now, ExpiresAt: until}
-		detail = "blueprint " + name + ", " + untilText(until)
-		answer = fmt.Sprintf("%s foi liberado no blueprint %s, %s.", q.Host, notify.Plain(name), untilText(until))
+		d.Grant = &cp.NetworkGrant{BlueprintID: q.BlueprintID, TeamID: q.TeamID, Host: q.Host, Reason: q.Reason, RequestedBy: q.RequestedBy, CreatedBy: user.Name, CreatedAt: now, ExpiresAt: until}
+		detail = to.String() + ", " + untilText(until) + insideNote(q.Internal)
+		answer = fmt.Sprintf("%s foi liberado %s, %s.", q.Host, to.in(), untilText(until))
 	}
 	if !r.listed(q.Host) {
 		answer += " Falta quem cuida do blueprint incluir o destino na lista dele."
@@ -284,8 +371,8 @@ func (s *Service) Approve(ctx context.Context, user cp.User, id string, in Appro
 		return Request{}, err
 	}
 	s.audit.Audit(ctx, user, "network.approve", q.Host, detail)
-	s.notify(q.RequestedBy, withNote(answer, note))
-	return requestView(q, user, name, r), nil
+	s.tell(ctx, q.Target(), q.RequestedBy, withNote(answer, note))
+	return requestView(q, user, to, r), nil
 }
 
 func untilText(at time.Time) string {
@@ -309,7 +396,7 @@ type Rejection struct {
 
 // Reject recusa o pedido.
 func (s *Service) Reject(ctx context.Context, user cp.User, id string, in Rejection) (Request, error) {
-	q, name, err := s.pending(ctx, user, id)
+	q, to, err := s.pending(ctx, user, id)
 	if err != nil {
 		return Request{}, err
 	}
@@ -324,9 +411,9 @@ func (s *Service) Reject(ctx context.Context, user cp.User, id string, in Reject
 	if q, err = s.decide(ctx, id, cp.NetworkDecision{Status: cp.RequestRejected, By: user.Name, At: s.now().UTC(), Note: note}); err != nil {
 		return Request{}, err
 	}
-	s.audit.Audit(ctx, user, "network.reject", q.Host, "blueprint "+name)
-	s.notify(q.RequestedBy, withNote(fmt.Sprintf("O pedido de %s no blueprint %s foi recusado.", q.Host, notify.Plain(name)), note))
-	return requestView(q, user, name, r), nil
+	s.audit.Audit(ctx, user, "network.reject", q.Host, to.String())
+	s.tell(ctx, q.Target(), q.RequestedBy, withNote(fmt.Sprintf("O pedido de %s %s foi recusado.", q.Host, to.in()), note))
+	return requestView(q, user, to, r), nil
 }
 
 // answerCovered responde aos pedidos que perderam o motivo: a organização inteira passou a
@@ -344,7 +431,7 @@ func (s *Service) answerCovered(ctx context.Context, by cp.User) error {
 		return err
 	}
 	for _, q := range list {
-		if !cp.HostWithin(org.hosts, q.Host) {
+		if !org.answered(q) {
 			continue
 		}
 		_, err := s.store.DecideNetworkRequest(ctx, q.ID, cp.NetworkDecision{Status: cp.RequestApproved, By: by.Name, At: s.now().UTC(), Note: organizationWideAnswer})
@@ -355,7 +442,7 @@ func (s *Service) answerCovered(ctx context.Context, by cp.User) error {
 			return err
 		}
 		s.audit.Audit(ctx, by, "network.approve", q.Host, organizationWideAnswer)
-		s.notify(q.RequestedBy, fmt.Sprintf("%s foi liberado para toda a organização.", q.Host))
+		s.tell(ctx, q.Target(), q.RequestedBy, fmt.Sprintf("%s foi liberado para toda a organização.", q.Host))
 	}
 	return nil
 }
@@ -365,11 +452,11 @@ func (s *Service) Grants(ctx context.Context, user cp.User) ([]Grant, error) {
 	if err := cp.Authorize(user, cp.ManageNetwork, cp.OrgWide); err != nil {
 		return nil, err
 	}
-	list, err := s.store.NetworkGrants(ctx, "")
+	list, err := s.allGrants(ctx)
 	if err != nil || len(list) == 0 {
 		return []Grant{}, err
 	}
-	names, err := s.blueprintNames(ctx)
+	names, err := s.names(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -379,30 +466,29 @@ func (s *Service) Grants(ctx context.Context, user cp.User) ([]Grant, error) {
 	}
 	out := make([]Grant, 0, len(list))
 	for _, g := range list {
-		if !g.Active(s.now()) {
-			continue
-		}
-		out = append(out, Grant{
-			BlueprintID: g.BlueprintID, Blueprint: names.of(g.BlueprintID), Host: g.Host, Reason: g.Reason, AcceptsUploads: AcceptsUploads(g.Host),
+		item := Grant{
+			BlueprintID: g.BlueprintID, TeamID: g.TeamID, Host: g.Host, Reason: g.Reason, AcceptsUploads: AcceptsUploads(g.Host),
 			OutsideList: !lists[g.BlueprintID].listed(g.Host), CreatedBy: g.CreatedBy, CreatedAt: g.CreatedAt, ExpiresAt: g.ExpiresAt,
-		})
+		}
+		item.Blueprint, item.Team = names.of(g.Target()).split()
+		out = append(out, item)
 	}
 	return out, nil
 }
 
 // Revoke encerra uma liberação: as conexões abertas caem na próxima sincronia do proxy.
-func (s *Service) Revoke(ctx context.Context, user cp.User, blueprintID, host string) error {
+func (s *Service) Revoke(ctx context.Context, user cp.User, of cp.NetworkTarget, host string) error {
 	if err := cp.Authorize(user, cp.ManageNetwork, cp.OrgWide); err != nil {
 		return err
 	}
-	names, err := s.blueprintNames(ctx)
+	names, err := s.names(ctx)
 	if err != nil {
 		return err
 	}
-	if err := s.store.DeleteNetworkGrant(ctx, blueprintID, host); err != nil {
+	if err := s.store.DeleteNetworkGrant(ctx, of, host); err != nil {
 		return err
 	}
-	s.audit.Audit(ctx, user, "network.grant_revoke", host, "blueprint "+names.of(blueprintID))
+	s.audit.Audit(ctx, user, "network.grant_revoke", host, names.of(of).String())
 	return nil
 }
 
@@ -411,28 +497,22 @@ func (s *Service) closed(ctx context.Context, user cp.User, ended []cp.NetworkGr
 	if len(ended) == 0 {
 		return
 	}
-	names, err := s.blueprintNames(ctx)
+	names, err := s.names(ctx)
 	if err != nil { // sem os nomes, vai o ID
-		s.log.WarnContext(ctx, "nomes dos blueprints não lidos", "erro", err)
+		s.log.WarnContext(ctx, "nomes dos blueprints e times não lidos", "erro", err)
 	}
 	for _, g := range ended {
-		s.audit.Audit(ctx, user, "network.grant_revoke", g.Host, "blueprint "+names.of(g.BlueprintID)+", fechado para toda a organização")
-		s.notify(g.RequestedBy, fmt.Sprintf("%s foi fechado para toda a organização, inclusive no blueprint %s.", g.Host, notify.Plain(names.of(g.BlueprintID))))
+		to := names.of(g.Target())
+		s.audit.Audit(ctx, user, "network.grant_revoke", g.Host, to.String()+", fechado para toda a organização")
+		s.tell(ctx, g.Target(), g.RequestedBy, fmt.Sprintf("%s foi fechado para toda a organização, inclusive %s.", g.Host, to.in()))
 	}
 }
 
-// blueprintNames são os nomes por ID.
-type blueprintNames map[string]string
-
-func (n blueprintNames) of(id string) string { return cmp.Or(n[id], id) }
-
-func (s *Service) blueprintNames(ctx context.Context) (blueprintNames, error) {
-	list, err := s.AllBlueprints(ctx)
-	out := blueprintNames{}
-	for _, b := range list {
-		out[b.ID] = b.Name
+// tell avisa quem pediu, se ela ainda pode saber: quem saiu do time não ouve mais dele.
+func (s *Service) tell(ctx context.Context, of cp.NetworkTarget, userID, text string) {
+	if s.stillThere(ctx, of, userID) {
+		s.notify(userID, text)
 	}
-	return out, err
 }
 
 func (s *Service) notify(userID, text string) {

@@ -237,6 +237,8 @@ var routeAccess = map[string]struct {
 	"GET /teams/{id}/repositories":               {"", []string{"dona", "membro", "maintainer", "admin"}},
 	"PUT /teams/{id}/repositories":               {sameRepos, []string{"admin"}},
 	"POST /teams/{id}/repositories/impact":       {allRepos, []string{"admin"}},
+	// Os destinos do time: quem é dele vê; quem administra a rede encerra.
+	"GET /teams/{id}/network": {"", []string{"dona", "membro", "maintainer", "admin"}},
 	// As contas de código do time: os membros veem e procuram, sem mudar nada.
 	"GET /teams/{id}/connections":                                     {"", []string{"dona", "membro", "maintainer", "admin"}},
 	"POST /teams/{id}/connections":                                    {`{"provider":"gitlab","token":"t","repositories":{"all":false,"only":["g/p"]}}`, []string{"maintainer", "admin"}},
@@ -276,7 +278,7 @@ var editorRoutes = []string{
 // adminRoutes recebem o id de algo da organização: 403 para quem não administra.
 var adminRoutes = []string{
 	"PUT /agents/custom/{id}", "DELETE /agents/custom/{id}", "PUT /access/providers/{id}", "DELETE /access/providers/{id}",
-	"PUT /access/people/{id}", "POST /access/people/{id}/password", "DELETE /network/hosts/{host}", "POST /network/requests/{id}/approve", "POST /network/requests/{id}/reject", "DELETE /network/grants/{blueprint}/{host}", "DELETE /themes/{id}", "DELETE /image-exceptions/{id}",
+	"PUT /access/people/{id}", "POST /access/people/{id}/password", "DELETE /network/hosts/{host}", "POST /network/requests/{id}/approve", "POST /network/requests/{id}/reject", "DELETE /network/grants/{blueprint}/{host}", "DELETE /teams/{id}/network/{host}", "DELETE /themes/{id}", "DELETE /image-exceptions/{id}",
 }
 
 // otherRoutes não têm quem as recuse por pessoa, ou são testadas à parte.
@@ -381,7 +383,7 @@ var openRoutes = map[string]string{
 	"GET /agents":                       "os agentes homologados",
 	"GET /openapi.json":                 "a especificação da API",
 	"GET /network/requests":             "só os da pessoa, para quem não administra; ver TestPedidoDeDestinoPelaAPI",
-	"POST /network/requests":            "pede por um blueprint que a pessoa usa; ver TestQuemPodePedir",
+	"POST /network/requests":            "pede por um blueprint que a pessoa usa ou por um time dela; ver TestQuemPodePedir e TestQuemPedePeloTime",
 	"GET /usage":                        "o próprio uso; o de um time e o da organização, em TestQuemVeCadaUso",
 	"GET /usage/export":                 "o próprio uso; o de um time e o da organização, em TestQuemVeCadaUso",
 }
@@ -530,7 +532,7 @@ func TestListasPorPessoa(t *testing.T) {
 		t.Errorf("auditor lê a auditoria: %d", status)
 	}
 	_, me := do(t, s.clients["maintainer"], http.MethodGet, s.h.ts.URL+"/api/v1/me", "", nil)
-	if !strings.Contains(me, `"teams":[{"id":"team-1","name":"team-1","role":"maintainer","can":["team:accounts","team:accounts_manage","team:accounts_use","team:members","team:profile","team:share","team:usage","team:view","team:webhooks"]}]`) ||
+	if !strings.Contains(me, `"teams":[{"id":"team-1","name":"team-1","role":"maintainer","can":["team:accounts","team:accounts_manage","team:accounts_use","team:members","team:network","team:network_request","team:profile","team:share","team:usage","team:view","team:webhooks"]}]`) ||
 		!strings.Contains(me, `"can":["agents:use","organization:profile"]`) {
 		t.Errorf("/me: %s", me)
 	}

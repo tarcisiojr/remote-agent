@@ -355,6 +355,7 @@ func (s *Store) ClaimWarmSandbox(ctx context.Context, pool, blueprint, connectio
 		sb, err = scanSandbox(tx.QueryRow(ctx, `
 			UPDATE sandboxes SET pool = '', updated_at = now() WHERE id = (
 				SELECT id FROM sandboxes WHERE pool = $1 AND pool <> '' AND blueprint = $2 AND connection_id = $3 AND state IN ('running', 'suspended')
+				AND NOT EXISTS (SELECT 1 FROM triggers t WHERE t.id = pool AND coalesce(t.team_id, '') <> coalesce(sandboxes.team_id, ''))
 				ORDER BY created_at, id LIMIT 1 FOR UPDATE SKIP LOCKED)
 			RETURNING `+sandboxCols, pool, blueprint, connectionID))
 		if err != nil {

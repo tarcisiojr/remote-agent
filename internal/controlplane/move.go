@@ -65,7 +65,7 @@ func (s *Service) MoveSandbox(ctx context.Context, user User, id, blueprintID st
 	if err := s.checkImages(ctx, bp, s.agentFor(ctx, bp, ""), policy.Rules); err != nil {
 		return Sandbox{}, err
 	}
-	limit, _, err := s.network.MoveLimit(ctx, old, bp.ID)
+	limit, widens, err := s.network.MoveLimit(ctx, old, bp.ID)
 	if err != nil {
 		return Sandbox{}, err
 	}
@@ -89,7 +89,7 @@ func (s *Service) MoveSandbox(ctx context.Context, user User, id, blueprintID st
 	s.yieldReserves(ctx, moved)
 	created, err := s.store.GetSandbox(ctx, moved.ID)
 	s.async(ctx, func(ctx context.Context) {
-		err := s.move(ctx, user, old, moved, bp, agentContinues)
+		err := s.move(ctx, user, old, moved, bp, agentContinues, !widens)
 		if done != nil {
 			current, getErr := s.store.GetSandbox(ctx, moved.ID)
 			if getErr != nil {
@@ -101,8 +101,8 @@ func (s *Service) MoveSandbox(ctx context.Context, user User, id, blueprintID st
 	return created, err
 }
 
-// move faz a troca em segundo plano.
-func (s *Service) move(ctx context.Context, user User, old, moved Sandbox, bp Blueprint, agentContinues bool) error {
+// move faz a troca em segundo plano. remember deixa o repositório começar no blueprint novo.
+func (s *Service) move(ctx context.Context, user User, old, moved Sandbox, bp Blueprint, agentContinues, remember bool) error {
 	start := time.Now()
 	err := s.stopForMove(ctx, old)
 	if err == nil { // parada, ninguém mais digita nela
@@ -140,7 +140,9 @@ func (s *Service) move(ctx context.Context, user User, old, moved Sandbox, bp Bl
 		return fmt.Errorf("criando a sandbox nova: %w", err)
 	}
 	s.dropMoved(ctx, user, old, moved)
-	s.rememberBigger(ctx, user, moved)
+	if remember {
+		s.rememberBigger(ctx, user, moved)
+	}
 	s.notifyMoveLost(old, moved, s.now())
 	return nil
 }
@@ -148,7 +150,8 @@ func (s *Service) move(ctx context.Context, user User, old, moved Sandbox, bp Bl
 // rememberBigger faz o modo automático do repositório começar no blueprint da
 // troca, para a próxima tarefa não esbarrar no mesmo limite. Uma escolha que
 // já exista (feita pela pessoa ou pelo agente) fica como está. Com um limite de rede,
-// nada se lembra: a próxima sandbox nasceria sem ele, e a troca foi do agente.
+// nada se lembra: a próxima sandbox nasceria sem ele, e a troca foi do agente. Quem chama
+// também não lembra um blueprint que alcança mais.
 func (s *Service) rememberBigger(ctx context.Context, user User, moved Sandbox) {
 	if moved.RepoURL == "" || moved.NetworkLimit != nil {
 		return

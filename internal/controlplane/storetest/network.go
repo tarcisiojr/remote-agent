@@ -277,6 +277,7 @@ func testNetworkRequests(t *testing.T, s cp.Store, ana cp.User, at time.Time) {
 		t.Fatal(err)
 	}
 	testNetworkGrants(t, s, grant, at)
+	testTeamNetwork(t, s, ana, bia, at)
 
 	// O pedido vence, e o respondido some depois de um tempo.
 	must(ask("nrq-4", "bp", "c.example", bia.ID))
@@ -310,23 +311,123 @@ func testNetworkRequests(t *testing.T, s cp.Store, ana cp.User, at time.Time) {
 		t.Fatal(err)
 	}
 	count(cp.NetworkRequestFilter{BlueprintID: "bp-pedidos"}, 0)
-	if g, err := s.NetworkGrants(ctx, "bp-pedidos"); err != nil || len(g) != 0 {
+	if g, err := s.NetworkGrants(ctx, cp.NetworkTarget{BlueprintID: "bp-pedidos"}); err != nil || len(g) != 0 {
 		t.Fatalf("liberações do apagado: %+v %v", g, err)
 	}
+}
+
+// testTeamNetwork: o pedido e a liberação de um time não se misturam com os de um blueprint,
+// e quem sai do time leva os pedidos dele.
+func testTeamNetwork(t *testing.T, s cp.Store, ana, bia cp.User, at time.Time) {
+	t.Helper()
+	ctx := context.Background()
+	check := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, id := range []string{"team-rede", "team-outro"} {
+		check(s.CreateTeam(ctx, cp.Team{ID: id, Name: id}))
+		check(s.AddMember(ctx, id, ana.ID, cp.TeamMember))
+	}
+	check(s.AddMember(ctx, "team-rede", bia.ID, cp.TeamMember))
+	ask := func(id string, of cp.NetworkTarget, host, who string, internal bool) (cp.NetworkRequest, error) {
+		return s.CreateNetworkRequest(ctx, cp.NetworkRequest{ID: id, BlueprintID: of.BlueprintID, TeamID: of.TeamID, Host: host, Internal: internal, Reason: "r", RequestedBy: who, CreatedAt: at, ExpiresAt: at.Add(time.Hour)}, 9)
+	}
+	team, other, blueprint := cp.NetworkTarget{TeamID: "team-rede"}, cp.NetworkTarget{TeamID: "team-outro"}, cp.NetworkTarget{BlueprintID: "bp-time"}
+	for i, of := range []cp.NetworkTarget{team, other, blueprint} {
+		if r, err := ask(fmt.Sprintf("nrq-t%d", i), of, "t.example", ana.ID, false); err != nil || r.Target() != of || r.ID != fmt.Sprintf("nrq-t%d", i) || r.Internal {
+			t.Fatalf("um pedido por alvo: %+v %v", r, err)
+		}
+	}
+	// O segundo a pedir recebe o que existe, que guarda que o nome é interno.
+	for _, internal := range []bool{true, false} {
+		if r, err := ask("nrq-de-novo", team, "t.example", bia.ID, internal); err != nil || r.ID != "nrq-t0" || !r.Internal {
+			t.Fatalf("o mesmo pedido: %+v %v", r, err)
+		}
+	}
+	if _, err := ask("nrq-fora", other, "x.example", bia.ID, false); !errors.Is(err, cp.ErrNotInTeam) {
+		t.Fatalf("quem não é do time: %v", err)
+	}
+	ids := func(f cp.NetworkRequestFilter, want ...string) {
+		t.Helper()
+		list, err := s.NetworkRequests(ctx, f)
+		var got []string
+		for _, r := range list {
+			got = append(got, r.ID)
+		}
+		slices.Sort(got)
+		if err != nil || !slices.Equal(got, want) {
+			t.Fatalf("%+v: %v %v, esperado %v", f, got, err, want)
+		}
+	}
+	grant := func(id string, of cp.NetworkTarget) {
+		t.Helper()
+		g := cp.NetworkGrant{BlueprintID: of.BlueprintID, TeamID: of.TeamID, Host: "t.example", Reason: "r", RequestedBy: ana.ID, CreatedAt: at}
+		_, err := s.DecideNetworkRequest(ctx, id, cp.NetworkDecision{Status: cp.RequestApproved, At: at, Grant: &g})
+		check(err)
+	}
+	granted := func(of cp.NetworkTarget, want ...cp.NetworkTarget) {
+		t.Helper()
+		list, err := s.NetworkGrants(ctx, of)
+		var got []cp.NetworkTarget
+		for _, g := range list {
+			if g.Host == "t.example" {
+				got = append(got, g.Target())
+			}
+		}
+		if err != nil || len(got) != len(want) || slices.ContainsFunc(want, func(w cp.NetworkTarget) bool { return !slices.Contains(got, w) }) {
+			t.Fatalf("liberações de %+v: %+v %v", of, got, err)
+		}
+	}
+	for i, of := range []cp.NetworkTarget{team, other, blueprint} {
+		grant(fmt.Sprintf("nrq-t%d", i), of)
+	}
+	granted(team, team)
+	granted(cp.NetworkTarget{BlueprintID: "bp-time", TeamID: "team-rede"}, team, blueprint)
+	granted(cp.NetworkTarget{}, team, other, blueprint)
+	for _, want := range []bool{true, false} {
+		if first, err := s.NoticeNetworkGrant(ctx, team, "t.example"); err != nil || first != want {
+			t.Fatalf("aviso do time: %v %v", first, err)
+		}
+	}
+	// Aprovar de novo renova a mesma liberação.
+	_, err := ask("nrq-renova", team, "t.example", ana.ID, false)
+	check(err)
+	grant("nrq-renova", team)
+	granted(team, team)
+	check(s.DeleteNetworkGrant(ctx, blueprint, "t.example"))
+	granted(cp.NetworkTarget{}, team, other)
+
+	// Mudar de papel não apaga nada; sair apaga os pedidos da pessoa naquele time, e só eles.
+	_, err = ask("nrq-bia", team, "b.example", bia.ID, false)
+	check(err)
+	check(s.SetMemberRole(ctx, "team-rede", ana.ID, cp.TeamMaintainer))
+	ids(cp.NetworkRequestFilter{TeamID: "team-rede"}, "nrq-bia", "nrq-renova", "nrq-t0")
+	check(s.RemoveMember(ctx, "team-rede", ana.ID))
+	ids(cp.NetworkRequestFilter{TeamID: "team-rede"}, "nrq-bia")
+	ids(cp.NetworkRequestFilter{TeamID: "team-outro"}, "nrq-t1")
+	granted(team, team)
+
+	check(s.DeleteTeam(ctx, "team-rede"))
+	ids(cp.NetworkRequestFilter{TeamID: "team-rede"})
+	granted(cp.NetworkTarget{}, other)
+	check(s.DeleteTeam(ctx, "team-outro"))
 }
 
 func testNetworkGrants(t *testing.T, s cp.Store, grant cp.NetworkGrant, at time.Time) {
 	t.Helper()
 	ctx := context.Background()
-	list, err := s.NetworkGrants(ctx, "bp")
+	list, err := s.NetworkGrants(ctx, cp.NetworkTarget{BlueprintID: "bp"})
 	if err != nil || len(list) != 1 || !list[0].ExpiresAt.Equal(grant.ExpiresAt) || list[0].RequestedBy != grant.RequestedBy || list[0].CreatedBy != "Ana" || list[0].Noticed {
 		t.Fatalf("liberação: %+v %v", list, err)
 	}
-	if other, err := s.NetworkGrants(ctx, "outro"); err != nil || len(other) != 0 {
+	if other, err := s.NetworkGrants(ctx, cp.NetworkTarget{BlueprintID: "outro"}); err != nil || len(other) != 0 {
 		t.Fatalf("de outro blueprint: %+v %v", other, err)
 	}
 	for _, want := range []bool{true, false} {
-		if first, err := s.NoticeNetworkGrant(ctx, "bp", "a.example"); err != nil || first != want {
+		if first, err := s.NoticeNetworkGrant(ctx, cp.NetworkTarget{BlueprintID: "bp"}, "a.example"); err != nil || first != want {
 			t.Fatalf("aviso: %v %v", first, err)
 		}
 	}
@@ -349,14 +450,14 @@ func testNetworkGrants(t *testing.T, s cp.Store, grant cp.NetworkGrant, at time.
 	if over, err := s.SweepNetworkGrants(ctx, at.AddDate(50, 0, 0)); err != nil || len(over) != 0 {
 		t.Fatalf("sem prazo: %+v %v", over, err)
 	}
-	if list, err := s.NetworkGrants(ctx, ""); err != nil || len(list) != 1 || !list[0].ExpiresAt.IsZero() {
+	if list, err := s.NetworkGrants(ctx, cp.NetworkTarget{}); err != nil || len(list) != 1 || !list[0].ExpiresAt.IsZero() {
 		t.Fatalf("todas: %+v %v", list, err)
 	}
 	testCloseHost(t, s, at)
-	if err := s.DeleteNetworkGrant(ctx, "bp", "z.example"); err != nil {
+	if err := s.DeleteNetworkGrant(ctx, cp.NetworkTarget{BlueprintID: "bp"}, "z.example"); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.DeleteNetworkGrant(ctx, "bp", "z.example"); !errors.Is(err, cp.ErrNotFound) {
+	if err := s.DeleteNetworkGrant(ctx, cp.NetworkTarget{BlueprintID: "bp"}, "z.example"); !errors.Is(err, cp.ErrNotFound) {
 		t.Fatalf("encerrar de novo: %v", err)
 	}
 }
@@ -444,7 +545,7 @@ func testCloseHost(t *testing.T, s cp.Store, at time.Time) {
 	if rules, err := s.ListNetworkRules(ctx); err != nil || len(rules) != 0 {
 		t.Fatalf("a regra some: %+v %v", rules, err)
 	}
-	if err := s.DeleteNetworkGrant(ctx, "bp", "aberto.example"); err != nil {
+	if err := s.DeleteNetworkGrant(ctx, cp.NetworkTarget{BlueprintID: "bp"}, "aberto.example"); err != nil {
 		t.Fatalf("a de outro destino continua: %v", err)
 	}
 }

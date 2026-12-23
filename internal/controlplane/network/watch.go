@@ -7,7 +7,6 @@ import (
 	"time"
 
 	cp "remote-agents/internal/controlplane"
-	"remote-agents/internal/controlplane/notify"
 )
 
 // noticeAhead é a antecedência do aviso de que uma liberação vai vencer.
@@ -46,7 +45,7 @@ func (s *Service) expireRequests(ctx context.Context) error {
 	now := s.now().UTC()
 	expired, err := s.store.SweepNetworkRequests(ctx, now, now.Add(-requestKept))
 	for _, q := range expired {
-		s.notify(q.RequestedBy, fmt.Sprintf("O pedido de %s venceu sem resposta. Se ainda precisa, peça de novo.", q.Host))
+		s.tell(ctx, q.Target(), q.RequestedBy, fmt.Sprintf("O pedido de %s venceu sem resposta. Se ainda precisa, peça de novo.", q.Host))
 	}
 	return err
 }
@@ -56,41 +55,43 @@ func (s *Service) expireGrants(ctx context.Context) error {
 	if err != nil || len(over) == 0 {
 		return err
 	}
-	names, err := s.blueprintNames(ctx)
+	names, err := s.names(ctx)
 	for _, g := range over {
-		s.audit.Audit(ctx, platform, "network.grant_expire", g.Host, "blueprint "+names.of(g.BlueprintID))
+		s.audit.Audit(ctx, platform, "network.grant_expire", g.Host, names.of(g.Target()).String())
 	}
 	return err
 }
 
 func (s *Service) noticeGrants(ctx context.Context) error {
-	list, err := s.store.NetworkGrants(ctx, "")
+	list, err := s.store.NetworkGrants(ctx, cp.NetworkTarget{})
 	if err != nil {
 		return err
 	}
 	now := s.now()
-	var names blueprintNames
+	var known *names
 	for _, g := range list {
 		// Uma liberação curta não é avisada logo ao nascer.
 		ahead := min(noticeAhead, g.ExpiresAt.Sub(g.CreatedAt)/2)
 		if g.Noticed || g.ExpiresAt.IsZero() || !g.Active(now) || now.Before(g.ExpiresAt.Add(-ahead)) {
 			continue
 		}
-		if names == nil {
-			if names, err = s.blueprintNames(ctx); err != nil {
+		if known == nil {
+			names, err := s.names(ctx)
+			if err != nil {
 				return err
 			}
+			known = &names
 		}
 		// Marcar vem antes de avisar: com dois control planes, só um avisa.
-		first, err := s.store.NoticeNetworkGrant(ctx, g.BlueprintID, g.Host)
+		first, err := s.store.NoticeNetworkGrant(ctx, g.Target(), g.Host)
 		if err != nil {
 			return err
 		}
 		if !first {
 			continue
 		}
-		text := fmt.Sprintf("O acesso a %s no blueprint %s vence em %s.", g.Host, notify.Plain(names.of(g.BlueprintID)), g.ExpiresAt.Format(dateFormat))
-		s.notify(g.RequestedBy, text)
+		text := fmt.Sprintf("O acesso a %s %s vence em %s.", g.Host, known.of(g.Target()).in(), g.ExpiresAt.Format(dateFormat))
+		s.tell(ctx, g.Target(), g.RequestedBy, text)
 		s.notifyManagers(ctx, text, g.RequestedBy)
 	}
 	return nil

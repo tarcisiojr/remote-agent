@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"time"
 
+	cp "remote-agents/internal/controlplane"
 	"remote-agents/internal/controlplane/network"
 )
 
@@ -96,9 +97,26 @@ func (n *NetworkRoutes) handleGrants(w http.ResponseWriter, r *http.Request) {
 }
 
 func (n *NetworkRoutes) handleRevoke(w http.ResponseWriter, r *http.Request) {
-	if err := n.Network.Revoke(r.Context(), UserFrom(r), r.PathValue("blueprint"), r.PathValue("host")); err != nil {
+	n.revoke(w, r, cp.NetworkTarget{BlueprintID: r.PathValue("blueprint")})
+}
+
+func (n *NetworkRoutes) handleRevokeTeam(w http.ResponseWriter, r *http.Request) {
+	n.revoke(w, r, cp.NetworkTarget{TeamID: r.PathValue("id")})
+}
+
+func (n *NetworkRoutes) revoke(w http.ResponseWriter, r *http.Request, of cp.NetworkTarget) {
+	if err := n.Network.Revoke(r.Context(), UserFrom(r), of, r.PathValue("host")); err != nil {
 		writeDomainError(w, err)
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
+}
+
+func (n *NetworkRoutes) handleTeamNetwork(w http.ResponseWriter, r *http.Request) {
+	view, err := n.Network.Team(r.Context(), UserFrom(r), r.PathValue("id"))
+	if err != nil {
+		writeDomainError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, view)
 }

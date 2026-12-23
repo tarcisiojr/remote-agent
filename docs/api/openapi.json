@@ -4055,6 +4055,12 @@
           "blueprint": {
             "type": "string"
           },
+          "teamId": {
+            "type": "string"
+          },
+          "team": {
+            "type": "string"
+          },
           "host": {
             "type": "string"
           },
@@ -4166,6 +4172,12 @@
           "expiresAt": {
             "type": "string",
             "format": "date-time"
+          },
+          "teams": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
           }
         },
         "required": [
@@ -4179,10 +4191,16 @@
           "blueprintId": {
             "type": "string"
           },
+          "teamId": {
+            "type": "string"
+          },
           "host": {
             "type": "string"
           },
           "reason": {
+            "type": "string"
+          },
+          "sandboxId": {
             "type": "string"
           }
         },
@@ -4209,8 +4227,17 @@
           "blueprint": {
             "type": "string"
           },
+          "teamId": {
+            "type": "string"
+          },
+          "team": {
+            "type": "string"
+          },
           "host": {
             "type": "string"
+          },
+          "internal": {
+            "type": "boolean"
           },
           "reason": {
             "type": "string"
@@ -4281,6 +4308,12 @@
           },
           "acceptsUploads": {
             "type": "boolean"
+          },
+          "teams": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
           }
         },
         "required": [
@@ -4300,6 +4333,18 @@
           "blueprint": {
             "type": "string"
           },
+          "teamId": {
+            "type": "string"
+          },
+          "team": {
+            "type": "string"
+          },
+          "for": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
           "blocks": {
             "type": "array",
             "items": {
@@ -4310,7 +4355,47 @@
         "required": [
           "blueprintId",
           "blueprint",
+          "for",
           "blocks"
+        ]
+      },
+      "NetworkTeamHost": {
+        "type": "object",
+        "properties": {
+          "host": {
+            "type": "string"
+          },
+          "acceptsUploads": {
+            "type": "boolean"
+          },
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "host"
+        ]
+      },
+      "NetworkTeamNetwork": {
+        "type": "object",
+        "properties": {
+          "hosts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/NetworkTeamHost"
+            }
+          },
+          "waiting": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "hosts",
+          "waiting"
         ]
       },
       "NewMemberInput": {
@@ -15018,6 +15103,35 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "description": "Igual a",
+            "in": "query",
+            "name": "teamId",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Um destes, separados por vírgula",
+            "explode": false,
+            "in": "query",
+            "name": "teamId__in",
+            "schema": {
+              "items": {
+                "type": "string"
+              },
+              "maxItems": 50,
+              "type": "array"
+            }
+          },
+          {
+            "description": "Contém o texto",
+            "in": "query",
+            "name": "teamId__like",
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -15069,7 +15183,7 @@
             "session": []
           }
         ],
-        "summary": "Lista os destinos liberados por blueprint",
+        "summary": "Lista os destinos liberados por blueprint e por time",
         "tags": [
           "network"
         ]
@@ -15650,6 +15764,14 @@
           {
             "description": "Igual a",
             "in": "query",
+            "name": "internal",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Igual a",
+            "in": "query",
             "name": "mine",
             "schema": {
               "type": "boolean"
@@ -15680,6 +15802,35 @@
             "description": "Contém o texto",
             "in": "query",
             "name": "status__like",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Igual a",
+            "in": "query",
+            "name": "teamId",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Um destes, separados por vírgula",
+            "explode": false,
+            "in": "query",
+            "name": "teamId__in",
+            "schema": {
+              "items": {
+                "type": "string"
+              },
+              "maxItems": 50,
+              "type": "array"
+            }
+          },
+          {
+            "description": "Contém o texto",
+            "in": "query",
+            "name": "teamId__like",
             "schema": {
               "type": "string"
             }
@@ -15740,7 +15891,7 @@
         ]
       },
       "post": {
-        "description": "Se o mesmo destino já foi pedido para o blueprint, devolve o pedido que existe.\n\nSó pelo navegador: não aceita token de API.",
+        "description": "Mande `blueprintId` ou `teamId`. Se o mesmo destino já foi pedido para ele, devolve o pedido que existe. Com `sandboxId`, a sandbox em que ele foi recusado, dá para pedir o nome completo de um destino que só um curinga libera.\n\nSó pelo navegador: não aceita token de API.",
         "operationId": "postNetworkRequests",
         "requestBody": {
           "content": {
@@ -15752,7 +15903,6 @@
                   },
                   {
                     "required": [
-                      "blueprintId",
                       "host",
                       "reason"
                     ]
@@ -15786,7 +15936,7 @@
             "session": []
           }
         ],
-        "summary": "Pede um destino para um blueprint",
+        "summary": "Pede um destino para um blueprint ou um time",
         "tags": [
           "network"
         ]
@@ -15875,7 +16025,7 @@
             "session": []
           }
         ],
-        "summary": "Libera o destino para o blueprint",
+        "summary": "Libera o destino para o blueprint ou o time do pedido",
         "tags": [
           "network"
         ]
@@ -22198,6 +22348,93 @@
           }
         ],
         "summary": "Muda o papel no time",
+        "tags": [
+          "teams"
+        ]
+      }
+    },
+    "/api/v1/teams/{id}/network": {
+      "get": {
+        "description": "Só as sandboxes do time os alcançam, além dos da organização. Quem é do time vê; quem administra, também.\n\nSó pelo navegador: não aceita token de API.",
+        "operationId": "getTeamsByIdNetwork",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NetworkTeamNetwork"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Mostra os destinos da internet de um time",
+        "tags": [
+          "teams"
+        ]
+      }
+    },
+    "/api/v1/teams/{id}/network/{host}": {
+      "delete": {
+        "description": "Só pelo navegador: não aceita token de API.",
+        "operationId": "deleteTeamsByIdNetworkByHost",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "host",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Encerra a liberação de um time",
         "tags": [
           "teams"
         ]

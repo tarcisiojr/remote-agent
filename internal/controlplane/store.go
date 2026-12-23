@@ -102,8 +102,9 @@ type SandboxStore interface {
 	SetSandboxConnection(ctx context.Context, id, from, to string) error
 	// ClaimWarmSandbox tira da reserva do gatilho pool a sandbox mais antiga do
 	// blueprint e da conta de código, ligada ou desligada. Duas tarefas nunca
-	// pegam a mesma; sem reserva, devolve ErrNotFound. Ela passa a contar nas
-	// ligadas do dono, que são no máximo running; 0 não limita.
+	// pegam a mesma; sem reserva, devolve ErrNotFound. A que ficou no time que o
+	// gatilho tinha antes não serve. Ela passa a contar nas ligadas do dono, que
+	// são no máximo running; 0 não limita.
 	ClaimWarmSandbox(ctx context.Context, pool, blueprint, connectionID string, running int) (Sandbox, error)
 	DeleteSandbox(ctx context.Context, id string) error
 	// PinSandbox fixa ou solta a sandbox. Fixar desfaz a exclusão marcada e

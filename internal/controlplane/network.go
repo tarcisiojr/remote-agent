@@ -27,7 +27,8 @@ type NetworkBlock struct {
 // o pacote network; daqui saem as perguntas de quem troca e copia blueprints.
 type NetworkGuard interface {
 	// MoveLimit é o limite da sandbox que continua o trabalho de sb no blueprint to. widens
-	// diz que to alcança algo que sb não alcança.
+	// diz que to alcança algo que o blueprint de sb não alcança, no time dela ou em outro: as
+	// próximas sandboxes podem nascer em qualquer um.
 	MoveLimit(ctx context.Context, sb Sandbox, to string) (limit []string, widens bool, err error)
 	// CopyList é a lista de quem nasce do blueprint, dentro de limit: nil é sem lista. O
 	// que foi liberado só a ele não vai junto.
