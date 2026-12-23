@@ -97,8 +97,8 @@ A outra pessoa continua o trabalho **numa sandbox dela**, a partir do branch que
 | Vai | Não vai |
 |---|---|
 | O branch, como está no servidor de código | Commits, arquivos e stashes que você não enviou |
-| O resumo que você escrever | A conversa com o agente |
-| | O login do agente, as suas contas de código e as suas variáveis |
+| O título da sandbox | A conversa com o agente |
+| O resumo que você escrever | O login do agente, as suas contas de código e as suas variáveis |
 | | Arquivos fora do git, como um `.env`, e os anexos |
 
 ### Oferecer
@@ -106,10 +106,11 @@ A outra pessoa continua o trabalho **numa sandbox dela**, a partir do branch que
 1. Envie o branch ao git, com a sandbox ligada.
 2. No menu **…** da sandbox, escolha **Passar adiante** e a pessoa.
 3. Confira o branch. Se algo só existe na sandbox, a tela conta o quê e pede que você marque **Passar assim mesmo**. Se o servidor de código não tem o branch, é preciso enviá-lo antes.
-4. Revise o **resumo**. Ele vem com o assunto, os commits e, se o agente informa, como ele terminou. As instruções que você deu não entram. Complete o que falta. São até 4.000 caracteres.
-5. Clique em **Oferecer**.
+4. Confira o **título**: é o da sua sandbox, que o agente pode ter escrito. Para mudar, renomeie a sandbox antes.
+5. Revise o **resumo**. Ele vem com o assunto, os commits e, se o agente informa, como ele terminou. As instruções que você deu não entram. Complete o que falta. São até 4.000 caracteres.
+6. Clique em **Oferecer**.
 
-**A pessoa lê o resumo inteiro e pode passá-lo ao agente dela.** A plataforma recusa um texto que pareça ter uma chave ou que traga o valor de uma variável sua, mas não reconhece todo segredo.
+**A pessoa lê o resumo inteiro e pode passá-lo ao agente dela.** A plataforma recusa um resumo ou um título que pareça ter uma chave ou que traga o valor de uma variável sua, mas não reconhece todo segredo.
 
 A oferta vale 7 dias, e a sandbox tem uma por vez. Abra **Passar adiante** de novo para ver ou **cancelar**. O que você enviar ao mesmo branch até a resposta também vai. Se você configurou os avisos do Google Chat, recebe um quando a pessoa responder ou a oferta vencer; o desfecho fica também na atividade da sandbox.
 
@@ -118,18 +119,18 @@ A oferta vale 7 dias, e a sandbox tem uma por vez. Abra **Passar adiante** de no
 A oferta aparece em **Passadas para você**, na barra lateral, em até 15 segundos, e no Google Chat, se você configurou os avisos.
 
 1. Leia o resumo. É texto puro: endereços não viram links.
-2. Escolha o blueprint, a conta de código e o tamanho, como em qualquer sandbox nova. Se a original é de um time, a sua fica nele.
+2. Escolha o blueprint, a conta de código e o tamanho, como em qualquer sandbox nova. Se a original é de um time, a sua fica nele. Um blueprint salvo pode manter o branch que veio com ele; a tela avisa quando isso é possível, também no **Automático**.
 3. **Aceitar e criar sandbox**, ou **Recusar**. Quem ofereceu não vê o motivo nem a situação das suas contas.
 
 **O código do branch roda com as suas contas.** Aceite se confia em quem enviou.
 
-Ao abrir a primeira sessão, deixe marcado **Começar com o resumo** para o agente recebê-lo. Ele é avisado de que o texto é de outra pessoa e espera as suas instruções. Um agente que não recebe mensagem ao abrir mostra o texto para copiar. O resumo fica com a sandbox: dá para usá-lo de novo em outra sessão.
+Ao abrir a primeira sessão, deixe marcado **Começar com o resumo** para o agente recebê-lo. Ele é avisado de que o texto é de outra pessoa e espera as suas instruções. Um agente que não recebe mensagem ao abrir mostra o texto para copiar. O resumo fica com a sandbox: dá para usá-lo de novo em outra sessão. Trocar o blueprint cria outra sandbox no lugar, e o resumo não vai com ela: copie-o antes.
 
 ### Quem pode receber, e quando a oferta acaba
 
 Vale a regra dos convites, em [Quem pode ser convidado](#quem-pode-ser-convidado): em geral, quem divide um time com você, e o que é de um time fica nele. Uma sandbox com conteúdo de mais de um time não passa adiante.
 
-A oferta acaba com a resposta, o cancelamento e o prazo. Também quando um dos dois sai do time que os liga ou é bloqueado, quando a organização ou o time restringe a regra e quando a sandbox original é apagada. Depois do aceite, a sandbox nova é da pessoa, e nada disso a alcança.
+A oferta acaba com a resposta, o cancelamento e o prazo. Também quando um dos dois sai do time que os liga ou é bloqueado, quando a organização ou o time restringe a regra e quando a sandbox original é apagada ou troca de blueprint, porque a troca cria outra. Depois do aceite, a sandbox nova é da pessoa, e nada disso a alcança.
 
 ## As regras
 
@@ -164,6 +165,7 @@ Em **Configurações → Auditoria** ficam quem convidou quem e até quando, que
 | "não é possível compartilhar com este e-mail" | A pessoa ainda não entrou na plataforma, ou não divide um time com você |
 | **Passar adiante** não aparece no menu | A sandbox não tem repositório, a organização ou o time desligou a opção, ou a sandbox não é sua |
 | "O servidor de código ainda não tem o branch" | Envie o branch e clique em **Conferir de novo** |
+| "O origin do git não é o repositório desta sandbox" | O `origin` aponta para outro repositório, como um fork, e a pessoa receberia o código do original. Aponte-o de volta com `git remote set-url origin`, envie o branch e tente de novo |
 | "Esta sandbox é de uma versão anterior" | Ela não sabe dizer se o branch foi enviado. Envie-o, crie outra sandbox nesse branch e passe adiante por ela |
 | "Esta oferta não vale mais" | Ela venceu, foi cancelada ou já teve resposta. Peça outra |
 | A sandbox que você recebeu veio sem o código | A sua conta não lê o repositório, ou o branch foi apagado. Acerte a conta e peça outra oferta |

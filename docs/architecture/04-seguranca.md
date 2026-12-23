@@ -319,16 +319,17 @@ O dono oferece o trabalho de uma sandbox, e a outra pessoa continua numa sandbox
 
 | Regra | Onde é imposta |
 |---|---|
-| Só o branch e o resumo mudam de mão | Nenhum volume é copiado. A sandbox nova nasce por `CreateSandbox`, que só lê contas, variáveis e login de quem cria |
+| Só o branch, o título e o resumo mudam de mão | Nenhum volume é copiado. A sandbox nova nasce por `CreateSandbox`, que só lê contas, variáveis e login de quem cria |
 | Só o dono oferece, e só quem recebeu responde | `HandOffSandbox` e `AnswerHandoff`, em `authz.go`. A oferta de outra pessoa é 404 |
 | A oferta não abre a sandbox original | Quem recebe não vê nem o id dela |
 | O que é de um time não sai dele | A função dos convites (`ShareTeam`) vale ao oferecer, ao aceitar e a cada conferência, e as marcas de time passam para a sandbox nova |
 | Nada é criado sem as duas pessoas aceitarem, nem duas vezes | `AcceptHandoff` apaga a oferta e grava a sandbox na mesma transação |
 | Repositório, branch e título não vêm de quem aceita | O servidor os tira da oferta; um campo a mais no pedido é recusado |
 | O que falta enviar não passa despercebido | O control plane pergunta de novo à sandbox. Sem resposta, trata como faltando |
-| O resumo não esconde nada | `sharing/handoff.go` recusa caracteres invisíveis, formatos de credencial e os valores das variáveis salvas do dono; a tela mostra texto puro |
+| O resumo e o título não escondem nada | O servidor recusa caracteres invisíveis, formatos de credencial e os valores das variáveis salvas do dono. A tela mostra os dois antes, em texto puro: o agente pode ter escrito o título |
+| O branch oferecido é o do repositório gravado | O agentd informa o `origin`, sem a credencial que a URL possa ter, e o control plane recusa se for outro ou se houver mais de um |
 | O agente sabe que o texto é de outra pessoa | O servidor monta a primeira mensagem; o navegador só pede para usá-la |
-| O texto não vaza | Auditoria, registros, avisos e webhooks não o trazem, e a resposta à oferta o apaga da fila |
+| O texto do resumo não vaza | Auditoria, registros, avisos e webhooks não o trazem (o título aparece nos avisos), e a resposta à oferta o apaga da fila |
 | Descobrir quem tem conta pela oferta | O e-mail desconhecido e o de quem a política não deixa receber têm a mesma resposta |
 | Agente e token de API não passam trabalho nem aceitam | Nenhuma das ações está em `scopes.go`, e não há ferramenta para isso |
 
