@@ -42,6 +42,10 @@ type Service struct {
 	audit cp.Auditor
 	log   *slog.Logger
 	now   func() time.Time
+
+	// LocalEnabled diz se dá para entrar com senha; nil, sim. Muda só o que se diz a quem
+	// precisa entrar para o token voltar.
+	LocalEnabled func(ctx context.Context) (bool, error)
 }
 
 // New cria o serviço.
@@ -274,8 +278,17 @@ func (s *Service) checkFactor(ctx context.Context, user cp.User) error {
 		return nil
 	}
 	org, err := s.store.Organization(ctx)
-	if err == nil && cp.EffectiveLogin(org.Policy.Login).Demands(user) {
-		err = rejected("a organização exige o segundo fator, e o dono do token ainda não o ligou; entre na plataforma para ligar")
+	if err != nil || !cp.EffectiveLogin(org.Policy.Login).Demands(user) {
+		return err
 	}
-	return err
+	if s.LocalEnabled != nil {
+		on, err := s.LocalEnabled(ctx)
+		if err != nil {
+			return err
+		}
+		if !on {
+			return rejected("a organização exige o segundo fator, e o login com senha, onde o dono do token o ligaria, está desligado; crie o token com a conta do provedor de login ou peça ajuda a quem administra")
+		}
+	}
+	return rejected("a organização exige o segundo fator, e o dono do token ainda não o ligou; entre na plataforma para ligar")
 }

@@ -162,7 +162,10 @@ func TestOIDCExigeOSegundoFator(t *testing.T) {
 		"amr só com a senha":      {nil, mfa, map[string]any{"amr": []string{"pwd"}}, false},
 		"amr ausente":             {nil, mfa, nil, false},
 		"amr vazio":               {nil, mfa, map[string]any{"amr": []string{}}, false},
-		"amr em texto":            {nil, mfa, map[string]any{"amr": "mfa"}, false},
+		"amr em texto":            {nil, mfa, map[string]any{"amr": "mfa"}, true},
+		"amr em texto, só senha":  {nil, mfa, map[string]any{"amr": "pwd"}, false},
+		"amr em texto com outro":  {nil, mfa, map[string]any{"amr": "mfa pwd"}, false},
+		"amr num objeto":          {nil, mfa, map[string]any{"amr": map[string]any{"mfa": true}}, false},
 		"amr com outras coisas":   {nil, mfa, map[string]any{"amr": []any{1, nil}}, false},
 		"os dois, e só veio um":   {gold, mfa, map[string]any{"acr": "gold"}, false},
 		"os dois":                 {gold, mfa, map[string]any{"acr": "gold", "amr": []string{"mfa"}}, true},
@@ -171,5 +174,12 @@ func TestOIDCExigeOSegundoFator(t *testing.T) {
 		if err := enter(c.acr, c.amr, c.claims); (err == nil) != c.ok || err != nil && !errors.Is(err, ErrSecondFactor) {
 			t.Errorf("%s: %v", name, err)
 		}
+	}
+	// O log diz o que veio, mesmo num formato que não serve, e sem deixar o provedor enchê-lo.
+	if err := enter(gold, nil, map[string]any{"acr": 7, "amr": "pwd"}); err == nil || !strings.Contains(err.Error(), `acr "7"`) || !strings.Contains(err.Error(), `amr "pwd"`) {
+		t.Errorf("o que o provedor mandou: %v", err)
+	}
+	if err := enter(gold, nil, map[string]any{"acr": strings.Repeat("a", 9000), "amr": strings.Repeat("b", 9000)}); err == nil || len(err.Error()) > 500 {
+		t.Errorf("a recusa sem limite de tamanho: %d", len(err.Error()))
 	}
 }

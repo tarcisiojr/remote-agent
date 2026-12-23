@@ -12,6 +12,7 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/coder/websocket"
@@ -159,6 +160,47 @@ func TestMudancasDeAcessoConferemOsConvites(t *testing.T) {
 	if people.AccessChanged == nil || people.Leaving == nil || auto.TeamChanged == nil {
 		t.Error("alguém muda o acesso sem conferir os convites")
 	}
+}
+
+// O terminal aberto por quem só entrou com a senha fecha quando a regra passa a exigir o
+// segundo fator, e não na conferência seguinte.
+func TestRegraQueMudaFechaAsConexoes(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctx, e, log := t.Context(), cptest.Setup(t, nil, nil), cptest.QuietLog()
+		lia, err := e.Store.CreateLocalUser(ctx, cp.User{Subject: cp.LocalPrefix + "lia@example.com", Email: "lia@example.com", Name: "Lia", Role: cp.RoleDev}, "h")
+		if err != nil {
+			t.Fatal(err)
+		}
+		sessions, people := access.NewSessions(e.Store, e.Svc, log), teams.New(e.Store, e.Svc, cptest.NoAccounts{})
+		recheckShares(sessions, sharing.New(e.Store, e.Svc, nil, nil, nil, log), people, &automation.Service{})
+		hold := func(u cp.User) (context.Context, func()) {
+			token, _, err := sessions.Start(ctx, u, false, "Firefox/140.0 (Linux)", "")
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, login, err := sessions.Find(ctx, token)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return sessions.Hold(ctx, u.ID, login.ID)
+		}
+		local, release := hold(lia)
+		defer release()
+		sso, release := hold(e.Ana)
+		defer release()
+		synctest.Wait()
+		if local.Err() != nil || sso.Err() != nil {
+			t.Fatal("a conexão nem abriu")
+		}
+		rule := cp.SecondFactorEveryone
+		if _, err := people.SetOrganization(ctx, e.Admin, "Acme", teams.PolicyChange{Login: &cp.LoginRules{SecondFactor: rule}}, ""); err != nil {
+			t.Fatal(err)
+		}
+		synctest.Wait() // o relógio não anda: a conferência periódica não ajuda
+		if local.Err() == nil || sso.Err() != nil {
+			t.Errorf("com senha: %v; por SSO: %v", local.Err(), sso.Err())
+		}
+	})
 }
 
 // É a saída do único administrador que perdeu o celular e os códigos de recuperação.

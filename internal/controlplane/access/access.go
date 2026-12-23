@@ -64,7 +64,7 @@ type Service struct {
 	// LoginsEnded avisa que a troca de senha ou o bloqueio acabou com logins no
 	// navegador; nil espera as conexões abertas conferirem sozinhas.
 	LoginsEnded func(ctx context.Context)
-	// Notify avisa a pessoa do que mudou no segundo fator dela; nil não avisa.
+	// Notify avisa a pessoa do que mudou na senha ou no segundo fator dela; nil não avisa.
 	Notify func(userID, text string)
 
 	now     func() time.Time
@@ -366,6 +366,7 @@ func (l *Service) ResetPassword(ctx context.Context, actor cp.User, userID strin
 	}
 	l.forget(u.Subject)
 	l.audit.Audit(ctx, actor, "person.password_reset", u.Email, droppedTokens(dropped))
+	l.notify(u, "Quem administra a plataforma gerou uma senha nova para a sua conta.", true)
 	l.loginsEnded(ctx)
 	return password, nil
 }

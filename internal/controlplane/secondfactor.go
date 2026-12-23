@@ -47,11 +47,27 @@ func (p LoginPolicy) Demands(u User) bool {
 	return u.IsLocal() && (p.SecondFactor.Value == SecondFactorEveryone || p.SecondFactor.Value == SecondFactorAdmins && u.Role == RoleAdmin)
 }
 
-// Proven diz se o login foi feito como a pessoa precisa: com o segundo fator, se ela tem um
-// ou se a regra o exige.
+// Proven diz se o login foi feito como a pessoa precisa: com o segundo fator, se ela tem um.
+// Se ela não tem e a regra o exige, nenhum serve, nem o que provou um que já foi desligado.
 func (l WebLogin) Proven(p LoginPolicy, u User) bool {
-	return l.SecondFactor || !u.IsLocal() || !u.SecondFactor && !p.Demands(u)
+	switch {
+	case !u.IsLocal():
+		return true
+	case u.SecondFactor:
+		return l.SecondFactor
+	}
+	return !p.Demands(u)
 }
+
+// OwnFactorNeededError recusa que alguém exija de si o segundo fator que ainda não tem. É um
+// conflito com código próprio: comparar de novo não resolve, ligar o fator sim.
+type OwnFactorNeededError struct{}
+
+func (OwnFactorNeededError) Error() string {
+	return "ligue antes o seu segundo fator, em Configurações → Senha e segundo fator; sem ele, você sairia da plataforma ao exigi-lo"
+}
+
+func (OwnFactorNeededError) Unwrap() error { return ErrConflict }
 
 // CheckSecondFactorRule recusa que alguém passe a exigir de si um segundo fator que ainda não
 // tem. Ligar o próprio antes prova que a instalação confere códigos (o relógio dela está
@@ -60,7 +76,7 @@ func CheckSecondFactorRule(by User, from, to LoginRules) error {
 	if by.SecondFactor || EffectiveLogin(from).Demands(by) || !EffectiveLogin(to).Demands(by) {
 		return nil
 	}
-	return fmt.Errorf("%w: ligue primeiro o seu segundo fator, em Configurações → Senha e segundo fator; depois exija o dos outros", ErrConflict)
+	return OwnFactorNeededError{}
 }
 
 // factorValuePattern é um valor de acr ou de amr. Sem espaço: acr_values separa por ele.
@@ -106,6 +122,42 @@ type SecondFactor struct {
 	RecoveryLeft int
 }
 
+// Quantos códigos errados uma conta aceita em cada janela.
+const (
+	FactorErrorsPerHour = 10
+	FactorErrorsPerDay  = 30
+)
+
+// Tally é quantas tentativas houve desde o começo de uma janela.
+type Tally struct {
+	Count int
+	Since time.Time
+}
+
+func (t Tally) next(now time.Time, window time.Duration) Tally {
+	if t.Count == 0 || !t.Since.After(now.Add(-window)) {
+		return Tally{1, now}
+	}
+	return Tally{t.Count + 1, t.Since}
+}
+
+// FactorTries são as tentativas de código de um segundo fator. Um acerto zera as duas.
+type FactorTries struct {
+	Hour, Day Tally
+	// Refused diz que uma das janelas está cheia: esta tentativa não conta nem é conferida.
+	Refused bool
+}
+
+// Next conta uma tentativa nas duas janelas.
+func (t FactorTries) Next(now time.Time) FactorTries {
+	next := FactorTries{Hour: t.Hour.next(now, time.Hour), Day: t.Day.next(now, 24*time.Hour)}
+	if next.Hour.Count > FactorErrorsPerHour || next.Day.Count > FactorErrorsPerDay {
+		t.Refused = true
+		return t
+	}
+	return next
+}
+
 // FactorActivation põe um segundo fator para valer.
 type FactorActivation struct {
 	UserID, ID string
@@ -114,6 +166,8 @@ type FactorActivation struct {
 	// RecoveryHashes tomam o lugar dos códigos de recuperação de antes.
 	RecoveryHashes []string
 	At             time.Time
+	// PasswordHash é a senha nova de quem entrou com a provisória; vazio, ela não muda.
+	PasswordHash string
 	// DropTokens apaga também os tokens de API da pessoa.
 	DropTokens bool
 }

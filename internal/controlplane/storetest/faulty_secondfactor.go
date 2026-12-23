@@ -19,8 +19,8 @@ func (f *Faulty) PutPendingFactor(ctx context.Context, pending cp.SecondFactor) 
 	return query(f, "PutPendingFactor", func() (string, error) { return f.Store.PutPendingFactor(ctx, pending) })
 }
 
-func (f *Faulty) TryFactor(ctx context.Context, id string, now time.Time, window time.Duration) (int, error) {
-	return query(f, "TryFactor", func() (int, error) { return f.Store.TryFactor(ctx, id, now, window) })
+func (f *Faulty) TryFactor(ctx context.Context, id string, now time.Time) (cp.FactorTries, error) {
+	return query(f, "TryFactor", func() (cp.FactorTries, error) { return f.Store.TryFactor(ctx, id, now) })
 }
 
 func (f *Faulty) UseFactorStep(ctx context.Context, id string, step int64) error {

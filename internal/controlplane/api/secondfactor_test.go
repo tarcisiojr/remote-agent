@@ -10,6 +10,7 @@ import (
 	"remote-agents/internal/controlplane/access"
 	"remote-agents/internal/controlplane/auth/authtest"
 	"remote-agents/internal/controlplane/cptest"
+	"remote-agents/internal/controlplane/storetest"
 )
 
 const longPassword = "uma senha bem longa"
@@ -138,6 +139,37 @@ func TestOrganizacaoExigeOSegundoFator(t *testing.T) {
 	}
 	want(t, b, "GET", api+"/v1/me", "", 200)
 	want(t, b, "POST", api+"/v1/me/second-factor/disable", `{"password":"`+longPassword+`","code":"`+codes[0]+`"}`, 409)
+}
+
+// O fator já vale quando a gravação do login falha: sem os códigos na resposta, eles se perdem.
+func TestCodigosNaoSePerdemSeOLoginFalha(t *testing.T) {
+	h := newHarness(t)
+	admin := h.login(t, ops)
+	withPassword(t, h, admin)
+	api := h.ts.URL + "/api"
+	want(t, admin, "PUT", api+"/v1/organization", `{"name":"Acme","policy":{"login":{"secondFactor":"everyone"}}}`, 200)
+	b := newBrowser()
+	want(t, b, "POST", api+"/auth/password", passwordBody(longPassword), 403)
+	f := decode[access.NewFactor](t, want(t, b, "POST", api+"/auth/second-factor/setup", "", 200))
+	db := storetest.NewFaulty(h.store)
+	db.Fail("CreateWebLogin")
+	h.logins.server.sessions = access.NewSessions(db, h.svc, cptest.QuietLog())
+	out := decode[struct {
+		RecoveryCodes []string
+		LoginAgain    bool
+	}](t, want(t, b, "POST", api+"/auth/second-factor", `{`+codeAt(t, f.Secret, 0)+`}`, 200))
+	if len(out.RecoveryCodes) != 10 || !out.LoginAgain {
+		t.Fatalf("%+v", out)
+	}
+	want(t, b, "GET", api+"/v1/me", "", 401)
+	if out := want(t, b, "POST", api+"/auth/password", passwordBody(longPassword), 403); !strings.Contains(out, `"second_factor_required"`) {
+		t.Fatal(out)
+	}
+	want(t, b, "POST", api+"/auth/second-factor", `{"code":"`+out.RecoveryCodes[0]+`"}`, 500)
+	db.Fail()
+	want(t, b, "POST", api+"/auth/password", passwordBody(longPassword), 403)
+	want(t, b, "POST", api+"/auth/second-factor", `{"code":"`+out.RecoveryCodes[1]+`"}`, 200)
+	want(t, b, "GET", api+"/v1/me", "", 200)
 }
 
 func TestProvedorPrecisaProvarOSegundoFator(t *testing.T) {

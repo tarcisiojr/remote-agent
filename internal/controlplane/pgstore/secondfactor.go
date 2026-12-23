@@ -63,18 +63,34 @@ func (s *Store) PutPendingFactor(ctx context.Context, f cp.SecondFactor) (replac
 	return replaced, mapErr(err)
 }
 
-// TryFactor conta uma tentativa.
-func (s *Store) TryFactor(ctx context.Context, id string, now time.Time, window time.Duration) (n int, err error) {
-	err = s.pool.QueryRow(ctx, `UPDATE second_factors SET
-			failures = CASE WHEN failures_since > $2 THEN failures + 1 ELSE 1 END,
-			failures_since = CASE WHEN failures_since > $2 THEN failures_since ELSE $3 END
-		WHERE id = $1 RETURNING failures`, id, now.Add(-window), now).Scan(&n)
-	return n, mapErr(err)
+// TryFactor conta uma tentativa, com o fator travado enquanto a conta é feita.
+func (s *Store) TryFactor(ctx context.Context, id string, now time.Time) (tries cp.FactorTries, err error) {
+	err = s.inTx(ctx, func(tx pgx.Tx) error {
+		var hour, day *time.Time
+		tries = cp.FactorTries{}
+		if err := tx.QueryRow(ctx, "SELECT hour_failures, hour_since, day_failures, day_since FROM second_factors WHERE id = $1 FOR UPDATE", id).
+			Scan(&tries.Hour.Count, &hour, &tries.Day.Count, &day); err != nil {
+			return err
+		}
+		if hour != nil && day != nil {
+			tries.Hour.Since, tries.Day.Since = *hour, *day
+		}
+		if tries = tries.Next(now); tries.Refused {
+			return nil
+		}
+		_, err := tx.Exec(ctx, "UPDATE second_factors SET hour_failures = $2, hour_since = $3, day_failures = $4, day_since = $5 WHERE id = $1",
+			id, tries.Hour.Count, tries.Hour.Since, tries.Day.Count, tries.Day.Since)
+		return err
+	})
+	return tries, mapErr(err)
 }
+
+// noFailures zera as tentativas de um fator.
+const noFailures = "hour_failures = 0, hour_since = NULL, day_failures = 0, day_since = NULL"
 
 // UseFactorStep gasta o código de um passo.
 func (s *Store) UseFactorStep(ctx context.Context, id string, step int64) error {
-	tag, err := s.pool.Exec(ctx, "UPDATE second_factors SET last_step = $2, failures = 0, failures_since = NULL WHERE id = $1 AND last_step < $2", id, step)
+	tag, err := s.pool.Exec(ctx, "UPDATE second_factors SET last_step = $2, "+noFailures+" WHERE id = $1 AND last_step < $2", id, step)
 	if err == nil && tag.RowsAffected() == 0 {
 		return cp.ErrConflict
 	}
@@ -101,7 +117,7 @@ func (s *Store) ActivateFactor(ctx context.Context, a cp.FactorActivation) (drop
 		if err != nil {
 			return err
 		}
-		tag, err := tx.Exec(ctx, `UPDATE second_factors SET confirmed_at = $3, last_step = $4, failures = 0, failures_since = NULL
+		tag, err := tx.Exec(ctx, `UPDATE second_factors SET confirmed_at = $3, last_step = $4, `+noFailures+`
 			WHERE id = $1 AND user_id::text = $2 AND confirmed_at IS NULL AND replaces = $5`, a.ID, a.UserID, a.At, a.Step, strings.Join(old, " "))
 		if err != nil {
 			return err
@@ -111,6 +127,11 @@ func (s *Store) ActivateFactor(ctx context.Context, a cp.FactorActivation) (drop
 		}
 		if err := putRecoveryCodes(ctx, tx, a.UserID, a.RecoveryHashes); err != nil {
 			return err
+		}
+		if a.PasswordHash != "" {
+			if _, err := tx.Exec(ctx, "UPDATE users SET password_hash = $2, must_change_password = false WHERE id::text = $1", a.UserID, a.PasswordHash); err != nil {
+				return err
+			}
 		}
 		if err := endLogins(ctx, tx, a.UserID); err != nil || !a.DropTokens {
 			return err
@@ -144,7 +165,8 @@ func (s *Store) SetRecoveryCodes(ctx context.Context, factorID string, hashes []
 // UseRecoveryCode gasta um código de recuperação.
 func (s *Store) UseRecoveryCode(ctx context.Context, userID, hash string) (left int, err error) {
 	// O comando ainda vê a linha que apaga.
-	err = s.pool.QueryRow(ctx, `WITH used AS (DELETE FROM recovery_codes WHERE user_id::text = $1 AND code_hash = $2 RETURNING 1)
+	err = s.pool.QueryRow(ctx, `WITH used AS (DELETE FROM recovery_codes WHERE user_id::text = $1 AND code_hash = $2 RETURNING 1),
+			fresh AS (UPDATE second_factors SET `+noFailures+` WHERE user_id::text = $1 AND confirmed_at IS NOT NULL AND EXISTS (SELECT 1 FROM used))
 		SELECT (SELECT count(*) FROM recovery_codes WHERE user_id::text = $1) - 1 FROM used`, userID, hash).Scan(&left)
 	return left, mapErr(err)
 }
@@ -158,10 +180,14 @@ func (s *Store) DeleteFactors(ctx context.Context, userID string, withLogins boo
 		if gone, err = deleteFactors(ctx, tx, "user_id::text = $1", userID); err != nil {
 			return err
 		}
-		if err := putRecoveryCodes(ctx, tx, userID, nil); err != nil || !withLogins {
+		if err := putRecoveryCodes(ctx, tx, userID, nil); err != nil {
 			return err
 		}
-		return endLogins(ctx, tx, userID)
+		if withLogins {
+			return endLogins(ctx, tx, userID)
+		}
+		_, err := tx.Exec(ctx, "UPDATE web_sessions SET second_factor = false WHERE user_id::text = $1", userID)
+		return err
 	})
 	return gone, mapErr(err)
 }

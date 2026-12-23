@@ -55,6 +55,7 @@ func (s *Service) ExportPolicy(ctx context.Context, user cp.User, profile string
 // ComparePolicy diz o que mudaria nas regras da organização, sem mudar nada.
 func (s *Service) ComparePolicy(ctx context.Context, user cp.User, from PolicySource) (policyfile.Comparison, error) {
 	now, next, out, _, err := s.comparePolicy(ctx, user, from)
+	out.NeedsOwnFactor = cp.CheckSecondFactorRule(user, now.Login, next.Login) != nil
 	if err != nil || s.WouldBlock == nil || reflect.DeepEqual(next.Blueprints, now.Blueprints) {
 		return out, err
 	}

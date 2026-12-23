@@ -56,6 +56,8 @@ type (
 	}
 	recoveryCodes struct {
 		RecoveryCodes []string `json:"recoveryCodes"`
+		// LoginAgain diz que o segundo fator foi ligado, mas o login não: falta entrar de novo.
+		LoginAgain bool `json:"loginAgain,omitempty"`
 	}
 )
 
@@ -107,8 +109,14 @@ func (l *LoginRoutes) handleFinishLogin(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	in, err := l.Logins.FinishLogin(r.Context(), token, req.Code)
+	again := false
 	if err == nil {
 		err = l.server.startSession(w, r, in.User, true)
+		if err != nil && len(in.Codes) > 0 {
+			// O fator já vale: sem mostrar os códigos agora, eles se perderiam.
+			l.server.log.WarnContext(r.Context(), "segundo fator ligado, mas o login não terminou", "erro", err)
+			again, err = true, nil
+		}
 	}
 	if err == nil || errors.Is(err, access.ErrLoginStep) {
 		l.server.setCookie(w, webcookie.LoginStep, "", -1)
@@ -117,7 +125,7 @@ func (l *LoginRoutes) handleFinishLogin(w http.ResponseWriter, r *http.Request) 
 		writeLoginError(w, err)
 		return
 	}
-	writeSecret(w, recoveryCodes{append([]string{}, in.Codes...)})
+	writeSecret(w, recoveryCodes{append([]string{}, in.Codes...), again})
 }
 
 // writeSecret responde o que só aparece uma vez: nada no caminho pode guardar.
@@ -168,7 +176,7 @@ func (l *LoginRoutes) handleConfirmFactor(w http.ResponseWriter, r *http.Request
 	if err := l.server.startSession(w, r, user, true); err != nil {
 		l.server.log.WarnContext(r.Context(), "segundo fator ligado, mas o login de quem o ligou acabou", "erro", err)
 	}
-	writeSecret(w, recoveryCodes{codes})
+	writeSecret(w, recoveryCodes{RecoveryCodes: codes})
 }
 
 func (l *LoginRoutes) handleRecoveryCodes(w http.ResponseWriter, r *http.Request) {
@@ -181,7 +189,7 @@ func (l *LoginRoutes) handleRecoveryCodes(w http.ResponseWriter, r *http.Request
 		writeFactorError(w, err)
 		return
 	}
-	writeSecret(w, recoveryCodes{codes})
+	writeSecret(w, recoveryCodes{RecoveryCodes: codes})
 }
 
 func (l *LoginRoutes) handleDisableFactor(w http.ResponseWriter, r *http.Request) {

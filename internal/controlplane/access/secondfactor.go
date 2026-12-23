@@ -24,12 +24,11 @@ const (
 	setupTTL = 15 * time.Minute
 	// stepAttempts é quantos códigos um login à espera aceita conferir.
 	stepAttempts = 5
-	// factorAttempts é quantos códigos errados uma conta aceita em factorWindow. Só conta
-	// quem já acertou a senha: um estranho não chega aqui.
-	factorAttempts = 10
-	factorWindow   = time.Hour
-	recoveryCodes  = 10
-	recoverySize   = 10 // bytes: 80 bits não se adivinham, nem com o hash na mão
+	// factorWarning é o erro que avisa a pessoa, uma vez por hora: quem errou já tinha
+	// acertado a senha.
+	factorWarning = 5
+	recoveryCodes = 10
+	recoverySize  = 10 // bytes: 80 bits não se adivinham, nem com o hash na mão
 )
 
 // Erros do segundo fator.
@@ -39,15 +38,37 @@ var (
 	ErrLoginStep = errors.New("o login demorou demais ou teve tentativas demais; comece de novo")
 )
 
+// factorAttemptsError é o ErrTooManyAttempts de quem errou códigos demais: aqui a espera é
+// maior que a da senha, e há outra saída.
+type factorAttemptsError string
+
+func (e factorAttemptsError) Error() string { return string(e) }
+
+func (factorAttemptsError) Unwrap() error { return ErrTooManyAttempts }
+
+const (
+	errHourAttempts factorAttemptsError = "muitos códigos errados; espere até uma hora ou use um código de recuperação"
+	errDayAttempts  factorAttemptsError = "muitos códigos errados; espere até um dia ou use um código de recuperação"
+	// A chave por confirmar vence antes disso: esperar não adiantaria.
+	errSetupAttempts factorAttemptsError = "muitos códigos errados; cancele e comece de novo, com outra chave"
+)
+
 func (l *Service) policy(ctx context.Context) (cp.LoginPolicy, error) {
 	o, err := l.store.Organization(ctx)
 	return cp.EffectiveLogin(o.Policy.Login), err
 }
 
-func (l *Service) notify(user cp.User, text string) {
-	if l.Notify != nil {
-		l.Notify(user.ID, text+" Se não foi você, troque a senha e avise quem administra a plataforma.")
+// notify avisa a pessoa do que aconteceu com a conta dela. byAdmin diz que foi quem
+// administra: aí é a outra pessoa que ela precisa perguntar.
+func (l *Service) notify(user cp.User, text string, byAdmin bool) {
+	if l.Notify == nil {
+		return
 	}
+	advice := " Se não foi você, troque a senha e avise quem administra a plataforma."
+	if byAdmin {
+		advice = " Se você não pediu, avise outra pessoa que administra a plataforma."
+	}
+	l.Notify(user.ID, text+advice)
 }
 
 // wait deixa o login à espera do segundo fator.
@@ -71,9 +92,14 @@ func (l *Service) stepOwner(ctx context.Context, step cp.LoginStep, err error) (
 	if err != nil {
 		return cp.User{}, err
 	}
+	// Desligar o login com senha vale também para quem está no meio dele.
+	on, err := l.LocalEnabled(ctx)
+	if err != nil {
+		return cp.User{}, err
+	}
 	user, err := l.store.GetUser(ctx, step.UserID)
 	// Quem ligou o fator em outro lugar não o troca por aqui, em que só provou a senha.
-	if err == nil && (user.Disabled || step.Setup == user.SecondFactor) {
+	if err == nil && (!on || user.Disabled || step.Setup == user.SecondFactor) {
 		err = ErrLoginStep
 	}
 	return user, err
@@ -116,7 +142,9 @@ func (l *Service) FinishLogin(ctx context.Context, token, code string) (Proven, 
 	out := Proven{User: user}
 	if step.Setup {
 		// Ligar encerra os logins à espera, este também: outro pedido com ele não acha nada.
-		out.Codes, _, err = l.activate(ctx, user, code, false)
+		// A senha nova vai junto: uma falha depois dele perderia os códigos de recuperação.
+		out.Codes, err = l.activate(ctx, user, code, step.PasswordHash, false)
+		step.PasswordHash = ""
 	} else if err = l.checkCode(ctx, user, code); err == nil {
 		if err = l.store.EndLoginStep(ctx, token); errors.Is(err, cp.ErrNotFound) {
 			err = ErrLoginStep
@@ -167,27 +195,28 @@ func (l *Service) dropSecrets(ctx context.Context, factors ...string) {
 }
 
 // activate confirma a chave com um código e a põe para valer. Encerra os logins da pessoa.
-func (l *Service) activate(ctx context.Context, user cp.User, code string, dropTokens bool) (codes []string, droppedCount int, err error) {
+// passwordHash é a senha nova de quem entrou com a provisória.
+func (l *Service) activate(ctx context.Context, user cp.User, code, passwordHash string, dropTokens bool) (codes []string, err error) {
 	f, err := l.store.PendingFactor(ctx, user.ID)
 	if errors.Is(err, cp.ErrNotFound) || err == nil && l.now().Sub(f.CreatedAt) > setupTTL {
-		return nil, 0, fmt.Errorf("%w: a chave venceu; comece de novo", cp.ErrConflict)
+		return nil, fmt.Errorf("%w: a chave venceu; comece de novo", cp.ErrConflict)
 	}
 	if err != nil {
-		return nil, 0, err
+		return nil, err
 	}
 	step, err := l.match(ctx, user, f, normalizeCode(code))
 	if err != nil {
-		return nil, 0, err
+		return nil, err
 	}
 	codes, hashes := newRecoveryCodes(user.ID)
 	dropped, err := l.store.ActivateFactor(ctx, cp.FactorActivation{
-		UserID: user.ID, ID: f.ID, Step: step, RecoveryHashes: hashes, At: l.now().UTC(), DropTokens: dropTokens,
+		UserID: user.ID, ID: f.ID, Step: step, RecoveryHashes: hashes, At: l.now().UTC(), PasswordHash: passwordHash, DropTokens: dropTokens,
 	})
 	if errors.Is(err, cp.ErrConflict) {
 		err = fmt.Errorf("%w: o segundo fator mudou em outro lugar; comece de novo", cp.ErrConflict)
 	}
 	if err != nil {
-		return nil, 0, err
+		return nil, err
 	}
 	l.dropSecrets(ctx, f.Replaces)
 	action, text := "login.second_factor_on", "O segundo fator da sua conta foi ligado."
@@ -195,9 +224,12 @@ func (l *Service) activate(ctx context.Context, user cp.User, code string, dropT
 		action, text = "login.second_factor_change", "O segundo fator da sua conta foi trocado por outro."
 	}
 	l.audit.Audit(ctx, user, action, user.Email, droppedTokens(dropped))
-	l.notify(user, text)
+	if passwordHash != "" {
+		l.audit.Audit(ctx, user, "login.password_change", user.Email, "")
+	}
+	l.notify(user, text, false)
 	l.loginsEnded(ctx)
-	return codes, dropped, nil
+	return codes, nil
 }
 
 var totpPattern = regexp.MustCompile(`^[0-9]{6}$`)
@@ -215,32 +247,52 @@ func (l *Service) match(ctx context.Context, user cp.User, f cp.SecondFactor, co
 	if !totpPattern.MatchString(code) {
 		return 0, ErrWrongCode
 	}
-	n, err := l.store.TryFactor(ctx, f.ID, l.now(), factorWindow)
-	if errors.Is(err, cp.ErrNotFound) {
-		return 0, ErrWrongCode // desligado enquanto isso
-	}
-	if err != nil {
-		return 0, err
-	}
-	if n > factorAttempts {
-		if n == factorAttempts+1 && f.ConfirmedAt != nil {
-			l.audit.Audit(ctx, user, "login.second_factor_blocked", user.Email, "códigos errados demais")
-			l.notify(user, "Alguém que sabe a sua senha errou o código do segundo fator várias vezes. Por até uma hora, só um código de recuperação entra.")
-		}
-		return 0, ErrTooManyAttempts
-	}
+	// Antes de contar: um cofre fora do ar não gasta as tentativas da pessoa nem a acusa.
 	secret, err := l.secrets.FactorSecret(ctx, f)
 	if err != nil {
 		return 0, err
 	}
 	if secret == "" {
 		slog.ErrorContext(ctx, "a chave do segundo fator não está no cofre; a pessoa precisa de um código de recuperação", "fator", f.ID)
+		return 0, ErrWrongCode
+	}
+	tries, err := l.store.TryFactor(ctx, f.ID, l.now())
+	switch {
+	case errors.Is(err, cp.ErrNotFound):
+		return 0, ErrWrongCode // desligado enquanto isso
+	case err != nil:
+		return 0, err
+	case tries.Refused && f.ConfirmedAt == nil:
+		return 0, errSetupAttempts
+	case tries.Refused && tries.Day.Count >= cp.FactorErrorsPerDay:
+		return 0, errDayAttempts
+	case tries.Refused:
+		return 0, errHourAttempts
 	}
 	step, ok := matchTOTP(secret, code, l.now())
 	if !ok {
+		if f.ConfirmedAt != nil {
+			l.warnWrongCodes(ctx, user, tries)
+		}
 		return 0, ErrWrongCode
 	}
 	return step, nil
+}
+
+// warnWrongCodes avisa a pessoa e a auditoria de que alguém sabe a senha dela e tenta o
+// código: uma vez por hora, e quando o limite do dia se esgota, para quem vai devagar.
+func (l *Service) warnWrongCodes(ctx context.Context, user cp.User, tries cp.FactorTries) {
+	detail := fmt.Sprintf("%d códigos errados na última hora", tries.Hour.Count)
+	text := fmt.Sprintf("Alguém que sabe a sua senha errou o código do segundo fator %d vezes na última hora.", tries.Hour.Count)
+	switch {
+	case tries.Day.Count == cp.FactorErrorsPerDay:
+		detail = fmt.Sprintf("%d códigos errados em um dia; o aplicativo espera", tries.Day.Count)
+		text = fmt.Sprintf("Alguém que sabe a sua senha errou o código do segundo fator %d vezes em um dia. Por até um dia, só um código de recuperação entra.", tries.Day.Count)
+	case tries.Hour.Count != factorWarning:
+		return
+	}
+	l.audit.Audit(ctx, user, "login.second_factor_errors", user.Email, detail)
+	l.notify(user, text, false)
 }
 
 // checkCode confere e gasta um código do aplicativo ou um de recuperação.
@@ -278,7 +330,7 @@ func (l *Service) useRecoveryCode(ctx context.Context, user cp.User, code string
 	}
 	remaining := fmt.Sprintf("restam %d", left)
 	l.audit.Audit(ctx, user, "login.recovery_code", user.Email, remaining)
-	l.notify(user, "Um código de recuperação da sua conta foi usado; "+remaining+".")
+	l.notify(user, "Um código de recuperação da sua conta foi usado; "+remaining+".", false)
 	return nil
 }
 
@@ -354,8 +406,7 @@ func (l *Service) SetupFactor(ctx context.Context, user cp.User, password, code 
 // ConfirmFactor termina de ligar o segundo fator e devolve os códigos de recuperação. A chave
 // só apareceu para quem provou a senha: o código dela basta.
 func (l *Service) ConfirmFactor(ctx context.Context, user cp.User, code string, dropTokens bool) ([]string, error) {
-	codes, _, err := l.activate(ctx, user, code, dropTokens)
-	return codes, err
+	return l.activate(ctx, user, code, "", dropTokens)
 }
 
 // errNoFactor é a recusa de quem mexe num segundo fator que não existe.
@@ -383,7 +434,7 @@ func (l *Service) DisableFactor(ctx context.Context, user cp.User, password, cod
 	}
 	l.dropSecrets(ctx, gone...)
 	l.audit.Audit(ctx, user, "login.second_factor_off", user.Email, "")
-	l.notify(user, "O segundo fator da sua conta foi desligado.")
+	l.notify(user, "O segundo fator da sua conta foi desligado.", false)
 	return nil
 }
 
@@ -401,7 +452,7 @@ func (l *Service) RenewRecoveryCodes(ctx context.Context, user cp.User, password
 		return nil, err
 	}
 	l.audit.Audit(ctx, user, "login.recovery_codes", user.Email, "")
-	l.notify(user, "Os códigos de recuperação da sua conta foram trocados.")
+	l.notify(user, "Os códigos de recuperação da sua conta foram trocados.", false)
 	return codes, nil
 }
 
@@ -445,7 +496,7 @@ func (l *Service) reset(ctx context.Context, actor, user cp.User, how string) er
 	}
 	l.dropSecrets(ctx, gone...)
 	l.audit.Audit(ctx, actor, "person.second_factor_reset", user.Email, "segundo fator zerado"+how)
-	l.notify(user, "O segundo fator da sua conta foi zerado por quem administra a plataforma.")
+	l.notify(user, "O segundo fator da sua conta foi zerado por quem administra a plataforma.", true)
 	l.loginsEnded(ctx)
 	return nil
 }

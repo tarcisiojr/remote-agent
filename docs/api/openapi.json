@@ -6595,6 +6595,9 @@
           },
           "blockedBlueprints": {
             "type": "integer"
+          },
+          "needsOwnFactor": {
+            "type": "boolean"
           }
         },
         "required": [
@@ -6603,7 +6606,8 @@
           "kept",
           "stricter",
           "same",
-          "blockedBlueprints"
+          "blockedBlueprints",
+          "needsOwnFactor"
         ]
       },
       "PolicyfileDocument": {
@@ -7744,6 +7748,9 @@
             "items": {
               "type": "string"
             }
+          },
+          "loginAgain": {
+            "type": "boolean"
           }
         },
         "required": [

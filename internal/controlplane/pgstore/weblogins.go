@@ -84,8 +84,8 @@ func (s *Store) DeleteWebLogins(ctx context.Context, userID string, ids []string
 func (s *Store) SweepWebLogins(ctx context.Context, p cp.LoginPolicy, now time.Time) error {
 	_, err := s.pool.Exec(ctx, `DELETE FROM web_sessions l USING users u WHERE u.id = l.user_id AND (
 		l.expires_at <= $1 OR l.created_at + make_interval(secs => $2) <= $1 OR $3 > 0 AND l.last_seen_at + make_interval(secs => $3) <= $1
-		OR NOT l.second_factor AND starts_with(u.subject, $4) AND ($5 = 'everyone' OR $5 = 'admins' AND u.role = 'admin'
-			OR EXISTS (SELECT 1 FROM second_factors f WHERE f.user_id = u.id AND f.confirmed_at IS NOT NULL)))`,
+		OR starts_with(u.subject, $4) AND CASE WHEN EXISTS (SELECT 1 FROM second_factors f WHERE f.user_id = u.id AND f.confirmed_at IS NOT NULL)
+			THEN NOT l.second_factor ELSE $5 = 'everyone' OR $5 = 'admins' AND u.role = 'admin' END)`,
 		now, float64(p.MaxSeconds.Value), float64(p.IdleSeconds.Value), cp.LocalPrefix, string(p.SecondFactor.Value))
 	return err
 }

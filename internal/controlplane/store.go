@@ -129,22 +129,22 @@ type SecondFactorStore interface {
 	PendingFactor(ctx context.Context, userID string) (SecondFactor, error)
 	// PutPendingFactor guarda um por confirmar, no lugar do anterior, e devolve o id deste.
 	PutPendingFactor(ctx context.Context, f SecondFactor) (replaced string, err error)
-	// TryFactor conta uma tentativa e diz quantas já houve desde o começo da janela. É uma
-	// coisa só: pedidos simultâneos contam cada um a sua.
-	TryFactor(ctx context.Context, id string, now time.Time, window time.Duration) (int, error)
+	// TryFactor conta uma tentativa (FactorTries.Next) e devolve a conta. É uma coisa só:
+	// pedidos simultâneos contam cada um a sua.
+	TryFactor(ctx context.Context, id string, now time.Time) (FactorTries, error)
 	// UseFactorStep gasta o código de um passo e zera as tentativas. Devolve ErrConflict se
 	// este passo, ou um depois dele, já foi usado.
 	UseFactorStep(ctx context.Context, id string, step int64) error
-	// ActivateFactor troca o fator da pessoa, os códigos de recuperação e, se pedido, apaga os
+	// ActivateFactor troca o fator da pessoa, os códigos de recuperação e, se pedido, a senha, e apaga os
 	// tokens; encerra os logins dela, prontos ou não. Devolve quantos tokens eram, e
 	// ErrConflict se o fator que vale não é o que a pessoa provou ter (SecondFactor.Replaces).
 	ActivateFactor(ctx context.Context, a FactorActivation) (int, error)
 	// SetRecoveryCodes troca os códigos de recuperação de quem tem o fator.
 	SetRecoveryCodes(ctx context.Context, factorID string, hashes []string) error
-	// UseRecoveryCode gasta um código e diz quantos restam; ErrNotFound, ele não vale.
+	// UseRecoveryCode gasta um código, zera as tentativas e diz quantos restam; ErrNotFound, ele não vale.
 	UseRecoveryCode(ctx context.Context, userID, hash string) (left int, err error)
 	// DeleteFactors apaga os fatores da pessoa e os códigos, e devolve os ids, para o cofre.
-	// Com endLogins, encerra também os logins dela.
+	// Com endLogins, encerra também os logins dela; sem, eles deixam de contar como provados.
 	DeleteFactors(ctx context.Context, userID string, endLogins bool) ([]string, error)
 
 	CreateLoginStep(ctx context.Context, token string, s LoginStep) error

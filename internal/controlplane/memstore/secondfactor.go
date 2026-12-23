@@ -12,8 +12,7 @@ import (
 type factor struct {
 	cp.SecondFactor
 	lastStep int64
-	failures int
-	since    time.Time
+	tries    cp.FactorTries
 }
 
 type loginStep struct {
@@ -60,19 +59,18 @@ func (s *Store) PutPendingFactor(_ context.Context, f cp.SecondFactor) (string, 
 	return replaced, nil
 }
 
-func (s *Store) TryFactor(_ context.Context, id string, now time.Time, window time.Duration) (int, error) {
+func (s *Store) TryFactor(_ context.Context, id string, now time.Time) (cp.FactorTries, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	i := slices.IndexFunc(s.factors, func(f factor) bool { return f.ID == id })
 	if i < 0 {
-		return 0, cp.ErrNotFound
+		return cp.FactorTries{}, cp.ErrNotFound
 	}
-	f := &s.factors[i]
-	if !f.since.After(now.Add(-window)) {
-		f.failures, f.since = 0, now
+	next := s.factors[i].tries.Next(now)
+	if !next.Refused {
+		s.factors[i].tries = next
 	}
-	f.failures++
-	return f.failures, nil
+	return next, nil
 }
 
 func (s *Store) UseFactorStep(_ context.Context, id string, step int64) error {
@@ -82,7 +80,7 @@ func (s *Store) UseFactorStep(_ context.Context, id string, step int64) error {
 	if i < 0 {
 		return cp.ErrConflict
 	}
-	s.factors[i].lastStep, s.factors[i].failures, s.factors[i].since = step, 0, time.Time{}
+	s.factors[i].lastStep, s.factors[i].tries = step, cp.FactorTries{}
 	return nil
 }
 
@@ -100,7 +98,12 @@ func (s *Store) ActivateFactor(_ context.Context, a cp.FactorActivation) (int, e
 		return 0, cp.ErrConflict
 	}
 	f := &s.factors[pending]
-	f.ConfirmedAt, f.lastStep, f.failures, f.since = &a.At, a.Step, 0, time.Time{}
+	f.ConfirmedAt, f.lastStep, f.tries = &a.At, a.Step, cp.FactorTries{}
+	if a.PasswordHash != "" {
+		u := s.users[a.UserID]
+		u.MustChangePassword = false
+		s.users[a.UserID], s.passwords[a.UserID] = u, a.PasswordHash
+	}
 	s.factors = slices.DeleteFunc(s.factors, func(f factor) bool { return f.ID == replaces })
 	s.recovery[a.UserID] = slices.Clone(a.RecoveryHashes)
 	s.dropSessions(a.UserID)
@@ -130,6 +133,9 @@ func (s *Store) UseRecoveryCode(_ context.Context, userID, hash string) (int, er
 		return 0, cp.ErrNotFound
 	}
 	s.recovery[userID] = slices.Delete(s.recovery[userID], i, i+1)
+	if f := s.factor(userID, true); f >= 0 {
+		s.factors[f].tries = cp.FactorTries{}
+	}
 	return len(s.recovery[userID]), nil
 }
 
@@ -149,6 +155,12 @@ func (s *Store) DeleteFactors(_ context.Context, userID string, endLogins bool) 
 	delete(s.recovery, userID)
 	if endLogins {
 		s.dropSessions(userID)
+	}
+	for token, l := range s.sessions {
+		if l.UserID == userID {
+			l.SecondFactor = false
+			s.sessions[token] = l
+		}
 	}
 	return gone, nil
 }

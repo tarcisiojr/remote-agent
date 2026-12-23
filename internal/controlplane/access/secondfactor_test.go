@@ -29,12 +29,19 @@ type factorEnv struct {
 	sessions *access.Sessions
 	lia      cp.User
 	notices  *[]string
+	ended    *int // quantas vezes as conexões abertas foram conferidas
 }
 
 // faultyKV é um cofre que falha quando o teste pede.
 type faultyKV struct {
 	secrets.KV
 	down atomic.Bool
+	held sync.Map // os caminhos com um segredo
+}
+
+func (k *faultyKV) count() (n int) {
+	k.held.Range(func(any, any) bool { n++; return true })
+	return n
 }
 
 func (k *faultyKV) Read(ctx context.Context, path string) (map[string]string, error) {
@@ -48,6 +55,7 @@ func (k *faultyKV) Write(ctx context.Context, path string, data map[string]strin
 	if k.down.Load() {
 		return storetest.ErrInjected
 	}
+	k.held.Store(path, true)
 	return k.KV.Write(ctx, path, data)
 }
 
@@ -55,6 +63,7 @@ func (k *faultyKV) Delete(ctx context.Context, path string) error {
 	if k.down.Load() {
 		return storetest.ErrInjected
 	}
+	k.held.Delete(path)
 	return k.KV.Delete(ctx, path)
 }
 
@@ -64,7 +73,8 @@ func withFactors(t *testing.T, test func(e factorEnv)) {
 		a, db := cptest.SetupFaulty(t, nil)
 		kv := &faultyKV{KV: secrets.NewMemory()}
 		vault := secrets.NewStore(kv)
-		e := factorEnv{Service: access.New(a.Svc, db, vault), t: t, a: a, db: db, vault: vault, kv: kv, sessions: access.NewSessions(db, a.Svc, cptest.QuietLog()), notices: new([]string)}
+		e := factorEnv{Service: access.New(a.Svc, db, vault), t: t, a: a, db: db, vault: vault, kv: kv, sessions: access.NewSessions(db, a.Svc, cptest.QuietLog()), notices: new([]string), ended: new(int)}
+		e.LoginsEnded = func(context.Context) { *e.ended++ }
 		e.Notify = func(userID, text string) { *e.notices = append(*e.notices, userID+": "+text) }
 		if err := e.SetLocalEnabled(t.Context(), a.Admin, true); err != nil {
 			t.Fatal(err)
@@ -129,6 +139,34 @@ func (e factorEnv) turnOn(u cp.User) (secret string, recovery []string) {
 		e.t.Fatal(err)
 	}
 	return f.Secret, codes
+}
+
+// kept diz se a chave do fator ainda está no cofre.
+func (e factorEnv) kept(f cp.SecondFactor) bool {
+	e.t.Helper()
+	secret, err := e.vault.FactorSecret(e.t.Context(), f)
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	return secret != ""
+}
+
+func (e factorEnv) factor(u cp.User) cp.SecondFactor {
+	e.t.Helper()
+	f, err := e.a.Store.SecondFactor(e.t.Context(), u.ID)
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	return f
+}
+
+// wrong entra com a senha certa e um código do aplicativo que não é o de agora.
+func (e factorEnv) wrong(secret string) error {
+	e.t.Helper()
+	bad := []byte(e.code(secret))
+	bad[0] = '0' + (bad[0]-'0'+5)%10
+	_, err := e.FinishLogin(e.t.Context(), e.password("lia@x.com").Step, string(bad))
+	return err
 }
 
 // password entra com a senha certa e devolve o login à espera.
@@ -313,39 +351,122 @@ func TestTentativasDoSegundoFator(t *testing.T) {
 		ctx := t.Context()
 		secret, codes := e.turnOn(e.lia)
 		time.Sleep(time.Minute)
-		wrong := func(step string) error {
-			bad := []byte(e.code(secret))
-			bad[0] = '0' + (bad[0]-'0'+5)%10
-			_, err := e.FinishLogin(ctx, step, string(bad))
-			return err
-		}
 		step := e.password("lia@x.com").Step
 		for range 5 {
-			e.fails("código errado", wrong(step), access.ErrWrongCode)
+			_, err := e.FinishLogin(ctx, step, "aaaa-bbbb-cccc-dddd")
+			e.fails("código errado", err, access.ErrWrongCode)
 		}
 		_, err := e.FinishLogin(ctx, step, e.code(secret))
 		e.fails("o login à espera acaba depois de cinco", err, access.ErrLoginStep)
-		// Um login novo não zera a conta.
-		step = e.password("lia@x.com").Step
-		for range 5 {
-			e.fails("código errado", wrong(step), access.ErrWrongCode)
-		}
+
+		// Quem erra o código já sabe a senha: a pessoa fica sabendo antes de o limite chegar.
 		before := len(*e.notices)
+		for i := range cp.FactorErrorsPerHour {
+			e.fails("código errado", e.wrong(secret), access.ErrWrongCode)
+			want := 0
+			if i >= 4 {
+				want = 1
+			}
+			if got := e.audited("login.second_factor_errors"); len(got) != want || len(*e.notices) != before+want {
+				t.Fatalf("depois de %d erros: %q %q", i+1, got, *e.notices)
+			}
+		}
 		for range 2 {
 			_, err = e.FinishLogin(ctx, e.password("lia@x.com").Step, e.code(secret))
 			e.fails("a conta espera", err, access.ErrTooManyAttempts)
+			if err != nil && !strings.Contains(err.Error(), "até uma hora ou use um código de recuperação") {
+				t.Errorf("diz quanto esperar e a outra saída: %v", err)
+			}
 		}
-		if got := e.audited("login.second_factor_blocked"); len(got) != 1 || len(*e.notices) != before+1 {
-			t.Errorf("avisa uma vez: %q %q", got, *e.notices)
+		if len(*e.notices) != before+1 {
+			t.Errorf("avisa uma vez por hora: %q", *e.notices)
 		}
-		// Quem sabe a senha não tranca o dono: o código de recuperação entra.
+		// Quem sabe a senha não tranca o dono: o código de recuperação entra, e zera a conta.
 		if _, err := e.FinishLogin(ctx, e.password("lia@x.com").Step, codes[0]); err != nil {
 			t.Errorf("recuperação: %v", err)
 		}
-		time.Sleep(time.Hour)
 		if _, err := e.FinishLogin(ctx, e.password("lia@x.com").Step, e.code(secret)); err != nil {
-			t.Errorf("depois de uma hora: %v", err)
+			t.Errorf("depois da recuperação: %v", err)
 		}
+	})
+}
+
+// Quem espera a hora virar para tentar mais não passa do limite do dia.
+func TestTentativasDoSegundoFatorNoDia(t *testing.T) {
+	withFactors(t, func(e factorEnv) {
+		ctx := t.Context()
+		secret, codes := e.turnOn(e.lia)
+		enter := func(code string) error {
+			_, err := e.FinishLogin(ctx, e.password("lia@x.com").Step, code)
+			return err
+		}
+		before := len(*e.notices)
+		for range cp.FactorErrorsPerDay / 6 {
+			time.Sleep(time.Hour)
+			for range 6 {
+				e.fails("código errado", e.wrong(secret), access.ErrWrongCode)
+			}
+		}
+		// Um aviso por hora, e mais um quando o dia se esgota.
+		notices := (*e.notices)[before:]
+		if len(notices) != 6 || len(e.audited("login.second_factor_errors")) != 6 || !strings.Contains(notices[5], "Por até um dia, só um código de recuperação entra") {
+			t.Errorf("avisos: %q", notices)
+		}
+		time.Sleep(time.Hour)
+		err := enter(e.code(secret))
+		e.fails("o dia espera", err, access.ErrTooManyAttempts)
+		if err == nil || !strings.Contains(err.Error(), "até um dia ou use um código de recuperação") {
+			t.Errorf("diz quanto esperar: %v", err)
+		}
+		time.Sleep(19 * time.Hour)
+		if err := enter(e.code(secret)); err != nil {
+			t.Errorf("um dia depois do primeiro erro: %v", err)
+		}
+		if err := enter(codes[0]); err != nil {
+			t.Errorf("recuperação: %v", err)
+		}
+	})
+}
+
+// Um cofre fora do ar não gasta as tentativas da pessoa, nem diz que a estão atacando.
+func TestCofreForaDoArNaoContaErros(t *testing.T) {
+	withFactors(t, func(e factorEnv) {
+		secret, _ := e.turnOn(e.lia)
+		time.Sleep(time.Minute)
+		before := len(*e.notices)
+		e.kv.down.Store(true)
+		for range cp.FactorErrorsPerHour + 2 {
+			_, err := e.FinishLogin(t.Context(), e.password("lia@x.com").Step, e.code(secret))
+			e.fails("sem o cofre", err, storetest.ErrInjected)
+		}
+		e.kv.down.Store(false)
+		if len(*e.notices) != before || len(e.audited("login.second_factor_errors")) != 0 {
+			t.Errorf("avisos: %q", (*e.notices)[before:])
+		}
+		if _, err := e.FinishLogin(t.Context(), e.password("lia@x.com").Step, e.code(secret)); err != nil {
+			t.Errorf("com o cofre de volta: %v", err)
+		}
+	})
+}
+
+// Desligar o login com senha vale também para quem está no meio dele.
+func TestLoginComSenhaDesligadoNoMeio(t *testing.T) {
+	withFactors(t, func(e factorEnv) {
+		ctx := t.Context()
+		secret, _ := e.turnOn(e.lia)
+		e.person("rui@x.com", cp.RoleDev)
+		e.demand(cp.SecondFactorEveryone)
+		code, setup := e.password("lia@x.com").Step, e.password("rui@x.com").Step
+		if err := e.SetLocalEnabled(ctx, e.a.Admin, false); err != nil {
+			t.Fatal(err)
+		}
+		_, err := e.FinishLogin(ctx, code, e.next(secret))
+		e.fails("terminar", err, access.ErrLoginStep)
+		_, err = e.SetupAtLogin(ctx, setup)
+		e.fails("ligar", err, access.ErrLoginStep)
+		e.db.Fail("LocalLogin")
+		_, err = e.FinishLogin(ctx, code, e.next(secret))
+		e.fails("sem saber se está ligado", err, storetest.ErrInjected)
 	})
 }
 
@@ -383,6 +504,10 @@ func TestSenhaNovaNaoContornaOSegundoFator(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		// Zerar o fator e gerar a senha daria a conta a quem administra: a pessoa fica sabendo.
+		if last := (*e.notices)[len(*e.notices)-1]; !strings.HasPrefix(last, e.lia.ID+": ") || !strings.Contains(last, "gerou uma senha nova") || strings.Contains(last, initial) {
+			t.Errorf("gerar a senha avisa: %q", last)
+		}
 		in, err := e.CheckPassword(ctx, "lia@x.com", initial, "a senha nova da lia")
 		if err != nil || in.Step == "" {
 			t.Fatalf("%+v %v", in, err)
@@ -395,6 +520,38 @@ func TestSenhaNovaNaoContornaOSegundoFator(t *testing.T) {
 		}
 		if in, err := e.CheckPassword(ctx, "lia@x.com", "a senha nova da lia", ""); err != nil || in.Step == "" {
 			t.Fatalf("%+v %v", in, err)
+		}
+	})
+}
+
+// Ligar o fator e gravar a senha escolhida são uma coisa só: uma falha não deixa a pessoa com
+// o fator ligado e sem os códigos de recuperação.
+func TestSenhaNovaVaiJuntoComOFator(t *testing.T) {
+	withFactors(t, func(e factorEnv) {
+		ctx := t.Context()
+		_, initial, err := e.CreatePerson(ctx, e.a.Admin, "rui@x.com", "Rui", cp.RoleDev)
+		if err != nil {
+			t.Fatal(err)
+		}
+		e.demand(cp.SecondFactorEveryone)
+		in, err := e.CheckPassword(ctx, "rui@x.com", initial, "a senha nova do rui")
+		if err != nil || !in.Setup {
+			t.Fatalf("%+v %v", in, err)
+		}
+		f, err := e.SetupAtLogin(ctx, in.Step)
+		if err != nil {
+			t.Fatal(err)
+		}
+		e.db.Fail("SetPassword")
+		out, err := e.FinishLogin(ctx, in.Step, e.code(f.Secret))
+		if err != nil || len(out.Codes) != 10 {
+			t.Fatalf("%+v %v", out, err)
+		}
+		if in, err := e.CheckPassword(ctx, "rui@x.com", "a senha nova do rui", ""); err != nil || in.Step == "" || in.Setup {
+			t.Errorf("%+v %v", in, err)
+		}
+		if got := e.audited("login.password_change"); len(got) == 0 || !strings.Contains(got[0], "rui@x.com") {
+			t.Errorf("auditoria: %q", got)
 		}
 	})
 }
@@ -415,16 +572,14 @@ func TestRegraQuePassaAObrigar(t *testing.T) {
 		}
 		boss := e.person("boss@x.com", cp.RoleAdmin)
 		lia, chief, sso := start(e.lia, false), start(boss, false), start(e.a.Ana, false)
+		stale := start(boss, true) // provou um fator que já não existe
 		e.demand(cp.SecondFactorAdmins)
-		if !valid(lia) || valid(chief) || !valid(sso) {
+		if !valid(lia) || valid(chief) || valid(stale) || !valid(sso) {
 			t.Fatal("só quem administra com senha precisa entrar de novo")
 		}
 		e.demand(cp.SecondFactorEveryone)
 		if valid(lia) || !valid(sso) {
 			t.Fatal("quem entra com senha precisa entrar de novo; quem entra por SSO, não")
-		}
-		if places, err := e.sessions.Places(ctx, e.lia, start(e.lia, true)); err != nil || len(places) != 1 {
-			t.Errorf("o login que não vale aparece na lista: %v %v", places, err)
 		}
 
 		// A senha leva a ligar, e nada mais: ninguém fica de fora.
@@ -445,8 +600,13 @@ func TestRegraQuePassaAObrigar(t *testing.T) {
 		}
 		_, err = e.SetupAtLogin(ctx, other.Step)
 		e.fails("quem só provou a senha não troca o fator já ligado", err, access.ErrLoginStep)
-		if !valid(start(e.lia, true)) {
+		start(e.lia, false)
+		in2 := start(e.lia, true)
+		if !valid(in2) {
 			t.Error("com o segundo fator, o login vale")
+		}
+		if places, err := e.sessions.Places(ctx, e.reload(e.lia), in2); err != nil || len(places) != 1 {
+			t.Errorf("o login que não vale aparece na lista: %v %v", places, err)
 		}
 		status, err := e.Factor(ctx, e.lia)
 		if err != nil || !status.Required {
@@ -466,15 +626,26 @@ func TestTrocarEDesligar(t *testing.T) {
 		e.fails("o de quem entra por SSO é do provedor", err, cp.ErrConflict)
 
 		// Uma chave começada antes, só com a senha, não troca o fator ligado depois.
+		if _, err := e.SetupFactor(ctx, e.lia, strong, ""); err != nil {
+			t.Fatal(err)
+		}
 		stale, err := e.SetupFactor(ctx, e.lia, strong, "")
 		if err != nil {
 			t.Fatal(err)
+		}
+		if n := e.kv.count(); n != 1 {
+			t.Errorf("começar de novo deixa %d chaves no cofre", n)
 		}
 		time.Sleep(16 * time.Minute)
 		_, err = e.ConfirmFactor(ctx, e.lia, e.code(stale.Secret), false)
 		e.fails("a chave por confirmar vence", err, cp.ErrConflict)
 
+		ended := *e.ended
 		old, _ := e.turnOn(e.lia)
+		first := e.factor(e.lia)
+		if *e.ended == ended {
+			t.Error("ligar não derruba as conexões dos outros logins")
+		}
 		_, err = e.SetupFactor(ctx, e.lia, strong, "")
 		e.fails("trocar só com a senha", err, access.ErrWrongCode)
 		f, err := e.SetupFactor(ctx, e.lia, strong, e.next(old))
@@ -493,6 +664,10 @@ func TestTrocarEDesligar(t *testing.T) {
 		if got := e.audited("login.second_factor_change"); len(got) != 1 {
 			t.Errorf("%q", got)
 		}
+		second := e.factor(e.lia)
+		if e.kept(first) || !e.kept(second) {
+			t.Error("a chave trocada fica no cofre, ou a nova sai")
+		}
 		if list, _ := e.a.Store.ListAPITokens(ctx, e.lia.ID); len(list) != 0 {
 			t.Errorf("os tokens ficaram: %v", list)
 		}
@@ -500,9 +675,24 @@ func TestTrocarEDesligar(t *testing.T) {
 		e.fails("o aplicativo de antes", err, access.ErrWrongCode)
 
 		e.fails("desligar sem o código", e.DisableFactor(ctx, e.lia, strong, ""), access.ErrWrongCode)
+		token, _, err := e.sessions.Start(ctx, e.reload(e.lia), true, firefox, "")
+		if err != nil {
+			t.Fatal(err)
+		}
 		if err := e.DisableFactor(ctx, e.lia, strong, e.next(f.Secret)); err != nil {
 			t.Fatal(err)
 		}
+		if last := (*e.notices)[len(*e.notices)-1]; !strings.HasPrefix(last, e.lia.ID+": ") || !strings.Contains(last, "foi desligado") || e.kept(second) {
+			t.Errorf("desligar avisa e apaga a chave: %q", last)
+		}
+		// O login de quem desligou continua, mas não vale se a regra passar a exigir.
+		if _, err := e.sessions.User(ctx, token); err != nil {
+			t.Errorf("desligar tirou a pessoa da plataforma: %v", err)
+		}
+		e.demand(cp.SecondFactorEveryone)
+		_, err = e.sessions.User(ctx, token)
+		e.fails("a marca do fator desligado ainda vale", err, cp.ErrNotFound)
+		e.demand("")
 		if in := e.password("lia@x.com"); in.Step != "" || len(e.audited("login.second_factor_off")) != 1 {
 			t.Errorf("desligado: %+v", in)
 		}
@@ -524,8 +714,15 @@ func TestZerarOSegundoFator(t *testing.T) {
 		e.fails("o próprio", e.ResetFactor(ctx, boss, boss.ID), cp.ErrConflict)
 		e.fails("de quem não existe", e.ResetFactor(ctx, boss, "nao"), cp.ErrNotFound)
 		e.fails("de quem não tem", e.ResetFactor(ctx, boss, e.a.Ana.ID), cp.ErrConflict)
+		gone, ended := e.factor(e.lia), *e.ended
 		if err := e.ResetFactor(ctx, boss, e.lia.ID); err != nil {
 			t.Fatal(err)
+		}
+		if last := (*e.notices)[len(*e.notices)-1]; !strings.HasPrefix(last, e.lia.ID+": ") || !strings.Contains(last, "foi zerado") || !strings.Contains(last, "avise outra pessoa que administra") {
+			t.Errorf("zerar avisa: %q", last)
+		}
+		if *e.ended != ended+1 || e.kept(gone) {
+			t.Error("zerar não derruba as conexões, ou deixa a chave no cofre")
 		}
 		if _, err := e.sessions.User(ctx, token); !errors.Is(err, cp.ErrNotFound) {
 			t.Errorf("o login continua: %v", err)
@@ -554,6 +751,9 @@ func TestSegundoFatorComAlgoForaDoAr(t *testing.T) {
 			e.db.Fail(method)
 			_, err := e.SetupFactor(ctx, e.lia, strong, "")
 			e.fails("começar sem "+method, err, storetest.ErrInjected)
+		}
+		if n := e.kv.count(); n != 0 {
+			t.Errorf("sobraram %d chaves sem fator no cofre", n)
 		}
 		e.db.Fail("Organization")
 		_, err := e.CheckPassword(ctx, "lia@x.com", strong, "")

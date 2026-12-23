@@ -28,13 +28,16 @@ func TestDeQuemOSegundoFatorEhExigido(t *testing.T) {
 		if got := (WebLogin{}).Proven(p, c.user); got == c.demands {
 			t.Errorf("%s: o login só com a senha vale: %v", name, got)
 		}
-		if !(WebLogin{SecondFactor: true}).Proven(p, c.user) {
-			t.Errorf("%s: o login com o segundo fator não vale", name)
+		// O fator que o login provou pode já ter sido desligado.
+		if got := (WebLogin{SecondFactor: true}).Proven(p, c.user); got == c.demands {
+			t.Errorf("%s: o login que provou um fator que a pessoa não tem mais: %v", name, got)
 		}
-	}
-	// Quem tem o fator precisa dele, mesmo sem a regra.
-	if (WebLogin{}).Proven(EffectiveLogin(LoginRules{}), User{Subject: local, SecondFactor: true}) {
-		t.Error("quem tem segundo fator entrou sem ele")
+		// Quem tem o fator precisa dele, mesmo sem a regra.
+		with := c.user
+		with.SecondFactor = with.IsLocal()
+		if !(WebLogin{SecondFactor: true}).Proven(p, with) || with.IsLocal() && (WebLogin{}).Proven(p, with) {
+			t.Errorf("%s: quem tem o fator entra só com ele", name)
+		}
 	}
 }
 

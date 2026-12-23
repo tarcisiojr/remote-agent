@@ -41,6 +41,9 @@ type Comparison struct {
 	// BlockedBlueprints é quantos blueprints em uso deixariam de abrir sandboxes novas,
 	// pela imagem que têm.
 	BlockedBlueprints int `json:"blockedBlueprints"`
+	// NeedsOwnFactor diz que quem compara precisa ligar antes o próprio segundo fator: aplicar
+	// será recusado.
+	NeedsOwnFactor bool `json:"needsOwnFactor"`
 }
 
 // Audit são as mudanças para a auditoria.

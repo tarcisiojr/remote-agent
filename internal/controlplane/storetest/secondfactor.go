@@ -75,7 +75,7 @@ func testSecondFactor(t *testing.T, s cp.Store) {
 	check("um que já saiu", errors.Is(err, cp.ErrConflict))
 	_, err = activate("f2", bia, false)
 	check("o de outra pessoa", errors.Is(err, cp.ErrConflict))
-	_, _ = s.TryFactor(ctx, "f2", now, time.Hour)
+	_, _ = s.TryFactor(ctx, "f2", now)
 	n, err := activate("f2", ana, false, "h1", "h2", "h3")
 	check("ligar", err == nil && n == 0 && logins(ana) == 0 && logins(bia) == 1)
 	_, err = s.GetLoginStep(ctx, "sa", now)
@@ -116,19 +116,33 @@ func testSecondFactor(t *testing.T, s cp.Store) {
 	}
 	check("o mesmo código ao mesmo tempo", together(func() error { return s.UseFactorStep(ctx, "f2", 103) }) == 1)
 
-	// As tentativas somam na janela, e acertar as zera.
-	try := func(at time.Time) int {
-		n, err := s.TryFactor(ctx, "f2", at, time.Hour)
+	// As tentativas somam nas duas janelas, e acertar zera as duas.
+	try := func(at time.Time) cp.FactorTries {
+		tries, err := s.TryFactor(ctx, "f2", at)
 		must(err)
-		return n
+		return tries
 	}
-	check("tentativas", try(now) == 1 && try(now.Add(time.Minute)) == 2 && try(now.Add(59*time.Minute)) == 3)
-	check("a janela acaba", try(now.Add(time.Hour)) == 1)
+	counts := func(got cp.FactorTries, hour, day int) bool {
+		return !got.Refused && got.Hour.Count == hour && got.Day.Count == day
+	}
+	check("tentativas", counts(try(now), 1, 1) && counts(try(now.Add(time.Minute)), 2, 2) && counts(try(now.Add(59*time.Minute)), 3, 3))
+	check("a janela da hora acaba, a do dia não", counts(try(now.Add(time.Hour)), 1, 4))
 	must(s.UseFactorStep(ctx, "f2", 200))
-	check("acertar zera", try(now.Add(time.Hour)) == 1)
-	together(func() error { _, err := s.TryFactor(ctx, "f2", now.Add(time.Hour), time.Hour); return err })
-	check("cada uma conta", try(now.Add(time.Hour)) == 8)
-	_, err = s.TryFactor(ctx, "nao", now, time.Hour)
+	later := now.Add(time.Hour)
+	check("acertar zera as duas", counts(try(later), 1, 1))
+	check("cada uma conta", together(func() error { _, err := s.TryFactor(ctx, "f2", later); return err }) == 6 && counts(try(later), 8, 8))
+	_, _ = try(later), try(later)
+	full := try(later)
+	check("a hora enche", full.Refused && full.Hour.Count == cp.FactorErrorsPerHour && full.Day.Count == 10)
+	for h := 2; h <= 3; h++ {
+		for range cp.FactorErrorsPerHour {
+			check("a hora seguinte", !try(now.Add(time.Duration(h)*time.Hour)).Refused)
+		}
+	}
+	full = try(now.Add(4 * time.Hour))
+	check("o dia enche", full.Refused && full.Day.Count == cp.FactorErrorsPerDay)
+	check("a recusada não estende a espera", counts(try(later.Add(24*time.Hour)), 1, 1))
+	_, err = s.TryFactor(ctx, "nao", now)
 	check("tentativa no que não existe", missing(err))
 
 	// Um código de recuperação serve uma vez, e só para a pessoa.
@@ -136,6 +150,9 @@ func testSecondFactor(t *testing.T, s cp.Store) {
 	check("o código de outra pessoa", missing(err))
 	left, err := s.UseRecoveryCode(ctx, ana.ID, "h1")
 	check("recuperação", err == nil && left == 2)
+	check("e zera as tentativas", counts(try(later.Add(24*time.Hour)), 1, 1))
+	_, err = s.UseRecoveryCode(ctx, ana.ID, "h1")
+	check("um usado não as zera", missing(err) && counts(try(later.Add(24*time.Hour)), 2, 2))
 	check("o mesmo ao mesmo tempo", together(func() error { _, err := s.UseRecoveryCode(ctx, ana.ID, "h2"); return err }) == 1)
 	must(s.SetRecoveryCodes(ctx, "f2", []string{"n1"}))
 	_, err = s.UseRecoveryCode(ctx, ana.ID, "h3")
@@ -153,7 +170,7 @@ func testSecondFactor(t *testing.T, s cp.Store) {
 	check("trocar", err == nil && n == 1)
 	got, err = s.SecondFactor(ctx, ana.ID)
 	check("trocado", err == nil && got.ID == "f4" && got.Replaces == "f2")
-	_, err = s.TryFactor(ctx, "f2", now, time.Hour)
+	_, err = s.TryFactor(ctx, "f2", now)
 	check("o de antes saiu", missing(err))
 
 	// Apagar, com e sem os logins.
@@ -162,6 +179,8 @@ func testSecondFactor(t *testing.T, s cp.Store) {
 	gone, err := s.DeleteFactors(ctx, ana.ID, false)
 	slices.Sort(gone)
 	check("apagar", err == nil && slices.Equal(gone, []string{"f4", "f5"}) && logins(ana) == 1)
+	found, err = s.FindWebLogin(ctx, "a4")
+	check("o login que ficou não conta mais como provado", err == nil && !found.SecondFactor)
 	_, err = s.UseRecoveryCode(ctx, ana.ID, "m1")
 	check("os códigos saem junto", missing(err))
 	gone, err = s.DeleteFactors(ctx, ana.ID, true)
@@ -209,13 +228,27 @@ func testSecondFactor(t *testing.T, s cp.Store) {
 	sweep("")
 	check("opcional", logins(ana) == 1 && logins(bia) == 2 && logins(sso) == 1)
 	sweep(cp.SecondFactorAdmins)
-	check("administradores", logins(ana) == 1 && logins(bia) == 1 && logins(sso) == 1)
+	check("administradores: sem o fator, nem o login que provou um", logins(ana) == 1 && logins(bia) == 0 && logins(sso) == 1)
 	sweep(cp.SecondFactorEveryone)
-	check("todos", logins(ana) == 0 && logins(bia) == 1 && logins(sso) == 1)
+	check("todos", logins(ana) == 0 && logins(sso) == 1)
 	_, _ = pending("f6", ana, "")
 	_, err = activate("f6", ana, false)
 	must(err)
 	login("s-ana2", ana, false)
+	login("s-ana3", ana, true)
 	sweep("")
-	check("quem tem fator", logins(ana) == 0)
+	check("quem tem fator", logins(ana) == 1)
+	sweep(cp.SecondFactorEveryone)
+	check("e o provado vale sob a regra", logins(ana) == 1)
+
+	// A senha escolhida ao entrar com a provisória vai junto com o fator.
+	_, err = s.SetPassword(ctx, bia.ID, "provisoria", true, false)
+	must(err)
+	_, _ = pending("f7", bia, "")
+	_, err = s.ActivateFactor(ctx, cp.FactorActivation{UserID: bia.ID, ID: "nao", Step: 1, At: now, PasswordHash: "escolhida"})
+	u, hash, _ := s.LocalUser(ctx, bia.Subject)
+	check("sem ligar, a senha fica", errors.Is(err, cp.ErrConflict) && hash == "provisoria" && u.MustChangePassword)
+	_, err = s.ActivateFactor(ctx, cp.FactorActivation{UserID: bia.ID, ID: "f7", Step: 1, At: now, PasswordHash: "escolhida"})
+	u, hash, _ = s.LocalUser(ctx, bia.Subject)
+	check("ligar grava a senha", err == nil && hash == "escolhida" && !u.MustChangePassword && u.SecondFactor)
 }

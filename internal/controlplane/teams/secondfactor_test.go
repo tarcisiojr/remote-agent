@@ -25,6 +25,9 @@ func TestExigirOSegundoFatorSemTerOSeu(t *testing.T) {
 			t.Fatal(err)
 		}
 		_, err = s.ApplyPolicy(ctx, by, restricted, seen.Revision)
+		if refused := errors.As(err, new(cp.OwnFactorNeededError)); seen.NeedsOwnFactor != refused {
+			t.Errorf("a comparação avisa antes: %v, e aplicar deu %v", seen.NeedsOwnFactor, err)
+		}
 		return err
 	}
 	set := func(by cp.User, r cp.SecondFactorRule) error {

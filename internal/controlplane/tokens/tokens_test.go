@@ -450,6 +450,20 @@ func TestTokenDeQuemPrecisaDoSegundoFator(t *testing.T) {
 	if err := works(sso); err != nil {
 		t.Errorf("quem entra por SSO: %v", err)
 	}
+	// Sem o login com senha, não há onde ligar: mandar a pessoa entrar seria um beco.
+	local, broken := true, error(nil)
+	e.LocalEnabled = func(context.Context) (bool, error) { return local, broken }
+	if err := works(own); err == nil || !strings.Contains(err.Error(), "entre na plataforma para ligar") {
+		t.Errorf("com o login por senha: %v", err)
+	}
+	local = false
+	if err := works(own); !errors.Is(err, ErrRejected) || strings.Contains(err.Error(), "entre na plataforma") || !strings.Contains(err.Error(), "está desligado") {
+		t.Errorf("sem o login por senha: %v", err)
+	}
+	broken = storetest.ErrInjected
+	if err := works(own); !errors.Is(err, storetest.ErrInjected) || errors.Is(err, ErrRejected) {
+		t.Errorf("sem saber se está ligado: %v", err)
+	}
 	e.db.Fail("Organization")
 	if err := works(own); !errors.Is(err, storetest.ErrInjected) {
 		t.Errorf("sem saber a regra: %v", err)

@@ -143,17 +143,21 @@ func (o *OIDC) Exchange(ctx context.Context, code, nonce string) (Identity, erro
 // ErrSecondFactor indica uma conta válida que entrou no provedor sem o segundo fator exigido.
 var ErrSecondFactor = fmt.Errorf("%w: o provedor não confirmou o segundo fator exigido", ErrAuth)
 
-// checkFactor confere o acr e o amr do token. O que vier num formato inesperado não prova
-// nada: amr é uma lista (RFC 8176), e acr, um texto.
+// checkFactor confere o acr e o amr do token. O amr é uma lista (RFC 8176), mas há provedor
+// que manda um texto só: vale como lista de um item. Qualquer outro formato não prova nada.
 func (o *OIDC) checkFactor(claims map[string]any) error {
 	acr, _ := claims["acr"].(string)
 	methods, _ := claims["amr"].([]any)
+	if one, ok := claims["amr"].(string); ok {
+		methods = []any{one}
+	}
 	used := slices.ContainsFunc(methods, func(m any) bool {
 		name, ok := m.(string)
 		return ok && slices.Contains(o.amr, name)
 	})
 	if len(o.acr) > 0 && !slices.Contains(o.acr, acr) || len(o.amr) > 0 && !used {
-		return fmt.Errorf("%w (acr %.60q, amr %.200q)", ErrSecondFactor, acr, fmt.Sprint(methods))
+		// Como vieram, para quem administra saber o que o provedor manda.
+		return fmt.Errorf("%w (acr %.60q, amr %.200q)", ErrSecondFactor, fmt.Sprint(claims["acr"]), fmt.Sprint(claims["amr"]))
 	}
 	return nil
 }

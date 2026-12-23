@@ -7,8 +7,11 @@ CREATE TABLE second_factors (
     confirmed_at   timestamptz,               -- vazio, a pessoa ainda não provou que o tem
     replaces       text NOT NULL DEFAULT '',  -- o que a pessoa provou ter ao começar a ligar este
     last_step      bigint NOT NULL DEFAULT 0, -- o último código aceito: nenhum até ele serve de novo
-    failures       integer NOT NULL DEFAULT 0,
-    failures_since timestamptz
+    -- Os códigos errados desde o começo de cada janela; um certo zera as duas.
+    hour_failures  integer NOT NULL DEFAULT 0,
+    hour_since     timestamptz,
+    day_failures   integer NOT NULL DEFAULT 0,
+    day_since      timestamptz
 );
 -- De cada tipo, um que vale e um por confirmar.
 CREATE UNIQUE INDEX second_factors_em_uso ON second_factors (user_id, kind) WHERE confirmed_at IS NOT NULL;
