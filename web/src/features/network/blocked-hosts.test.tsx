@@ -114,8 +114,12 @@ it("Esc fecha o pedido, e não o diálogo; o erro mantém o que foi escrito", as
 
 it("inclui na lista o que a organização já libera, sobre a revisão atual", async () => {
   seen(block("ghcr.io", "include", "blueprint"))
-  api.getBlueprintNetwork.mockResolvedValue({ hosts: [{ host: "pypi.org", status: "active" }], revision: 4 })
-  api.setBlueprintNetwork.mockResolvedValue({})
+  api.getBlueprintNetwork.mockResolvedValue({
+    restricted: true,
+    hosts: [{ host: "pypi.org", status: "active" }],
+    revision: 4,
+  })
+  api.setBlueprintNetwork.mockResolvedValue({ restricted: true })
   const { user, dialog } = await open()
   await user.click(await dialog.findByRole("button", { name: "Incluir ghcr.io na lista" }))
   await waitFor(() =>
@@ -125,6 +129,17 @@ it("inclui na lista o que a organização já libera, sobre a revisão atual", a
   api.setBlueprintNetwork.mockRejectedValue(new Error("mudou"))
   await user.click(await dialog.findByRole("button", { name: "Incluir ghcr.io na lista" }))
   await waitFor(() => expect(toast.error).toHaveBeenCalled())
+})
+
+it("não cria uma lista se o blueprint deixou de ter a dele", async () => {
+  seen(block("ghcr.io", "include", "blueprint"))
+  api.getBlueprintNetwork.mockResolvedValue({ restricted: false, hosts: [], revision: 0 })
+  const { user, dialog } = await open()
+  await user.click(await dialog.findByRole("button", { name: "Incluir ghcr.io na lista" }))
+  await waitFor(() => expect(toast.success).toHaveBeenCalledWith("ghcr.io já está liberado", expect.anything()))
+  expect(api.setBlueprintNetwork).not.toHaveBeenCalled()
+  // A recusa some: a tela pergunta de novo.
+  await waitFor(() => expect(api.getSandboxNetwork.mock.calls.length).toBeGreaterThan(1))
 })
 
 it("mostra a resposta dos pedidos da pessoa e deixa retirar o que espera", async () => {

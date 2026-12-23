@@ -187,6 +187,8 @@ function useIncludeHost(blueprintId: string, onDone: () => void) {
   return useMutation({
     mutationFn: async (host: string) => {
       const now = await api.getBlueprintNetwork(blueprintId)
+      // Outra pessoa tirou a lista: gravar criaria uma com um só destino e fecharia os outros.
+      if (!now.restricted) return now
       return api.setBlueprintNetwork(blueprintId, {
         hosts: [...now.hosts.map((h) => h.host), host],
         revision: now.revision,
@@ -194,9 +196,15 @@ function useIncludeHost(blueprintId: string, onDone: () => void) {
     },
     onSuccess: async (view, host) => {
       queryClient.setQueryData(queryKeys.blueprintNetwork(blueprintId), view)
-      toast.success(`${host} incluído na lista`, {
-        description: "Vale para todas as sandboxes do blueprint, em até 20 segundos.",
-      })
+      if (view.restricted) {
+        toast.success(`${host} incluído na lista`, {
+          description: "Vale para todas as sandboxes do blueprint, em até 20 segundos.",
+        })
+      } else {
+        toast.success(`${host} já está liberado`, {
+          description: "O blueprint não tem mais uma lista própria e usa os destinos da organização.",
+        })
+      }
       onDone()
       await queryClient.invalidateQueries({ queryKey: queryKeys.sandboxNetworks })
     },
