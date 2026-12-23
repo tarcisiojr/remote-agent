@@ -31,6 +31,7 @@ Plataforma para provisionar ambientes remotos (VMs e pods) e operar **clients de
 | [Trabalhar pelo quadro](operations/trabalhar-pelo-quadro.md) | Acionar e acompanhar o agente pelos quadros do GitLab e do GitHub: passo a passo, quem comanda e o que fazer quando o cartão não anda |
 | [Acesso das sandboxes e troca da chave](operations/chave-dos-agentes.md) | Prazo do token das sandboxes, trocar a `AGENT_KEY` sem parar ninguém e o que fazer quando uma perde o acesso |
 | [Políticas de segurança](operations/politicas-de-seguranca.md) | Branches protegidos, opções de push, Docker, preview, navegador e variáveis de time, por organização e time, e o que o token precisa |
+| [Login no navegador](operations/login.md) | Validade e tempo sem uso, onde cada um está conectado, encerrar os logins de alguém e o que sair faz no provedor |
 | [Rede](operations/rede.md) | A que destinos da internet as sandboxes chegam: a lista da organização, a de cada blueprint, os destinos de cada time, os pedidos e o que o cluster precisa garantir |
 | [Navegador da sandbox](operations/navegador.md) | O agente abre a aplicação, testa e tira prints: oferecer a imagem, ligar no blueprint, quem vê e o que fica de fora |
 | [Revisor de código](operations/revisor-de-codigo.md) | Pôr um agente para comentar MRs e PRs: ligar, pedir uma revisão, forks, limites e o que ele não garante |
@@ -98,5 +99,6 @@ Plataforma para provisionar ambientes remotos (VMs e pods) e operar **clients de
 | [0041](adr/0041-politica-por-arquivo.md) | Perfis de segurança e política por arquivo: comparar antes, aplicar tudo ou nada, e só o que muda | Aceito |
 | [0042](adr/0042-mudancas-e-anexos-no-convite.md) | Mudanças e anexos numa sessão compartilhada: uma permissão para cada, só leitura, e o corte interrompe o que já começou | Aceito |
 | [0043](adr/0043-atualizar-o-workspace-salvo.md) | O workspace de um blueprint salvo é atualizado numa cópia, que só vale depois do teste | Aceito |
+| [0045](adr/0045-login-no-navegador.md) | Login no navegador: prazos da organização, só a pessoa conta como uso, e o mínimo sobre o dispositivo | Aceito |
 
 Modelo de ADR: [adr/template.md](adr/template.md).

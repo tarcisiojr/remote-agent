@@ -7,6 +7,8 @@ O que muda para quem instala e usa o Remote Agents. O formato segue o [Keep a Ch
 ### Adicionado
 
 - **Atualizar o workspace de um blueprint salvo**: a manutenção abre a sandbox de teste com o workspace salvo, busca o código novo, roda a preparação e os `checks` e, se tudo passar, o salva de novo. Até lá o anterior continua valendo, também se faltar espaço ou a plataforma cair no meio. Arquivos que só existiam nele ficam; um conflito com o repositório ou um commit não enviado, também num submódulo, faz a rodada falhar, com o motivo. A tela mostra antes o espaço que cada atualização usa. Usa a conta e uma vaga de quem ligou, e vem desligado: [como usar](docs/operations/manutencao-dos-blueprints.md#atualizar-o-workspace-salvo).
+- **Prazos do login no navegador**, em **Configurações → Segurança**: a organização escolhe a validade, de 1 hora a 30 dias, e o tempo sem uso. Só o que a pessoa faz conta como uso, e não a tela que se atualiza sozinha. A plataforma avisa antes, o que roda nas sandboxes continua, e quem entra de novo volta à mesma sessão. Diminuir vale também para quem já entrou. De fábrica, continuam as 12 horas: [como funciona](docs/operations/login.md).
+- **Onde você está conectado**, em **Configurações → Logins**: veja os navegadores em que entrou e saia de um ou de todos. Quem administra encerra os logins de alguém em **Acesso**. Do dispositivo, a plataforma guarda só o nome do navegador e do sistema.
 
 ### Corrigido
 
@@ -17,6 +19,12 @@ O que muda para quem instala e usa o Remote Agents. O formato segue o [Keep a Ch
 ### Segurança
 
 - **Um token na configuração do git não vai mais para um blueprint.** Salvar uma sandbox já recusava chaves e arquivos com credenciais, mas não olhava `.git/config`: quem tinha posto um token no endereço de uma remota o entregava a todos que usam o blueprint. Agora ela é recusada, também nos submódulos. Confira os blueprints já salvos de um workspace assim, apague-os e troque o token.
+
+### O que muda ao atualizar
+
+- **O perfil Restrito** passa a limitar o login a 8 horas, e a 30 minutos sem uso. Quem já o aplicou continua como está: aplique-o de novo para ter os prazos.
+- **Sair, ou perder o login, fecha também os terminais e previews** abertos naquele navegador. Antes, um preview aberto podia durar mais que o login.
+- **Restaurar um backup desconecta todos**, para não reviver um login encerrado depois da cópia.
 
 ## [0.4.0] - 2026-12-23
 

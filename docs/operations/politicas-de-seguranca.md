@@ -25,8 +25,10 @@ O que os agentes podem fazer é decidido pela organização. Cada time pode fech
 | Deixar o pipeline mudar durante a correção | `fix.pipelineFiles` | `true`, `false` | `false` | `false` |
 | Tentativas por MR ou PR | `fix.maxAttempts` | 1 a 5 | 5 | 5 |
 | Trecho do log do CI, em KB | `fix.logKB` | 1 a 128 | 32 | 32 |
+| Validade do [login no navegador](login.md), em segundos | `login.maxSeconds` | 3600 (1 hora) a 2592000 (30 dias) | 43200 (12 horas) | 43200 |
+| Tempo sem uso até o login acabar, em segundos | `login.idleSeconds` | 300 (5 minutos) a 2592000; `0` não limita | 0 | 0 |
 
-As cinco de `review` são do [revisor de código](revisor-de-codigo.md), que cada gatilho liga; as quatro de `fix` são da [correção do CI](correcao-do-ci.md), que também se liga no gatilho; as três de `blueprints` valem para as imagens dos blueprints e dos agentes cadastrados: [segurança dos blueprints](seguranca-blueprints.md).
+As duas de `login` são só da organização: um login não é de um time. As cinco de `review` são do [revisor de código](revisor-de-codigo.md), que cada gatilho liga; as quatro de `fix` são da [correção do CI](correcao-do-ci.md), que também se liga no gatilho; as três de `blueprints` valem para as imagens dos blueprints e dos agentes cadastrados: [segurança dos blueprints](seguranca-blueprints.md).
 
 `tasks` são as sandboxes abertas por gatilho ou agendamento; `all`, todas, inclusive as que a pessoa abre.
 
@@ -53,9 +55,9 @@ Em **Configurações → Segurança**, com a organização em **Regras de**, que
 | Perfil | O que traz |
 |---|---|
 | **Padrão** | O valor de uma instalação nova em todas as regras |
-| **Restrito** | Fecha Docker, preview, navegador, variáveis de time, revisor, correção do CI, convites, com as mudanças e os anexos que eles mostram, controle, passar o trabalho adiante, webhooks do que é dos times, contas de time, quadro, skills pessoais e tokens de API; protege o branch padrão e recusa as opções de push em todas as sandboxes; impede imagens com falhas médias ou piores e as não verificadas |
+| **Restrito** | Fecha Docker, preview, navegador, variáveis de time, revisor, correção do CI, convites, com as mudanças e os anexos que eles mostram, controle, passar o trabalho adiante, webhooks do que é dos times, contas de time, quadro, skills pessoais e tokens de API; limita o [login no navegador](login.md) a 8 horas, e a 30 minutos sem uso; protege o branch padrão e recusa as opções de push em todas as sandboxes; impede imagens com falhas médias ou piores e as não verificadas |
 
-O nome do perfil não garante nada: leia a comparação. O Restrito não traz valor para os branches protegidos por nome, a contagem das falhas sem correção, a label dos MRs e os prazos, quantidades e tamanhos, que ficam como estão.
+O nome do perfil não garante nada: leia a comparação. O Restrito não traz valor para os branches protegidos por nome, a contagem das falhas sem correção, a label dos MRs e os outros prazos, quantidades e tamanhos, que ficam como estão. Ele só fecha: um prazo de login menor que o dele, já escolhido pela organização, também fica.
 
 **O que o Restrito recusa na hora,** para as pessoas, os gatilhos e os agendamentos:
 
@@ -64,6 +66,7 @@ O nome do perfil não garante nada: leia a comparação. O Restrito não traz va
 - **Revisões de código.** As da fila param. A que já começou pode seguir até o fim do prazo dela, mas não publica mais nada.
 - **Variáveis de time.** As sessões novas abrem sem elas, e o que depende de uma, como um registro de pacotes privado, falha ali. Os valores continuam guardados e voltam se a regra for reaberta.
 - **A correção do CI.** O agente não recebe mais falhas; a correção que ele já começou segue.
+- **Logins antigos.** Quem entrou há mais de 8 horas, ou está há 30 minutos sem usar, entra de novo. O que roda nas sandboxes continua.
 
 Antes de aplicá-lo, confira se a [base de falhas](seguranca-blueprints.md) está em dia: sem ela, as imagens ficam sem verificação, e os blueprints delas param de abrir sandboxes.
 

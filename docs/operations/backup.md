@@ -19,6 +19,7 @@ Os comandos do `make` são para o ambiente do Docker Compose, menos o `backup-ve
 | Chaves e configuração | **Não**: o pacote traz a lista, sem os valores | [Guarde à parte](#o-que-guardar-à-parte) |
 | Workspaces e home das sandboxes | Não | O trabalho deve ir ao Git. Para copiar um, veja [abaixo](#copiar-o-workspace-de-uma-sandbox) |
 | Tokens de API das pessoas | Sim, mas **a restauração os apaga**: um revogado depois da cópia voltaria a valer | Cada pessoa cria outro e troca nos scripts |
+| [Logins no navegador](login.md) | Sim, mas **a restauração os apaga**: um encerrado depois da cópia voltaria a valer | Todos entram de novo |
 | [Convites para acompanhar sessões](compartilhar-sessao.md) e as sugestões feitas por eles | Sim, mas **a restauração os apaga**: um encerrado depois da cópia voltaria a valer | O dono convida de novo |
 | [Controle de uma sessão](compartilhar-sessao.md#dar-o-controle) dado a outra pessoa | Sim, mas **a restauração o encerra**. Continua registrado quem já conduziu cada sandbox, para os commits dizerem | O dono dá de novo |
 | [Trabalhos oferecidos a outra pessoa](compartilhar-sessao.md#passar-adiante), ainda sem resposta | Sim, mas **a restauração os apaga**: um cancelado depois da cópia voltaria a valer | O dono oferece de novo |

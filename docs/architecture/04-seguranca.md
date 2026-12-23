@@ -147,6 +147,8 @@ Detalhes no [ADR 0026](../adr/0026-verificacao-e-assinatura-das-imagens.md) e no
   - no Google, a lista de domínios e e-mails é obrigatória, e o domínio vale pela organização da conta (`hd`), não pelo texto do e-mail. Nos demais provedores, a lista só aceita e-mail verificado;
   - contas de provedores diferentes nunca se juntam, mesmo com o mesmo e-mail;
   - bloquear uma pessoa encerra as sessões dela na hora e para os gatilhos de que ela é dona.
+- **O login no navegador tem prazo** ([ADR 0045](../adr/0045-login-no-navegador.md), [como usar](../operations/login.md)): 12 horas de fábrica, e a organização escolhe a validade e o tempo sem uso. Só o que a pessoa faz conta como uso. Quando ele acaba, o terminal, os previews e as sessões compartilhadas abertos com ele caem.
+- **Cada pessoa vê onde está conectada e sai de lá**, e a administração encerra os logins de alguém sem ver quais eram. Do dispositivo fica só o nome do navegador e do sistema. **Limite:** encerrar um login à distância não encerra a sessão no provedor.
 - Papéis da organização e dos times, decididos num lugar só: ver [Papéis e times](#papéis-e-times).
 - Acesso via ZTNA / reverse proxy autenticado, não por VPN aberta.
 - `agentd` conecta ao Relay por TLS e confia só na CA informada pelo control plane (`AGENTD_RELAY_CA`). O Relay reconhece cada sandbox pelo token dela: ver [Acesso das sandboxes](#acesso-das-sandboxes). Não há certificado de cliente por sandbox (mTLS); fica para depois, se a empresa exigir.
