@@ -37,6 +37,14 @@ type retryRenewed struct {
 	next      http.RoundTripper
 }
 
+// underneath é o transporte que faz a conexão, por baixo da troca de tokens.
+func underneath(rt http.RoundTripper) http.RoundTripper {
+	if t, ok := rt.(retryRenewed); ok {
+		return t.next
+	}
+	return rt
+}
+
 // StoppedError leva o erro do Renewer através do cliente HTTP.
 type StoppedError struct{ Err error }
 

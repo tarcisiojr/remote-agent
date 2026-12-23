@@ -131,3 +131,16 @@ func TestEventoDoCINoGitLab(t *testing.T) {
 		}
 	}
 }
+
+// O token do OAuth não vale em PRIVATE-TOKEN, também no log, que não passa pelo mesmo caminho.
+func TestLogComOTokenDoOAuth(t *testing.T) {
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer t" || r.Header.Get("PRIVATE-TOKEN") != "" {
+			w.WriteHeader(http.StatusUnauthorized)
+		}
+	}))
+	defer ts.Close()
+	if _, err := NewWithHTTP(ts.Client()).JobLog(context.Background(), ts.URL, "t", "g/p", "9", 7); err != nil {
+		t.Error(err)
+	}
+}

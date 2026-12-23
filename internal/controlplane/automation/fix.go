@@ -267,13 +267,15 @@ func (a *Service) fixFailed(ctx context.Context, f cp.ChangeFix, err error) {
 		f.Detail = "o servidor de código não achou o que a plataforma pediu: não existe mais, ou a conta do gatilho não o alcança; confira o projeto e as permissões do token"
 		pause()
 	case scm.Refused(err):
-		f.Detail = "o servidor de código não deixou a conta do gatilho ler o CI; no GitHub, o token precisa da permissão Actions, de leitura, e no GitLab, do escopo api"
+		f.Detail = "o servidor de código não deixou a conta do gatilho ler o CI; no GitHub, o token ou o App precisa da permissão Actions, de leitura, e no GitLab, do escopo api"
 		pause()
 	case scm.StatusOf(err) != 0 || errors.Is(err, scm.ErrRateLimited):
 		f.Detail = "o servidor de código não respondeu como esperado; a plataforma tenta de novo"
 	case cp.AccountLost(err) || errors.Is(err, cp.ErrForbidden):
 		f.Detail = "o gatilho está parado: a conta ou o dono dele não pode agir agora"
 		pause()
+	case accountStopped(err) != nil: // sem pausa: volta a olhar logo que a conta voltar
+		f.Detail = accountStopped(err).Error()
 	default:
 		f.Detail = "não deu para conferir o CI agora; a plataforma tenta de novo"
 	}

@@ -515,6 +515,7 @@ func TestOServidorDeCodigoFalha(t *testing.T) {
 	}{
 		"sem permissão": {"GetChecks", "precisa da permissão Actions", scm.ErrUnauthorized, true},
 		"fora do ar":    {"GetChecks", "tenta de novo", errors.New("rede"), false},
+		"conta parada":  {"GetChecks", "conectada de novo", cp.ReconnectNeeded(cp.Connection{BaseURL: "https://gitlab.com", Reconnect: cp.ReconnectRefused}), false},
 		"erro 500":      {"PipelineVersion", "não respondeu como esperado", &scm.HTTPError{Status: 500}, false},
 		"log fora":      {"JobLog", "não respondeu como esperado", &scm.HTTPError{Status: 502}, false},
 	} {

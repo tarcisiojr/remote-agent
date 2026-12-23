@@ -107,10 +107,8 @@ func (c *Client) failedJobs(ctx context.Context, base, token, project string, id
 
 // JobLog baixa o fim do log de um job.
 func (c *Client) JobLog(ctx context.Context, base, token, project, job string, limit int) ([]byte, error) {
-	header := http.Header{}
-	header.Set("PRIVATE-TOKEN", token)
 	path := fmt.Sprintf("/api/v4/projects/%s/jobs/%s/trace", url.PathEscape(project), url.PathEscape(job))
-	return c.api.Tail(ctx, strings.TrimRight(base, "/")+path, header, limit)
+	return c.api.Tail(ctx, strings.TrimRight(base, "/")+path, headers(token), limit)
 }
 
 // defaultPipeline é o arquivo do pipeline quando o projeto não escolhe outro.

@@ -171,3 +171,34 @@ func TestTailComProxy(t *testing.T) {
 		t.Errorf("endereço interno pelo proxy: %v %d", err, len(*seen))
 	}
 }
+
+// O transporte que troca o token recusado não esconde do download o de baixo, com a CA
+// e o proxy da instalação, e a conta que para fala por si.
+func TestTailComATrocaDeToken(t *testing.T) {
+	files := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte("log")) }))
+	defer files.Close()
+	api := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer novo" {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		http.Redirect(w, r, files.URL, http.StatusFound)
+	}))
+	defer api.Close()
+	stopped := errors.New("a conta parou")
+	rotations := NewRotations()
+	rotations.Use(func(_ context.Context, token string) (string, error) {
+		if token == "parada" {
+			return "", stopped
+		}
+		return "novo", nil
+	})
+	// Os dois servidores de teste usam o mesmo certificado, que só este cliente conhece.
+	c := NewCaller("Teste", &http.Client{Transport: rotations.Transport(api.Client().Transport)}, func(b []byte) string { return string(b) })
+	if got, err := c.Tail(context.Background(), api.URL, http.Header{"Authorization": {"Bearer velho"}}, 9); err != nil || string(got) != "log" {
+		t.Errorf("%q %v", got, err)
+	}
+	if _, err := c.Tail(context.Background(), api.URL, http.Header{"Authorization": {"Bearer parada"}}, 9); !errors.Is(err, stopped) {
+		t.Errorf("conta parada: %v", err)
+	}
+}

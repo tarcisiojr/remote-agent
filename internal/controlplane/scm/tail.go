@@ -59,6 +59,7 @@ func (c *Caller) Tail(ctx context.Context, endpoint string, header http.Header, 
 	ctx, cancel := context.WithTimeout(ctx, tailTimeout)
 	defer cancel()
 	stay := *c.http
+	below := underneath(stay.Transport)
 	stay.Timeout = 0
 	stay.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
@@ -68,7 +69,7 @@ func (c *Caller) Tail(ctx context.Context, endpoint string, header http.Header, 
 	req.Header = header.Clone()
 	origin := *req.URL
 	var where reach
-	direct := !proxied(stay.Transport, req)
+	direct := !proxied(below, req)
 	first := req.WithContext(httptrace.WithClientTrace(ctx, &httptrace.ClientTrace{GotConn: func(info httptrace.GotConnInfo) {
 		if addr, err := netip.ParseAddrPort(info.Conn.RemoteAddr().String()); err == nil && direct {
 			where.from(addr.Addr())
@@ -97,7 +98,7 @@ func (c *Caller) Tail(ctx context.Context, endpoint string, header http.Header, 
 		} else {
 			// Dali em diante a credencial não volta, nem se o caminho voltar ao servidor.
 			req.Header = http.Header{}
-			transport, guardErr := where.transport(stay.Transport, next)
+			transport, guardErr := where.transport(below, next)
 			if guardErr != nil {
 				return nil, guardErr
 			}
@@ -122,6 +123,10 @@ func (c *Caller) Tail(ctx context.Context, endpoint string, header http.Header, 
 func (c *Caller) unavailable(err error) error {
 	if errors.Is(err, errJump) {
 		return errJump
+	}
+	var stopped *StoppedError
+	if errors.As(err, &stopped) {
+		return stopped.Err
 	}
 	for _, known := range []error{context.DeadlineExceeded, context.Canceled} {
 		if errors.Is(err, known) {
