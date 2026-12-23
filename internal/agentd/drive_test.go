@@ -17,6 +17,7 @@ func TestQuemConduzDigitaENaoMudaOTamanho(t *testing.T) {
 	srv := streamServer(t, func(ctx context.Context, conn *websocket.Conn) {
 		_, _, _ = conn.Read(ctx) // o tamanho
 		_ = conn.Write(ctx, websocket.MessageText, []byte(`{"type":"resize","cols":10,"rows":10}`))
+		_ = conn.Write(ctx, websocket.MessageBinary, []byte("\x1b[I")) // o terminal respondeu sozinho
 		_ = conn.Write(ctx, websocket.MessageBinary, []byte("l"))
 		_ = conn.Write(ctx, websocket.MessageBinary, []byte("s\r"))
 		conn.Close(websocket.StatusNormalClosure, "")
@@ -35,11 +36,11 @@ func TestQuemConduzDigitaENaoMudaOTamanho(t *testing.T) {
 	if err := agent.serveDrive(testCtx(t), protocol.NewDriveTerminal("abc", "s1", "Bia")); err != nil {
 		t.Fatal(err)
 	}
-	if term := <-spawner.spawned; string(term.typed) != "ls\r" || len(term.sizes) != 0 {
+	if term := <-spawner.spawned; string(term.typed) != "\x1b[Ils\r" || len(term.sizes) != 0 {
 		t.Errorf("na sessão: %q %v", term.typed, term.sizes)
 	}
 	// A marca vem antes da primeira tecla, e uma vez.
-	if want := []string{"por Bia", "s1 l", "s1 s\r"}; !slices.Equal(seen, want) {
+	if want := []string{"s1 \x1b[I", "por Bia", "s1 l", "s1 s\r"}; !slices.Equal(seen, want) {
 		t.Errorf("anotado: %q", seen)
 	}
 }

@@ -215,10 +215,10 @@ func (a *Agent) serveWatch(ctx context.Context, msg protocol.ControlMessage) err
 func (a *Agent) serveDrive(ctx context.Context, msg protocol.ControlMessage) error {
 	marked := false
 	return a.serveVisit(ctx, msg, a.sessions.Drive, streamReadLimit, func(term Terminal, data []byte) error {
-		if !marked && a.cfg.OnDriver != nil {
+		if !marked && a.cfg.OnDriver != nil && !protocol.AutomaticInput(data) {
 			a.cfg.OnDriver(msg.Driver)
+			marked = true
 		}
-		marked = true
 		if a.cfg.OnInput != nil {
 			a.cfg.OnInput(msg.Session, data)
 		}

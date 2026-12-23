@@ -91,7 +91,7 @@ func (s *Server) handleDriveSession(w http.ResponseWriter, r *http.Request) {
 	viewer.Close(s.show(ctx, guest{
 		Watch: drive.Watch, opened: drive.Started,
 		typed: func(data []byte) error {
-			return drive.Type(func(ctx context.Context) error {
+			return drive.Type(data, func(ctx context.Context) error {
 				ctx, done := context.WithTimeout(ctx, viewerWrite)
 				defer done()
 				return screen.Write(ctx, websocket.MessageBinary, data)

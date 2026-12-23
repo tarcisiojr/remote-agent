@@ -57,9 +57,13 @@ func TestConduzirERetomar(t *testing.T) {
 	d := c.drive(share.ID)
 	d.Started()
 	d.Started()
+	c.must(d.Type([]byte("\x1b[?62;c"), sent)) // o terminal dela respondeu sozinho
+	if people, err := c.Store.SandboxDrivers(ctx, sbx); err != nil || len(people) != 0 {
+		t.Errorf("sem digitar, já consta: %+v %v", people, err)
+	}
 	typed := 0
 	for range 3 {
-		c.must(d.Type(func(context.Context) error { typed++; return nil }))
+		c.must(d.Type([]byte("x"), func(context.Context) error { typed++; return nil }))
 	}
 	if list, err := c.list(c.Ana, sbx, "main"); err != nil || list[0].Control == nil || !list[0].Control.Connected {
 		t.Errorf("o dono não vê quem conduz: %+v %v", list, err)
@@ -71,7 +75,7 @@ func TestConduzirERetomar(t *testing.T) {
 		c.must(c.s.TakeControl(ctx, c.Ana, sbx, share.ID))
 	}
 	c.ended(d.Watch, ControlTaken)
-	if err := d.Type(func(context.Context) error { typed++; return nil }); !errors.Is(err, ControlTaken) || typed != 3 {
+	if err := d.Type([]byte("x"), func(context.Context) error { typed++; return nil }); !errors.Is(err, ControlTaken) || typed != 3 {
 		t.Errorf("uma tecla passou depois do corte: %d %v", typed, err)
 	}
 	c.alive(watch) // só o controle acaba
@@ -193,9 +197,9 @@ func TestRenovarOPrazo(t *testing.T) {
 		t.Fatalf("%+v %v", again, err)
 	}
 	c.pass(9 * time.Minute)
-	c.must(d.Type(sent))
+	c.must(d.Type([]byte("x"), sent))
 	c.pass(time.Minute)
-	if err := d.Type(sent); !errors.Is(err, ControlExpired) {
+	if err := d.Type([]byte("x"), sent); !errors.Is(err, ControlExpired) {
 		t.Errorf("digitou depois do prazo: %v", err)
 	}
 	// O controle nunca passa do convite.
@@ -241,10 +245,10 @@ func TestOQueCortaQuemConduz(t *testing.T) {
 				t.Fatal(err)
 			}
 			d := c.drive(share.ID)
-			c.must(d.Type(sent))
+			c.must(d.Type([]byte("x"), sent))
 			x.do(c, d)
 			c.ended(d.Watch, x.why)
-			if err := d.Type(sent); err == nil {
+			if err := d.Type([]byte("x"), sent); err == nil {
 				t.Error("uma tecla passou depois do corte")
 			}
 			left, err := c.Store.SessionDrives(ctx, cp.DriveFilter{})
@@ -266,7 +270,7 @@ func TestRetomarEsperaATeclaQueEstaPassando(t *testing.T) {
 	}
 	d := c.drive(share.ID)
 	passing, stopped := make(chan struct{}), false
-	go d.Type(func(ctx context.Context) error {
+	go d.Type([]byte("x"), func(ctx context.Context) error {
 		close(passing)
 		<-ctx.Done() // o corte também interrompe o envio que travou
 		time.Sleep(20 * time.Millisecond)
@@ -312,7 +316,7 @@ func TestCorteComOBancoForaDoAr(t *testing.T) {
 	}
 	d = c.drive(share.ID)
 	c.db.Fail("MarkDriveTyped")
-	if err := d.Type(func(context.Context) error { t.Error("a tecla passou"); return nil }); !errors.Is(err, Unavailable) {
+	if err := d.Type([]byte("x"), func(context.Context) error { t.Error("a tecla passou"); return nil }); !errors.Is(err, Unavailable) {
 		t.Errorf("sem registro: %v", err)
 	}
 	for _, method := range []string{"SessionDrives", "PutSessionDrive"} {

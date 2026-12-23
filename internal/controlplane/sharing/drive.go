@@ -9,6 +9,7 @@ import (
 
 	cp "remote-agents/internal/controlplane"
 	"remote-agents/internal/ids"
+	"remote-agents/internal/protocol"
 )
 
 // Este arquivo cuida de conduzir: o dono dá a quem acompanha o controle da sessão, por
@@ -69,9 +70,10 @@ type Drive struct {
 	typed bool
 }
 
-// Type passa uma tecla adiante, com send, se a pessoa ainda está no controle. Depois que
-// o controle é cortado, nenhuma passa. A primeira fica registrada antes de ir.
-func (d *Drive) Type(send func(context.Context) error) error {
+// Type passa a entrada adiante, com send, se a pessoa ainda está no controle. Depois que
+// o controle é cortado, nenhuma passa. A primeira tecla fica registrada antes de ir; o que
+// o terminal responde sozinho não conta como uma.
+func (d *Drive) Type(data []byte, send func(context.Context) error) error {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	if d.Err() != nil {
@@ -81,7 +83,7 @@ func (d *Drive) Type(send func(context.Context) error) error {
 		d.cancel(ControlExpired)
 		return ControlExpired
 	}
-	if !d.typed {
+	if !d.typed && !protocol.AutomaticInput(data) {
 		if err := d.s.store.MarkDriveTyped(d, d.id, d.s.now().UTC()); err != nil {
 			why := Unavailable // sem o registro, os commits não diriam quem conduziu
 			if errors.Is(err, cp.ErrNotFound) {
