@@ -305,6 +305,8 @@ class EstadoAntigo(Caso):
               ('teste', '{ANA}', 'linux', 'running', 'c5', 'test:run-1', {VELHO}),
               ('revisor', '{ANA}', 'linux', 'running', 'c6', 'review:rev-1', {VELHO}), ('de-fork', '{ANA}', 'linux', 'running', 'c7', 'review:fork:rev-3', {VELHO});
             UPDATE triggers SET review = '{{"everyPush": true}}' WHERE id = 'trg-issue';
+            UPDATE triggers SET own_variables = '{{"mode": "all"}}';
+            UPDATE sandboxes SET own_variables = '{{"mode": "named", "names": ["CHAVE"]}}', freed_variables = '{{OUTRA}}' WHERE id IN ('ligada', 'reserva');
             INSERT INTO reviews (id, repo, iid, trigger_id, state, head, reviewed, sandbox_id, deadline, version, data, updated_at) VALUES
               ('rev-1', 'git.example.com/acme/api', 1, 'trg-issue', 'running', 'b', 'a', 'revisor', {VELHO}, 3, '{{"note": "9", "next": "c", "retryAt": "2020-01-01T00:00:00Z", "noBudget": true, "change": {{}}}}', {VELHO}),
               ('rev-2', 'git.example.com/acme/api', 2, 'trg-issue', 'done', 'a', 'a', '', NULL, 5, '{{"note": "8"}}', {VELHO});
@@ -396,6 +398,10 @@ class EstadoAntigo(Caso):
             "apagando|suspending|c3", "criando|suspending|ra-criando", "falhou|failed|ra-falhou",
             "ligada|suspending|c2", "reserva|suspending|c4", "suspensa|suspending|c1"])
         self.assertEqual(sql("destino", "SELECT count(*) FROM sandboxes WHERE pool <> '' OR updated_at < now() - interval '1 hour'"), ["0"])
+        # As variáveis da pessoa ficam fora das tarefas até ela escolher de novo. A sandbox que ela abriu não muda.
+        self.assertEqual(sql("destino", "SELECT DISTINCT own_variables->>'mode' FROM triggers"), ["none"])
+        self.assertEqual(sql("destino", "SELECT id, own_variables->>'mode' FROM sandboxes WHERE own_variables IS NOT NULL OR freed_variables <> '{}' ORDER BY id"),
+                         ["ligada|none", "reserva|none"])
         # O aviso e o "tudo enviado" são de antes da cópia: o dono é avisado de novo.
         self.assertEqual(sql("destino", "SELECT work, agreed_keep, keep_on_since IS NULL, delete_at IS NULL, notice_at IS NULL, notice_sent, suspended_at > now() - interval '1 hour', pinned FROM sandboxes WHERE id = 'suspensa'"),
                          ["unknown|0|t|t|t|f|t|t"])
@@ -554,6 +560,30 @@ class Recusas(Caso):
         # Quem restaura pode ser outro usuário, que não vê os detalhes da conexão.
         self.assertEqual(comando("psql", "-XqAt", "-h", BASE, "-U", "plataforma", "destino", input=banco.CONEXOES).split(), ["ra"])
         self.assert_vazio()
+
+    def test_pacote_de_antes_da_escolha_das_variaveis(self):
+        """O banco como era na 0072: a migração que falta não pode dar todas a quem voltou."""
+        sql("postgres", "CREATE DATABASE antigo")
+        self.addCleanup(sql, "postgres", "DROP DATABASE antigo")
+        migracoes = sorted((pathlib.Path(backup.__file__).parent / "migrations").glob("*.sql"))
+        corte = next(i for i, m in enumerate(migracoes) if m.name.startswith("0073_"))
+        for migracao in migracoes[:corte]:
+            sql("antigo", migracao.read_text())
+        sql("antigo", "CREATE TABLE schema_migrations (name text PRIMARY KEY, applied_at timestamptz NOT NULL DEFAULT now());"
+            + "".join(f"INSERT INTO schema_migrations (name) VALUES ('migrations/{m.name}');" for m in migracoes[:corte]))
+        sql("antigo", f"""
+            INSERT INTO users (id, subject, email, name, role) VALUES ('{ANA}', 'ana', 'ana@example.com', 'Ana', 'dev');
+            INSERT INTO triggers (id, owner_id, repo_url, label, blueprint, permission_mode, secret_hash) VALUES ('trg', '{ANA}', 'https://git.example.com/acme/api', 'agent', 'linux', 'plan', 'h');
+            INSERT INTO sandboxes (id, owner_id, blueprint, state, pool, origin_task) VALUES
+              ('ligada', '{ANA}', 'linux', 'running', '', 'tsk-2'), ('pessoal', '{ANA}', 'linux', 'running', '', ''),
+              ('reserva', '{ANA}', 'linux', 'running', 'trg', ''), ('tarefa', '{ANA}', 'linux', 'running', '', '');
+            INSERT INTO tasks (id, trigger_id, owner_id, project, issue_iid, branch, state, sandbox_id) VALUES ('tsk-1', 'trg', '{ANA}', 'acme/api', 1, 'a', 'running', 'tarefa');""")
+        self.restaurar(self.criar("antigo"))
+        for migracao in migracoes[corte:]:  # o que o control plane faz ao iniciar
+            sql("destino", migracao.read_text())
+        self.assertEqual(sql("destino", "SELECT own_variables->>'mode' FROM triggers"), ["none"])
+        self.assertEqual(sql("destino", "SELECT id, coalesce(own_variables->>'mode', 'todas') FROM sandboxes ORDER BY id"),
+                         ["ligada|none", "pessoal|todas", "reserva|none", "tarefa|none"])
 
     def test_pacote_de_versao_mais_nova(self):
         sql("origem", "INSERT INTO schema_migrations (name) VALUES ('migrations/9999_futura.sql')")

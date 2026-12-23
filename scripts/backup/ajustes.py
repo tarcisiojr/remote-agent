@@ -9,6 +9,18 @@ ser de uma versão anterior a ela.
 """
 
 SEMPRE = [
+    # Um pacote de antes da escolha das variáveis das tarefas: a migração 0073 daria todas ao
+    # que já existe, como numa atualização. Aqui as colunas nascem fechadas, e ela respeita o
+    # que encontra. Vem primeiro: adiante, a reserva deixa de ser reconhecida pelo pool.
+    ("triggers", "id", """ALTER TABLE public.triggers ADD COLUMN IF NOT EXISTS own_variables jsonb NOT NULL DEFAULT '{"mode": "none"}'"""),
+    ("sandboxes", "id", """IF NOT EXISTS (SELECT 1 FROM pg_attribute WHERE attrelid = 'public.sandboxes'::regclass AND attname = 'own_variables' AND NOT attisdropped) THEN
+      ALTER TABLE public.sandboxes ADD COLUMN own_variables jsonb;
+      UPDATE public.sandboxes s SET own_variables = '{"mode": "none"}'
+        WHERE to_jsonb(s) ->> 'pool' <> '' OR to_jsonb(s) ->> 'origin_task' <> '';
+      IF to_regclass('public.tasks') IS NOT NULL THEN
+        UPDATE public.sandboxes SET own_variables = '{"mode": "none"}' WHERE id IN (SELECT sandbox_id FROM public.tasks);
+      END IF;
+    END IF"""),
     # A que esperava uma vaga pode já ter rodado depois da cópia: fica na fila, na mesma
     # ordem, até uma pessoa confirmar que ela ainda precisa começar. O prazo recomeça.
     ("tasks", "restored", """UPDATE public.tasks t SET restored = true, updated_at = now(), waiting_since = now() + f.lugar * interval '1 microsecond'
@@ -83,6 +95,11 @@ SEMPRE = [
     # E um servidor MCP, que pode ter sido apagado, desligado ou trocado de credencial. O cadastro
     # fica, desligado e sem os cabeçalhos, que não estão no pacote: quem cuida dele o salva de novo.
     ("mcp_servers", "ready", "UPDATE public.mcp_servers SET ready = false, enabled = false, unattended = false"),
+    # O dono pode ter fechado depois as variáveis que as tarefas dele recebem: ninguém as
+    # recebe até ele escolher de novo. As sandboxes que ele mesmo abriu ficam como estão.
+    ("triggers", "own_variables", """UPDATE public.triggers SET own_variables = '{"mode": "none"}'"""),
+    ("sandboxes", "own_variables", """UPDATE public.sandboxes SET own_variables = '{"mode": "none"}' WHERE own_variables IS NOT NULL"""),
+    ("sandboxes", "freed_variables", "UPDATE public.sandboxes SET freed_variables = '{}'"),
     # A rede de onde foi restaurado pode ser outra: a plataforma confere de novo.
     ("network_identity", "state", "DELETE FROM public.network_identity"),
     # O banco não sabe das imagens construídas depois da cópia, nem de quem as usa.
