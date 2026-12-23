@@ -4,6 +4,10 @@ O que muda para quem instala e usa o Remote Agents. O formato segue o [Keep a Ch
 
 ## [Não lançado]
 
+### Corrigido
+
+- O terminal aberto não some mais quando a sandbox reconecta ou o Relay demora a responder. A tela trocava para "Sessão encerrada" por alguns segundos e perdia, sem aviso, o que a pessoa digitava.
+
 ## [0.7.0] - 2026-12-23
 
 As tarefas abertas por issues e agendamentos deixam de receber as variáveis da pessoa sem ela escolher. A conta de código de um time pode ser um GitHub App instalado, com acesso curto e por repositório, no lugar de um token colado.

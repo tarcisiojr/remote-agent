@@ -5,7 +5,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest"
 
 import { makeSession } from "@/test/session"
 import type { TerminalTarget, TransportFactory, TransportHandlers } from "@/lib/terminal-transport"
-import { FocusView, type FocusHandle } from "./focus-view"
+import { FocusView, MISSING_GRACE_MS, type FocusHandle } from "./focus-view"
 import { renderWithQuery } from "@/test/render"
 import { TerminalView, type TerminalHandle } from "./terminal-view"
 
@@ -113,6 +113,7 @@ beforeEach(() => {
 afterEach(() => {
   vi.useRealTimers()
   vi.unstubAllGlobals()
+  vi.restoreAllMocks() // o matchMedia do toque, que mudaria os testes seguintes
 })
 
 async function mount() {
@@ -160,7 +161,7 @@ it("guarda a digitação só na primeira conexão, e diz quando não guarda", as
 
   act(() => opened[0].handlers.onClose(1006, ""))
   expect(screen.getByText(/Conexão perdida.*não será enviado/)).toBeTruthy()
-  await waitFor(() => expect(opened).toHaveLength(2), { timeout: 3000 })
+  await waitFor(() => expect(opened).toHaveLength(2))
   expect(opened[1].target.holdInput).toBe(false)
   expect(screen.getByText(notice)).toBeTruthy()
   act(() => opened[1].handlers.onOpen())
@@ -238,7 +239,7 @@ it("reconecta sozinho, sob pedido, e reabre o terminal fechado", async () => {
 
   act(() => opened[1].handlers.onClose(1013, ""))
   expect(screen.getByText(/Tentando de novo em 2 s/)).toBeTruthy()
-  await waitFor(() => expect(opened).toHaveLength(3), { timeout: 3000 })
+  await waitFor(() => expect(opened).toHaveLength(3))
 
   act(() => opened[2].handlers.onClose(1000, ""))
   expect(screen.getByText("O terminal foi fechado.")).toBeTruthy()
@@ -285,6 +286,42 @@ it("diz quando a sessão não existe mais", () => {
       transportFactory={factory}
     />
   )
+  expect(screen.getByText("Sessão encerrada")).toBeTruthy()
+})
+
+it("mantém o terminal quando a lista vem sem a sessão por um instante", async () => {
+  const { factory, opened } = fakeFactory()
+  const screenOf = (name: string, listed: boolean) => (
+    <FocusView
+      now={new Date()}
+      session={listed ? makeSession({ key: `sbx-1/${name}`, name }) : null}
+      requested={{ sandboxId: "sbx-1", name }}
+      transportFactory={factory}
+    />
+  )
+  const { rerender } = renderWithQuery(screenOf("fix", true))
+  await waitFor(() => expect(opened).toHaveLength(1))
+
+  vi.useFakeTimers()
+  rerender(screenOf("fix", false))
+  act(() => vi.advanceTimersByTime(MISSING_GRACE_MS - 1))
+  expect(screen.queryByText("Sessão encerrada")).toBeNull()
+  // Voltou: é o mesmo terminal, e a próxima falta conta do começo.
+  rerender(screenOf("fix", true))
+  rerender(screenOf("fix", false))
+  act(() => vi.advanceTimersByTime(MISSING_GRACE_MS - 1))
+  expect(opened).toHaveLength(1)
+  expect(opened[0].close).not.toHaveBeenCalled()
+
+  act(() => vi.advanceTimersByTime(1))
+  expect(screen.getByText("Sessão encerrada")).toBeTruthy()
+  expect(opened[0].close).toHaveBeenCalled()
+  vi.useRealTimers()
+
+  // Outra sessão pedida não mostra o terminal da anterior.
+  rerender(screenOf("fix", true))
+  await waitFor(() => expect(opened).toHaveLength(2))
+  rerender(screenOf("outra", false))
   expect(screen.getByText("Sessão encerrada")).toBeTruthy()
 })
 

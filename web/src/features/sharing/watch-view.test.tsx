@@ -261,5 +261,5 @@ it("no toque, escreve e tecla pelos controles, e a queda não perde o controle",
   await waitFor(() => expect(send).toHaveBeenCalledWith("\r"))
 
   act(() => opened[1].handlers.onClose(1006, ""))
-  await waitFor(() => expect(drive).toHaveBeenCalledTimes(2), { timeout: 3000 })
+  await waitFor(() => expect(drive).toHaveBeenCalledTimes(2))
 })

@@ -64,3 +64,30 @@ test("numa reconexão, o Enter dado às cegas não chega ao agente", async ({ ap
   // Uma resposta só: nem o texto chegou, nem um Enter sozinho, que o eco também responderia.
   expect((await terminal.text()).match(/eco:/g)).toHaveLength(1)
 })
+
+test("a lista que vem sem a sessão por um instante não fecha o terminal", async ({ app, person }) => {
+  await person.createSandbox({ title: "Oscila" })
+  await expectConnected(app, "Oscila")
+  const terminal = await openSession(app, "Oscila", "firme")
+  await expect(app.locator('li[data-session-key$="/firme"]')).toBeVisible()
+
+  // O que a plataforma responde enquanto a sandbox reconecta, ou o Relay não atende.
+  let empty = 0
+  await app.route(/\/api\/v1\/sandboxes(\?|$)/, async (route) => {
+    if (route.request().method() !== "GET" || empty >= 2) return route.fallback()
+    const response = await route.fetch()
+    const body = await response.json()
+    for (const sandbox of body.results) Object.assign(sandbox, { connected: false, sessions: [] })
+    empty++
+    await route.fulfill({ response, json: body })
+  })
+  await expect(app.locator('li[data-session-key$="/firme"]')).toHaveCount(0)
+  // Sem buscar o foco: é o mesmo terminal, e as teclas continuam chegando a ele.
+  await app.keyboard.type("continuo aqui")
+  await app.keyboard.press("Enter")
+  await terminal.expectText("eco: continuo aqui")
+  await expect(app.locator('li[data-session-key$="/firme"]')).toBeVisible()
+  await app.keyboard.type("e agora")
+  await app.keyboard.press("Enter")
+  await terminal.expectText("eco: e agora")
+})

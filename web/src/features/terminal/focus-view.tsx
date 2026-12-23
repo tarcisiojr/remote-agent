@@ -1,9 +1,10 @@
-import { useImperativeHandle, useRef, useState, type DragEvent, type Ref } from "react"
+import { useEffect, useImperativeHandle, useRef, useState, type DragEvent, type Ref } from "react"
 import { TerminalSquareIcon } from "lucide-react"
 
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
 import { useIsTouch } from "@/hooks/use-touch"
 import { filesFrom } from "@/lib/attachments"
+import { sessionKey } from "@/lib/session-status"
 import type { TransportFactory } from "@/lib/terminal-transport"
 import { ControlStrip } from "@/features/sharing/control-strip"
 import { LoginNotice } from "@/features/sharing/login-notice"
@@ -27,11 +28,36 @@ export interface FocusViewProps {
   ref?: Ref<FocusHandle>
 }
 
+/** Por quanto tempo a lista pode vir sem a sessão antes de a tela dizer que ela acabou. */
+export const MISSING_GRACE_MS = 10_000
+
+/**
+ * A sessão pedida, ou a última vista dela por um tempo. A lista vem sem as sessões quando o
+ * Relay não responde ou a sandbox está reconectando, e fechar o terminal por isso perderia,
+ * sem aviso, o que a pessoa digita. Quem sabe se ele acabou é a conexão dele.
+ */
+function useLastSeen(session: SessionView | null, key: string): SessionView | null {
+  const [seen, setSeen] = useState(session)
+  if (session && session !== seen) {
+    setSeen(session)
+  }
+  const missing = !session && seen?.key === key
+  useEffect(() => {
+    if (!missing) {
+      return
+    }
+    const timer = window.setTimeout(() => setSeen(null), MISSING_GRACE_MS)
+    return () => window.clearTimeout(timer)
+  }, [missing])
+  return session ?? (missing ? seen : null)
+}
+
 /**
  * Uma sessão em tela cheia: só o terminal. Nome, status e ações ficam no
  * cabeçalho da aplicação, para não gastar altura do terminal com duas barras.
  */
-export function FocusView({ session, requested, transportFactory, now, ref }: FocusViewProps) {
+export function FocusView({ session: listed, requested, transportFactory, now, ref }: FocusViewProps) {
+  const session = useLastSeen(listed, sessionKey(requested.sandboxId, requested.name))
   if (!session) {
     return (
       <Empty className="h-full">

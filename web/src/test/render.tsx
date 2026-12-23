@@ -1,4 +1,4 @@
-import type { ReactElement } from "react"
+import type { ReactElement, ReactNode } from "react"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { render } from "@testing-library/react"
 
@@ -116,9 +116,11 @@ export function policy(p: Partial<PolicyLimits> = {}): Policy {
 /** Renderiza com um cache de consultas próprio, sem novas tentativas. */
 export function renderWithQuery(ui: ReactElement, me: Partial<Me> = {}) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })
-  return render(
+  // Como wrapper, um rerender mantém o que está em volta, e a tela não é remontada.
+  const wrapper = ({ children }: { children: ReactNode }) => (
     <MeContext.Provider value={{ ...ANA, ...me }}>
-      <QueryClientProvider client={client}>{ui}</QueryClientProvider>
+      <QueryClientProvider client={client}>{children}</QueryClientProvider>
     </MeContext.Provider>
   )
+  return render(ui, { wrapper })
 }

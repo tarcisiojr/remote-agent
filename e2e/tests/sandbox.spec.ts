@@ -93,6 +93,7 @@ test("anexa um arquivo, que chega inteiro à sandbox", async ({ app, person }) =
   const terminal = await openSession(app, "Anexos", "arquivos")
 
   await app.keyboard.type("ler ")
+  await terminal.expectText("eco> ler")
   await app.locator('input[type="file"]').setInputFiles({
     name: "notas.txt",
     mimeType: "text/plain",
