@@ -20,13 +20,13 @@ const (
 	downloadWrite = 30 * time.Second
 )
 
-// partRoutes expõem o que o dono abre num convite além da tela. Tudo aqui é só leitura, e
-// nenhuma rota do dono passa a aceitar outra pessoa.
+// partRoutes expõem o que o dono abre num convite além da tela. As mudanças e os anexos são só
+// leitura, e nenhuma rota do dono passa a aceitar outra pessoa.
 func (s *Server) partRoutes(mux *http.ServeMux) {
 	s.routes(mux,
 		route{
 			pattern: "PUT /api/v1/sandboxes/{id}/sessions/{name}/shares/access", summary: "Escolhe o que um convite mostra além da tela", handler: s.handleShareAccess,
-			note: "Informe `shareId` ou `teamId`, que vale para quem foi convidado por aquele time. `changes` mostra as mudanças da sandbox inteira, também as de outras sessões e o que ainda não foi commitado, e `attachments`, os anexos desta. Envie só o que muda: o que não vier fica como está. Desligar derruba na hora quem estava lendo, e vale mesmo que o resto do pedido seja recusado. A política pode não deixar oferecer, e uma sandbox antiga não mostra anexos.",
+			note: "Informe `shareId` ou `teamId`, que vale para quem foi convidado por aquele time. `changes` mostra as mudanças da sandbox inteira, também as de outras sessões e o que ainda não foi commitado, `attachments`, os anexos desta, e `previewPort`, a aplicação de uma porta aberta na sandbox, que a pessoa usa como você usaria; zero fecha. Envie só o que muda: o que não vier fica como está. Desligar derruba na hora quem estava usando, e vale mesmo que o resto do pedido seja recusado. A política pode não deixar oferecer, e uma sandbox antiga não mostra anexos.",
 			body: sharing.AccessRequest{},
 		},
 		route{
@@ -41,6 +41,14 @@ func (s *Server) partRoutes(mux *http.ServeMux) {
 		route{
 			pattern: "GET /api/v1/shared-sessions/{id}/attachments/{file}", summary: "Baixa um anexo", handler: s.handleSharedAttachment, media: "application/octet-stream",
 			note: "Sempre como arquivo, sem dizer o tipo: a plataforma não verifica o conteúdo. Se o acesso acaba no meio, a conexão é abortada.",
+		},
+		route{
+			pattern: "POST /api/v1/shared-sessions/{id}/preview", summary: "Abre a aplicação no navegador de quem acompanha", handler: s.handleSharedPreview,
+			note: "Só se o dono deixou, e só a porta que ele escolheu. O link vale um minuto e uma vez, e o endereço é desta pessoa: não funciona se repassado.", out: previewLinkView{},
+		},
+		route{
+			pattern: "GET /api/v1/shared-sessions/{id}/preview", summary: "Endereço fixo da aplicação de um convite", handler: s.handleOpenSharedPreview, ownLogin: true,
+			note: "Para o navegador: redireciona ao link ou responde uma página que diz por que não abre.", status: http.StatusSeeOther,
 		},
 	)
 }

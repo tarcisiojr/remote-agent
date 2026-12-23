@@ -16,6 +16,7 @@ import (
 	"github.com/google/jsonschema-go/jsonschema"
 
 	cp "remote-agents/internal/controlplane"
+	"remote-agents/internal/controlplane/webcookie"
 	"remote-agents/internal/controlplane/webhooks"
 )
 
@@ -84,8 +85,8 @@ func openAPI(table []route) ([]byte, error) {
 			},
 			"securitySchemes": object{
 				sessionScheme: object{
-					"type": "apiKey", "in": "cookie", "name": sessionCookie,
-					"description": "Login no navegador. O que altera algo exige também o cabeçalho " + csrfHeader + ".",
+					"type": "apiKey", "in": "cookie", "name": webcookie.Name(webcookie.Session, true),
+					"description": "Login no navegador. Sem HTTPS, o nome do cookie vem sem o prefixo `__Host-`. O que altera algo exige também o cabeçalho " + csrfHeader + ".",
 				},
 				tokenScheme: object{
 					"type": "http", "scheme": "bearer",

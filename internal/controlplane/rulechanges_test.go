@@ -62,6 +62,8 @@ func TestRuleChanges(t *testing.T) {
 		"a organização volta":       {git(GitRules{PushOptions: level(LevelAll)}), git(GitRules{}), true, "[git.pushOptions de all para herdado (afrouxou)]"},
 		"troca de branch":           {git(GitRules{Protected: []string{"a"}}), git(GitRules{Protected: []string{"b"}}), true, `[git.protected de ["a"] para ["b"] (afrouxou)]`},
 		"mais um branch":            {git(GitRules{Protected: []string{"a"}}), git(GitRules{Protected: []string{"b", "a"}}), true, `[git.protected de ["a"] para ["b","a"]]`},
+		"o preview do convite":      {TeamPolicy{}, TeamPolicy{Sharing: Sharing{Preview: new(true)}}, true, "[sharing.preview de herdado para true (afrouxou)]"},
+		"o time volta a seguir":     {TeamPolicy{Sharing: Sharing{Preview: new(false)}}, TeamPolicy{}, false, "[sharing.preview de false para herdado (afrouxou)]"},
 		"sem Docker, com preview":   {sandbox(SandboxRules{Preview: new(false)}), sandbox(SandboxRules{Docker: new(false)}), true, "[sandbox.docker de herdado para false sandbox.preview de false para herdado (afrouxou)]"},
 	} {
 		compare := TeamChanges

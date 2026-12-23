@@ -72,6 +72,7 @@
       "handoff": true,
       "maxSeconds": 86400,
       "outsideTeam": false,
+      "preview": false,
       "suggest": true,
       "watch": true
     },

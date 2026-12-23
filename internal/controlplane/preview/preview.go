@@ -3,7 +3,8 @@
 // Cada sandbox e porta tem um endereço próprio, <sandbox>-<porta>.<domínio>. A
 // interface pede um link com um token de um minuto; no endereço de preview, o
 // token vira um cookie só daquele endereço. O tráfego vai pelo Relay até a porta,
-// dentro da sandbox: nada é publicado no nó.
+// dentro da sandbox: nada é publicado no nó. Quem recebeu um convite com o preview tem outro
+// endereço, <convite>-<porta>.<domínio>: ver guest.go.
 //
 // Exemplo:
 //
@@ -24,15 +25,15 @@ import (
 
 	"remote-agents/internal/agenttoken"
 	cp "remote-agents/internal/controlplane"
+	"remote-agents/internal/controlplane/webcookie"
 	"remote-agents/internal/protocol"
 )
 
 const (
 	// LoginPath troca o token do link pelo cookie do preview.
-	LoginPath  = "/__remote-agents/login"
-	cookieName = "ra_preview"
-	linkTTL    = time.Minute
-	cookieTTL  = 8 * time.Hour
+	LoginPath = "/__remote-agents/login"
+	linkTTL   = time.Minute
+	cookieTTL = 8 * time.Hour
 	// checkTTL é por quanto tempo a conferência do dono vale sem consultar o banco:
 	// uma página carrega centenas de arquivos.
 	checkTTL = 30 * time.Second
@@ -83,9 +84,14 @@ type Proxy struct {
 	now   func() time.Time
 	after func(time.Duration) <-chan time.Time
 	proxy http.Handler
+	// guests confere quem usa o preview de um convite; nil não atende nenhum.
+	guests Guests
+	cookie string
 
 	mu      sync.Mutex
 	checked map[visit]time.Time
+	// spent são os links de uma vez só já usados, até vencerem.
+	spent map[string]time.Time
 	// wake se fecha quando tudo precisa ser conferido de novo, e outro toma o lugar dele.
 	wake chan struct{}
 }
@@ -99,7 +105,7 @@ type visit struct {
 // New cria o proxy. Sem domínio, Enabled é falso e os links são recusados.
 func New(cfg Config, dial Dialer, check Check) *Proxy {
 	cfg.Domain = strings.ToLower(strings.TrimPrefix(cfg.Domain, "."))
-	p := &Proxy{cfg: cfg, dial: dial, check: check, now: time.Now, after: time.After, checked: map[visit]time.Time{}, wake: make(chan struct{})}
+	p := &Proxy{cfg: cfg, dial: dial, check: check, now: time.Now, after: time.After, cookie: webcookie.Name(webcookie.Preview, cfg.Secure), checked: map[visit]time.Time{}, spent: map[string]time.Time{}, wake: make(chan struct{})}
 	p.proxy = p.reverseProxy()
 	return p
 }
@@ -114,14 +120,18 @@ func (p *Proxy) Matches(host string) bool {
 
 // Link devolve o endereço que abre a porta no navegador, já com o token de um minuto.
 func (p *Proxy) Link(v Visitor, sandboxID string, port int) (string, error) {
+	return p.link(ticket{User: v.User, Login: v.Login, Sandbox: sandboxID, Port: port})
+}
+
+func (p *Proxy) link(t ticket) (string, error) {
 	if !p.Enabled() {
 		return "", ErrDisabled
 	}
-	if !protocol.ValidID(sandboxID) || !protocol.ValidPort(port) {
+	if !protocol.ValidID(t.Sandbox) || !protocol.ValidPort(t.Port) {
 		return "", fmt.Errorf("sandbox ou porta inválida")
 	}
-	t := ticket{Kind: kindLink, User: v.User, Login: v.Login, Sandbox: sandboxID, Port: port, Expires: p.now().Add(linkTTL).Unix()}
-	return p.origin(sandboxID, port) + LoginPath + "?t=" + p.sign(t), nil
+	t.Kind, t.Expires = kindLink, p.now().Add(linkTTL).Unix()
+	return p.origin(t.Sandbox, t.Port) + LoginPath + "?t=" + p.sign(t), nil
 }
 
 // URL devolve o endereço fixo da porta, para mostrar ou guardar. Sem o cookie,

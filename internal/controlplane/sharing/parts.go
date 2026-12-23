@@ -12,9 +12,10 @@ import (
 	"remote-agents/internal/protocol"
 )
 
-// Este arquivo cuida do que o dono abre num convite além da tela: as mudanças da sandbox
-// e os anexos da sessão, uma permissão para cada. Quem recebe só lê, e cada leitura é uma
-// conexão como a da tela: cai na hora em que o acesso acaba.
+// Este arquivo cuida do que o dono abre num convite além da tela: as mudanças da sandbox,
+// os anexos da sessão e o preview de uma porta (ver preview.go), uma permissão para cada. Nos
+// dois primeiros quem recebe só lê, e cada leitura é uma conexão como a da tela: cai na hora
+// em que o acesso acaba.
 
 // PartOff é o fim da permissão com o convite ainda em vigor.
 const PartOff Reason = "O dono não mostra mais isto."
@@ -26,13 +27,15 @@ var TooManyReads = Reason(fmt.Sprintf("Você já tem %d leituras de mudanças e 
 const (
 	PartNotGiven   = "access_not_given"
 	PartNotOffered = "access_not_offered"
+	PortClosed     = "port_closed"
 	SandboxAway    = "sandbox_away"
 )
 
 // partActions é a ação de ler cada parte, e partNames, o nome dela na auditoria.
 var (
-	partActions = map[cp.SharePart]cp.Action{cp.ShareChanges: cp.ReadSharedChanges, cp.ShareAttachments: cp.ReadSharedAttachments}
-	partNames   = map[cp.SharePart]string{cp.ShareChanges: "mudanças", cp.ShareAttachments: "anexos"}
+	partActions = map[cp.SharePart]cp.Action{cp.ShareChanges: cp.ReadSharedChanges, cp.ShareAttachments: cp.ReadSharedAttachments, cp.SharePreview: cp.OpenSharedPreview}
+	partNames   = map[cp.SharePart]string{cp.ShareChanges: "mudanças", cp.ShareAttachments: "anexos", cp.SharePreview: "preview"}
+	partOffers  = map[cp.SharePart]string{cp.ShareChanges: "mostrar as mudanças", cp.ShareAttachments: "mostrar os anexos", cp.SharePreview: "abrir o preview a quem acompanha"}
 )
 
 var (
@@ -41,9 +44,17 @@ var (
 	errOldSandbox   = &Refusal{SandboxOutdated, "esta sandbox é de antes deste recurso; os anexos só aparecem em uma sandbox nova"}
 )
 
-// opens diz se o convidado pode ler a parte agora.
+// opens diz se o convidado pode usar a parte agora.
 func (a access) opens(p cp.SharePart) bool {
 	return a.share.Opens(p, a.sandbox, a.policy) && cp.Can(a.guest, partActions[p], a.share.Resource())
+}
+
+// port é a porta que o convidado pode abrir agora; zero, nenhuma.
+func (a access) port() int {
+	if !a.opens(cp.SharePreview) {
+		return 0
+	}
+	return a.share.PreviewPort
 }
 
 // AccessRequest é o que o dono mostra a alguém que já convidou, ou a todos os que
@@ -54,14 +65,35 @@ type AccessRequest struct {
 	TeamID      string `json:"teamId,omitempty"`
 	Changes     *bool  `json:"changes,omitempty"`
 	Attachments *bool  `json:"attachments,omitempty"`
+	// PreviewPort é a porta que a pessoa passa a abrir; zero fecha o preview.
+	PreviewPort *int `json:"previewPort,omitempty"`
 }
 
-// wants é o que se pediu da parte; nil, nada.
-func (r AccessRequest) wants(p cp.SharePart) *bool {
-	if p == cp.ShareChanges {
-		return r.Changes
+// wants é o que se pediu da parte, e a porta, no preview; nil, nada.
+func (r AccessRequest) wants(p cp.SharePart) (on *bool, port int) {
+	switch p {
+	case cp.ShareChanges:
+		return r.Changes, 0
+	case cp.ShareAttachments:
+		return r.Attachments, 0
 	}
-	return r.Attachments
+	if r.PreviewPort == nil {
+		return nil, 0
+	}
+	return new(*r.PreviewPort != 0), *r.PreviewPort
+}
+
+// check confere o pedido em si.
+func (r AccessRequest) check() error {
+	switch {
+	case (r.ShareID == "") == (r.TeamID == ""):
+		return fmt.Errorf("%w: escolha um convite ou um time", cp.ErrInvalidInput)
+	case r.Changes == nil && r.Attachments == nil && r.PreviewPort == nil:
+		return fmt.Errorf("%w: diga o que ligar ou desligar", cp.ErrInvalidInput)
+	case r.PreviewPort != nil && *r.PreviewPort != 0 && !protocol.ValidPort(*r.PreviewPort):
+		return fmt.Errorf("%w: porta inválida", cp.ErrInvalidInput)
+	}
+	return nil
 }
 
 // SetAccess liga e desliga o que os convites mostram. Desligar derruba na hora quem
@@ -74,11 +106,8 @@ func (s *Service) SetAccess(ctx context.Context, user cp.User, sandboxID, sessio
 	if err != nil {
 		return err
 	}
-	if (req.ShareID == "") == (req.TeamID == "") {
-		return fmt.Errorf("%w: escolha um convite ou um time", cp.ErrInvalidInput)
-	}
-	if req.Changes == nil && req.Attachments == nil {
-		return fmt.Errorf("%w: diga o que ligar ou desligar", cp.ErrInvalidInput)
+	if err := req.check(); err != nil {
+		return err
 	}
 	shares, err := s.store.SessionShares(ctx, cp.ShareFilter{ID: req.ShareID, SandboxID: sb.ID, Session: session})
 	if err != nil {
@@ -87,7 +116,7 @@ func (s *Service) SetAccess(ctx context.Context, user cp.User, sandboxID, sessio
 	if req.TeamID != "" { // quem foi convidado pelo nome tem as permissões dele
 		shares = slices.DeleteFunc(shares, func(o cp.SessionShare) bool { return o.ByName || o.TeamID != req.TeamID })
 	}
-	valid, outdated := shares[:0], false
+	valid, seen := shares[:0], access{}
 	for _, o := range shares {
 		got, err := s.check(ctx, look, o)
 		if _, refused := errors.AsType[Reason](err); refused {
@@ -96,18 +125,19 @@ func (s *Service) SetAccess(ctx context.Context, user cp.User, sandboxID, sessio
 		if err != nil {
 			return err
 		}
-		valid, outdated = append(valid, o), got.noAttachments
+		valid, seen = append(valid, o), got
 	}
 	if len(valid) == 0 {
 		return cp.ErrNotFound
 	}
 	set := func(on bool) error {
 		for _, p := range cp.ShareParts {
-			if want := req.wants(p); want == nil || *want != on {
+			want, port := req.wants(p)
+			if want == nil || *want != on {
 				continue
 			}
 			for _, o := range valid {
-				if err := s.setPart(ctx, user, sb, o, p, on, ""); err != nil {
+				if err := s.setPart(ctx, user, sb, o, p, on, port, ""); err != nil {
 					return err
 				}
 			}
@@ -119,33 +149,41 @@ func (s *Service) SetAccess(ctx context.Context, user cp.User, sandboxID, sessio
 		return err
 	}
 	for _, p := range cp.ShareParts {
-		if want := req.wants(p); want != nil && *want && !policy.Part(p).Value {
-			return &Refusal{PartNotOffered, "a organização ou o time não deixa mostrar " + map[cp.SharePart]string{cp.ShareChanges: "as mudanças", cp.ShareAttachments: "os anexos"}[p]}
+		if want, _ := req.wants(p); want != nil && *want && !policy.Part(p).Value {
+			return &Refusal{PartNotOffered, "a organização ou o time não deixa " + partOffers[p]}
 		}
 	}
-	if req.Attachments != nil && *req.Attachments && outdated {
+	if req.Attachments != nil && *req.Attachments && seen.noAttachments {
 		return errOldSandbox
+	}
+	if on, port := req.wants(cp.SharePreview); on != nil && *on && !slices.Contains(seen.ports, port) {
+		return &Refusal{PortClosed, fmt.Sprintf("a porta %d não está aberta na sandbox; suba a aplicação e tente de novo", port)}
 	}
 	return set(true)
 }
 
-// setPart grava a permissão, e só então derruba quem lia: quem abrir no meio confere de
-// novo e não a acha. why é o motivo na auditoria, quando não foi o dono.
-func (s *Service) setPart(ctx context.Context, actor cp.User, sb cp.Sandbox, o cp.SessionShare, p cp.SharePart, on bool, why string) error {
+// setPart grava a permissão, e só então derruba quem a usava: quem abrir no meio confere de
+// novo e não a acha. port é a do preview: trocá-la derruba quem estava na outra. why é o
+// motivo na auditoria, quando não foi o dono.
+func (s *Service) setPart(ctx context.Context, actor cp.User, sb cp.Sandbox, o cp.SessionShare, p cp.SharePart, on bool, port int, why string) error {
 	var team *string
 	action := "session.access_off"
 	if on {
 		team, action = &sb.TeamID, "session.access_on"
 	}
-	changed, err := s.store.SetSharePart(ctx, o.ID, p, team)
+	changed, err := s.store.SetSharePart(ctx, o.ID, p, team, port)
+	// Sem o banco, a permissão fica e o dono vê a falha; quem a usava sai do mesmo jeito.
+	if !on || err == nil && p == cp.SharePreview {
+		s.watching.cutPart(o.ID, p, port, PartOff)
+	}
 	if err != nil {
 		return err
 	}
-	if !on {
-		s.watching.cutPart(o.ID, p, PartOff)
-	}
 	if changed {
 		detail := fmt.Sprintf("sessão=%s com=%s acesso=%s", o.Session, s.person(ctx, o.UserID).Email, partNames[p])
+		if on && port != 0 {
+			detail += fmt.Sprintf(" porta=%d", port)
+		}
 		if why != "" {
 			detail += " motivo=" + why
 		}
@@ -162,13 +200,11 @@ func (s *Service) dropParts(ctx context.Context, got access) error {
 		if !got.share.Gives(p) || got.opens(p) {
 			continue
 		}
-		// Sem poder apagar, quem estava lendo sai do mesmo jeito.
-		s.watching.cutPart(got.share.ID, p, PartOff)
 		why := "a sandbox mudou de time"
 		if !got.policy.Part(p).Value {
 			why = "a regra foi desligada"
 		}
-		if err := s.setPart(ctx, cp.Platform, got.sandbox, got.share, p, false, why); err != nil && !errors.Is(err, cp.ErrNotFound) {
+		if err := s.setPart(ctx, cp.Platform, got.sandbox, got.share, p, false, 0, why); err != nil && !errors.Is(err, cp.ErrNotFound) {
 			failed = err
 		}
 	}
@@ -185,10 +221,6 @@ func (s *Service) read(ctx context.Context, user cp.User, shareID string, p cp.S
 	w, err := s.connect(ctx, got, p, signedIn)
 	if err != nil {
 		return nil, access{}, err
-	}
-	w.Close = func() {
-		s.watching.remove(w)
-		w.cancel(context.Canceled)
 	}
 	// Quem desligou entre a conferência e o registro não achou esta leitura.
 	if _, err := s.readable(ctx, user, shareID, p); err != nil {

@@ -35,6 +35,7 @@ import (
 	"remote-agents/internal/controlplane/teams"
 	"remote-agents/internal/controlplane/themes"
 	"remote-agents/internal/controlplane/tokens"
+	"remote-agents/internal/controlplane/webcookie"
 	"remote-agents/internal/controlplane/webhooks"
 )
 
@@ -258,7 +259,7 @@ func TestSemLoginRecebe401(t *testing.T) {
 	}
 	jar, _ := cookiejar.New(nil)
 	u, _ := url.Parse(h.ts.URL)
-	jar.SetCookies(u, []*http.Cookie{{Name: sessionCookie, Value: "inventado"}})
+	jar.SetCookies(u, []*http.Cookie{{Name: webcookie.Session, Value: "inventado"}})
 	status, _ = do(t, &http.Client{Jar: jar}, http.MethodGet, h.ts.URL+"/api/v1/me", "", nil)
 	if status != http.StatusUnauthorized {
 		t.Fatalf("sessão inválida: %d", status)
@@ -301,7 +302,7 @@ func TestCallbackRecusaEstadoInvalido(t *testing.T) {
 	// Estado certo, código recusado pelo provedor.
 	jar, _ := cookiejar.New(nil)
 	u, _ := url.Parse(h.ts.URL)
-	jar.SetCookies(u, []*http.Cookie{{Name: oauthCookie, Value: "st.nonce."}})
+	jar.SetCookies(u, []*http.Cookie{{Name: webcookie.OAuth, Value: "st.nonce."}})
 	if got := finalURL(t, &http.Client{Jar: jar}, h.ts.URL+"/api/auth/callback?code=errado&state=st"); got != "/?login_error=failed" {
 		t.Fatalf("código recusado: %s", got)
 	}

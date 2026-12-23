@@ -64,8 +64,8 @@ func (r Reason) code() string {
 }
 
 // Watch é uma conexão de quem acompanha: a da tela ou, com part, a leitura de uma parte do
-// convite. O contexto dela acaba quando o acesso
-// acaba, e a causa é o Reason.
+// convite ou a visita ao preview. O contexto dela acaba quando o acesso acaba, e a causa é o
+// Reason.
 type Watch struct {
 	context.Context
 	Received
@@ -75,11 +75,15 @@ type Watch struct {
 	Close  func()
 
 	part     cp.SharePart
+	port     int // a do preview
 	cancel   context.CancelCauseFunc
 	person   cp.User
 	signedIn func(context.Context) error
 	timer    *time.Timer
 	checked  time.Time
+	// doubt diz que a última conferência não teve resposta: o que está aberto espera, e nada
+	// novo entra por esta conexão.
+	doubt bool
 }
 
 // watchers são as conexões abertas. O valor zero está pronto para uso.
@@ -94,7 +98,7 @@ func (w *watchers) add(n *Watch) error {
 	people, windows, reads := map[string]bool{}, 0, 0
 	for _, o := range w.open {
 		if o.part != "" {
-			if o.person.ID == n.person.ID {
+			if o.person.ID == n.person.ID && o.part != cp.SharePreview {
 				reads++
 			}
 			continue
@@ -109,6 +113,7 @@ func (w *watchers) add(n *Watch) error {
 		}
 	}
 	switch {
+	case n.part == cp.SharePreview: // uma por login: ver visits
 	case n.part != "":
 		if reads >= maxReads {
 			return TooManyReads
@@ -127,6 +132,13 @@ func (w *watchers) remove(n *Watch) {
 	defer w.mu.Unlock()
 	w.open = slices.DeleteFunc(w.open, func(o *Watch) bool { return o == n })
 	n.timer.Stop()
+}
+
+// sure diz se a conexão continua aberta, e a última conferência dela teve resposta.
+func (w *watchers) sure(o *Watch) bool {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return o.Err() == nil && !o.doubt
 }
 
 func (w *watchers) list() []*Watch {
@@ -148,10 +160,10 @@ func (w *watchers) cut(shareID string, why Reason) {
 	}
 }
 
-// cutPart derruba só as leituras de uma parte.
-func (w *watchers) cutPart(shareID string, p cp.SharePart, why Reason) {
+// cutPart derruba só quem usa uma parte; com port, menos quem está no preview dela.
+func (w *watchers) cutPart(shareID string, p cp.SharePart, port int, why Reason) {
 	for _, o := range w.list() {
-		if o.ID == shareID && o.part == p {
+		if o.ID == shareID && o.part == p && (port == 0 || o.port != port) {
 			o.cancel(why)
 		}
 	}
@@ -220,6 +232,13 @@ func (s *Service) connect(ctx context.Context, got access, part cp.SharePart, si
 	now := s.now()
 	w := &Watch{Received: got.received(), SandboxID: got.sandbox.ID, person: got.guest, part: part, signedIn: signedIn, checked: now}
 	w.Context, w.cancel = context.WithCancelCause(ctx)
+	if part == cp.SharePreview {
+		w.port = got.share.PreviewPort
+	}
+	w.Close = func() {
+		s.watching.remove(w)
+		w.cancel(context.Canceled)
+	}
 	w.timer = time.AfterFunc(got.until.Sub(now), func() { w.cancel(Expired) })
 	if err := s.watching.add(w); err != nil {
 		w.timer.Stop()
@@ -319,7 +338,7 @@ func (s *Service) refreshShares(ctx context.Context, look *lookup) error {
 		case !ok: // o convite não existe mais; se já foi cortada, a causa é a primeira
 			w.cancel(Lost)
 			continue
-		case w.part != "" && !got.opens(w.part):
+		case w.part != "" && !got.opens(w.part), w.port != got.port() && w.part == cp.SharePreview:
 			w.cancel(PartOff)
 			continue
 		}
@@ -339,7 +358,7 @@ func (s *Service) refreshShares(ctx context.Context, look *lookup) error {
 func (w *watchers) confirm(o *Watch, until, now time.Time) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	o.checked = now
+	o.checked, o.doubt = now, false
 	if slices.Contains(w.open, o) {
 		o.timer.Reset(until.Sub(now))
 	}
@@ -349,6 +368,7 @@ func (w *watchers) confirm(o *Watch, until, now time.Time) {
 func (s *Service) unconfirmed(open []*Watch) {
 	for _, w := range open {
 		s.watching.mu.Lock()
+		w.doubt = true
 		late := s.now().Sub(w.checked) > grace
 		s.watching.mu.Unlock()
 		if late {

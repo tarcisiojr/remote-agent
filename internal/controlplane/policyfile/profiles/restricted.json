@@ -54,6 +54,7 @@
       "drive": false,
       "handoff": false,
       "outsideTeam": false,
+      "preview": false,
       "suggest": false,
       "watch": false
     },

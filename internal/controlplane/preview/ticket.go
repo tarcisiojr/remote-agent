@@ -20,9 +20,11 @@ type ticket struct {
 	Kind    string `json:"k"`
 	User    string `json:"u"`
 	Login   string `json:"l"` // o login no navegador: o acesso acaba com ele
-	Sandbox string `json:"s"`
+	Sandbox string `json:"s"` // ou o convite, no endereço de um
 	Port    int    `json:"p"`
 	Expires int64  `json:"e"` // segundos Unix
+	// Once identifica o link que só serve uma vez.
+	Once string `json:"o,omitempty"`
 }
 
 // sign codifica o ticket com HMAC-SHA256. A chave é derivada só para o preview:

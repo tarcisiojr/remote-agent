@@ -5,6 +5,7 @@ import (
 	"net/http"
 
 	cp "remote-agents/internal/controlplane"
+	"remote-agents/internal/controlplane/webcookie"
 )
 
 // endedLogins diz quantos logins foram encerrados.
@@ -13,10 +14,10 @@ type endedLogins struct {
 }
 
 // loginToken é o cookie do pedido. As rotas daqui só atendem o navegador: User já o exigiu.
-func loginToken(r *http.Request) string { return valueOf(r.Cookie(sessionCookie)) }
+func (s *Server) loginToken(r *http.Request) string { return s.cookie(r, webcookie.Session) }
 
 func (s *Server) handlePlaces(w http.ResponseWriter, r *http.Request) {
-	places, err := s.sessions.Places(r.Context(), UserFrom(r), loginToken(r))
+	places, err := s.sessions.Places(r.Context(), UserFrom(r), s.loginToken(r))
 	if err != nil {
 		writeDomainError(w, err)
 		return
@@ -36,7 +37,7 @@ func (s *Server) handleEndPlaces(w http.ResponseWriter, r *http.Request) {
 	keep := ""
 	switch others := r.URL.Query().Get("others"); others {
 	case "true":
-		keep = loginToken(r)
+		keep = s.loginToken(r)
 	case "", "false":
 	default:
 		writeDomainError(w, fmt.Errorf("%w: others é true ou false", cp.ErrInvalidInput))
@@ -50,7 +51,7 @@ func (s *Server) handleEndPlaces(w http.ResponseWriter, r *http.Request) {
 	if keep == "" {
 		// Sair daqui e continuar no provedor deixaria a próxima pessoa entrar sem senha.
 		out.LogoutURL = s.logoutURL(UserFrom(r))
-		s.setCookie(w, sessionCookie, "", -1)
+		s.setCookie(w, webcookie.Session, "", -1)
 	}
 	writeJSON(w, http.StatusOK, out)
 }
@@ -65,7 +66,7 @@ func (s *Server) handleEndPerson(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleLoginTime(w http.ResponseWriter, r *http.Request) {
-	left, err := s.sessions.Time(r.Context(), loginToken(r))
+	left, err := s.sessions.Time(r.Context(), s.loginToken(r))
 	if err != nil {
 		writeDomainError(w, err)
 		return
@@ -74,7 +75,7 @@ func (s *Server) handleLoginTime(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleLoginUsed(w http.ResponseWriter, r *http.Request) {
-	left, err := s.sessions.Used(r.Context(), loginToken(r))
+	left, err := s.sessions.Used(r.Context(), s.loginToken(r))
 	if err != nil {
 		writeDomainError(w, err)
 		return

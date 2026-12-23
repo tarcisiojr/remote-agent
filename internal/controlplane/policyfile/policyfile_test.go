@@ -122,7 +122,7 @@ func samples() []cp.SecurityRules {
 	open := factory()
 	open.TeamPolicy = cp.TeamPolicy{
 		MaintainersEdit: true, TeamAccounts: true, TeamAccountsAnyRepo: true, BoardMovers: true, PersonalTokensOff: true,
-		Sharing:    cp.Sharing{OutsideTeam: new(true), Drive: new(true), Attachments: new(true), MaxSeconds: new(int64(cp.MaxShareSeconds)), DriveSeconds: new(int64(cp.MaxDriveSeconds))},
+		Sharing:    cp.Sharing{OutsideTeam: new(true), Drive: new(true), Attachments: new(true), Preview: new(true), MaxSeconds: new(int64(cp.MaxShareSeconds)), DriveSeconds: new(int64(cp.MaxDriveSeconds))},
 		Git:        cp.GitRules{ProtectDefault: new(cp.LevelOff), PushOptions: new(cp.LevelOff)},
 		Blueprints: cp.BlueprintRules{BlockFrom: new(cp.SeverityNever)},
 		Review:     cp.ReviewRules{ForkLogin: new(true), MaxDiffKB: new(int64(2048))},
@@ -134,7 +134,7 @@ func samples() []cp.SecurityRules {
 	closed := factory()
 	closed.TeamPolicy = cp.TeamPolicy{
 		NoWebhooks: true,
-		Sharing:    cp.Sharing{Watch: new(false), Suggest: new(false), Changes: new(false), Attachments: new(false), Handoff: new(false), MaxSeconds: new(int64(cp.MinShareSeconds)), DriveSeconds: new(int64(cp.MinDriveSeconds))},
+		Sharing:    cp.Sharing{Watch: new(false), Suggest: new(false), Changes: new(false), Attachments: new(false), Preview: new(false), Handoff: new(false), MaxSeconds: new(int64(cp.MinShareSeconds)), DriveSeconds: new(int64(cp.MinDriveSeconds))},
 		Git:        cp.GitRules{ProtectDefault: new(cp.LevelAll), PushOptions: new(cp.LevelAll), Protected: []string{"release/*"}},
 		Sandbox:    cp.SandboxRules{Docker: new(false), Preview: new(false), Browser: new(false), TeamVariables: new(false)},
 		Blueprints: cp.BlueprintRules{BlockFrom: new(cp.SeverityMedium), Unfixed: new(true), Unverified: new(true)},

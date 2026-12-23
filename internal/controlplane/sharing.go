@@ -21,6 +21,10 @@ const (
 	ShareSuggest ShareLevel = "suggest"
 )
 
+// ShareIDPrefix começa o id dos convites. O preview de um convite usa o id no endereço, onde
+// o do dono usa o da sandbox: os prefixos não se confundem.
+const ShareIDPrefix = "shr"
+
 // SessionShare é o convite de uma pessoa para uma sessão. O convite a um time é
 // um para cada pessoa que está nele na hora: quem entra depois não vê.
 type SessionShare struct {
@@ -45,6 +49,9 @@ type SessionShare struct {
 	// mudanças e os anexos; nil, ele não deixou. A permissão não passa para outro time.
 	ChangesTeam     *string
 	AttachmentsTeam *string
+	// PreviewTeam é o mesmo para o preview, que o dono abre numa porta só, a PreviewPort.
+	PreviewTeam *string
+	PreviewPort int
 }
 
 // SharePart é o que o dono pode abrir num convite além da tela da sessão, uma coisa de
@@ -58,16 +65,40 @@ const (
 	ShareChanges SharePart = "changes"
 	// ShareAttachments são os anexos enviados na sessão do convite.
 	ShareAttachments SharePart = "attachments"
+	// SharePreview é a aplicação que atende numa porta da sandbox. Ela roda com o que a
+	// sandbox alcança, e o convidado age nela como o dono agiria.
+	SharePreview SharePart = "preview"
 )
 
 // ShareParts são todas elas.
-var ShareParts = []SharePart{ShareChanges, ShareAttachments}
+var ShareParts = []SharePart{ShareChanges, ShareAttachments, SharePreview}
 
 func (s SessionShare) partTeam(p SharePart) *string {
-	if p == ShareChanges {
+	switch p {
+	case ShareChanges:
 		return s.ChangesTeam
+	case ShareAttachments:
+		return s.AttachmentsTeam
 	}
-	return s.AttachmentsTeam
+	return s.PreviewTeam
+}
+
+// SetPart abre a parte no convite, com a sandbox no time, ou a fecha, com team nil. port é a
+// do preview. changed diz se ela abriu, fechou ou trocou de porta.
+func (s *SessionShare) SetPart(p SharePart, team *string, port int) (changed bool) {
+	was, wasPort := s.Gives(p), s.PreviewPort
+	switch p {
+	case ShareChanges:
+		s.ChangesTeam = team
+	case ShareAttachments:
+		s.AttachmentsTeam = team
+	default:
+		if team == nil {
+			port = 0
+		}
+		s.PreviewTeam, s.PreviewPort = team, port
+	}
+	return was != (team != nil) || s.PreviewPort != wasPort
 }
 
 // Gives diz se o dono abriu a parte no convite.
@@ -83,7 +114,7 @@ func (s SessionShare) Opens(p SharePart, sb Sandbox, policy SharingPolicy) bool 
 // Resource descreve o convite para a autorização.
 func (s SessionShare) Resource() Resource {
 	return Resource{OwnerID: s.OwnerID, GuestID: s.UserID, GuestByName: s.ByName, GuestSuggests: s.Level == ShareSuggest,
-		GuestReadsChanges: s.Gives(ShareChanges), GuestReadsAttachments: s.Gives(ShareAttachments)}
+		GuestReadsChanges: s.Gives(ShareChanges), GuestReadsAttachments: s.Gives(ShareAttachments), GuestOpensPreview: s.Gives(SharePreview)}
 }
 
 // ShareFilter escolhe convites; campo vazio não filtra.
@@ -103,9 +134,9 @@ type ShareStore interface {
 	// ErrNotInTeam se alguém saiu do time.
 	PutSessionShares(ctx context.Context, shares []SessionShare, limit int) ([]SessionShare, error)
 	// SetSharePart abre a parte no convite, com a sandbox no time, ou a fecha, com team
-	// nil. changed diz se ela mudou de fechada para aberta, ou o contrário. ErrNotFound se
-	// o convite não existe.
-	SetSharePart(ctx context.Context, id string, p SharePart, team *string) (changed bool, err error)
+	// nil. port é a do preview, e zero nas outras. changed é o de SessionShare.SetPart.
+	// ErrNotFound se o convite não existe.
+	SetSharePart(ctx context.Context, id string, p SharePart, team *string, port int) (changed bool, err error)
 	// SessionShares traz os convites, do mais antigo para o mais novo.
 	SessionShares(ctx context.Context, f ShareFilter) ([]SessionShare, error)
 	// DeleteSessionShares apaga e devolve os convites; um filtro vazio não apaga nada.
@@ -132,6 +163,9 @@ type Sharing struct {
 	Changes *bool `json:"changes,omitempty"`
 	// Attachments deixa o dono mostrar os anexos, que podem ter segredos.
 	Attachments *bool `json:"attachments,omitempty"`
+	// Preview deixa o dono abrir a quem acompanha a aplicação de uma porta. Só vale onde
+	// SandboxRules.Preview também deixa.
+	Preview *bool `json:"preview,omitempty"`
 	// OutsideTeam deixa convidar, ou passar o trabalho, a quem não divide um time com
 	// o dono.
 	OutsideTeam *bool `json:"outsideTeam,omitempty"`
@@ -163,6 +197,8 @@ type SharingPolicy struct {
 	// Changes e Attachments são o que o dono pode oferecer, e só têm efeito com Watch.
 	Changes     Toggle `json:"changes"`
 	Attachments Toggle `json:"attachments"`
+	// Preview também depende de SandboxPolicy.Preview; ver WithPreview.
+	Preview Toggle `json:"preview"`
 	// Handoff não depende de Watch, e MaxSeconds não vale para ele.
 	Handoff     Toggle  `json:"handoff"`
 	OutsideTeam Toggle  `json:"outsideTeam"`
@@ -174,21 +210,32 @@ type SharingPolicy struct {
 
 // Part é a regra da parte.
 func (p SharingPolicy) Part(part SharePart) Toggle {
-	if part == ShareChanges {
+	switch part {
+	case ShareChanges:
 		return p.Changes
+	case ShareAttachments:
+		return p.Attachments
 	}
-	return p.Attachments
+	return p.Preview
+}
+
+// WithPreview fecha o preview de quem acompanha onde a própria pessoa não abre o dela.
+func (p SharingPolicy) WithPreview(own Toggle) SharingPolicy {
+	if !own.Value {
+		p.Preview = own
+	}
+	return p
 }
 
 // EffectiveSharing junta a organização e os times. Acompanhar, sugerir, mostrar as
 // mudanças e passar adiante vêm ligados, só entre quem divide um time; acompanhar, por
-// até um dia. Vêm desligados conduzir, o único que empresta a conta do dono, e mostrar os
-// anexos, que podem ter segredos. O time desliga e encurta; o que
-// ampliaria é ignorado.
+// até um dia. Vêm desligados conduzir, o único que empresta a conta do dono, mostrar os
+// anexos, que podem ter segredos, e abrir o preview, que roda com o que a sandbox alcança. O
+// time desliga e encurta; o que ampliaria é ignorado.
 func EffectiveSharing(org Sharing, teams ...Sharing) SharingPolicy {
 	p := SharingPolicy{
 		Watch: Toggle{true, FromInstallation}, Suggest: Toggle{true, FromInstallation}, Handoff: Toggle{true, FromInstallation},
-		Changes: Toggle{true, FromInstallation}, Attachments: Toggle{false, FromInstallation},
+		Changes: Toggle{true, FromInstallation}, Attachments: Toggle{false, FromInstallation}, Preview: Toggle{false, FromInstallation},
 		OutsideTeam: Toggle{false, FromInstallation}, MaxSeconds: Setting{defaultShareSeconds, FromInstallation},
 		Drive: Toggle{false, FromInstallation}, DriveSeconds: Setting{defaultDriveSeconds, FromInstallation},
 	}
@@ -207,6 +254,9 @@ func EffectiveSharing(org Sharing, teams ...Sharing) SharingPolicy {
 	if org.Attachments != nil {
 		p.Attachments = Toggle{*org.Attachments, FromOrganization}
 	}
+	if org.Preview != nil {
+		p.Preview = Toggle{*org.Preview, FromOrganization}
+	}
 	if org.OutsideTeam != nil {
 		p.OutsideTeam = Toggle{*org.OutsideTeam, FromOrganization}
 	}
@@ -223,6 +273,7 @@ func EffectiveSharing(org Sharing, teams ...Sharing) SharingPolicy {
 		p.Watch, p.Suggest = onlyOff(p.Watch, team.Watch), onlyOff(p.Suggest, team.Suggest)
 		p.Handoff, p.OutsideTeam = onlyOff(p.Handoff, team.Handoff), onlyOff(p.OutsideTeam, team.OutsideTeam)
 		p.Changes, p.Attachments = onlyOff(p.Changes, team.Changes), onlyOff(p.Attachments, team.Attachments)
+		p.Preview = onlyOff(p.Preview, team.Preview)
 		p.MaxSeconds = atMost(p.MaxSeconds, team.MaxSeconds)
 		p.Drive, p.DriveSeconds = onlyOff(p.Drive, team.Drive), atMost(p.DriveSeconds, team.DriveSeconds)
 	}

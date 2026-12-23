@@ -23,7 +23,7 @@ var never = []Action{
 	ManageBudgets,
 	// Abrir a tela a outra pessoa, vê-la, sugerir, conduzir e deixar conduzir é de quem
 	// está no navegador.
-	ShareSession, WatchSession, SuggestInput, LendSession, DriveSession, ReadSharedChanges, ReadSharedAttachments,
+	ShareSession, WatchSession, SuggestInput, LendSession, DriveSession, ReadSharedChanges, ReadSharedAttachments, OpenSharedPreview,
 	// Passar um trabalho e recebê-lo, também.
 	HandOffSandbox, AnswerHandoff,
 	// Emprestar a própria conta à manutenção de um blueprint, também.

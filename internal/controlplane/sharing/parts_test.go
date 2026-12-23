@@ -117,7 +117,7 @@ func (c *partsScene) shown(user cp.User) error {
 func (c *partsScene) reading() map[cp.SharePart]*Watch {
 	c.Helper()
 	out := map[cp.SharePart]*Watch{}
-	for _, p := range cp.ShareParts {
+	for _, p := range []cp.SharePart{cp.ShareChanges, cp.ShareAttachments} {
 		w, _, err := c.s.read(ctx, c.Bia, c.share.ID, p, signedIn)
 		c.must(err)
 		c.Cleanup(w.Close)
@@ -384,9 +384,11 @@ var cuts = map[string]struct {
 	// kept diz que o convite fica: só a permissão acabou.
 	kept bool
 }{
-	"a dona encerra o convite":   {why: Revoked, do: func(c *partsScene) { c.must(c.s.Stop(ctx, c.Ana, sbx, cp.ShareFilter{ID: c.share.ID})) }},
-	"a dona encerra todos":       {why: Revoked, do: func(c *partsScene) { c.must(c.s.Stop(ctx, c.Ana, sbx, cp.ShareFilter{Session: "main"})) }},
-	"a dona tira a permissão":    {why: PartOff, kept: true, do: func(c *partsScene) { c.give(false, false) }},
+	"a dona encerra o convite": {why: Revoked, do: func(c *partsScene) { c.must(c.s.Stop(ctx, c.Ana, sbx, cp.ShareFilter{ID: c.share.ID})) }},
+	"a dona encerra todos":     {why: Revoked, do: func(c *partsScene) { c.must(c.s.Stop(ctx, c.Ana, sbx, cp.ShareFilter{Session: "main"})) }},
+	"a dona tira a permissão": {why: PartOff, kept: true, do: func(c *partsScene) {
+		c.must(c.s.SetAccess(ctx, c.Ana, sbx, "main", AccessRequest{ShareID: c.share.ID, Changes: new(false), Attachments: new(false), PreviewPort: new(0)}))
+	}},
 	"o prazo vence":              {why: Expired, do: func(c *partsScene) { c.pass(time.Hour) }},
 	"a convidada sai do time":    {why: Lost, do: func(c *partsScene) { c.must(c.Store.RemoveMember(ctx, "web", c.Bia.ID)) }},
 	"a dona sai do time":         {why: Lost, do: func(c *partsScene) { c.must(c.Store.RemoveMember(ctx, "web", c.Ana.ID)) }},
@@ -397,11 +399,11 @@ var cuts = map[string]struct {
 	"a sandbox muda de time":     {why: Lost, do: func(c *partsScene) { c.moved.team = new("outro") }},
 	"a sandbox sai do time":      {why: PartOff, kept: true, do: func(c *partsScene) { c.moved.team = new("") }},
 	"a organização desliga tudo": {why: Lost, do: func(c *partsScene) { c.policy(cp.Sharing{Watch: new(false)}, cp.Sharing{}) }},
-	"a organização desliga as duas": {why: PartOff, kept: true, do: func(c *partsScene) {
-		c.policy(cp.Sharing{Changes: new(false), Attachments: new(false)}, cp.Sharing{})
+	"a organização desliga cada uma": {why: PartOff, kept: true, do: func(c *partsScene) {
+		c.policy(cp.Sharing{Changes: new(false), Attachments: new(false), Preview: new(false)}, cp.Sharing{})
 	}},
-	"o time desliga as duas": {why: PartOff, kept: true, do: func(c *partsScene) {
-		c.policy(cp.Sharing{Attachments: new(true)}, cp.Sharing{Changes: new(false), Attachments: new(false)})
+	"o time desliga cada uma": {why: PartOff, kept: true, do: func(c *partsScene) {
+		c.policy(cp.Sharing{Attachments: new(true), Preview: new(true)}, cp.Sharing{Changes: new(false), Attachments: new(false), Preview: new(false)})
 	}},
 	"a sandbox suspende": {why: SessionEnded, do: func(c *partsScene) {
 		c.must(c.Store.UpdateSandbox(ctx, sbx, cp.StateRunning, cp.StateSuspending, "", ""))
@@ -432,6 +434,7 @@ func (c *partsScene) restart() {
 	now := c.s.now
 	c.s = New(c.moved, c.Svc, c.live, &c.typist, &c.files, cptest.QuietLog())
 	c.s.now = now
+	c.s.UsePreview()
 }
 
 func (c *partsScene) refused(why string, kept bool) {
@@ -448,7 +451,7 @@ func (c *partsScene) nothingGiven() {
 	shares, err := c.Store.SessionShares(ctx, cp.ShareFilter{})
 	c.must(err)
 	for _, o := range shares {
-		if o.Gives(cp.ShareChanges) || o.Gives(cp.ShareAttachments) {
+		if slices.ContainsFunc(cp.ShareParts, o.Gives) {
 			c.Errorf("a permissão ficou: %+v", o)
 		}
 	}
@@ -473,7 +476,7 @@ func TestOQueCortaMudancasEAnexos(t *testing.T) {
 			c.refused("depois do fim", cut.kept)
 			c.nothingGiven()
 			*c.moved = moved{Store: c.db}
-			c.must(c.Store.SetOrganization(ctx, cp.Organization{Name: "Acme", Policy: cp.TeamPolicy{Sharing: cp.Sharing{Attachments: new(true)}}}))
+			c.must(c.Store.SetOrganization(ctx, cp.Organization{Name: "Acme", Policy: cp.TeamPolicy{Sharing: cp.Sharing{Attachments: new(true), Preview: new(true)}}}))
 			if err := c.Store.UpdateTeam(ctx, cp.Team{ID: "web", Name: "web"}); err != nil && !errors.Is(err, cp.ErrNotFound) {
 				t.Fatal(err)
 			}

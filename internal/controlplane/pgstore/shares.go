@@ -9,7 +9,7 @@ import (
 )
 
 const (
-	shareCols = "id, sandbox_id, session, owner_id::text, user_id::text, coalesce(team_id, ''), level, created_at, expires_at, session_created_at, by_name, changes_team, attachments_team"
+	shareCols = "id, sandbox_id, session, owner_id::text, user_id::text, coalesce(team_id, ''), level, created_at, expires_at, session_created_at, by_name, changes_team, attachments_team, preview_team, coalesce(preview_port, 0)"
 	// shareMatch é o cp.ShareFilter; os valores são os de shareArgs.
 	shareMatch = "($1 = '' OR id = $1) AND ($2 = '' OR sandbox_id = $2) AND ($3 = '' OR session = $3) AND ($4 = '' OR user_id::text = $4)"
 )
@@ -39,7 +39,9 @@ func (s *Store) PutSessionShares(ctx context.Context, shares []cp.SessionShare, 
 				ON CONFLICT (sandbox_id, session, user_id) DO UPDATE SET owner_id = $4, team_id = nullif($6, ''), level = $7, created_at = $8, expires_at = $9, session_created_at = $10,
 					by_name = $11 OR session_shares.by_name AND session_shares.session_created_at = $10,
 					changes_team = CASE WHEN session_shares.session_created_at = $10 AND session_shares.expires_at > $8 THEN session_shares.changes_team END,
-					attachments_team = CASE WHEN session_shares.session_created_at = $10 AND session_shares.expires_at > $8 THEN session_shares.attachments_team END
+					attachments_team = CASE WHEN session_shares.session_created_at = $10 AND session_shares.expires_at > $8 THEN session_shares.attachments_team END,
+					preview_team = CASE WHEN session_shares.session_created_at = $10 AND session_shares.expires_at > $8 THEN session_shares.preview_team END,
+					preview_port = CASE WHEN session_shares.session_created_at = $10 AND session_shares.expires_at > $8 THEN session_shares.preview_port END
 				RETURNING `+shareCols, n.ID, n.SandboxID, n.Session, n.OwnerID, n.UserID, n.TeamID, string(n.Level), n.CreatedAt, n.ExpiresAt, n.SessionCreatedAt, n.ByName))
 			if err != nil {
 				return mapErr(err)
@@ -61,14 +63,22 @@ func (s *Store) PutSessionShares(ctx context.Context, shares []cp.SessionShare, 
 	return out, nil
 }
 
-// partColumns são a coluna de cada parte de um convite.
-var partColumns = map[cp.SharePart]string{cp.ShareChanges: "changes_team", cp.ShareAttachments: "attachments_team"}
-
 // SetSharePart abre ou fecha uma parte do convite.
-func (s *Store) SetSharePart(ctx context.Context, id string, p cp.SharePart, team *string) (changed bool, err error) {
-	column := partColumns[p]
-	err = s.pool.QueryRow(ctx, `WITH old AS (SELECT id, `+column+` AS team FROM session_shares WHERE id = $1 FOR UPDATE)
-		UPDATE session_shares h SET `+column+` = $2 FROM old WHERE h.id = old.id RETURNING (old.team IS NULL) <> ($2::text IS NULL)`, id, team).Scan(&changed)
+func (s *Store) SetSharePart(ctx context.Context, id string, p cp.SharePart, team *string, port int) (changed bool, err error) {
+	err = s.inTx(ctx, func(tx pgx.Tx) error {
+		found, err := collectShares(tx.Query(ctx, "SELECT "+shareCols+" FROM session_shares WHERE id = $1 FOR UPDATE", id))
+		if err != nil {
+			return err
+		}
+		if len(found) == 0 {
+			return cp.ErrNotFound
+		}
+		o := found[0]
+		changed = o.SetPart(p, team, port)
+		_, err = tx.Exec(ctx, "UPDATE session_shares SET changes_team = $2, attachments_team = $3, preview_team = $4, preview_port = nullif($5, 0) WHERE id = $1",
+			id, o.ChangesTeam, o.AttachmentsTeam, o.PreviewTeam, o.PreviewPort)
+		return err
+	})
 	return changed, mapErr(err)
 }
 

@@ -8380,6 +8380,12 @@
               "boolean"
             ]
           },
+          "preview": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
           "outsideTeam": {
             "type": [
               "null",
@@ -8440,6 +8446,12 @@
             "type": [
               "null",
               "boolean"
+            ]
+          },
+          "previewPort": {
+            "type": [
+              "null",
+              "integer"
             ]
           }
         },
@@ -8566,6 +8578,12 @@
               "boolean"
             ]
           },
+          "preview": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
           "outsideTeam": {
             "type": [
               "null",
@@ -8650,13 +8668,20 @@
           },
           "attachmentsOutdated": {
             "type": "boolean"
+          },
+          "ports": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            }
           }
         },
         "required": [
           "policy",
           "shares",
           "suggestions",
-          "attachmentsOutdated"
+          "attachmentsOutdated",
+          "ports"
         ]
       },
       "SharingPolicy": {
@@ -8672,6 +8697,9 @@
             "$ref": "#/components/schemas/Toggle"
           },
           "attachments": {
+            "$ref": "#/components/schemas/Toggle"
+          },
+          "preview": {
             "$ref": "#/components/schemas/Toggle"
           },
           "handoff": {
@@ -8695,6 +8723,7 @@
           "suggest",
           "changes",
           "attachments",
+          "preview",
           "handoff",
           "outsideTeam",
           "maxSeconds",
@@ -8730,6 +8759,12 @@
           "canSeeAttachments": {
             "type": "boolean"
           },
+          "previewPort": {
+            "type": "integer"
+          },
+          "previewUp": {
+            "type": "boolean"
+          },
           "controlUntil": {
             "type": [
               "null",
@@ -8746,7 +8781,8 @@
           "expiresAt",
           "canSuggest",
           "canSeeChanges",
-          "canSeeAttachments"
+          "canSeeAttachments",
+          "previewUp"
         ]
       },
       "SharingReceivedHandoff": {
@@ -8851,6 +8887,9 @@
           },
           "attachments": {
             "type": "boolean"
+          },
+          "previewPort": {
+            "type": "integer"
           },
           "watching": {
             "type": "boolean"
@@ -10981,9 +11020,9 @@
         "type": "http"
       },
       "session": {
-        "description": "Login no navegador. O que altera algo exige também o cabeçalho X-Requested-With.",
+        "description": "Login no navegador. Sem HTTPS, o nome do cookie vem sem o prefixo `__Host-`. O que altera algo exige também o cabeçalho X-Requested-With.",
         "in": "cookie",
-        "name": "ra_session",
+        "name": "__Host-ra_session",
         "type": "apiKey"
       }
     }
@@ -23733,7 +23772,7 @@
     },
     "/api/v1/sandboxes/{id}/sessions/{name}/shares/access": {
       "put": {
-        "description": "Informe `shareId` ou `teamId`, que vale para quem foi convidado por aquele time. `changes` mostra as mudanças da sandbox inteira, também as de outras sessões e o que ainda não foi commitado, e `attachments`, os anexos desta. Envie só o que muda: o que não vier fica como está. Desligar derruba na hora quem estava lendo, e vale mesmo que o resto do pedido seja recusado. A política pode não deixar oferecer, e uma sandbox antiga não mostra anexos.\n\nSó pelo navegador: não aceita token de API.",
+        "description": "Informe `shareId` ou `teamId`, que vale para quem foi convidado por aquele time. `changes` mostra as mudanças da sandbox inteira, também as de outras sessões e o que ainda não foi commitado, `attachments`, os anexos desta, e `previewPort`, a aplicação de uma porta aberta na sandbox, que a pessoa usa como você usaria; zero fecha. Envie só o que muda: o que não vier fica como está. Desligar derruba na hora quem estava usando, e vale mesmo que o resto do pedido seja recusado. A política pode não deixar oferecer, e uma sandbox antiga não mostra anexos.\n\nSó pelo navegador: não aceita token de API.",
         "operationId": "putSandboxesByIdSessionsByNameSharesAccess",
         "parameters": [
           {
@@ -25376,6 +25415,83 @@
           }
         ],
         "summary": "Conduz a sessão que o dono deixou no seu controle",
+        "tags": [
+          "shared-sessions"
+        ]
+      }
+    },
+    "/api/v1/shared-sessions/{id}/preview": {
+      "get": {
+        "description": "Para o navegador: redireciona ao link ou responde uma página que diz por que não abre.\n\nSó pelo navegador: não aceita token de API.",
+        "operationId": "getSharedSessionsByIdPreview",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "303": {
+            "description": "See Other"
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Endereço fixo da aplicação de um convite",
+        "tags": [
+          "shared-sessions"
+        ]
+      },
+      "post": {
+        "description": "Só se o dono deixou, e só a porta que ele escolheu. O link vale um minuto e uma vez, e o endereço é desta pessoa: não funciona se repassado.\n\nSó pelo navegador: não aceita token de API.",
+        "operationId": "postSharedSessionsByIdPreview",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PreviewLinkView"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Abre a aplicação no navegador de quem acompanha",
         "tags": [
           "shared-sessions"
         ]

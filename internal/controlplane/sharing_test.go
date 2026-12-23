@@ -57,17 +57,17 @@ func TestPoliticaDeCompartilhar(t *testing.T) {
 	half, full := new(int64(1800)), new(int64(3600))
 	closed := func(drive Toggle, seconds, limit Setting, from PolicyOrigin) SharingPolicy {
 		off := Toggle{false, from}
-		return SharingPolicy{Watch: off, Suggest: off, Changes: off, Attachments: off, Handoff: off, OutsideTeam: off, Drive: drive, DriveSeconds: seconds, MaxSeconds: limit}
+		return SharingPolicy{Watch: off, Suggest: off, Changes: off, Attachments: off, Preview: off, Handoff: off, OutsideTeam: off, Drive: drive, DriveSeconds: seconds, MaxSeconds: limit}
 	}
 	factory := SharingPolicy{
 		Watch: Toggle{true, installation}, Suggest: Toggle{true, installation}, Handoff: Toggle{true, installation}, OutsideTeam: Toggle{false, installation},
-		Changes: Toggle{true, installation}, Attachments: Toggle{false, installation},
+		Changes: Toggle{true, installation}, Attachments: Toggle{false, installation}, Preview: Toggle{false, installation},
 		Drive: Toggle{false, installation}, DriveSeconds: Setting{1800, installation}, MaxSeconds: Setting{86400, installation},
 	}
 	watchByOrg := factory
 	watchByOrg.Watch = Toggle{true, org}
-	open := Sharing{Watch: yes, Suggest: yes, Changes: yes, Attachments: yes, Handoff: yes, OutsideTeam: yes, Drive: yes, DriveSeconds: half, MaxSeconds: day}
-	shut := Sharing{Watch: no, Suggest: no, Changes: no, Attachments: no, Handoff: no, OutsideTeam: no, Drive: no, DriveSeconds: half, MaxSeconds: hour}
+	open := Sharing{Watch: yes, Suggest: yes, Changes: yes, Attachments: yes, Preview: yes, Handoff: yes, OutsideTeam: yes, Drive: yes, DriveSeconds: half, MaxSeconds: day}
+	shut := Sharing{Watch: no, Suggest: no, Changes: no, Attachments: no, Preview: no, Handoff: no, OutsideTeam: no, Drive: no, DriveSeconds: half, MaxSeconds: hour}
 	wide := open
 	wide.DriveSeconds, wide.MaxSeconds = full, week
 	five := new(int64(300))
@@ -79,12 +79,12 @@ func TestPoliticaDeCompartilhar(t *testing.T) {
 		want SharingPolicy
 	}{
 		"de fábrica": {Sharing{}, nil, factory},
-		"organização": {Sharing{Watch: no, Suggest: no, Changes: no, Attachments: no, Handoff: no, OutsideTeam: no, Drive: yes, DriveSeconds: full, MaxSeconds: week}, nil,
+		"organização": {Sharing{Watch: no, Suggest: no, Changes: no, Attachments: no, Preview: no, Handoff: no, OutsideTeam: no, Drive: yes, DriveSeconds: full, MaxSeconds: week}, nil,
 			closed(Toggle{true, org}, Setting{3600, org}, Setting{7 * 86400, org}, org)},
 		"time sem escolha": {Sharing{Watch: yes}, []Sharing{{}}, watchByOrg},
 		"time restringe":   {open, []Sharing{short}, closed(Toggle{false, team}, Setting{300, team}, Setting{3600, team}, team)},
 		"time não amplia":  {shut, []Sharing{wide}, closed(Toggle{false, org}, Setting{1800, org}, Setting{3600, org}, org)},
-		"o mais restrito de dois times": {open, []Sharing{{Watch: no, Drive: no, Changes: no}, {Suggest: no, Attachments: no, Handoff: no, OutsideTeam: no, DriveSeconds: five, MaxSeconds: hour}},
+		"o mais restrito de dois times": {open, []Sharing{{Watch: no, Drive: no, Changes: no}, {Suggest: no, Attachments: no, Preview: no, Handoff: no, OutsideTeam: no, DriveSeconds: five, MaxSeconds: hour}},
 			closed(Toggle{false, team}, Setting{300, team}, Setting{3600, team}, team)},
 	} {
 		if got := EffectiveSharing(c.org, c.team...); got != c.want {
@@ -177,7 +177,7 @@ func TestPrazoSegueAPoliticaDeAgora(t *testing.T) {
 
 // Cada parte pede a permissão dela: nem o convite, nem a outra parte, nem o papel bastam.
 func TestQuemVeUmaParte(t *testing.T) {
-	actions := map[SharePart]Action{ShareChanges: ReadSharedChanges, ShareAttachments: ReadSharedAttachments}
+	actions := map[SharePart]Action{ShareChanges: ReadSharedChanges, ShareAttachments: ReadSharedAttachments, SharePreview: OpenSharedPreview}
 	for name, want := range map[string]bool{
 		"membro": true, "de fora": true, "maintainer": true, "admin": true, "auditor": false, "papel desconhecido": false, "ninguém": false,
 	} {
@@ -185,11 +185,7 @@ func TestQuemVeUmaParte(t *testing.T) {
 		share := SessionShare{OwnerID: "eva", UserID: user.ID, Level: ShareSuggest, ByName: true}
 		for _, part := range ShareParts {
 			given := share
-			if part == ShareChanges {
-				given.ChangesTeam = new("")
-			} else {
-				given.AttachmentsTeam = new("")
-			}
+			given.SetPart(part, new(""), 3000)
 			for other, action := range actions {
 				if Can(user, action, share.Resource()) {
 					t.Errorf("%s vê %s sem a permissão", name, other)
@@ -207,7 +203,7 @@ func TestQuemVeUmaParte(t *testing.T) {
 
 // A permissão é do time em que a sandbox estava, e da política de agora.
 func TestOQueUmaParteAbre(t *testing.T) {
-	on := EffectiveSharing(Sharing{Attachments: new(true)})
+	on := EffectiveSharing(Sharing{Attachments: new(true), Preview: new(true)})
 	for name, c := range map[string]struct {
 		given  *string
 		team   string
@@ -222,11 +218,22 @@ func TestOQueUmaParteAbre(t *testing.T) {
 		"entrou num time":           {new(""), "a", on, false},
 		"a política não deixa mais": {new("a"), "a", EffectiveSharing(Sharing{Changes: new(false)}), false},
 	} {
-		share := SessionShare{ChangesTeam: c.given, AttachmentsTeam: c.given}
+		share := SessionShare{ChangesTeam: c.given, AttachmentsTeam: c.given, PreviewTeam: c.given}
 		for _, part := range ShareParts {
 			if got := share.Opens(part, Sandbox{TeamID: c.team}, c.policy); got != c.want {
 				t.Errorf("%s, %s: %v", name, part, got)
 			}
 		}
+	}
+}
+
+// Quem não abre o preview da própria sandbox também não o abre a outra pessoa.
+func TestPreviewDependeDaRegraDasSandboxes(t *testing.T) {
+	on := EffectiveSharing(Sharing{Preview: new(true)})
+	if got := on.WithPreview(Toggle{true, FromInstallation}); got != on {
+		t.Errorf("com a regra ligada: %+v", got.Preview)
+	}
+	if got := on.WithPreview(Toggle{false, FromTeam}).Preview; got != (Toggle{false, FromTeam}) {
+		t.Errorf("com a regra desligada: %+v", got)
 	}
 }

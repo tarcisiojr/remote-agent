@@ -2,6 +2,7 @@ package storetest
 
 import (
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"sync"
@@ -101,32 +102,39 @@ func testShares(t *testing.T, s cp.Store) {
 		list, err := s.SessionShares(ctx, cp.ShareFilter{ID: id})
 		must(err)
 		out := []string{}
-		for _, team := range []*string{list[0].ChangesTeam, list[0].AttachmentsTeam} {
+		for _, team := range []*string{list[0].ChangesTeam, list[0].AttachmentsTeam, list[0].PreviewTeam} {
 			if team == nil {
 				out = append(out, "não")
 			} else {
 				out = append(out, "em "+*team)
 			}
 		}
-		return strings.Join(out, ", ")
+		return fmt.Sprintf("%s %d", strings.Join(out, ", "), list[0].PreviewPort)
 	}
-	set := func(id string, p cp.SharePart, team *string, changed bool, want string) {
+	set := func(id string, p cp.SharePart, team *string, port int, changed bool, want string) {
 		t.Helper()
-		got, err := s.SetSharePart(ctx, id, p, team)
+		got, err := s.SetSharePart(ctx, id, p, team, port)
 		must(err)
 		if now := parts(id); got != changed || now != want {
 			t.Errorf("%s em %v: mudou=%v, ficou %q; esperado %v, %q", p, team, got, now, changed, want)
 		}
 	}
-	if got := parts("s1"); got != "não, não" {
+	if got := parts("s1"); got != "não, não, não 0" {
 		t.Errorf("convite novo: %s", got)
 	}
-	set("s1", cp.ShareChanges, new("team-a"), true, "em team-a, não")
-	set("s1", cp.ShareChanges, new("team-b"), false, "em team-b, não")
-	set("s1", cp.ShareAttachments, new(""), true, "em team-b, em ")
-	set("s1", cp.ShareChanges, nil, true, "não, em ")
-	set("s1", cp.ShareChanges, nil, false, "não, em ")
-	if _, err := s.SetSharePart(ctx, "nao", cp.ShareChanges, nil); !errors.Is(err, cp.ErrNotFound) {
+	set("s1", cp.ShareChanges, new("team-a"), 0, true, "em team-a, não, não 0")
+	set("s1", cp.ShareChanges, new("team-b"), 0, false, "em team-b, não, não 0")
+	set("s1", cp.ShareAttachments, new(""), 0, true, "em team-b, em , não 0")
+	set("s1", cp.ShareChanges, nil, 0, true, "não, em , não 0")
+	set("s1", cp.ShareChanges, nil, 0, false, "não, em , não 0")
+	// O preview é de uma porta: trocá-la também é mudar.
+	set("s1", cp.SharePreview, new("team-a"), 3000, true, "não, em , em team-a 3000")
+	set("s1", cp.SharePreview, new("team-a"), 3000, false, "não, em , em team-a 3000")
+	set("s1", cp.SharePreview, new("team-a"), 5173, true, "não, em , em team-a 5173")
+	set("s1", cp.SharePreview, nil, 5173, true, "não, em , não 0")
+	set("s1", cp.SharePreview, nil, 0, false, "não, em , não 0")
+	set("s1", cp.SharePreview, new(""), 5173, true, "não, em , em  5173")
+	if _, err := s.SetSharePart(ctx, "nao", cp.ShareChanges, nil, 0); !errors.Is(err, cp.ErrNotFound) {
 		t.Errorf("parte de um convite que não existe: %v", err)
 	}
 	// Convidar de novo mantém as partes; vencido, ou em outra sessão, não.
@@ -136,18 +144,20 @@ func testShares(t *testing.T, s cp.Store) {
 		born  time.Time
 		after string
 	}{
-		{"em vigor", time.Minute, again.SessionCreatedAt, "não, em "},
-		{"vencido", 3 * time.Hour, again.SessionCreatedAt, "não, não"},
-		{"outra sessão", 3 * time.Hour, at.Add(time.Hour), "não, não"},
+		{"em vigor", time.Minute, again.SessionCreatedAt, "não, em , em  5173"},
+		{"vencido", 3 * time.Hour, again.SessionCreatedAt, "não, não, não 0"},
+		{"outra sessão", 3 * time.Hour, at.Add(time.Hour), "não, não, não 0"},
 	} {
 		again.CreatedAt, again.ExpiresAt, again.SessionCreatedAt = at.Add(step.at), at.Add(step.at+time.Hour), step.born
 		saved, err := s.PutSessionShares(ctx, []cp.SessionShare{again}, 2)
 		must(err)
-		if got := parts("s1"); got != step.after || (saved[0].AttachmentsTeam != nil) != (step.after != "não, não") {
+		if got := parts("s1"); got != step.after || (saved[0].AttachmentsTeam != nil) != (step.after != "não, não, não 0") {
 			t.Errorf("convidar de novo, %s: %q, devolvido %+v", step.what, got, saved)
 		}
-		if _, err := s.SetSharePart(ctx, "s1", cp.ShareAttachments, new("")); err != nil {
-			t.Fatal(err)
+		for _, p := range cp.ShareParts[1:] {
+			if _, err := s.SetSharePart(ctx, "s1", p, new(""), 5173); err != nil {
+				t.Fatal(err)
+			}
 		}
 	}
 

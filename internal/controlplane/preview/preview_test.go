@@ -18,6 +18,7 @@ import (
 
 	"remote-agents/internal/agenttoken"
 	cp "remote-agents/internal/controlplane"
+	"remote-agents/internal/controlplane/webcookie"
 )
 
 // fakeRelay liga toda porta a um servidor local e anota o que foi pedido.
@@ -213,14 +214,14 @@ func TestValidadeDoLinkEDoCookie(t *testing.T) {
 	// Um link não serve de cookie, nem o contrário.
 	token := strings.TrimPrefix(link[strings.Index(link, "?t="):], "?t=")
 	h.now = h.now.Add(-cookieTTL)
-	if resp := h.do(t, "http://sbx-a-8090.preview.localhost:8090/", &http.Cookie{Name: cookieName, Value: token}); resp.StatusCode != http.StatusUnauthorized {
+	if resp := h.do(t, "http://sbx-a-8090.preview.localhost:8090/", &http.Cookie{Name: webcookie.Preview, Value: token}); resp.StatusCode != http.StatusUnauthorized {
 		t.Fatalf("link como cookie: %d", resp.StatusCode)
 	}
 	if resp := h.do(t, "http://sbx-a-8090.preview.localhost:8090"+LoginPath+"?t="+cookie.Value); resp.StatusCode != http.StatusUnauthorized {
 		t.Fatalf("cookie como link: %d", resp.StatusCode)
 	}
 	forged := strings.Replace(cookie.Value, ".", "x.", 1)
-	if resp := h.do(t, "http://sbx-a-8090.preview.localhost:8090/", &http.Cookie{Name: cookieName, Value: forged}); resp.StatusCode != http.StatusUnauthorized {
+	if resp := h.do(t, "http://sbx-a-8090.preview.localhost:8090/", &http.Cookie{Name: webcookie.Preview, Value: forged}); resp.StatusCode != http.StatusUnauthorized {
 		t.Fatalf("assinatura errada: %d", resp.StatusCode)
 	}
 }
@@ -546,7 +547,7 @@ func TestPreviewAcabaComOLogin(t *testing.T) {
 func TestCookieSemLoginNaoVale(t *testing.T) {
 	h := newHarness(t, http.NotFoundHandler())
 	old := h.p.sign(ticket{Kind: kindCookie, User: "u-ana", Sandbox: "sbx-a", Port: 8090, Expires: h.now.Add(time.Hour).Unix()})
-	resp := h.do(t, "http://sbx-a-8090.preview.localhost:8090/", &http.Cookie{Name: cookieName, Value: old})
+	resp := h.do(t, "http://sbx-a-8090.preview.localhost:8090/", &http.Cookie{Name: webcookie.Preview, Value: old})
 	if resp.StatusCode != http.StatusUnauthorized || h.checks != 0 {
 		t.Errorf("%d, %d conferências", resp.StatusCode, h.checks)
 	}

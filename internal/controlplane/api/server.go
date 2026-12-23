@@ -29,6 +29,7 @@ import (
 	"remote-agents/internal/controlplane/teams"
 	"remote-agents/internal/controlplane/themes"
 	"remote-agents/internal/controlplane/tokens"
+	"remote-agents/internal/controlplane/webcookie"
 	"remote-agents/internal/controlplane/webhooks"
 	"remote-agents/internal/httpwatch"
 	"remote-agents/internal/ids"
@@ -37,8 +38,6 @@ import (
 )
 
 const (
-	sessionCookie = "ra_session"
-	oauthCookie   = "ra_oauth"
 	// csrfHeader precisa estar em toda requisição que altera estado: um site
 	// externo não consegue enviá-lo sem CORS, e a API não libera CORS.
 	csrfHeader  = "X-Requested-With"
@@ -116,7 +115,11 @@ type Extension interface {
 
 // New cria o servidor da API.
 func New(cfg Config, services Services, authn auth.Authenticator, relay Relay, log *slog.Logger, ext ...Extension) *Server {
-	return &Server{cfg: cfg, svc: services.Sandboxes, blueprints: services.Blueprints, memories: services.Memories, profiles: services.Profiles, sessions: services.Sessions, themes: services.Themes, teams: services.Teams, tokens: services.Tokens, webhooks: services.Webhooks, sharing: services.Sharing, auth: authn, relay: relay, ext: ext, log: log, now: time.Now}
+	s := &Server{cfg: cfg, svc: services.Sandboxes, blueprints: services.Blueprints, memories: services.Memories, profiles: services.Profiles, sessions: services.Sessions, themes: services.Themes, teams: services.Teams, tokens: services.Tokens, webhooks: services.Webhooks, sharing: services.Sharing, auth: authn, relay: relay, ext: ext, log: log, now: time.Now}
+	if cfg.Preview != nil {
+		cfg.Preview.UseGuests(s.previewGuest)
+	}
+	return s
 }
 
 // Handler devolve o roteador HTTP.
@@ -214,7 +217,7 @@ func (s *Server) User(next http.HandlerFunc) http.Handler {
 			}
 			return
 		}
-		if _, err := r.Cookie(sessionCookie); err != nil {
+		if s.loginToken(r) == "" {
 			w.Header().Set("WWW-Authenticate", `Bearer realm="api"`)
 			writeError(w, http.StatusUnauthorized, "unauthenticated", "faça login para continuar")
 			return
@@ -243,15 +246,15 @@ func (s *Server) User(next http.HandlerFunc) http.Handler {
 // sessionLogin devolve a pessoa e o login do pedido; cp.ErrLoginEnded, se ele não tem um
 // que valha.
 func (s *Server) sessionLogin(r *http.Request) (cp.User, cp.WebLogin, error) {
-	c, err := r.Cookie(sessionCookie)
-	if _, token := platformToken(r); err != nil || token {
+	login := s.loginToken(r)
+	if _, token := platformToken(r); login == "" || token {
 		return cp.User{}, cp.WebLogin{}, cp.ErrLoginEnded
 	}
-	user, login, err := s.sessions.Find(r.Context(), c.Value)
+	user, found, err := s.sessions.Find(r.Context(), login)
 	if errors.Is(err, cp.ErrNotFound) {
 		err = cp.ErrLoginEnded
 	}
-	return user, login, err
+	return user, found, err
 }
 
 func safeMethod(m string) bool { return m == http.MethodGet || m == http.MethodHead }
@@ -275,9 +278,10 @@ func (s *Server) Allowed(action cp.Action, next http.HandlerFunc) http.HandlerFu
 	}
 }
 
+// setCookie grava um dos cookies de webcookie.
 func (s *Server) setCookie(w http.ResponseWriter, name, value string, maxAge time.Duration) {
 	http.SetCookie(w, &http.Cookie{
-		Name: name, Value: value, Path: "/", HttpOnly: true, Secure: s.cfg.SecureCookies,
+		Name: webcookie.Name(name, s.cfg.SecureCookies), Value: value, Path: "/", HttpOnly: true, Secure: s.cfg.SecureCookies,
 		SameSite: http.SameSiteLaxMode, MaxAge: int(maxAge.Seconds()),
 	})
 }
@@ -302,18 +306,17 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	state, nonce := ids.Hex(32), ids.Hex(32)
-	s.setCookie(w, oauthCookie, state+"."+nonce+"."+id, 10*time.Minute)
+	s.setCookie(w, webcookie.OAuth, state+"."+nonce+"."+id, 10*time.Minute)
 	http.Redirect(w, r, authn.AuthCodeURL(state, nonce), http.StatusFound)
 }
 
 func (s *Server) handleCallback(w http.ResponseWriter, r *http.Request) {
-	c, err := r.Cookie(oauthCookie)
-	parts := strings.Split(valueOf(c, err), ".")
+	parts := strings.Split(s.cookie(r, webcookie.OAuth), ".")
 	if len(parts) != 3 || parts[0] == "" || r.URL.Query().Get("state") != parts[0] {
 		s.loginFailed(w, r, "expired")
 		return
 	}
-	s.setCookie(w, oauthCookie, "", -1)
+	s.setCookie(w, webcookie.OAuth, "", -1)
 	authn, err := s.authenticator(r.Context(), parts[2])
 	var id auth.Identity
 	if err == nil {
@@ -346,15 +349,17 @@ func (s *Server) handleCallback(w http.ResponseWriter, r *http.Request) {
 
 // startSession registra o login e entrega o cookie da sessão.
 func (s *Server) startSession(w http.ResponseWriter, r *http.Request, user cp.User) error {
-	token, ttl, err := s.sessions.Start(r.Context(), user, r.UserAgent(), loginToken(r))
+	token, ttl, err := s.sessions.Start(r.Context(), user, r.UserAgent(), s.loginToken(r))
 	if err != nil {
 		return err
 	}
-	s.setCookie(w, sessionCookie, token, ttl)
+	s.setCookie(w, webcookie.Session, token, ttl)
 	return nil
 }
 
-func valueOf(c *http.Cookie, err error) string {
+// cookie é o valor de um dos cookies de webcookie; vazio, o pedido não o tem.
+func (s *Server) cookie(r *http.Request, name string) string {
+	c, err := r.Cookie(webcookie.Name(name, s.cfg.SecureCookies))
 	if err != nil {
 		return ""
 	}
@@ -382,18 +387,18 @@ func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	out := loggedOut{}
-	if c, err := r.Cookie(sessionCookie); err == nil {
-		if user, err := s.sessions.User(r.Context(), c.Value); err == nil {
+	if token := s.loginToken(r); token != "" {
+		if user, err := s.sessions.User(r.Context(), token); err == nil {
 			out.LogoutURL = s.logoutURL(user)
 		} else if s.auth != nil { // sem saber quem era, sai do provedor também
 			out.LogoutURL = s.auth.LogoutURL(s.cfg.PublicURL)
 		}
-		if err := s.sessions.End(r.Context(), c.Value); err != nil {
+		if err := s.sessions.End(r.Context(), token); err != nil {
 			writeDomainError(w, err) // o login continua valendo: dizer que saiu seria mentira
 			return
 		}
 	}
-	s.setCookie(w, sessionCookie, "", -1)
+	s.setCookie(w, webcookie.Session, "", -1)
 	writeJSON(w, http.StatusOK, out)
 }
 

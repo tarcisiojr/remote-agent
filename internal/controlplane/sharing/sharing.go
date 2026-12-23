@@ -69,6 +69,11 @@ type Service struct {
 	patience time.Duration
 	// stallAfter é quanto se espera por um pedaço de um anexo.
 	stallAfter time.Duration
+	// previews diz se a instalação tem um domínio de preview, e visitLinger, por quanto tempo
+	// uma visita dura sem nenhum pedido; ver preview.go.
+	previews    bool
+	visitLinger time.Duration
+	visits      visits
 	// queries são as consultas de mudanças em andamento; ver reads.go.
 	queries queries
 	// watching são as conexões abertas; ver watch.go.
@@ -82,8 +87,12 @@ type Service struct {
 // New cria o serviço. live diz quais sessões existem, typist digita nelas, e files lê os
 // anexos delas.
 func New(store Store, audit Platform, live cp.LiveSource, typist cp.Typist, files cp.AttachmentSource, log *slog.Logger) *Service {
-	return &Service{store: store, audit: audit, live: live, typist: typist, files: files, log: log, now: time.Now, patience: 10 * time.Second, stallAfter: stallAfter}
+	return &Service{store: store, audit: audit, live: live, typist: typist, files: files, log: log, now: time.Now, patience: 10 * time.Second, stallAfter: stallAfter, visitLinger: visitLinger}
 }
+
+// UsePreview diz que a instalação tem um domínio de preview. Chame antes da primeira
+// conferência: sem ele, as permissões de preview são apagadas.
+func (s *Service) UsePreview() { s.previews = true }
 
 // settle é o contexto do que não para no meio: não acaba com o de quem pediu,
 // mas também não espera para sempre um banco que travou.
@@ -117,6 +126,8 @@ type Share struct {
 	// Changes e Attachments dizem se ela vê as mudanças da sandbox e os anexos da sessão.
 	Changes     bool `json:"changes"`
 	Attachments bool `json:"attachments"`
+	// PreviewPort é a porta da sandbox que ela abre no navegador; ausente, nenhuma.
+	PreviewPort int `json:"previewPort,omitempty"`
 	// Watching diz se a pessoa está vendo a sessão agora.
 	Watching bool `json:"watching"`
 	// Control vem quando a pessoa está no controle da sessão.
@@ -135,6 +146,10 @@ type Received struct {
 	// CanSeeChanges e CanSeeAttachments dizem o que mais o dono abriu a ela.
 	CanSeeChanges     bool `json:"canSeeChanges"`
 	CanSeeAttachments bool `json:"canSeeAttachments"`
+	// PreviewPort é a porta que ela pode abrir no navegador; ausente, nenhuma. PreviewUp diz
+	// se algum programa da sandbox atende nela agora.
+	PreviewPort int  `json:"previewPort,omitempty"`
+	PreviewUp   bool `json:"previewUp"`
 	// ControlUntil é até quando quem recebeu pode conduzir a sessão, se o dono deixou.
 	ControlUntil *time.Time `json:"controlUntil,omitempty"`
 }
@@ -209,7 +224,7 @@ func (s *Service) Share(ctx context.Context, user cp.User, sandboxID, session st
 	shares := make([]cp.SessionShare, len(guests))
 	for i, g := range guests {
 		shares[i] = cp.SessionShare{
-			ID: ids.New("shr"), SandboxID: sb.ID, Session: session, OwnerID: sb.OwnerID, UserID: g.ID, TeamID: g.team,
+			ID: ids.New(cp.ShareIDPrefix), SandboxID: sb.ID, Session: session, OwnerID: sb.OwnerID, UserID: g.ID, TeamID: g.team,
 			Level: cmp.Or(req.Level, cp.ShareWatch), CreatedAt: now, ExpiresAt: until, SessionCreatedAt: born, ByName: req.TeamID == "",
 		}
 	}
@@ -368,7 +383,7 @@ func (s *Service) teamGuests(ctx context.Context, look *lookup, sb cp.Sandbox, o
 func (s *Service) view(a access) Share {
 	return Share{
 		ID: a.share.ID, UserID: a.guest.ID, Name: a.guest.Name, Email: a.guest.Email, TeamID: a.share.TeamID, ByName: a.share.ByName, Level: a.share.Level,
-		ExpiresAt: a.until, Changes: a.opens(cp.ShareChanges), Attachments: a.opens(cp.ShareAttachments), Watching: s.watching.has(a.share.ID),
+		ExpiresAt: a.until, Changes: a.opens(cp.ShareChanges), Attachments: a.opens(cp.ShareAttachments), PreviewPort: a.port(), Watching: s.watching.has(a.share.ID),
 	}
 }
 
@@ -382,6 +397,8 @@ type Overview struct {
 	// AttachmentsOutdated diz que a sandbox é de antes dos anexos por sessão, e não os
 	// mostra a ninguém.
 	AttachmentsOutdated bool `json:"attachmentsOutdated"`
+	// Ports são as portas abertas na sandbox agora, entre as quais o dono escolhe a do preview.
+	Ports []int `json:"ports"`
 }
 
 // Overview são a política e os convites em vigor de uma sessão, para o dono.
@@ -412,10 +429,14 @@ func (s *Service) Overview(ctx context.Context, user cp.User, sandboxID, session
 		share.Control = controls[o.ID]
 		out, valid = append(out, share), append(valid, access)
 	}
+	live, err := look.live(ctx, sandboxID)
+	if err != nil { // sem as portas, o resto continua servindo
+		s.log.WarnContext(ctx, "as portas da sandbox não foram lidas", "sandbox", sandboxID, "erro", err)
+	}
 	suggestions, err := s.pending(ctx, sandboxID, session, allowedNames(valid))
 	return Overview{
 		Policy: policy, Shares: out, Suggestions: suggestions,
-		AttachmentsOutdated: slices.ContainsFunc(valid, func(a access) bool { return a.noAttachments }),
+		AttachmentsOutdated: slices.ContainsFunc(valid, func(a access) bool { return a.noAttachments }), Ports: append([]int{}, live.Ports...),
 	}, err
 }
 
@@ -552,11 +573,14 @@ type access struct {
 	driveEnd protocol.DriveEnd
 	// noAttachments diz que a sandbox não sabe mostrar os anexos.
 	noAttachments bool
+	// ports são as portas abertas na sandbox agora.
+	ports []int
 }
 
 func (a access) received() Received {
 	return Received{ID: a.share.ID, SandboxTitle: cmp.Or(a.sandbox.Title, a.sandbox.ID), Session: a.share.Session, OwnerName: a.owner.Name, ExpiresAt: a.until, CanSuggest: a.suggests,
-		CanSeeChanges: a.opens(cp.ShareChanges), CanSeeAttachments: a.opens(cp.ShareAttachments)}
+		CanSeeChanges: a.opens(cp.ShareChanges), CanSeeAttachments: a.opens(cp.ShareAttachments),
+		PreviewPort: a.port(), PreviewUp: slices.Contains(a.ports, a.port())}
 }
 
 // check diz se o convite ainda vale. Um erro do tipo Reason é a recusa; outro,
@@ -603,7 +627,7 @@ func (s *Service) check(ctx context.Context, look *lookup, o cp.SessionShare) (a
 		got.confirmed, got.ownerHere = true, live.Terminals[o.Session] > 0
 		got.outdated, got.driveEnd = !live.Drives, live.DriveEnds[o.Session]
 	}
-	got.noAttachments = !takesAttachments(live)
+	got.noAttachments, got.ports = !takesAttachments(live), live.Ports
 	return got, nil
 }
 
@@ -620,14 +644,15 @@ type lookup struct {
 	store     Store
 	users     map[string]cp.User
 	sandboxes map[string]cp.Sandbox
-	teams     map[string]cp.Sharing
+	teams     map[string]cp.TeamPolicy
+	previews  bool
 	org       *cp.Organization
 	source    cp.LiveSource
 	connected map[string]cp.LiveSandbox // nil até a primeira consulta que deu certo
 }
 
 func (s *Service) look() *lookup {
-	return &lookup{store: s.store, source: s.live, users: map[string]cp.User{}, sandboxes: map[string]cp.Sandbox{}, teams: map[string]cp.Sharing{}}
+	return &lookup{store: s.store, source: s.live, users: map[string]cp.User{}, sandboxes: map[string]cp.Sandbox{}, teams: map[string]cp.TeamPolicy{}, previews: s.previews}
 }
 
 func once[T any](ctx context.Context, seen map[string]T, id string, read func(context.Context, string) (T, error)) (T, error) {
@@ -674,19 +699,25 @@ func (l *lookup) policy(ctx context.Context, sb cp.Sandbox) (cp.SharingPolicy, e
 		}
 		l.org = &org
 	}
-	teams := []cp.Sharing{}
+	own, teams := cp.EffectiveSandbox(l.org.Policy.Sandbox, nil).Preview, []cp.Sharing{}
 	for _, id := range sb.ShareTeams() {
-		choice, err := once(ctx, l.teams, id, func(ctx context.Context, id string) (cp.Sharing, error) {
+		choice, err := once(ctx, l.teams, id, func(ctx context.Context, id string) (cp.TeamPolicy, error) {
 			t, err := l.store.GetTeam(ctx, id)
 			if errors.Is(err, cp.ErrNotFound) {
-				return cp.Sharing{Watch: new(false), Handoff: new(false)}, nil
+				return cp.TeamPolicy{Sharing: cp.Sharing{Watch: new(false), Handoff: new(false)}}, nil
 			}
-			return t.Policy.Sharing, err
+			return t.Policy, err
 		})
 		if err != nil {
 			return cp.SharingPolicy{}, err
 		}
-		teams = append(teams, choice)
+		teams = append(teams, choice.Sharing)
+		if own.Value {
+			own = cp.EffectiveSandbox(l.org.Policy.Sandbox, &choice.Sandbox).Preview
+		}
 	}
-	return cp.EffectiveSharing(l.org.Policy.Sharing, teams...), nil
+	if !l.previews {
+		own = cp.Toggle{Origin: cp.FromInstallation}
+	}
+	return cp.EffectiveSharing(l.org.Policy.Sharing, teams...).WithPreview(own), nil
 }

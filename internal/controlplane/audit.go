@@ -18,7 +18,7 @@ var openDetails = []string{
 	"sandbox.delete_notice", "sandbox.delete_hold", "sandbox.delete_expired", "sandbox.keep_on", "sandbox.resize", "sandbox.access_reused", "sandbox.access_stale", "sandbox.access_repeated",
 	"session.create", "session.create_by_agent", "session.kill",
 	"session.share", "session.unshare", "session.share_end", "session.watch_open", "session.watch_close",
-	"session.access_on", "session.access_off",
+	"session.access_on", "session.access_off", "session.preview_open",
 	"session.control_give", "session.control_start", "session.control_end",
 	"sandbox.handoff", "sandbox.handoff_accept", "sandbox.handoff_refuse", "sandbox.handoff_cancel", "sandbox.handoff_end",
 	"git.push", "merge_request.create", "pull_request.create",

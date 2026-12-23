@@ -720,8 +720,8 @@ func (f *Faulty) PutSessionShares(ctx context.Context, shares []cp.SessionShare,
 	return query(f, "PutSessionShares", func() ([]cp.SessionShare, error) { return f.Store.PutSessionShares(ctx, shares, limit) })
 }
 
-func (f *Faulty) SetSharePart(ctx context.Context, id string, p cp.SharePart, team *string) (bool, error) {
-	return query(f, "SetSharePart", func() (bool, error) { return f.Store.SetSharePart(ctx, id, p, team) })
+func (f *Faulty) SetSharePart(ctx context.Context, id string, p cp.SharePart, team *string, port int) (bool, error) {
+	return query(f, "SetSharePart", func() (bool, error) { return f.Store.SetSharePart(ctx, id, p, team, port) })
 }
 
 func (f *Faulty) SessionShares(ctx context.Context, filter cp.ShareFilter) ([]cp.SessionShare, error) {

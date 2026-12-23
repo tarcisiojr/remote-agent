@@ -92,7 +92,7 @@ func TestSandboxQueNaoMostraAnexos(t *testing.T) {
 
 // vanish apaga a permissão sem avisar ninguém, como outra réplica ou alguém no banco.
 func (c *partsScene) vanish(p cp.SharePart) {
-	_, err := c.Store.SetSharePart(ctx, c.share.ID, p, nil)
+	_, err := c.Store.SetSharePart(ctx, c.share.ID, p, nil, 0)
 	c.must(err)
 }
 

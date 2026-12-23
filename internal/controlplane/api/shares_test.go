@@ -15,6 +15,7 @@ import (
 	"github.com/coder/websocket"
 
 	cp "remote-agents/internal/controlplane"
+	"remote-agents/internal/controlplane/preview"
 	"remote-agents/internal/controlplane/sharing"
 	"remote-agents/internal/protocol"
 )
@@ -29,6 +30,7 @@ type liveSession struct {
 	ownerIn atomic.Bool
 	typed   typed
 	files   files
+	ports   atomic.Pointer[[]int]
 }
 
 func (l *liveSession) List(context.Context) ([]cp.LiveSandbox, error) {
@@ -36,7 +38,11 @@ func (l *liveSession) List(context.Context) ([]cp.LiveSandbox, error) {
 	if l.ownerIn.Load() {
 		terminals["s1"] = 1
 	}
-	return []cp.LiveSandbox{{ID: "sbx-1", Drives: true, Attachments: true, Terminals: terminals, Reported: true, Sessions: []protocol.SessionInfo{{Name: "s1", CreatedAt: time.Unix(l.born.Load(), 0), Preview: []string{}, Suggestions: 7}}}}, nil
+	var ports []int
+	if open := l.ports.Load(); open != nil {
+		ports = *open
+	}
+	return []cp.LiveSandbox{{ID: "sbx-1", Ports: ports, Drives: true, Attachments: true, Terminals: terminals, Reported: true, Sessions: []protocol.SessionInfo{{Name: "s1", CreatedAt: time.Unix(l.born.Load(), 0), Preview: []string{}, Suggestions: 7}}}}, nil
 }
 
 // sharedScene é a sandbox da Ana, no time web com a Bia, e a tela dela.
@@ -53,9 +59,13 @@ type sharedScene struct {
 }
 
 func newSharedScene(t *testing.T) *sharedScene {
+	return newSharedSceneWith(t, nil)
+}
+
+func newSharedSceneWith(t *testing.T, previews *preview.Proxy) *sharedScene {
 	t.Helper()
 	live := &liveSession{}
-	s := &sharedScene{live: live, harness: newHarnessLive(t, Config{PublicURL: "/", AllowedOrigins: []string{localUI}}, live), t: t, screens: make(chan *websocket.Conn, 4)}
+	s := &sharedScene{live: live, harness: newHarnessLive(t, Config{PublicURL: "/", AllowedOrigins: []string{localUI}, Preview: previews}, live), t: t, screens: make(chan *websocket.Conn, 4)}
 	s.ana, s.bia, s.ops = s.login(t, ana), s.login(t, bia), s.login(t, ops)
 	s.anaID, s.biaID = person(t, s.store, ana).ID, person(t, s.store, bia).ID
 	ctx := context.Background()

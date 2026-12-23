@@ -10,6 +10,7 @@ import (
 
 	cp "remote-agents/internal/controlplane"
 	"remote-agents/internal/controlplane/preview"
+	"remote-agents/internal/controlplane/sharing"
 )
 
 type previewPort struct {
@@ -50,14 +51,8 @@ func (s *Server) handlePreview(w http.ResponseWriter, r *http.Request) {
 // para cá quem chega sem o cookie dele. Responde páginas, não JSON, porque é o
 // navegador que abre.
 func (s *Server) handleOpenPreview(w http.ResponseWriter, r *http.Request) {
-	user, login, err := s.sessionLogin(r)
-	if errors.Is(err, cp.ErrLoginEnded) {
-		http.Redirect(w, r, s.cfg.PublicURL, http.StatusSeeOther) // entra e abre de novo
-		return
-	}
-	if err != nil {
-		s.log.ErrorContext(r.Context(), "não foi possível conferir o login", "erro", err)
-		preview.Page(w, http.StatusInternalServerError, "A plataforma não respondeu. Tente de novo em instantes.")
+	user, login, ok := s.pageLogin(w, r)
+	if !ok {
 		return
 	}
 	port, err := strconv.Atoi(r.PathValue("port"))
@@ -82,6 +77,67 @@ func (s *Server) handleOpenPreview(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Cache-Control", "no-store")
 	http.Redirect(w, r, link, http.StatusSeeOther)
+}
+
+// pageLogin é a pessoa que abriu uma página. Sem um login que valha, ela já foi mandada a
+// entrar, ou viu por que não dá.
+func (s *Server) pageLogin(w http.ResponseWriter, r *http.Request) (cp.User, cp.WebLogin, bool) {
+	user, login, err := s.sessionLogin(r)
+	if errors.Is(err, cp.ErrLoginEnded) {
+		http.Redirect(w, r, s.cfg.PublicURL, http.StatusSeeOther) // entra e abre de novo
+		return user, login, false
+	}
+	if err != nil {
+		s.log.ErrorContext(r.Context(), "não foi possível conferir o login", "erro", err)
+		preview.Page(w, http.StatusInternalServerError, "A plataforma não respondeu. Tente de novo em instantes.")
+	}
+	return user, login, err == nil
+}
+
+// handleSharedPreview devolve o link do preview a quem o dono deixou abri-lo.
+func (s *Server) handleSharedPreview(w http.ResponseWriter, r *http.Request) {
+	link, err := s.sharedPreviewLink(r.Context(), UserFrom(r), loginFrom(r), r.PathValue("id"))
+	respondGuest(w, previewLinkView{link}, err)
+}
+
+// handleOpenSharedPreview é a entrada do endereço fixo desse preview, como handleOpenPreview
+// é a do preview do dono. Quem recebeu o endereço de outra pessoa para aqui.
+func (s *Server) handleOpenSharedPreview(w http.ResponseWriter, r *http.Request) {
+	user, login, ok := s.pageLogin(w, r)
+	if !ok {
+		return
+	}
+	link, err := s.sharedPreviewLink(r.Context(), user, login, r.PathValue("id"))
+	_, ended := errors.AsType[sharing.Reason](err)
+	_, refused := errors.AsType[*sharing.Refusal](err)
+	switch {
+	case err == nil:
+		w.Header().Set("Cache-Control", "no-store")
+		http.Redirect(w, r, link, http.StatusSeeOther)
+	case ended && !errors.Is(err, sharing.Unavailable), refused, errors.Is(err, cp.ErrNotFound), errors.Is(err, cp.ErrForbidden):
+		preview.Page(w, http.StatusNotFound, "Esta aplicação não está aberta para você. O endereço é de uma pessoa só, e deixa de valer quando quem compartilhou a sessão encerra o acesso.")
+	default:
+		s.log.WarnContext(r.Context(), "o preview de um convite não foi conferido", "erro", err)
+		preview.Page(w, http.StatusServiceUnavailable, "Não foi possível confirmar o seu acesso. Tente de novo em instantes.")
+	}
+}
+
+// previewGuest confere um pedido ao preview de um convite.
+func (s *Server) previewGuest(ctx context.Context, v preview.Visitor, shareID string, port int) (preview.Guest, error) {
+	visit, err := s.sharing.EnterPreview(ctx, sharing.PreviewGuest{UserID: v.User, LoginID: v.Login, ShareID: shareID, Port: port},
+		func(ctx context.Context) error { return s.sessions.Check(ctx, v.User, v.Login) })
+	if err != nil {
+		return preview.Guest{}, err
+	}
+	return preview.Guest{Context: visit, SandboxID: visit.SandboxID, Leave: visit.Leave}, nil
+}
+
+func (s *Server) sharedPreviewLink(ctx context.Context, user cp.User, login cp.WebLogin, shareID string) (string, error) {
+	port, err := s.sharing.OpenPreview(ctx, user, shareID)
+	if err != nil {
+		return "", err
+	}
+	return s.cfg.Preview.GuestLink(preview.Visitor{User: user.ID, Login: login.ID}, shareID, port)
 }
 
 // previewLink gera o link de um minuto e registra a abertura na auditoria.

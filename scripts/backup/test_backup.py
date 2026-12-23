@@ -335,8 +335,8 @@ class EstadoAntigo(Caso):
             INSERT INTO web_sessions (token_hash, id, user_id, created_at, expires_at)
               VALUES ('w', 'lgn-1', '{ANA}', now(), now() + interval '12 hours');
             INSERT INTO users (id, subject, email, name, role) VALUES ('{BIA}', 'bia', 'bia@example.com', 'Bia', 'dev');
-            INSERT INTO session_shares (id, sandbox_id, session, owner_id, user_id, level, created_at, expires_at, session_created_at, by_name, changes_team, attachments_team)
-              VALUES ('shr-1', 'ligada', 's', '{ANA}', '{BIA}', 'watch', {VELHO}, now() + interval '1 day', {VELHO}, true, '', '');
+            INSERT INTO session_shares (id, sandbox_id, session, owner_id, user_id, level, created_at, expires_at, session_created_at, by_name, changes_team, attachments_team, preview_team, preview_port)
+              VALUES ('shr-1', 'ligada', 's', '{ANA}', '{BIA}', 'watch', {VELHO}, now() + interval '1 day', {VELHO}, true, '', '', '', 3000);
             INSERT INTO sandbox_prints (id, sandbox_id, session, url, title, media_type, width, height, image, created_at)
               VALUES ('prt-1', 'ligada', 's', 'http://localhost:3000/', 'Entrar', 'image/png', 1, 1, 'x', {VELHO});
             INSERT INTO print_posts (id, sandbox_id, print_id, ref, url, by_agent, created_at, published_at)

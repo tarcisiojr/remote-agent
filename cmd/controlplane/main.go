@@ -258,6 +258,9 @@ func run(log *slog.Logger) error {
 	networks := networkService(store, svc, library, prov, cfg, measures, log)
 	shares := sharing.New(store, svc, relay, relay, relay, log)
 	svc.UseSharing(shares.EndSession)
+	if cfg.Preview {
+		shares.UsePreview()
+	}
 	blueprints := blueprints.New(cfg, library, store, prov, svc, userSecrets, log)
 	blueprints.UseMeter(measures)
 	// O uso primeiro: ele precisa ver as sandboxes como a queda as deixou.
