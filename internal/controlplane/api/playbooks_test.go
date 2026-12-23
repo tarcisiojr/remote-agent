@@ -65,7 +65,7 @@ func TestPlaybooksPelaAPI(t *testing.T) {
 	}
 
 	// A organização proíbe os pessoais.
-	s.call(s.ops, http.MethodPut, "/profile-policy", `{"personalSkills":true,"commands":false,"maxFileKb":256,"maxFiles":50,"maxSkills":30,"maxLevelKb":1024,"personalPlaybooks":false,"maxPlaybooks":50}`, 204)
+	s.call(s.ops, http.MethodPut, "/profile-policy", `{"personalSkills":true,"commands":false,"maxFileKb":256,"maxFiles":50,"maxSkills":30,"maxLevelKb":1024,"personalPlaybooks":false,"maxPlaybooks":50,"personalMcp":true,"maxMcpServers":10,"maxMcpKb":1024,"mcpSeconds":60}`, 204)
 	has("proibido", s.call(s.ana, http.MethodPost, item+"/render", `{"values":{"defeito":"x"}}`, 422), "pessoais")
 	if list := s.call(s.ana, http.MethodGet, "/playbooks", "", 200); strings.Contains(list, mine) || !strings.Contains(list, org) {
 		t.Errorf("só o da organização: %s", list)

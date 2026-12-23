@@ -18,7 +18,7 @@ func TestMigracaoDosServidoresMCP(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	const rules = `{"personalSkills": false, "commands": true, "maxFileKb": 256, "maxFiles": 50, "maxSkills": 7, "maxLevelKb": 1024}`
+	const rules = `{"personalSkills": false, "commands": true, "maxFileKb": 256, "maxFiles": 50, "maxSkills": 7, "maxLevelKb": 1024, "personalPlaybooks": false, "maxPlaybooks": 50}`
 	_, err = conn.Exec(ctx, `
 		UPDATE organization SET profile_policy = '`+rules+`';
 		INSERT INTO teams (id, name, policy, profile_policy) VALUES

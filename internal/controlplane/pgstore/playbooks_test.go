@@ -40,7 +40,8 @@ func TestMigracaoDosPlaybooksComBancoPopulado(t *testing.T) {
 	if err := errors.Join(err1, err2, err3, err4); err != nil {
 		t.Fatal(err)
 	}
-	if want := (cp.ProfilePolicy{Commands: true, MaxFiles: 7, MaxSkills: 3, MaxFileKB: 9, MaxLevelKB: 11, PersonalPlaybooks: true, MaxPlaybooks: 50}); org != want {
+	if want := (cp.ProfilePolicy{Commands: true, MaxFiles: 7, MaxSkills: 3, MaxFileKB: 9, MaxLevelKB: 11, PersonalPlaybooks: true, MaxPlaybooks: 50,
+		MaxMCPServers: 10, MaxMCPKB: 1024, MCPSeconds: 60}); org != want {
 		t.Errorf("organização: %+v", org)
 	}
 	if with != (cp.TeamProfilePolicy{Commands: true, PersonalPlaybooks: true}) || without != cp.DefaultTeamProfilePolicy {
