@@ -47,7 +47,7 @@ Pôr o repositório de volta faz a sandbox, o gatilho e o agendamento voltarem a
 ## O que a lista não faz
 
 - **Não fecha a rede.** O git de dentro da sandbox passa pela plataforma quando ela tem um repositório e o dono tem uma conta de código no servidor dele, e só para esse servidor. Ali valem as listas da organização e do time, também para ler outro repositório público. Nos outros casos (sandbox sem repositório, dono sem conta naquele servidor ou outro servidor), o git vai direto, e as listas não o alcançam.
-- **O acesso direto depende só de Configurações → Rede.** Para impedi-lo, tire o servidor de lá: o git que passa pela plataforma continua funcionando.
+- **O acesso direto depende só de Configurações → Rede.** Para impedi-lo, tire o servidor de lá, ou deixe-o fora da [lista do blueprint](rede.md#restringir-um-blueprint): o git que passa pela plataforma continua funcionando.
 - **A lista da conta não limita a leitura pública**, porque ela é feita sem a conta. Quem limita são as da organização e do time.
 - **Não apaga cópias que alguém já fez.** Um blueprint salvo por uma pessoa não guarda de qual repositório veio: tirar o repositório impede salvar outros e duplicar o que o agente preparou para ele, mas não recolhe os que existem. Apague-os em **Configurações → Blueprints**.
 - **Não acompanha mudança de nome.** A entrada é o endereço. Depois que um repositório muda de nome ou de grupo, o endereço novo só vale se estiver na lista. Quem usa o antigo segue passando pela entrada antiga, e o servidor pode redirecionar para o novo: ao renomear, corrija ou tire a entrada antiga.

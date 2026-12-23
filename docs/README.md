@@ -30,6 +30,7 @@ Plataforma para provisionar ambientes remotos (VMs e pods) e operar **clients de
 | [Trabalhar pelo quadro](operations/trabalhar-pelo-quadro.md) | Acionar e acompanhar o agente pelos quadros do GitLab e do GitHub: passo a passo, quem comanda e o que fazer quando o cartão não anda |
 | [Acesso das sandboxes e troca da chave](operations/chave-dos-agentes.md) | Prazo do token das sandboxes, trocar a `AGENT_KEY` sem parar ninguém e o que fazer quando uma perde o acesso |
 | [Políticas de segurança](operations/politicas-de-seguranca.md) | Branches protegidos, opções de push, Docker e preview, por organização e time, e o que o token precisa |
+| [Rede](operations/rede.md) | A que destinos da internet as sandboxes chegam: a lista da organização, a de cada blueprint, os pedidos e o que o cluster precisa garantir |
 | [Identificação do agente no git](operations/autoria-no-git.md) | O que aparece em commits, MRs e comentários, como ligar e desligar, e até onde confiar |
 | [Painel de uso](operations/uso.md) | Pessoas, sessões, tarefas, tempo e recursos por período: quem vê o quê, o que cada número conta e como exportar |
 | [Compartilhar uma sessão](operations/compartilhar-sessao.md) | Deixar alguém ver uma sessão ao vivo, sugerir textos ao agente ou continuar o trabalho numa sandbox própria: convidar, aceitar, parar, o que a pessoa vê e as regras |
@@ -78,6 +79,7 @@ Plataforma para provisionar ambientes remotos (VMs e pods) e operar **clients de
 | [0026](adr/0026-verificacao-e-assinatura-das-imagens.md) | Imagens usadas pelo digest, assinadas pela instalação e verificadas, com regra, exceção com prazo e origem da falha | Aceito |
 | [0027](adr/0027-passar-adiante.md) | Passar o trabalho adiante pelo branch e por um resumo: as duas pessoas aceitam, e nada do disco muda de mão | Aceito |
 | [0028](adr/0028-custo-do-recurso-reservado.md) | Custo é o recurso reservado vezes um preço da organização; o orçamento do time só avisa | Aceito |
+| [0029](adr/0029-rede-por-blueprint.md) | Rede por blueprint: a lista só reduz, a sandbox é reconhecida pelo IP de origem, e ampliar pede aprovação | Aceito |
 | [0030](adr/0030-manutencao-dos-blueprints.md) | Cada versão de blueprint é testada numa sandbox descartável, com a conta de uma pessoa que escolheu emprestá-la | Aceito |
 | [0031](adr/0031-limpeza-das-imagens.md) | Limpeza das imagens sem uso: relatar antes de apagar, e parar o registry para recuperar o disco | Aceito |
 

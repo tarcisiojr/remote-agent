@@ -43,7 +43,7 @@ flowchart TB
 
 **Regras de rede**
 
-- A sandbox alcança **somente** o Relay e o Egress Proxy.
+- A sandbox alcança **somente** o Relay e o Egress Proxy. O proxy pergunta ao control plane de que sandbox é cada endereço, para aplicar a lista do blueprint dela.
 - O control plane nunca abre conexão para dentro da sandbox. Quem conecta é o `agentd`, de dentro para fora.
 - A sandbox não alcança Postgres, OpenBao, a API administrativa nem a rede corporativa.
 - Endpoint de metadados de nuvem (`169.254.169.254`) bloqueado nas sandboxes.

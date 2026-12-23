@@ -57,7 +57,7 @@ Numa sessão, a pessoa pede algo como "prepare este projeto e proponha um bluepr
 
 ## Formato planejado
 
-O esquema abaixo ainda **não** está implementado.
+O esquema abaixo ainda **não** está implementado. Os destinos da internet ficam de fora dele de propósito: a [lista do blueprint](../operations/rede.md) mora no banco, onde o agente não a edita ([ADR 0029](../adr/0029-rede-por-blueprint.md)).
 
 ```yaml
 apiVersion: remote-agents/v1
@@ -79,11 +79,6 @@ spec:
     cpu: "4"
     memory: 8Gi
     disk: 50Gi
-  network:
-    egressAllowlist:
-      - llm-anthropic
-      - gitlab-interno
-      - nexus-interno
   lifecycle:
     idleTimeout: 30m
     suspendedRetention: 7d

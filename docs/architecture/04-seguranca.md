@@ -60,7 +60,9 @@ A sandbox é operada **pelo agente**, não por um terminal livre:
 
 ### Egress (T1, T8)
 
-- Todo tráfego externo passa pelo **Egress Proxy** com allowlist por blueprint (APIs de LLM, host git, mirror de pacotes).
+- Todo tráfego externo passa pelo **Egress Proxy**, que só abre os destinos da organização. Um blueprint pode ter uma lista própria, que só reduz: a sandbox alcança o que está nas duas, mais a API do agente ([ADR 0029](../adr/0029-rede-por-blueprint.md), [como usar](../operations/rede.md)).
+- O proxy descobre de que sandbox é a conexão pelo IP de origem, que o control plane confere com o Docker ou o Kubernetes. Nada que a sandbox diga sobre si é lido. Sem saber de quem é, recusa.
+- **O agente não amplia a própria rede.** Uma sandbox que troca de blueprint guarda o limite que tinha. Um destino fora da organização só é liberado a um blueprint por quem administra, a pedido de uma pessoa, com prazo.
 - Dependências vêm do mirror interno (Nexus/Artifactory), que pode aplicar política de pacotes.
 - Log de todas as conexões de saída, enviado ao SIEM.
 

@@ -109,7 +109,8 @@ Os pushes, recusados ou não, estão em `git.push`.
 | Com a conta do time, as opções do `git push` são recusadas | O MR sairia sem dizer quem o pediu |
 | Só o dono abre o terminal, e só ele convida | Ali estão o login e os segredos dele, inclusive para quem administra |
 | Ao passar o trabalho adiante, só vão o branch e o resumo, e a outra pessoa aceita antes | O disco da sandbox tem o login e os segredos do dono |
-| A sandbox só sai para a rede pelo proxy | É o que contém vazamentos. A lista de destinos se ajusta; o caminho, não |
+| A sandbox só sai para a rede pelo proxy | É o que contém vazamentos. A [lista de destinos](rede.md) se ajusta; o caminho, não |
+| O agente não amplia a própria rede | Nem trocando de blueprint, nem pedindo: só uma pessoa pede, e só quem administra libera |
 | Docker só dentro da microVM | Num container comum, ele daria acesso à máquina |
 | O agente não entrega um blueprint a outras pessoas sem aprovação | Ele roda scripts com a conta de quem o usa |
 | O time só fecha mais, e um token de API não muda as regras | Um script vazado abriria tudo |

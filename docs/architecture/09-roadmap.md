@@ -14,7 +14,7 @@ A plataforma completa roda no ambiente local com Docker Compose e, pelo chart He
 | Login SSO e papéis | ✅ OIDC, testado com Keycloak; login próprio, Google e outros provedores configuráveis pelo administrador | Testar com contas Google reais e com o IdP da empresa; segundo fator no login próprio |
 | Provider | 🟡 Docker (local) e Kubernetes, instalado pelo chart [publicado e assinado](../operations/versoes.md) a cada versão e testado em kind com `make kube-check`. Com microVM (Kata), Calico e Docker por sandbox, testado numa VM de um nó só | Repetir num cluster com mais de um nó; mais de uma réplica do control plane e do Relay |
 | Blueprints | ✅ De catálogo, salvos a partir de uma sandbox, propostos pelo agente ou criados por ele para o próprio repositório (modo automático). No Kubernetes, a imagem é construída num pod descartável na microVM e guardada num registry do cluster (ADR 0009). Toda imagem é usada pelo digest, assinada pela instalação e verificada contra falhas conhecidas, com regra da organização e do time e exceções com prazo ([guia](../operations/seguranca-blueprints.md), ADR 0026). As que ninguém usa são relatadas e, se a organização quiser, apagadas ([limpeza](../operations/limpeza-de-imagens.md), ADR 0031). Cada versão pode ser testada numa sandbox descartável antes de valer, e a imagem, refeita numa data ou quando surge uma correção ([guia](../operations/manutencao-dos-blueprints.md), ADR 0030); testado no ambiente local | Testar a verificação, o digest exigido e a recuperação do disco do registry num cluster de verdade; conferir a assinatura também no cluster; atualização automática dos blueprints salvos |
-| Rede | ✅ Rede interna e proxy de saída com allowlist; sandbox sem DNS no Kubernetes | Allowlist por blueprint, teste de penetração |
+| Rede | ✅ Rede interna e proxy de saída com allowlist; sandbox sem DNS no Kubernetes. Cada blueprint pode restringir os destinos, também nas sandboxes abertas, e as pessoas pedem o que falta a quem administra, com prazo ([guia](../operations/rede.md), ADR 0029). A origem da conexão foi testada com Docker e, em kind, com Calico | Repetir o teste de origem forjada com microVM e com outros CNIs; teste de penetração |
 | Conexão do `agentd` | ✅ TLS com CA própria (obrigatório no Kubernetes) e token de vida curta por sandbox, com renovação, revogação, [troca da chave](../operations/chave-dos-agentes.md) sem recriar sandboxes e aviso quando uma não guarda a credencial nova | mTLS, para quem exigir; esconder a credencial do próprio agente |
 | Segredos | 🟡 OpenBao persistente num nó, com política mínima e token renovado pelo control plane | TLS, alta disponibilidade e unseal por KMS/HSM; segredos por projeto |
 | Observabilidade | ✅ Métricas do Prometheus em porta própria, prontidão, alertas, painel e registros em JSON com o número do pedido: [como ligar](../operations/observabilidade.md) | Ajustar os limites dos alertas com o piloto; rastreamento, se surgirem mais serviços |
@@ -42,9 +42,8 @@ Na ordem prevista, que pode mudar. O que já entrou está na tabela acima e no [
 
 **Primeiro**
 
-1. Destinos de rede por blueprint.
-2. Conduzir a sessão de outra pessoa, só quando o dono permitir.
-3. Limite de sandboxes ligadas por time e, se a organização quiser, impedir novas ao atingir o [orçamento](../operations/orcamento.md).
+1. Conduzir a sessão de outra pessoa, só quando o dono permitir.
+2. Limite de sandboxes ligadas por time e, se a organização quiser, impedir novas ao atingir o [orçamento](../operations/orcamento.md).
 
 **Depois**
 

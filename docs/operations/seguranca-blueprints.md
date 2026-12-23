@@ -1,6 +1,6 @@
 # Segurança dos blueprints
 
-A imagem de cada blueprint com Dockerfile e de cada agente cadastrado é usada pelo conteúdo exato, assinada pela instalação e verificada contra falhas conhecidas. O porquê está no [ADR 0026](../adr/0026-verificacao-e-assinatura-das-imagens.md).
+A imagem de cada blueprint com Dockerfile e de cada agente cadastrado é usada pelo conteúdo exato, assinada pela instalação e verificada contra falhas conhecidas. O porquê está no [ADR 0026](../adr/0026-verificacao-e-assinatura-das-imagens.md). A que destinos da internet as sandboxes de um blueprint chegam é outro assunto: [rede](rede.md).
 
 ## O que cada pessoa vê
 
