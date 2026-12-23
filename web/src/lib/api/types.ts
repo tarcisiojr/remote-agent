@@ -1787,6 +1787,8 @@ export interface Agent extends AgentInput {
   build?: AgentBuild
   /** Fim da saída da última instalação (só para o administrador). */
   buildLog?: string
+  /** Recebe os servidores MCP do cadastro. */
+  mcpServers: boolean
   /** Na entrada de login ("<nome>: entrar"), o agente a que ela pertence; ela acompanha a homologação dele. */
   loginOf?: string
 }
@@ -2322,6 +2324,8 @@ export interface TeamProfilePolicy {
   personalSkills: boolean
   commands: boolean
   personalPlaybooks: boolean
+  /** Servidores MCP de cada pessoa. */
+  personalMcp: boolean
 }
 
 /** Regras da organização para os perfis. */
@@ -2331,6 +2335,71 @@ export interface ProfilePolicy extends TeamProfilePolicy {
   maxSkills: number
   maxPlaybooks: number
   maxLevelKb: number
+  /** Servidores MCP por perfil. */
+  maxMcpServers: number
+  /** Tamanho da resposta e demora de cada pedido a um servidor MCP. */
+  maxMcpKb: number
+  mcpSeconds: number
+}
+
+/** Por que um servidor ligado não chega às sandboxes. */
+export type McpBlocked = "policy" | "network" | "secret"
+
+/** Por que um servidor não respondeu ao teste; o que ele disse nunca vem. */
+export type McpReason = "network" | "address" | "no_answer" | "tls" | "denied" | "rejected" | "protocol" | "too_big"
+
+/** Servidor MCP de um perfil. O valor dos cabeçalhos fica no cofre. */
+export interface McpServer {
+  id: string
+  level: ProfileLevel
+  teamId?: string
+  name: string
+  description: string
+  url: string
+  /** Só os nomes. */
+  headers: string[]
+  /** As permitidas; vazia, todas. */
+  tools: string[]
+  enabled: boolean
+  /** As tarefas sem ninguém por perto também o recebem. */
+  unattended: boolean
+  /** A credencial está guardada. */
+  ready: boolean
+  /** Ferramentas novas ou diferentes desde o último teste. */
+  changed: string[]
+  /** Só para quem cuida dele. */
+  savedBy?: string
+  blocked?: McpBlocked
+  createdAt: string
+  updatedAt: string
+}
+
+export interface McpServerRequest extends Pick<
+  McpServer,
+  "name" | "description" | "url" | "tools" | "enabled" | "unattended"
+> {
+  /** Sem valor, fica o que já estava guardado. */
+  headers: { name: string; value?: string }[]
+}
+
+export interface McpServerList {
+  items: McpServer[]
+  canEdit: boolean
+  limit: number
+  /** Falso no perfil pessoal se as regras não aceitam servidores pessoais. */
+  allowed: boolean
+}
+
+export interface McpTool {
+  name: string
+  description: string
+  allowed: boolean
+  changed: boolean
+}
+
+export interface McpReport {
+  tools: McpTool[]
+  reason?: McpReason
 }
 
 export interface Profile {
@@ -2360,13 +2429,14 @@ export interface ComposedSkill extends Omit<ProfileItem, "authorName"> {
 export interface ProfilePreview {
   instructions: Omit<ProfileItem, "authorName">[]
   skills: ComposedSkill[]
+  mcpServers: Pick<McpServer, "id" | "level" | "name" | "description">[]
   /** O texto inteiro, como o agente o lê. */
   context: string
 }
 
 export interface ProfileLayer {
   level: ProfileLevel
-  kind: ProfileItem["kind"]
+  kind: ProfileItem["kind"] | "mcp"
   itemId: string
   name: string
   version: number
@@ -2680,6 +2750,12 @@ export interface PlatformApi {
   setProfilePolicy(policy: ProfilePolicy): Promise<void>
   getTeamProfilePolicy(teamId: string): Promise<TeamProfilePolicy>
   setTeamProfilePolicy(teamId: string, policy: TeamProfilePolicy): Promise<void>
+  listMcpServers(level: string): Promise<McpServerList>
+  createMcpServer(level: string, req: McpServerRequest): Promise<McpServer>
+  updateMcpServer(id: string, req: McpServerRequest): Promise<McpServer>
+  deleteMcpServer(id: string): Promise<void>
+  /** Pergunta ao servidor que ferramentas ele tem. */
+  testMcpServer(id: string): Promise<McpReport>
   getSandboxProfile(sandboxId: string): Promise<SandboxProfile>
   /** Aplica o perfil de agora; vale para as sessões abertas depois. */
   applySandboxProfile(sandboxId: string): Promise<SandboxProfile>

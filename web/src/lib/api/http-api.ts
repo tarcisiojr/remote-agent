@@ -140,6 +140,7 @@ const authorization = (id: string) => `/v1/connection-authorizations/${encodeURI
 const connection = (id: string, teamId?: string) => `${connections(teamId)}/${encodeURIComponent(id)}`
 const profile = (level: string) => `/v1/profiles/${encodeURIComponent(level)}`
 const profileItem = (id: string) => `/v1/profile-items/${encodeURIComponent(id)}`
+const mcpServer = (id: string) => `/v1/mcp-servers/${encodeURIComponent(id)}`
 const blueprint = (id: string) => `/v1/blueprints/${encodeURIComponent(id)}`
 const sbx = (id: string) => `/v1/sandboxes/${encodeURIComponent(id)}`
 
@@ -485,6 +486,11 @@ export function createHttpApi(fetcher: typeof fetch = fetch): PlatformApi {
     setProfilePolicy: (policy) => mutate("/v1/profile-policy", "PUT", policy, fetcher),
     getTeamProfilePolicy: (teamId) => request(`${team(teamId)}/profile-policy`, undefined, fetcher),
     setTeamProfilePolicy: (teamId, policy) => mutate(`${team(teamId)}/profile-policy`, "PUT", policy, fetcher),
+    listMcpServers: (level) => request(`${profile(level)}/mcp-servers`, undefined, fetcher),
+    createMcpServer: (level, req) => mutate(`${profile(level)}/mcp-servers`, "POST", req, fetcher),
+    updateMcpServer: (id, req) => mutate(mcpServer(id), "PUT", req, fetcher),
+    deleteMcpServer: (id) => mutate(mcpServer(id), "DELETE", undefined, fetcher),
+    testMcpServer: (id) => mutate(`${mcpServer(id)}/test`, "POST", undefined, fetcher),
     getSandboxProfile: (sandboxId) => request(`${sbx(sandboxId)}/profile`, undefined, fetcher),
     applySandboxProfile: (sandboxId) => mutate(`${sbx(sandboxId)}/profile`, "POST", undefined, fetcher),
     deleteTrigger: (id) => mutate(`/v1/triggers/${encodeURIComponent(id)}`, "DELETE", undefined, fetcher),

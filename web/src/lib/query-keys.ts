@@ -78,6 +78,7 @@ export const queryKeys = {
   playbooks: ["profiles", "playbooks"],
   playbookExamples: ["playbook-examples"],
   playbookUses: (id: string) => ["profiles", "playbook-uses", id],
+  mcpServers: (level: string) => ["profiles", "mcp-servers", level],
   profilePolicy: ["profiles", "policy"],
   teamProfilePolicy: (teamId: string) => ["profiles", "team-policy", teamId],
   sandboxProfile: (sandboxId: string) => ["profiles", "sandbox", sandboxId],

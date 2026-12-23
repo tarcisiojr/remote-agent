@@ -67,10 +67,10 @@ export function PreviewBlock({ initialTeam }: { initialTeam: string }) {
 }
 
 function Composed({ preview, team }: { preview: ProfilePreview; team?: string }) {
-  const { instructions, skills } = preview
+  const { instructions, skills, mcpServers } = preview
   return (
     <>
-      {instructions.length + skills.length === 0 ? (
+      {instructions.length + skills.length + mcpServers.length === 0 ? (
         <p className="text-sm text-muted-foreground">
           Nenhum perfil vale aqui: o agente recebe só o texto da plataforma e do blueprint.
         </p>
@@ -88,6 +88,9 @@ function Composed({ preview, team }: { preview: ProfilePreview; team?: string })
               reason={skillStateLabel(s, skills, team)}
             />
           ))}
+          {mcpServers.map((s) => (
+            <Part key={s.id} name={s.name} skill note="servidor MCP" origin={levelLabel(s.level, team)} />
+          ))}
         </ul>
       )}
       <pre
@@ -102,14 +105,26 @@ function Composed({ preview, team }: { preview: ProfilePreview; team?: string })
 }
 
 /** Uma parte do perfil: chega ao agente, ou fica de fora por um motivo. */
-function Part({ name, skill, origin, reason }: { name: string; skill?: boolean; origin: string; reason?: string }) {
+function Part({
+  name,
+  skill,
+  origin,
+  reason,
+  note = "vai para o agente",
+}: {
+  name: string
+  skill?: boolean
+  origin: string
+  reason?: string
+  note?: string
+}) {
   const Icon = reason ? CircleSlashIcon : CircleCheckIcon
   return (
     <li className="flex min-h-8 items-start gap-2 py-1.5 text-sm">
       <Icon aria-hidden className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
       <span className="flex min-w-0 flex-1 flex-wrap gap-x-2">
         <span className={skill ? "font-mono break-all" : undefined}>{name}</span>
-        <span className="text-muted-foreground">{reason || "vai para o agente"}</span>
+        <span className="text-muted-foreground">{reason || note}</span>
       </span>
       <span className="shrink-0 text-xs leading-5 text-muted-foreground">{origin}</span>
     </li>

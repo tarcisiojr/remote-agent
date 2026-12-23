@@ -48,11 +48,12 @@ describe("perfis", () => {
   it("resume o que a sandbox recebeu, na ordem em que vale", () => {
     const layers = [
       { level: "person", kind: "skill", name: "minha" },
+      { level: "person", kind: "mcp", name: "docs" },
       { level: "organization", kind: "instructions", name: "" },
     ] as ProfileLayer[]
     expect(layersByLevel(layers)).toEqual([
-      { level: "organization", instructions: true, skills: [] },
-      { level: "person", instructions: false, skills: ["minha"] },
+      { level: "organization", instructions: true, skills: [], mcpServers: [] },
+      { level: "person", instructions: false, skills: ["minha"], mcpServers: ["docs"] },
     ])
   })
 

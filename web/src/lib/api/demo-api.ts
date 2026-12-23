@@ -942,6 +942,7 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
     hosts,
     env: [],
     custom: false,
+    mcpServers: true,
   })
   let agents: DemoAgent[] = [
     builtin("claude", "Claude Code", "argument", [".anthropic.com", ".claude.ai", ".claude.com"]),
@@ -951,6 +952,7 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
     ...structuredClone(a),
     command: a.args.map((x) => (/^[\w@%+=:,./-]+$/.test(x) ? x : `'${x.replaceAll("'", "'\\''")}'`)).join(" "),
     custom: true,
+    mcpServers: !!a.base,
     // A demonstração não constrói imagens: a instalação fica pronta na hora.
     build: a.install?.trim() ? "ready" : undefined,
     updatedBy: "Dev Demonstração",

@@ -67,6 +67,13 @@ function PolicyForm({ policy }: { policy: ProfilePolicy }) {
           checked={draft.personalPlaybooks}
           onChange={(personalPlaybooks) => set({ personalPlaybooks })}
         />
+        <HelpSwitch
+          id="policy-mcp"
+          label="Servidores MCP pessoais"
+          help="Cada pessoa cadastra os próprios, com a credencial dela, para as sandboxes dela. Os da organização e dos times não dependem disto."
+          checked={draft.personalMcp}
+          onChange={(personalMcp) => set({ personalMcp })}
+        />
         <CountField
           id="policy-skills"
           label="Skills por perfil"
@@ -113,6 +120,35 @@ function PolicyForm({ policy }: { policy: ProfilePolicy }) {
           onChange={(maxLevelKb) => set({ maxLevelKb })}
         >
           De 64 a 4.096. Soma as instruções e todas as skills.
+        </CountField>
+        <CountField
+          id="policy-mcp-servers"
+          label="Servidores MCP por perfil"
+          max={50}
+          value={draft.maxMcpServers}
+          onChange={(maxMcpServers) => set({ maxMcpServers })}
+        >
+          As ferramentas de cada um ocupam o contexto de toda sessão.
+        </CountField>
+        <CountField
+          id="policy-mcp-kb"
+          label="Resposta de um servidor MCP, em KB"
+          min={16}
+          max={8192}
+          value={draft.maxMcpKb}
+          onChange={(maxMcpKb) => set({ maxMcpKb })}
+        >
+          De 16 a 8.192. Uma resposta maior é recusada, e o agente fica sabendo.
+        </CountField>
+        <CountField
+          id="policy-mcp-seconds"
+          label="Espera por um servidor MCP, em segundos"
+          min={5}
+          max={600}
+          value={draft.mcpSeconds}
+          onChange={(mcpSeconds) => set({ mcpSeconds })}
+        >
+          De 5 a 600.
         </CountField>
       </FieldGroup>
       <div className="flex gap-2">
@@ -189,6 +225,11 @@ export function TeamProfilePolicy({ teamId }: { teamId: string }) {
             "personalPlaybooks",
             "Playbooks pessoais",
             "Desligado, no que é deste time só se usam os playbooks do time e os da organização."
+          )}
+          {rule(
+            "personalMcp",
+            "Servidores MCP pessoais",
+            "Desligado, as sandboxes deste time não recebem os servidores de cada pessoa."
           )}
         </FieldGroup>
       )}

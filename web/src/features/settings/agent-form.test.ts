@@ -50,6 +50,7 @@ it("leva o login, o estado e os destinos de instalação do agente ao formulári
     env: [],
     custom: true,
     enabled: false,
+    mcpServers: true,
     default: false,
     installHosts: ["a.acme.com", "b.acme.com"],
     login: ["acme", "login", "dev time"],

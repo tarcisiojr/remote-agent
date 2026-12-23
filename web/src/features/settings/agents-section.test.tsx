@@ -24,6 +24,7 @@ const claude = {
   command: "claude",
   hosts: [".anthropic.com"],
   enabled: true,
+  mcpServers: true,
   default: true,
 }
 const opencode = {
@@ -36,6 +37,7 @@ const opencode = {
   command: "opencode",
   hosts: ["opencode.ai"],
   enabled: true,
+  mcpServers: true,
   default: false,
 }
 const codex = {
@@ -48,6 +50,7 @@ const codex = {
   command: "codex",
   hosts: ["api.openai.com"],
   enabled: false,
+  mcpServers: true,
   default: false,
 }
 
@@ -64,6 +67,7 @@ const acme = {
   install: "RUN true",
   custom: true,
   enabled: false,
+  mcpServers: true,
   default: false,
 }
 

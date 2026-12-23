@@ -27,6 +27,8 @@ const { api, toast } = vi.hoisted(() => ({
       "setProfilePolicy",
       "getTeamProfilePolicy",
       "setTeamProfilePolicy",
+      "listMcpServers",
+      "listAgents",
     ].map((name) => [name, vi.fn()])
   ),
   toast: { success: vi.fn(), error: vi.fn() },
@@ -43,6 +45,10 @@ const POLICY = {
   maxSkills: 30,
   maxPlaybooks: 50,
   maxLevelKb: 1024,
+  personalMcp: true,
+  maxMcpServers: 10,
+  maxMcpKb: 1024,
+  mcpSeconds: 60,
 }
 const SKILL_MD = "---\nname: deploy\ndescription: Publica\n---\n\nPasso 1 <!-- escondido -->"
 
@@ -83,10 +89,17 @@ beforeEach(() => {
   api.listTeams.mockResolvedValue([])
   api.listBlueprints.mockResolvedValue([{ id: "linux", name: "Linux", can: [] }])
   api.getProfile.mockResolvedValue(profile())
-  api.previewProfile.mockResolvedValue({ instructions: [], skills: [], context: "texto da plataforma" })
+  api.previewProfile.mockResolvedValue({ instructions: [], skills: [], mcpServers: [], context: "texto da plataforma" })
   api.getProfileItem.mockResolvedValue(item({ files: { "SKILL.md": SKILL_MD, "ref/api.md": "rotas" } }))
   api.getProfilePolicy.mockResolvedValue(POLICY)
-  api.getTeamProfilePolicy.mockResolvedValue({ personalSkills: true, commands: true, personalPlaybooks: true })
+  api.listMcpServers.mockResolvedValue({ items: [], canEdit: false, limit: 10, allowed: true })
+  api.listAgents.mockResolvedValue([])
+  api.getTeamProfilePolicy.mockResolvedValue({
+    personalSkills: true,
+    commands: true,
+    personalPlaybooks: true,
+    personalMcp: true,
+  })
   for (const fn of ["saveInstructions", "setSkillState", "deleteProfileItem", "dismissSkill", "setProfilePolicy"]) {
     api[fn].mockResolvedValue(undefined)
   }
@@ -269,6 +282,7 @@ it("no perfil do time, o membro lê e dispensa, sem editar", async () => {
       composed({ level: "organization", id: "o1" }),
       composed({ level: "team", state: "hidden", hiddenBy: "o1" }),
     ],
+    mcpServers: [{ id: "m1", level: "team", name: "docs", description: "Busca" }],
     context: "tudo",
   })
   renderWithQuery(<ProfilesSection />, { teams: [team] })
@@ -283,7 +297,8 @@ it("no perfil do time, o membro lê e dispensa, sem editar", async () => {
 
   // A prévia já abre no time escolhido, e muda com o blueprint.
   const parts = screen.getByRole("list", { name: "Partes do perfil" })
-  expect(within(parts).getByText("Time Web")).toBeTruthy()
+  expect(within(parts).getAllByText("Time Web")).toHaveLength(2)
+  expect(within(parts).getByText("servidor MCP")).toBeTruthy()
   expect(within(parts).getAllByText("vai para o agente")).toHaveLength(2)
   await pick("Blueprint", "Linux")
   await waitFor(() => expect(api.previewProfile).toHaveBeenCalledWith("team-web", "linux"))
@@ -324,6 +339,10 @@ it("a organização define as regras e torna skills obrigatórias", async () => 
       maxFiles: 20,
       maxFileKb: 64,
       maxLevelKb: 512,
+      personalMcp: true,
+      maxMcpServers: 10,
+      maxMcpKb: 1024,
+      mcpSeconds: 60,
     })
   )
   expect(screen.getByText("traz comandos")).toBeTruthy()
@@ -346,6 +365,7 @@ it("o time só restringe o que a organização deixa", async () => {
       personalSkills: false,
       commands: true,
       personalPlaybooks: true,
+      personalMcp: true,
     })
   )
 })

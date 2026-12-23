@@ -388,6 +388,31 @@ export const POLICY_RULES: Record<string, PolicyRule> = {
     closing: NEXT_SAVE,
     opening: "Cada perfil poderá levar mais conteúdo às sandboxes.",
   },
+  "profiles.personalMcp": {
+    label: "Servidores MCP pessoais",
+    value: allowed,
+    closing: "Os agentes deixam de alcançá-los na hora, sem que sejam apagados.",
+    opening:
+      "Cada pessoa poderá dar aos agentes dela ferramentas de fora, com a própria credencial. O que esses servidores devolvem é escrito por terceiros.",
+  },
+  "profiles.maxMcpServers": {
+    label: "Servidores MCP por perfil",
+    value: count,
+    closing: NEXT_SAVE,
+    opening: "Cada perfil poderá levar mais servidores às sandboxes.",
+  },
+  "profiles.maxMcpKb": {
+    label: "Resposta de um servidor MCP",
+    value: kb,
+    closing: "Vale no próximo pedido: uma resposta maior é recusada.",
+    opening: "Os agentes poderão receber respostas maiores de fora.",
+  },
+  "profiles.mcpSeconds": {
+    label: "Espera por um servidor MCP",
+    value: (n: number) => formatDuration(n),
+    closing: "Vale no próximo pedido.",
+    opening: "Um pedido poderá ficar aberto por mais tempo.",
+  },
   "authorship.commit": {
     label: "Identificar o agente nos commits",
     value: onOff,

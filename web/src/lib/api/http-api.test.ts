@@ -696,9 +696,18 @@ it("chama as rotas dos webhooks", async () => {
 
 describe("perfis", () => {
   const files = { "SKILL.md": "x" }
-  const policy = { personalSkills: true, commands: false, personalPlaybooks: true }
+  const policy = { personalSkills: true, commands: false, personalPlaybooks: true, personalMcp: true }
   const playbook = { name: "P", description: "", text: "Faça", fields: [] }
   const filled = { version: 1, values: { a: "b" }, teamId: "" }
+  const mcp = {
+    name: "d",
+    description: "d",
+    url: "https://a",
+    headers: [],
+    tools: [],
+    enabled: true,
+    unattended: false,
+  }
   const variable = { name: "A", value: "x", repo: "gitlab.example.com/acme/api" }
   type Api = ReturnType<typeof createHttpApi>
   it.each<[string, (api: Api) => Promise<unknown>, string, string, unknown]>([
@@ -729,6 +738,11 @@ describe("perfis", () => {
     ["mudar regras", (a) => a.setProfilePolicy(policy as never), "PUT", "/profile-policy", policy],
     ["regras do time", (a) => a.getTeamProfilePolicy("t1"), "GET", "/teams/t1/profile-policy", undefined],
     ["mudar as do time", (a) => a.setTeamProfilePolicy("t1", policy), "PUT", "/teams/t1/profile-policy", policy],
+    ["servidores MCP", (a) => a.listMcpServers("me"), "GET", "/profiles/me/mcp-servers", undefined],
+    ["cadastrar", (a) => a.createMcpServer("t1", mcp), "POST", "/profiles/t1/mcp-servers", mcp],
+    ["mudar o servidor", (a) => a.updateMcpServer("m1", mcp), "PUT", "/mcp-servers/m1", mcp],
+    ["apagar o servidor", (a) => a.deleteMcpServer("m1"), "DELETE", "/mcp-servers/m1", undefined],
+    ["testar", (a) => a.testMcpServer("m1"), "POST", "/mcp-servers/m1/test", undefined],
     ["variáveis", (a) => a.listVariables(), "GET", "/variables", undefined],
     ["guardar variável", (a) => a.putVariable(variable), "PUT", "/variables", variable],
     ["apagar variável", (a) => a.deleteVariable("v1"), "DELETE", "/variables/v1", undefined],

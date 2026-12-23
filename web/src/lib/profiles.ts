@@ -79,15 +79,16 @@ const LEVELS: ProfileLevel[] = ["organization", "team", "person"]
 /** O que uma sandbox recebeu, por nível: "instruções, revisar-migracao". */
 export function layersByLevel(
   layers: ProfileLayer[]
-): { level: ProfileLevel; instructions: boolean; skills: string[] }[] {
+): { level: ProfileLevel; instructions: boolean; skills: string[]; mcpServers: string[] }[] {
   return LEVELS.map((level) => {
     const own = layers.filter((l) => l.level === level)
     return {
       level,
       instructions: own.some((l) => l.kind === "instructions"),
       skills: own.filter((l) => l.kind === "skill").map((l) => l.name),
+      mcpServers: own.filter((l) => l.kind === "mcp").map((l) => l.name),
     }
-  }).filter((l) => l.instructions || l.skills.length > 0)
+  }).filter((l) => l.instructions || l.skills.length + l.mcpServers.length > 0)
 }
 
 /** "3 KB"; abaixo de 1 KB, em bytes. */

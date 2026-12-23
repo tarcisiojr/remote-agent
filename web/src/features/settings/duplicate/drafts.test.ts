@@ -43,6 +43,7 @@ const acme = {
   stateEnv: "ACME_HOME",
   custom: true,
   enabled: true,
+  mcpServers: true,
   default: true,
   build: "ready",
   ...leaked,

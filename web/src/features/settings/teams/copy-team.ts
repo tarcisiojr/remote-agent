@@ -41,10 +41,16 @@ export function teamPolicyCopy(policy: TeamPolicy): TeamPolicy {
   return copy satisfies Record<Exclude<keyof TeamPolicy, OrganizationOnly>, unknown>
 }
 
-const profilePolicyCopy = ({ personalSkills, commands, personalPlaybooks }: TeamProfilePolicy): TeamProfilePolicy => ({
+const profilePolicyCopy = ({
   personalSkills,
   commands,
   personalPlaybooks,
+  personalMcp,
+}: TeamProfilePolicy): TeamProfilePolicy => ({
+  personalSkills,
+  commands,
+  personalPlaybooks,
+  personalMcp,
 })
 
 /**

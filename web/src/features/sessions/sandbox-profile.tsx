@@ -47,11 +47,16 @@ export function SandboxProfileSummary({
       <h2 className="text-sm font-medium">Perfil</h2>
       {data.layers.length > 0 ? (
         <ul className="flex flex-col gap-1 text-sm">
-          {layersByLevel(data.layers).map(({ level, instructions, skills }) => (
+          {layersByLevel(data.layers).map(({ level, instructions, skills, mcpServers }) => (
             <li key={level} className="flex flex-wrap gap-x-1.5">
               <span className="text-muted-foreground">{levelLabel(level)}:</span>
-              {instructions && <span>instruções{skills.length > 0 && ","}</span>}
+              {instructions && <span>instruções{skills.length + mcpServers.length > 0 && ","}</span>}
               {skills.length > 0 && <span className="font-mono text-[0.8125rem] break-all">{skills.join(", ")}</span>}
+              {mcpServers.length > 0 && (
+                <span>
+                  servidores MCP <span className="font-mono text-[0.8125rem] break-all">{mcpServers.join(", ")}</span>
+                </span>
+              )}
             </li>
           ))}
         </ul>

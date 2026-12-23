@@ -14,6 +14,7 @@ import { playbookCopy, skillCopy } from "../duplicate/drafts"
 import { useDuplicate } from "../duplicate/use-duplicate"
 import { InstructionsBlock } from "./instructions-block"
 import { OrganizationProfilePolicy, TeamProfilePolicy } from "./profile-policy"
+import { McpServersBlock } from "./mcp-servers-block"
 import { PlaybookEditor, type PlaybookDraft } from "./playbook-editor"
 import { PlaybooksBlock } from "./playbooks-block"
 import { PreviewBlock } from "./preview-block"
@@ -135,6 +136,7 @@ export function ProfilesSection() {
               />
             </>
           )}
+          <McpServersBlock key={`mcp-${level}`} level={level} />
           {uses && <PreviewBlock key={`preview-${level}`} initialTeam={team?.id ?? ""} />}
           {level === ORGANIZATION && allows(me, "organization:manage") && <OrganizationProfilePolicy />}
           {team && allows(team, "team:edit") && <TeamProfilePolicy key={`policy-${team.id}`} teamId={team.id} />}

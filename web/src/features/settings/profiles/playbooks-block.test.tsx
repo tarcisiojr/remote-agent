@@ -19,6 +19,8 @@ const { api, toast } = vi.hoisted(() => ({
       "deleteProfileItem",
       "listProfileVersions",
       "listPlaybookExamples",
+      "listMcpServers",
+      "listAgents",
       "createPlaybook",
       "updatePlaybook",
       "getPlaybookUses",
@@ -37,6 +39,10 @@ const POLICY = {
   maxFiles: 50,
   maxSkills: 30,
   maxPlaybooks: 50,
+  personalMcp: true,
+  maxMcpServers: 10,
+  maxMcpKb: 1024,
+  mcpSeconds: 60,
   maxLevelKb: 1024,
 }
 const DEFECT: Playbook = {
@@ -83,7 +89,9 @@ beforeEach(() => {
   api.listAgents.mockResolvedValue([{ id: "claude", name: "Claude Code", enabled: true }])
   api.getProfile.mockResolvedValue(profile())
   api.getProfileItem.mockResolvedValue(item({ playbook: DEFECT }))
-  api.previewProfile.mockResolvedValue({ instructions: [], skills: [], context: "" })
+  api.previewProfile.mockResolvedValue({ instructions: [], skills: [], mcpServers: [], context: "" })
+  api.listMcpServers.mockResolvedValue({ items: [], canEdit: false, limit: 10, allowed: true })
+  api.listAgents.mockResolvedValue([])
   api.getPlaybookUses.mockResolvedValue({ uses: [], others: 0 })
   api.createPlaybook.mockResolvedValue(item())
   api.updatePlaybook.mockResolvedValue(item({ version: 3 }))

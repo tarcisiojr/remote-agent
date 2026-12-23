@@ -1,0 +1,240 @@
+import { useState } from "react"
+import { useMutation } from "@tanstack/react-query"
+import { PlusIcon, XIcon } from "lucide-react"
+import { toast } from "sonner"
+
+import { Button } from "@/components/ui/button"
+import { Field, FieldDescription, FieldGroup, FieldLabel, FieldLegend, FieldSet } from "@/components/ui/field"
+import { Input } from "@/components/ui/input"
+import { Spinner } from "@/components/ui/spinner"
+import { Textarea } from "@/components/ui/textarea"
+import { api, type McpServer } from "@/lib/api"
+import { sameServer } from "@/lib/mcp-servers"
+import { toastError } from "@/lib/toast-error"
+import { useRefreshProfiles } from "./use-refresh-profiles"
+
+interface McpServerFormProps {
+  level: string
+  /** O servidor a editar; sem ele, cadastra um. */
+  server?: McpServer
+  /** As ferramentas que o último teste achou. */
+  offered?: string[]
+  onCancel: () => void
+  onSaved: (server: McpServer) => void
+}
+
+interface HeaderDraft {
+  key: number
+  name: string
+  value: string
+}
+
+const MAX_HEADERS = 8
+
+/** Nome, endereço, credencial e ferramentas permitidas de um servidor MCP. */
+export function McpServerForm({ level, server, offered, onCancel, onSaved }: McpServerFormProps) {
+  const refresh = useRefreshProfiles()
+  const id = server?.id ?? "mcp-new"
+  const [name, setName] = useState(server?.name ?? "")
+  const [description, setDescription] = useState(server?.description ?? "")
+  const [url, setUrl] = useState(server?.url ?? "")
+  const [tools, setTools] = useState(server?.tools.join("\n") ?? "")
+  const [headers, setHeaders] = useState<HeaderDraft[]>(
+    (server?.headers ?? ["Authorization"]).map((n, key) => ({ key, name: n, value: "" }))
+  )
+  const change = (key: number, to: Partial<HeaderDraft>) =>
+    setHeaders(headers.map((h) => (h.key === key ? { ...h, ...to } : h)))
+  // O valor guardado só serve ao servidor para o qual foi escrito.
+  const same = !!server && server.ready && sameServer(server.url, url)
+  const kept = (h: HeaderDraft) => same && server.headers.some((n) => n === h.name.trim())
+  const save = useMutation({
+    mutationFn: () => {
+      const req = {
+        name: name.trim(),
+        description: description.trim(),
+        url: url.trim(),
+        headers: headers.filter((h) => h.name.trim()).map((h) => ({ name: h.name.trim(), value: h.value })),
+        tools: tools.split(/[\s,]+/).filter(Boolean),
+        enabled: server?.enabled ?? true,
+        unattended: server?.unattended ?? false,
+      }
+      return server ? api.updateMcpServer(server.id, req) : api.createMcpServer(level, req)
+    },
+    onSuccess: async (saved) => {
+      await refresh()
+      toast.success(`Servidor ${saved.name} salvo`, {
+        description: "Vale para as sandboxes que ligarem a partir de agora. Teste para ver as ferramentas.",
+      })
+      onSaved(saved)
+    },
+    onError: toastError("Não foi possível salvar o servidor"),
+  })
+  return (
+    <form
+      aria-label={server ? `Editar ${server.name}` : "Novo servidor MCP"}
+      className="max-w-xl"
+      onSubmit={(e) => {
+        e.preventDefault()
+        if (!save.isPending) save.mutate()
+      }}
+    >
+      <FieldGroup>
+        <Field>
+          <FieldLabel htmlFor={`${id}-name`}>Nome</FieldLabel>
+          <Input
+            id={`${id}-name`}
+            autoFocus
+            required
+            autoComplete="off"
+            autoCapitalize="off"
+            spellCheck={false}
+            maxLength={32}
+            pattern="[a-z0-9]+(-[a-z0-9]+)*"
+            title="Letras minúsculas, números e hífens"
+            placeholder="documentacao"
+            aria-describedby={`${id}-name-about`}
+            className="max-w-sm font-mono pointer-coarse:h-11"
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+          />
+          <FieldDescription id={`${id}-name-about`}>
+            Como o agente o chama. Letras minúsculas, números e hífens.
+          </FieldDescription>
+        </Field>
+        <Field>
+          <FieldLabel htmlFor={`${id}-description`}>Descrição</FieldLabel>
+          <Input
+            id={`${id}-description`}
+            required
+            autoComplete="off"
+            maxLength={300}
+            placeholder="Busca na documentação interna. Use antes de propor uma integração."
+            aria-describedby={`${id}-description-about`}
+            className="pointer-coarse:h-11"
+            value={description}
+            onChange={(e) => setDescription(e.target.value)}
+          />
+          <FieldDescription id={`${id}-description-about`}>
+            O agente a lê. Diga para que serve e quando usar.
+          </FieldDescription>
+        </Field>
+        <Field>
+          <FieldLabel htmlFor={`${id}-url`}>Endereço</FieldLabel>
+          <Input
+            id={`${id}-url`}
+            type="url"
+            required
+            autoComplete="off"
+            spellCheck={false}
+            pattern="[hH][tT][tT][pP][sS]://.+"
+            title="Um endereço que começa com https://"
+            placeholder="https://mcp.example.com/mcp"
+            aria-describedby={`${id}-url-about`}
+            className="font-mono pointer-coarse:h-11"
+            value={url}
+            onChange={(e) => setUrl(e.target.value)}
+          />
+          <FieldDescription id={`${id}-url-about`}>
+            Precisa ser https, com o destino liberado em Rede. Não ponha a credencial aqui: use um cabeçalho.
+          </FieldDescription>
+        </Field>
+        <FieldSet>
+          <FieldLegend variant="label">Cabeçalhos com a credencial</FieldLegend>
+          <FieldDescription>
+            {server && !same
+              ? "O endereço é de outro servidor, ou a credencial não está guardada: informe todos os valores."
+              : "O valor vai para o cofre e não aparece de novo. Se for um token, costuma começar com Bearer."}
+          </FieldDescription>
+          <ul className="flex flex-col gap-3">
+            {headers.map((h, i) => (
+              <li key={h.key} className="grid grid-cols-[1fr_auto] items-center gap-2 sm:grid-cols-[1fr_1.5fr_auto]">
+                <Input
+                  aria-label={`Nome do cabeçalho ${i + 1}`}
+                  required
+                  autoComplete="off"
+                  spellCheck={false}
+                  placeholder="X-Api-Key"
+                  className="font-mono pointer-coarse:h-11"
+                  value={h.name}
+                  onChange={(e) => change(h.key, { name: e.target.value })}
+                />
+                <Input
+                  aria-label={`Valor do cabeçalho ${i + 1}`}
+                  type="password"
+                  required={!kept(h)}
+                  autoComplete="off"
+                  placeholder={kept(h) ? "Guardado; escreva para trocar" : "Bearer …"}
+                  className="font-mono max-sm:order-last max-sm:col-span-2 pointer-coarse:h-11"
+                  value={h.value}
+                  onChange={(e) => change(h.key, { value: e.target.value })}
+                />
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon-sm"
+                  className="pointer-coarse:size-11"
+                  aria-label={`Tirar o cabeçalho ${h.name || i + 1}`}
+                  onClick={() => setHeaders(headers.filter((x) => x.key !== h.key))}
+                >
+                  <XIcon />
+                </Button>
+              </li>
+            ))}
+          </ul>
+          {headers.length < MAX_HEADERS && (
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              className="-ml-2.5 self-start pointer-coarse:h-11"
+              onClick={() =>
+                setHeaders([...headers, { key: Math.max(-1, ...headers.map((h) => h.key)) + 1, name: "", value: "" }])
+              }
+            >
+              <PlusIcon data-icon="inline-start" />
+              {headers.length === 0 ? "Incluir um cabeçalho" : "Outro cabeçalho"}
+            </Button>
+          )}
+        </FieldSet>
+        <Field>
+          <FieldLabel htmlFor={`${id}-tools`}>Só estas ferramentas (opcional)</FieldLabel>
+          <Textarea
+            id={`${id}-tools`}
+            spellCheck={false}
+            autoCapitalize="off"
+            rows={3}
+            aria-describedby={`${id}-tools-about`}
+            className="max-h-60 font-mono"
+            value={tools}
+            onChange={(e) => setTools(e.target.value)}
+          />
+          <FieldDescription id={`${id}-tools-about`}>
+            Uma por linha. Vazio libera todas, inclusive as que o servidor criar depois.
+          </FieldDescription>
+          {!!offered?.length && (
+            <div>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="pointer-coarse:h-11"
+                onClick={() => setTools(offered.join("\n"))}
+              >
+                Preencher com as do teste
+              </Button>
+            </div>
+          )}
+        </Field>
+        <div className="flex gap-2">
+          <Button type="submit" size="sm" className="pointer-coarse:h-11" disabled={save.isPending}>
+            {save.isPending && <Spinner data-icon="inline-start" />}
+            {server ? "Salvar" : "Cadastrar servidor"}
+          </Button>
+          <Button type="button" size="sm" variant="ghost" className="pointer-coarse:h-11" onClick={onCancel}>
+            Cancelar
+          </Button>
+        </div>
+      </FieldGroup>
+    </form>
+  )
+}

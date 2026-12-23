@@ -54,8 +54,14 @@ describe("perfis na demonstração", () => {
       personalSkills: true,
       commands: true,
       personalPlaybooks: true,
+      personalMcp: true,
     })
-    await api.setTeamProfilePolicy(TEAM, { personalSkills: false, commands: true, personalPlaybooks: true })
+    await api.setTeamProfilePolicy(TEAM, {
+      personalSkills: false,
+      commands: true,
+      personalPlaybooks: true,
+      personalMcp: true,
+    })
     expect(await states()).toEqual([
       "organization abrir-mr active",
       "team revisar-migracao disabled",

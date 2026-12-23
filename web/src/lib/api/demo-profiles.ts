@@ -1,6 +1,7 @@
 import { SKILL_FILE, INSTRUCTIONS_FILE, SKILL_EXAMPLE, skillName } from "../profiles"
 import { fillPlaybook, missingFields, playbookText } from "../playbooks"
 import { DEMO_PLAYBOOKS } from "./demo-playbooks"
+import { demoMcpServers } from "./demo-mcp-servers"
 import {
   ApiError,
   type ComposedSkill,
@@ -41,6 +42,11 @@ type ProfileApi = Pick<
   | "updatePlaybook"
   | "renderPlaybook"
   | "applySandboxProfile"
+  | "listMcpServers"
+  | "createMcpServer"
+  | "updateMcpServer"
+  | "deleteMcpServer"
+  | "testMcpServer"
 >
 
 const LEVELS: ProfileLevel[] = ["organization", "team", "person"]
@@ -66,6 +72,10 @@ export function demoProfiles(now: () => number): ProfileApi & { countPlaybook: (
     maxLevelKb: 1024,
     personalPlaybooks: true,
     maxPlaybooks: 50,
+    personalMcp: true,
+    maxMcpServers: 10,
+    maxMcpKb: 1024,
+    mcpSeconds: 60,
   }
   const teamPolicies = new Map<string, TeamProfilePolicy>()
   const dismissed = new Set<string>()
@@ -181,6 +191,7 @@ export function demoProfiles(now: () => number): ProfileApi & { countPlaybook: (
       personalSkills: policy.personalSkills && (team?.personalSkills ?? true),
       commands: policy.commands && (team?.commands ?? true),
       personalPlaybooks: policy.personalPlaybooks && (team?.personalPlaybooks ?? true),
+      personalMcp: policy.personalMcp && (team?.personalMcp ?? true),
     }
   }
   const replace = (id: string, next: ProfileItem) => {
@@ -268,7 +279,9 @@ export function demoProfiles(now: () => number): ProfileApi & { countPlaybook: (
     }
   }
 
+  const servers = demoMcpServers(now, async () => policy)
   return {
+    ...servers,
     async getProfile(level): Promise<Profile> {
       const list = inLevel(level)
       const ref = refOf(level)
@@ -407,7 +420,16 @@ export function demoProfiles(now: () => number): ProfileApi & { countPlaybook: (
       if (names.length > 0) parts.push(`### Skills dos perfis\n\n${names.join("\n")}`)
       const intro = "## Perfis\n\nSe duas partes se contradisserem, siga a que vem antes."
       const base = "# Remote Agents\n\nVocê está numa sandbox da plataforma."
-      return { instructions, skills, context: [base, ...(parts.length > 0 ? [intro, ...parts] : [])].join("\n\n") }
+      const lists = await Promise.all(
+        ["organization", ...(teamId ? [teamId] : []), "me"].map((l) => servers.listMcpServers(l))
+      )
+      const mcpServers = lists.flatMap((l) => (l.allowed ? l.items.filter((s) => s.enabled) : []))
+      return {
+        instructions,
+        skills,
+        mcpServers,
+        context: [base, ...(parts.length > 0 ? [intro, ...parts] : [])].join("\n\n"),
+      }
     },
     async getProfilePolicy() {
       return { ...policy }
@@ -416,7 +438,13 @@ export function demoProfiles(now: () => number): ProfileApi & { countPlaybook: (
       policy = { ...next }
     },
     async getTeamProfilePolicy(teamId) {
-      return { personalSkills: true, commands: true, personalPlaybooks: true, ...teamPolicies.get(teamId) }
+      return {
+        personalSkills: true,
+        commands: true,
+        personalPlaybooks: true,
+        personalMcp: true,
+        ...teamPolicies.get(teamId),
+      }
     },
     async setTeamProfilePolicy(teamId, next) {
       teamPolicies.set(teamId, { ...next })
