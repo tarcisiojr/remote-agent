@@ -144,20 +144,26 @@ const MOMENT = new Intl.DateTimeFormat("pt-BR", { dateStyle: "short", timeStyle:
 const GAP_SHOWN = 30 * 86_400_000
 
 /** O que faltou da auditoria no destino. `text` só vem enquanto merece estar na linha do webhook. */
-export function auditGap(hook: Pick<Webhook, "auditGap">, now = Date.now()): { text?: string; help: string } | null {
+export function auditGap(
+  hook: Pick<Webhook, "auditGap" | "events">,
+  now = Date.now()
+): { text?: string; help: string } | null {
   if (!hook.auditGap) return null
   const { since, until } = hook.auditGap
   const from = MOMENT.format(new Date(since))
+  // Quem tirou a auditoria do webhook de propósito não convive com o alerta para sempre.
+  const last = until ?? (hook.events.includes(AUDIT_EVENT) ? undefined : since)
+  const recent = !last || now - Date.parse(last) < GAP_SHOWN
   if (!until) {
     return {
-      text: `sem a auditoria desde ${from}`,
+      text: recent ? `sem a auditoria desde ${from}` : undefined,
       help: `O destino não recebe a auditoria desde ${from}. Quando voltar, ele recebe um registro com o período que faltou.`,
     }
   }
   const to = MOMENT.format(new Date(until))
   const period = from === to ? `em ${from}` : `de ${from} a ${to}`
   return {
-    text: now - Date.parse(until) < GAP_SHOWN ? `faltam registros ${period}` : undefined,
+    text: recent ? `faltam registros ${period}` : undefined,
     help: `Podem faltar no destino registros da auditoria ${period}. Baixe o período em Auditoria → Exportar.`,
   }
 }
