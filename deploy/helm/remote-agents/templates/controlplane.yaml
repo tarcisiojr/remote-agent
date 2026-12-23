@@ -31,6 +31,8 @@ spec:
       annotations: { checksum/catalog: {{ toYaml .Values.catalog | sha256sum }} }
     spec:
       serviceAccountName: controlplane
+      # O que ele leva para terminar o que começou (cmd/controlplane/main.go, shutDown).
+      terminationGracePeriodSeconds: 180
       {{- include "ra.podSecurity" . | nindent 6 }}
       containers:
         - name: controlplane

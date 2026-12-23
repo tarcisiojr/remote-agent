@@ -355,16 +355,45 @@ func run(log *slog.Logger) error {
 		return err
 	case <-ctx.Done():
 	}
-	shutdown, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-	defer cancel()
-	if err := httpSrv.Shutdown(shutdown); err != nil && !errors.Is(err, http.ErrServerClosed) {
-		return err
-	}
-	automation.Wait() // antes do serviço: as tarefas abrem trabalho nele
-	hooks.Wait()
-	accounts.Close() // o cofre precisa ficar com o acesso já renovado
-	svc.Wait()
+	shutDown(log, httpSrv, drainLimit, accounts.Close,
+		automation.Wait, // antes do serviço: as tarefas abrem trabalho nele
+		hooks.Wait, svc.Wait)
 	return nil
+}
+
+// A soma cabe no prazo de parada do compose (stop_grace_period) e do chart
+// (terminationGracePeriodSeconds), que é de 3 minutos: até 15 s para os pedidos, 30 s
+// para as tarefas e, antes e depois delas, 1 minuto para as contas (connections.Close).
+const (
+	drainLimit = 15 * time.Second
+	waitLimit  = 30 * time.Second
+)
+
+// shutDown para de atender e termina o que está em andamento. Um clone longo não
+// segura a parada: o que não acabou em drain é cortado. saveAccounts vem antes do
+// que pode demorar, porque o acesso renovado e não gravado não se recupera, e de
+// novo no fim, para o que o trabalho em andamento renovou.
+func shutDown(log *slog.Logger, srv *http.Server, drain time.Duration, saveAccounts func(), waits ...func()) {
+	ctx, cancel := context.WithTimeout(context.Background(), drain)
+	defer cancel()
+	if err := srv.Shutdown(ctx); err != nil && !errors.Is(err, http.ErrServerClosed) {
+		log.Warn("pedidos cortados ao parar", "erro", err)
+		_ = srv.Close()
+	}
+	saveAccounts()
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		for _, wait := range waits {
+			wait()
+		}
+	}()
+	select {
+	case <-done:
+	case <-time.After(waitLimit):
+		log.Warn("a plataforma parou com trabalho em andamento")
+	}
+	saveAccounts()
 }
 
 // importAccounts traz as contas de código do formato antigo antes de a

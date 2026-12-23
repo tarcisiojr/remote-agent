@@ -141,6 +141,8 @@ services:
       scan: { aliases: [egress-scan] }
 
   controlplane:
+    # O que ele leva para terminar o que começou (cmd/controlplane/main.go, shutDown).
+    stop_grace_period: 3m
     build:
       context: ../..
       dockerfile: deploy/images/go.Dockerfile

@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"log/slog"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -274,5 +275,30 @@ func TestPreviewAbertoAcabaComOLogin(t *testing.T) {
 				t.Errorf("abrir de novo foi recusado=%v", refused)
 			}
 		})
+	}
+}
+
+// Um clone longo não impede a plataforma de gravar as contas antes de parar.
+func TestPararComUmPedidoLongo(t *testing.T) {
+	started, release := make(chan struct{}), make(chan struct{})
+	defer close(release)
+	srv := &http.Server{ReadHeaderTimeout: time.Second, Handler: http.HandlerFunc(func(http.ResponseWriter, *http.Request) { close(started); <-release })}
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	go func() { _ = srv.Serve(l) }()
+	go func() {
+		req, _ := http.NewRequestWithContext(context.Background(), http.MethodGet, "http://"+l.Addr().String(), nil)
+		if resp, err := http.DefaultClient.Do(req); err == nil {
+			resp.Body.Close()
+		}
+	}()
+	<-started
+	var order []string
+	did := func(what string) func() { return func() { order = append(order, what) } }
+	shutDown(slog.New(slog.DiscardHandler), srv, 20*time.Millisecond, did("contas"), did("automação"), did("serviço"))
+	if got := strings.Join(order, " "); got != "contas automação serviço contas" {
+		t.Errorf("%s", got)
 	}
 }
