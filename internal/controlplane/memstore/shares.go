@@ -50,6 +50,9 @@ func (s *Store) PutSessionShares(_ context.Context, shares []cp.SessionShare, li
 			continue
 		}
 		old := next[same]
+		if old.SessionCreatedAt.Equal(n.SessionCreatedAt) && old.ExpiresAt.After(n.CreatedAt) {
+			n.ChangesTeam, n.AttachmentsTeam = old.ChangesTeam, old.AttachmentsTeam
+		}
 		n.ID, n.ByName = old.ID, n.ByName || old.ByName && old.SessionCreatedAt.Equal(n.SessionCreatedAt)
 		next[same], out[i] = n, n
 	}
@@ -61,6 +64,23 @@ func (s *Store) PutSessionShares(_ context.Context, shares []cp.SessionShare, li
 	}
 	s.shares = next
 	return out, nil
+}
+
+// SetSharePart abre ou fecha uma parte do convite.
+func (s *Store) SetSharePart(_ context.Context, id string, p cp.SharePart, team *string) (changed bool, err error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	i := slices.IndexFunc(s.shares, func(o cp.SessionShare) bool { return o.ID == id })
+	if i < 0 {
+		return false, cp.ErrNotFound
+	}
+	was := s.shares[i].Gives(p)
+	if p == cp.ShareChanges {
+		s.shares[i].ChangesTeam = team
+	} else {
+		s.shares[i].AttachmentsTeam = team
+	}
+	return was != (team != nil), nil
 }
 
 // SessionShares traz os convites.

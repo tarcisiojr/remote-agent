@@ -95,6 +95,62 @@ func testShares(t *testing.T, s cp.Store) {
 		}
 	}
 
+	// O convite nasce sem nenhuma parte, e abrir uma não abre a outra.
+	parts := func(id string) string {
+		t.Helper()
+		list, err := s.SessionShares(ctx, cp.ShareFilter{ID: id})
+		must(err)
+		out := []string{}
+		for _, team := range []*string{list[0].ChangesTeam, list[0].AttachmentsTeam} {
+			if team == nil {
+				out = append(out, "não")
+			} else {
+				out = append(out, "em "+*team)
+			}
+		}
+		return strings.Join(out, ", ")
+	}
+	set := func(id string, p cp.SharePart, team *string, changed bool, want string) {
+		t.Helper()
+		got, err := s.SetSharePart(ctx, id, p, team)
+		must(err)
+		if now := parts(id); got != changed || now != want {
+			t.Errorf("%s em %v: mudou=%v, ficou %q; esperado %v, %q", p, team, got, now, changed, want)
+		}
+	}
+	if got := parts("s1"); got != "não, não" {
+		t.Errorf("convite novo: %s", got)
+	}
+	set("s1", cp.ShareChanges, new("team-a"), true, "em team-a, não")
+	set("s1", cp.ShareChanges, new("team-b"), false, "em team-b, não")
+	set("s1", cp.ShareAttachments, new(""), true, "em team-b, em ")
+	set("s1", cp.ShareChanges, nil, true, "não, em ")
+	set("s1", cp.ShareChanges, nil, false, "não, em ")
+	if _, err := s.SetSharePart(ctx, "nao", cp.ShareChanges, nil); !errors.Is(err, cp.ErrNotFound) {
+		t.Errorf("parte de um convite que não existe: %v", err)
+	}
+	// Convidar de novo mantém as partes; vencido, ou em outra sessão, não.
+	for _, step := range []struct {
+		what  string
+		at    time.Duration
+		born  time.Time
+		after string
+	}{
+		{"em vigor", time.Minute, again.SessionCreatedAt, "não, em "},
+		{"vencido", 3 * time.Hour, again.SessionCreatedAt, "não, não"},
+		{"outra sessão", 3 * time.Hour, at.Add(time.Hour), "não, não"},
+	} {
+		again.CreatedAt, again.ExpiresAt, again.SessionCreatedAt = at.Add(step.at), at.Add(step.at+time.Hour), step.born
+		saved, err := s.PutSessionShares(ctx, []cp.SessionShare{again}, 2)
+		must(err)
+		if got := parts("s1"); got != step.after || (saved[0].AttachmentsTeam != nil) != (step.after != "não, não") {
+			t.Errorf("convidar de novo, %s: %q, devolvido %+v", step.what, got, saved)
+		}
+		if _, err := s.SetSharePart(ctx, "s1", cp.ShareAttachments, new("")); err != nil {
+			t.Fatal(err)
+		}
+	}
+
 	// O que não pode ser gravado não deixa nada pela metade.
 	for what, c := range map[string]struct {
 		err    error

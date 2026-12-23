@@ -321,8 +321,8 @@ class EstadoAntigo(Caso):
             INSERT INTO api_tokens (id, owner_id, name, token_hash, hint, scopes, created_at, expires_at)
               VALUES ('tok-1', '{ANA}', 'CI', 'h', 'abcd', '{{tasks:read}}', {VELHO}, now() + interval '30 days');
             INSERT INTO users (id, subject, email, name, role) VALUES ('{BIA}', 'bia', 'bia@example.com', 'Bia', 'dev');
-            INSERT INTO session_shares (id, sandbox_id, session, owner_id, user_id, level, created_at, expires_at, session_created_at, by_name)
-              VALUES ('shr-1', 'ligada', 's', '{ANA}', '{BIA}', 'watch', {VELHO}, now() + interval '1 day', {VELHO}, true);
+            INSERT INTO session_shares (id, sandbox_id, session, owner_id, user_id, level, created_at, expires_at, session_created_at, by_name, changes_team, attachments_team)
+              VALUES ('shr-1', 'ligada', 's', '{ANA}', '{BIA}', 'watch', {VELHO}, now() + interval '1 day', {VELHO}, true, '', '');
             INSERT INTO sandbox_prints (id, sandbox_id, session, url, title, media_type, width, height, image, created_at)
               VALUES ('prt-1', 'ligada', 's', 'http://localhost:3000/', 'Entrar', 'image/png', 1, 1, 'x', {VELHO});
             INSERT INTO session_suggestions (id, share_id, session_created_at, text, digest, state, created_at, expires_at)
@@ -381,7 +381,7 @@ class EstadoAntigo(Caso):
         self.assertEqual(sql("destino", "SELECT count(*) FROM repo_bases"), ["0"])
         # Um token de API revogado depois da cópia não volta a valer.
         self.assertEqual(sql("destino", "SELECT count(*) FROM api_tokens"), ["0"])
-        # Nem o convite para uma sessão, que existia na origem.
+        # Nem o convite para uma sessão, que existia na origem, e com ele as mudanças e os anexos.
         self.assertEqual([sql(b, "SELECT count(*) FROM session_shares") for b in ("origem", "destino")], [["1"], ["0"]])
         # Nem o controle dela; que ela digitou na sandbox, o banco continua dizendo.
         self.assertEqual(sql("destino", "SELECT id, ended_at > now() - interval '1 hour', reason, typed_at IS NOT NULL FROM session_drives ORDER BY id"),

@@ -74,6 +74,9 @@ type Service struct {
 	log        *slog.Logger
 	// PublicURL é o endereço da interface; vazio não publica links.
 	PublicURL string
+	// TeamChanged confere o que as sandboxes de um agendamento mostram a outras pessoas,
+	// depois que ele as leva para outro time; nil não confere.
+	TeamChanged func(context.Context)
 	// ReadyTimeout limita a espera pela sandbox ficar pronta.
 	ReadyTimeout time.Duration
 	PollInterval time.Duration

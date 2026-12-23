@@ -254,6 +254,9 @@ func (a *Service) UpdateSchedule(ctx context.Context, user cp.User, id string, r
 	}
 	if t.TeamID != old.TeamID { // as sandboxes dele foram junto
 		a.svc.FollowPolicies(ctx)
+		if a.TeamChanged != nil {
+			a.TeamChanged(ctx)
+		}
 		a.svc.RefreshOwnVariables(t.OwnerID)
 	}
 	a.svc.Audit(ctx, user, "schedule.update", t.ID, fmt.Sprintf("%s, repositório=%s, conta=%s, blueprint=%s", t.Name, t.RepoURL, t.ConnectionID, t.Blueprint)+a.accountNote(ctx, t.ConnectionID))

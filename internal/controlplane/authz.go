@@ -113,6 +113,10 @@ const (
 	WatchSession Action = "shared-session:watch"
 	// SuggestInput escreve uma sugestão para a sessão. Aceitar é ShareSession.
 	SuggestInput Action = "shared-session:suggest"
+	// ReadSharedChanges mostra as mudanças da sandbox, e ReadSharedAttachments, os anexos
+	// da sessão, a quem o dono deixou. Nada disso deixa mudar.
+	ReadSharedChanges     Action = "shared-session:changes"
+	ReadSharedAttachments Action = "shared-session:attachments"
 	// LendSession dá a quem acompanha a sessão o controle dela, e o retoma. DriveSession
 	// digita nela, com a conta e os segredos do dono.
 	LendSession  Action = "sandbox:lend"
@@ -205,6 +209,9 @@ const (
 	IsGuest Relation = "guest"
 	// IsSuggester é o convidado de quem o dono quer ouvir sugestões.
 	IsSuggester Relation = "suggester"
+	// IsChangesReader e IsAttachmentsReader são o convidado a quem o dono abriu essa parte.
+	IsChangesReader     Relation = "changes-reader"
+	IsAttachmentsReader Relation = "attachments-reader"
 	// IsDriver é o convidado que o dono deixou no controle da sessão.
 	IsDriver Relation = "driver"
 	// IsAnyone vale para o recurso aberto a toda a organização.
@@ -278,7 +285,11 @@ var rules = map[Action][]Relation{
 	LendSession:    {IsOwner},
 	DriveSession:   {IsDriver},
 	HandOffSandbox: {IsOwner},
-	AnswerHandoff:  {IsGuest},
+
+	ReadSharedChanges:     {IsChangesReader},
+	ReadSharedAttachments: {IsAttachmentsReader},
+
+	AnswerHandoff: {IsGuest},
 	// Ninguém escolhe a conta de outra pessoa, nem quem edita os recursos dela.
 	ChooseSandboxAccount: {IsOwner},
 
@@ -340,6 +351,8 @@ type Resource struct {
 	GuestByName bool
 	// GuestSuggests diz que o convite deixa sugerir.
 	GuestSuggests bool
+	// GuestParts são as partes que o convite abre, na ordem de ShareParts.
+	GuestParts [2]bool
 	// GuestDrives diz que o convidado está no controle da sessão agora.
 	GuestDrives bool
 	// Open marca o que toda a organização usa.
@@ -417,6 +430,11 @@ func relations(user User, res Resource) []Relation {
 		out = append(out, IsGuest)
 		if res.GuestSuggests {
 			out = append(out, IsSuggester)
+		}
+		for i, reader := range []Relation{IsChangesReader, IsAttachmentsReader} {
+			if res.GuestParts[i] {
+				out = append(out, reader)
+			}
 		}
 		if res.GuestDrives {
 			out = append(out, IsDriver)

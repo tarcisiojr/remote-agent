@@ -7024,6 +7024,18 @@
               "boolean"
             ]
           },
+          "changes": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
+          "attachments": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
           "outsideTeam": {
             "type": [
               "null",
@@ -7174,6 +7186,18 @@
               "boolean"
             ]
           },
+          "changes": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
+          "attachments": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
           "outsideTeam": {
             "type": [
               "null",
@@ -7272,6 +7296,12 @@
           "suggest": {
             "$ref": "#/components/schemas/Toggle"
           },
+          "changes": {
+            "$ref": "#/components/schemas/Toggle"
+          },
+          "attachments": {
+            "$ref": "#/components/schemas/Toggle"
+          },
           "handoff": {
             "$ref": "#/components/schemas/Toggle"
           },
@@ -7291,6 +7321,8 @@
         "required": [
           "watch",
           "suggest",
+          "changes",
+          "attachments",
           "handoff",
           "outsideTeam",
           "maxSeconds",

@@ -41,11 +41,56 @@ type SessionShare struct {
 	// ByName diz que o dono convidou esta pessoa, e não só o time dela. O convite
 	// ao time não o desfaz.
 	ByName bool
+	// ChangesTeam e AttachmentsTeam são o time da sandbox quando o dono deixou ver as
+	// mudanças e os anexos; nil, ele não deixou. A permissão não passa para outro time.
+	ChangesTeam     *string
+	AttachmentsTeam *string
+}
+
+// SharePart é o que o dono pode abrir num convite além da tela da sessão, uma coisa de
+// cada vez.
+type SharePart string
+
+// Partes.
+const (
+	// ShareChanges são as mudanças do workspace, que é um só na sandbox: também as das
+	// outras sessões.
+	ShareChanges SharePart = "changes"
+	// ShareAttachments são os anexos enviados na sessão do convite.
+	ShareAttachments SharePart = "attachments"
+)
+
+// ShareParts são todas elas.
+var ShareParts = []SharePart{ShareChanges, ShareAttachments}
+
+func (s SessionShare) partTeam(p SharePart) *string {
+	if p == ShareChanges {
+		return s.ChangesTeam
+	}
+	return s.AttachmentsTeam
+}
+
+// Gives diz se o dono abriu a parte no convite.
+func (s SessionShare) Gives(p SharePart) bool { return s.partTeam(p) != nil }
+
+// Opens diz se o convite abre a parte agora: o dono a abriu, a sandbox continua no
+// mesmo time e a política deixa.
+func (s SessionShare) Opens(p SharePart, sb Sandbox, policy SharingPolicy) bool {
+	team := s.partTeam(p)
+	return team != nil && *team == sb.TeamID && policy.Part(p).Value
 }
 
 // Resource descreve o convite para a autorização.
 func (s SessionShare) Resource() Resource {
-	return Resource{OwnerID: s.OwnerID, GuestID: s.UserID, GuestByName: s.ByName, GuestSuggests: s.Level == ShareSuggest}
+	return Resource{OwnerID: s.OwnerID, GuestID: s.UserID, GuestByName: s.ByName, GuestSuggests: s.Level == ShareSuggest, GuestParts: s.parts()}
+}
+
+// parts são as partes que o dono abriu, na ordem de ShareParts.
+func (s SessionShare) parts() (out [2]bool) {
+	for i, p := range ShareParts {
+		out[i] = s.Gives(p)
+	}
+	return out
 }
 
 // ShareFilter escolhe convites; campo vazio não filtra.
@@ -59,10 +104,15 @@ type ShareFilter struct {
 // ShareStore guarda os convites.
 type ShareStore interface {
 	// PutSessionShares grava os convites de uma sessão, todos ou nenhum. O de quem
-	// já tem um troca o time e o prazo e mantém o id. Devolve ErrConflict se a
+	// já tem um troca o time e o prazo e mantém o id. As partes abertas só ficam se ele
+	// ainda valia e a sessão é a mesma. Devolve ErrConflict se a
 	// sessão passaria de limit convites, ErrNotFound se a sandbox não existe e
 	// ErrNotInTeam se alguém saiu do time.
 	PutSessionShares(ctx context.Context, shares []SessionShare, limit int) ([]SessionShare, error)
+	// SetSharePart abre a parte no convite, com a sandbox no time, ou a fecha, com team
+	// nil. changed diz se ela mudou de fechada para aberta, ou o contrário. ErrNotFound se
+	// o convite não existe.
+	SetSharePart(ctx context.Context, id string, p SharePart, team *string) (changed bool, err error)
 	// SessionShares traz os convites, do mais antigo para o mais novo.
 	SessionShares(ctx context.Context, f ShareFilter) ([]SessionShare, error)
 	// DeleteSessionShares apaga e devolve os convites; um filtro vazio não apaga nada.
@@ -85,6 +135,10 @@ type Sharing struct {
 	Suggest *bool `json:"suggest,omitempty"`
 	// Handoff deixa o dono passar o trabalho de uma sandbox a outra pessoa.
 	Handoff *bool `json:"handoff,omitempty"`
+	// Changes deixa o dono mostrar as mudanças a quem acompanha.
+	Changes *bool `json:"changes,omitempty"`
+	// Attachments deixa o dono mostrar os anexos, que podem ter segredos.
+	Attachments *bool `json:"attachments,omitempty"`
 	// OutsideTeam deixa convidar, ou passar o trabalho, a quem não divide um time com
 	// o dono.
 	OutsideTeam *bool `json:"outsideTeam,omitempty"`
@@ -113,6 +167,9 @@ type SharingPolicy struct {
 	Watch Toggle `json:"watch"`
 	// Suggest só tem efeito com Watch.
 	Suggest Toggle `json:"suggest"`
+	// Changes e Attachments são o que o dono pode oferecer, e só têm efeito com Watch.
+	Changes     Toggle `json:"changes"`
+	Attachments Toggle `json:"attachments"`
 	// Handoff não depende de Watch, e MaxSeconds não vale para ele.
 	Handoff     Toggle  `json:"handoff"`
 	OutsideTeam Toggle  `json:"outsideTeam"`
@@ -122,13 +179,23 @@ type SharingPolicy struct {
 	DriveSeconds Setting `json:"driveSeconds"`
 }
 
-// EffectiveSharing junta a organização e os times. Acompanhar, sugerir e passar
-// adiante vêm ligados, só entre quem divide um time; acompanhar, por até um dia. Conduzir
-// vem desligado: é o único que empresta a conta do dono. O time desliga e encurta; o que
+// Part é a regra da parte.
+func (p SharingPolicy) Part(part SharePart) Toggle {
+	if part == ShareChanges {
+		return p.Changes
+	}
+	return p.Attachments
+}
+
+// EffectiveSharing junta a organização e os times. Acompanhar, sugerir, mostrar as
+// mudanças e passar adiante vêm ligados, só entre quem divide um time; acompanhar, por
+// até um dia. Vêm desligados conduzir, o único que empresta a conta do dono, e mostrar os
+// anexos, que podem ter segredos. O time desliga e encurta; o que
 // ampliaria é ignorado.
 func EffectiveSharing(org Sharing, teams ...Sharing) SharingPolicy {
 	p := SharingPolicy{
 		Watch: Toggle{true, FromInstallation}, Suggest: Toggle{true, FromInstallation}, Handoff: Toggle{true, FromInstallation},
+		Changes: Toggle{true, FromInstallation}, Attachments: Toggle{false, FromInstallation},
 		OutsideTeam: Toggle{false, FromInstallation}, MaxSeconds: Setting{defaultShareSeconds, FromInstallation},
 		Drive: Toggle{false, FromInstallation}, DriveSeconds: Setting{defaultDriveSeconds, FromInstallation},
 	}
@@ -140,6 +207,12 @@ func EffectiveSharing(org Sharing, teams ...Sharing) SharingPolicy {
 	}
 	if org.Handoff != nil {
 		p.Handoff = Toggle{*org.Handoff, FromOrganization}
+	}
+	if org.Changes != nil {
+		p.Changes = Toggle{*org.Changes, FromOrganization}
+	}
+	if org.Attachments != nil {
+		p.Attachments = Toggle{*org.Attachments, FromOrganization}
 	}
 	if org.OutsideTeam != nil {
 		p.OutsideTeam = Toggle{*org.OutsideTeam, FromOrganization}
@@ -156,6 +229,7 @@ func EffectiveSharing(org Sharing, teams ...Sharing) SharingPolicy {
 	for _, team := range teams {
 		p.Watch, p.Suggest = onlyOff(p.Watch, team.Watch), onlyOff(p.Suggest, team.Suggest)
 		p.Handoff, p.OutsideTeam = onlyOff(p.Handoff, team.Handoff), onlyOff(p.OutsideTeam, team.OutsideTeam)
+		p.Changes, p.Attachments = onlyOff(p.Changes, team.Changes), onlyOff(p.Attachments, team.Attachments)
 		p.MaxSeconds = atMost(p.MaxSeconds, team.MaxSeconds)
 		p.Drive, p.DriveSeconds = onlyOff(p.Drive, team.Drive), atMost(p.DriveSeconds, team.DriveSeconds)
 	}

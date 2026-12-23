@@ -56,6 +56,9 @@ var matrix = map[Action]struct{ team, personal string }{
 	WatchSession: {},
 	SuggestInput: {},
 	DriveSession: {},
+
+	ReadSharedChanges:     {},
+	ReadSharedAttachments: {},
 	// O mesmo com a oferta, que é de quem recebe.
 	HandOffSandbox: {owner, owner},
 	AnswerHandoff:  {},
