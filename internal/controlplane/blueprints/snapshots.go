@@ -107,6 +107,9 @@ func (s *Service) Save(ctx context.Context, user cp.User, sandboxID string, req 
 	if err == nil && now.AccountTeam != sb.AccountTeam {
 		err = fmt.Errorf("%w: a conta de código da sandbox mudou durante a cópia; tente de novo", cp.ErrConflict)
 	}
+	if err == nil { // depois da cópia, que demora: a lista pode ter sido apertada
+		bp.Network, err = s.sandboxes.Network().CopyList(ctx, base.ID, now.NetworkLimit)
+	}
 	if err == nil {
 		err = s.createCopy(ctx, bp)
 	}

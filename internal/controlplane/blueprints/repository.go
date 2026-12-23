@@ -26,7 +26,7 @@ func (s *Service) agentRepo(ctx context.Context, sandboxID string) (cp.Sandbox, 
 // AgentUse define o blueprint das próximas sandboxes automáticas do
 // repositório em que o agente trabalha.
 func (s *Service) AgentUse(ctx context.Context, sandboxID, id string) (cp.Blueprint, error) {
-	_, owner, repo, err := s.agentRepo(ctx, sandboxID)
+	sb, owner, repo, err := s.agentRepo(ctx, sandboxID)
 	if err != nil {
 		return cp.Blueprint{}, err
 	}
@@ -36,6 +36,15 @@ func (s *Service) AgentUse(ctx context.Context, sandboxID, id string) (cp.Bluepr
 	}
 	if b.Repo != "" && b.Repo != repo {
 		return cp.Blueprint{}, fmt.Errorf("%w: %q foi preparado para outro repositório", cp.ErrInvalidInput, b.Name)
+	}
+	// As próximas nasceriam sem o limite desta: só a pessoa amplia.
+	_, widens, err := s.sandboxes.Network().MoveLimit(ctx, sb, b.ID)
+	if err != nil {
+		return cp.Blueprint{}, err
+	}
+	if widens {
+		return cp.Blueprint{}, fmt.Errorf("%w: %q alcança destinos da internet que esta sandbox não alcança; "+
+			"diga à pessoa que ela pode escolhê-lo ao criar a sandbox", cp.ErrInvalidInput, b.Name)
 	}
 	if err := s.store.SetRepoBlueprint(ctx, owner.ID, repo, b.ID); err != nil {
 		return cp.Blueprint{}, err

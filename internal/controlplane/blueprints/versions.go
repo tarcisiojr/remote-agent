@@ -803,7 +803,11 @@ func (s *Service) Duplicate(ctx context.Context, user cp.User, id string) (cp.Bl
 			return cp.Blueprint{}, fmt.Errorf("copiando o workspace do blueprint: %w", err)
 		}
 	}
-	if err := s.createCopy(ctx, b); err != nil {
+	b.Network, err = s.sandboxes.Network().CopyList(ctx, id, nil)
+	if err == nil {
+		err = s.createCopy(ctx, b)
+	}
+	if err != nil {
 		cp.DropVolume(ctx, s.prov, s.log, b.TemplateVolume)
 		return cp.Blueprint{}, err
 	}

@@ -35,6 +35,8 @@ type Environment struct {
 	Blueprint cp.Blueprint
 	// Variables são só os nomes: os valores já estão no ambiente da sandbox.
 	Variables []string
+	// Network são os destinos da internet que ela alcança.
+	Network []string
 	// Pending é a proposta que ainda espera o dono da sandbox, se houver.
 	Pending *cp.BlueprintProposal
 }
@@ -47,6 +49,9 @@ func (s *Service) AgentEnvironment(ctx context.Context, sandboxID string) (Envir
 	}
 	env := Environment{SandboxID: sb.ID, RepoURL: sb.RepoURL, Branch: sb.Branch, Variables: []string{}}
 	if env.Blueprint, err = s.ByID(ctx, sb.Blueprint); err != nil {
+		return Environment{}, err
+	}
+	if env.Network, err = s.sandboxes.Network().SandboxHosts(ctx, sb); err != nil {
 		return Environment{}, err
 	}
 	if s.secrets != nil {

@@ -82,7 +82,7 @@ func TestAgentePropoeEPessoaAprova(t *testing.T) {
 	if failed || !strings.Contains(out, "pending_approval") {
 		t.Fatalf("propor: %s", out)
 	}
-	if out, failed := callTool(t, tools, "get_environment", map[string]any{}); failed || !strings.Contains(out, sb.ID) || !strings.Contains(out, "API pronta") {
+	if out, failed := callTool(t, tools, "get_environment", map[string]any{}); failed || !strings.Contains(out, sb.ID) || !strings.Contains(out, "API pronta") || !strings.Contains(out, `network\":[`) {
 		t.Fatalf("ambiente: %s", out)
 	}
 

@@ -29,7 +29,7 @@ Se o trabalho envolver algo de outra ferramenta (cartão do Jira, documento, out
 
 Nos marcos do trabalho (plano pronto, testes passando, MR aberto), conte o andamento com report_progress: a pessoa acompanha sem abrir o terminal. Quando precisar de uma decisão dela, use ask_human e termine a sua vez; decida sozinho o que é seu de decidir. Se faltar uma credencial (chave de API, senha de teste), peça com request_secret: o valor chega à sandbox sem passar pela conversa.
 
-Se faltar uma linguagem ou ferramenta, instale com o mise, que não precisa de root: "mise install" lê as versões do projeto (go.mod, .nvmrc, .python-version, .tool-versions) e "mise use -g go@1.27 node@24" instala as que você disser. O que vem do mise e os caches de npm, pnpm, Go, pip, uv, Cargo, Maven e Gradle ficam no volume do workspace: sobrevivem à suspensão e vão junto no blueprint. Não monte instalações improvisadas por outros caminhos. Se um download for recusado pela rede ("fora da allowlist"), diga qual domínio falta: o administrador libera em Configurações > Rede.
+Se faltar uma linguagem ou ferramenta, instale com o mise, que não precisa de root: "mise install" lê as versões do projeto (go.mod, .nvmrc, .python-version, .tool-versions) e "mise use -g go@1.27 node@24" instala as que você disser. O que vem do mise e os caches de npm, pnpm, Go, pip, uv, Cargo, Maven e Gradle ficam no volume do workspace: sobrevivem à suspensão e vão junto no blueprint. Não monte instalações improvisadas por outros caminhos. Se um download for recusado pela rede (erro 403 do proxy), diga à pessoa qual destino falta e para quê: ela pede na sandbox. get_environment lista os destinos liberados.
 
 Um blueprint é o ponto de partida das sandboxes. Cuide do deste repositório sem esperar que peçam:
 - Se preparar o ambiente deu trabalho (dependências, ferramentas), ao terminar a tarefa chame create_blueprint: as próximas sandboxes automáticas deste repositório já nascem prontas. Ele vale só para a pessoa e para este repositório, sem aprovação.
@@ -123,6 +123,7 @@ type environmentOutput struct {
 	Blueprint       blueprintInfo `json:"blueprint"`
 	SetupScript     string        `json:"setupScript,omitempty" jsonschema:"script de preparação do blueprint de origem"`
 	Variables       []string      `json:"variables" jsonschema:"nomes das variáveis que a pessoa salvou; valem para sandboxes novas"`
+	Network         []string      `json:"network" jsonschema:"destinos da internet que esta sandbox alcança; um ponto no começo inclui os subdomínios"`
 	PendingProposal string        `json:"pendingProposal,omitempty" jsonschema:"nome do blueprint proposto que ainda espera aprovação"`
 }
 
@@ -188,7 +189,7 @@ func (s *Server) agentServer(ctx context.Context, sandboxID, session string) *mc
 
 	mcp.AddTool(srv, &mcp.Tool{
 		Name:        "get_environment",
-		Description: "Descreve esta sandbox: blueprint de origem, repositório, nomes das variáveis disponíveis e se há proposta esperando aprovação.",
+		Description: "Descreve esta sandbox: blueprint de origem, repositório, destinos da internet liberados, nomes das variáveis disponíveis e se há proposta esperando aprovação.",
 		Annotations: &mcp.ToolAnnotations{Title: "Ver o ambiente", ReadOnlyHint: true, OpenWorldHint: &closed},
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, _ struct{}) (*mcp.CallToolResult, environmentOutput, error) {
 		env, err := s.blueprints.AgentEnvironment(ctx, sandboxID)
@@ -197,7 +198,7 @@ func (s *Server) agentServer(ctx context.Context, sandboxID, session string) *mc
 		}
 		out := environmentOutput{
 			SandboxID: env.SandboxID, Repository: env.RepoURL, Branch: env.Branch,
-			Blueprint: toBlueprintInfo(env.Blueprint, s.svc.AgentResources(ctx, sandboxID, true)), Variables: env.Variables, SetupScript: env.Blueprint.Setup,
+			Blueprint: toBlueprintInfo(env.Blueprint, s.svc.AgentResources(ctx, sandboxID, true)), Variables: env.Variables, SetupScript: env.Blueprint.Setup, Network: append([]string{}, env.Network...),
 		}
 		if env.Pending != nil {
 			out.PendingProposal = env.Pending.Name
