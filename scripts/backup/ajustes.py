@@ -56,6 +56,9 @@ SEMPRE = [
     # pedidos já podem ter resposta. As listas e o limite de cada sandbox ficam: só fecham.
     ("network_grants", "host", "DELETE FROM public.network_grants"),
     ("network_requests", "host", "DELETE FROM public.network_requests"),
+    # E uma variável de time ou de um repositório, que pode ter sido apagada ou trocada. O valor
+    # não está no pacote (cofre.py): quem cuida dela a guarda de novo.
+    ("variables", "repo", "DELETE FROM public.variables"),
     # A rede de onde foi restaurado pode ser outra: a plataforma confere de novo.
     ("network_identity", "state", "DELETE FROM public.network_identity"),
     # O banco não sabe das imagens construídas depois da cópia, nem de quem as usa.

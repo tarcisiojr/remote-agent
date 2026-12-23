@@ -9,6 +9,9 @@ from erros import Falha
 
 # Onde o control plane os guarda (internal/controlplane/secrets).
 MOTOR, PREFIXO = "secret", "remote-agents"
+# As variáveis de time e as de um repositório não entram no pacote: restaurá-las
+# reviveria um segredo apagado ou trocado depois da cópia (ajustes.py apaga as linhas).
+FORA = "variables/"
 PRAZO = 15
 
 
@@ -91,9 +94,16 @@ class Cofre:
             else:
                 yield pasta + nome
 
+    def para_o_pacote(self):
+        """{caminho: dados} do que a restauração pode trazer de volta."""
+        return self._ler(c for c in self.caminhos() if not c.startswith(FORA))
+
     def tudo(self):
         """{caminho: dados} de todos os segredos da plataforma."""
-        lidos = ((c, self.ler(c)) for c in self.caminhos())
+        return self._ler(self.caminhos())
+
+    def _ler(self, caminhos):
+        lidos = ((c, self.ler(c)) for c in caminhos)
         # Um segredo apagado entre a lista e a leitura não existe mais.
         return {c: dados for c, dados in lidos if dados is not None}
 

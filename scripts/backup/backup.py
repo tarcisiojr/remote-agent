@@ -119,7 +119,7 @@ def criar(args):
         # dono, que não faz mal. Na ordem inversa, seria um registro sem segredo.
         with banco.copia() as saida:
             escrita.banco(saida)
-        segredos = cofre.tudo()
+        segredos = cofre.para_o_pacote()
         escrita.cofre(segredos)
         if banco.migracoes() != migracoes:
             raise Falha("a plataforma foi atualizada durante a cópia: rode de novo")
