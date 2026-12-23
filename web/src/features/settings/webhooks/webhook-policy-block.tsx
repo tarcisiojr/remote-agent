@@ -30,7 +30,7 @@ export function WebhookPolicyBlock({ policy }: { policy: WebhookPolicy }) {
             <FieldLabel htmlFor="webhooks-enabled">Deixar criar e usar webhooks</FieldLabel>
             <FieldDescription>
               Eles levam para fora da plataforma quais repositórios, tarefas e MRs existem, no alcance de quem os cria.
-              Desligar para todos na hora e descarta o que esperava na fila.
+              Desligar para todos na hora e descarta o que esperava na fila, menos a auditoria já registrada.
             </FieldDescription>
           </FieldContent>
           <Switch

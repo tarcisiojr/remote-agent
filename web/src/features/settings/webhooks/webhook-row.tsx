@@ -25,7 +25,15 @@ import { allows } from "@/lib/permissions"
 import { queryKeys } from "@/lib/query-keys"
 import { toastError } from "@/lib/toast-error"
 import { cn } from "@/lib/utils"
-import { eventCount, eventLabel, scopeLabel, webhookHealth, type WebhookHealth } from "@/lib/webhooks"
+import {
+  AUDIT_EVENT,
+  auditGap,
+  eventCount,
+  eventLabel,
+  scopeLabel,
+  webhookHealth,
+  type WebhookHealth,
+} from "@/lib/webhooks"
 import { ConfirmDeleteButton } from "../confirm-delete-button"
 import { DuplicateButton } from "../duplicate/row-menu"
 import { WebhookForm } from "./webhook-form"
@@ -80,6 +88,7 @@ function Summary({ webhook }: { webhook: Webhook }) {
   const me = useMe()
   const { health, text } = webhookHealth(webhook)
   const { icon: Icon, className } = HEALTH[health]
+  const gap = auditGap(webhook)
   const about = [
     webhook.ownerId !== me.id && `de ${webhook.owner}`,
     webhook.scope === "personal" && webhook.ownerId === me.id ? "seus recursos" : scopeLabel(webhook, me),
@@ -93,6 +102,12 @@ function Summary({ webhook }: { webhook: Webhook }) {
           <Icon aria-hidden className={cn("size-3.5 shrink-0 text-muted-foreground", className)} />
           {text}
         </span>
+        {gap?.text && (
+          <span className="flex items-start gap-1.5 text-xs">
+            <TriangleAlertIcon aria-hidden className="mt-px size-3.5 shrink-0 text-warning" />
+            {gap.text}
+          </span>
+        )}
       </span>
       <span className="text-xs break-words text-muted-foreground">
         <span className="font-mono">{webhook.host}</span> · {about.join(" · ")}
@@ -137,9 +152,11 @@ function Details({ webhook, policy, onSecret, onDuplicate }: WebhookRowProps) {
     )
   }
   const { help } = webhookHealth(webhook)
+  const gap = auditGap(webhook)
   return (
     <div className="flex flex-col gap-4 pt-1 pb-5 pl-6">
       {help && <p className="max-w-[65ch] text-sm">{help}</p>}
+      {gap && <p className="max-w-[65ch] text-sm">{gap.help}</p>}
       <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-xs">
         <Fact label="Endereço">
           <span className="font-mono break-all">{webhook.url}</span>
@@ -220,7 +237,11 @@ function DeleteWebhook({ webhook, text }: { webhook: Webhook; text?: string }) {
     <ConfirmDeleteButton
       label={`Apagar ${webhook.name}`}
       title={`Apagar ${webhook.name}?`}
-      description="O destino para de receber avisos na hora, e o histórico vai junto. Não dá para desfazer."
+      description={`O destino para de receber avisos na hora, e o histórico vai junto. Não dá para desfazer.${
+        webhook.events.includes(AUDIT_EVENT)
+          ? " Os registros da auditoria que já esperavam ainda saem, com o desta exclusão."
+          : ""
+      }`}
       confirmLabel="Apagar"
       icon={<Trash2Icon data-icon={text && "inline-start"} />}
       text={text}

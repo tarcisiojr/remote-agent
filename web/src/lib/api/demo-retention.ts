@@ -3,7 +3,7 @@ import { ApiError, type PlatformApi, type Retention } from "./types"
 type RetentionApi = Pick<PlatformApi, "getRetention" | "previewRetention" | "setRetention">
 
 const DEFAULTS: Retention = { auditDays: 0, taskDays: 0, usageDays: 400, revision: 0 }
-const MIN = { auditMinDays: 180, taskMinDays: 7, usageMinDays: 91 }
+const MIN = { auditMinDays: 180, taskMinDays: 7, usageMinDays: 93 }
 const KEYS = ["auditDays", "taskDays", "usageDays"] as const
 
 /** Os prazos da demonstração, em memória, com três anos de registros inventados. */

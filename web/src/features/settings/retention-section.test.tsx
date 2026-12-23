@@ -13,7 +13,7 @@ vi.mock("@/lib/api", () => ({ api }))
 vi.mock("sonner", () => ({ toast }))
 
 const defaults = { auditDays: 0, taskDays: 0, usageDays: 400, revision: 0 }
-const view = { retention: defaults, defaults, auditMinDays: 180, taskMinDays: 7, usageMinDays: 91 }
+const view = { retention: defaults, defaults, auditMinDays: 180, taskMinDays: 7, usageMinDays: 93 }
 
 beforeEach(() => {
   vi.resetAllMocks()

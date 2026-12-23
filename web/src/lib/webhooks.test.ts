@@ -6,6 +6,7 @@ import { ANA, TEAM_WEB } from "@/test/render"
 import type { Webhook, WebhookDelivery } from "./api"
 import { WEBHOOK_EXAMPLES } from "./webhook-examples"
 import {
+  auditGap,
   deliveryOutcome,
   EVENT_GROUPS,
   eventCount,
@@ -115,4 +116,16 @@ it("lê os destinos digitados e formata o corpo", () => {
   expect(parseHosts("")).toEqual([])
   expect(prettyBody('{"a":1}')).toBe('{\n  "a": 1\n}')
   expect(prettyBody("texto")).toBe("texto")
+})
+
+it("diz o que faltou da auditoria, e tira da linha o que é antigo", () => {
+  const now = Date.parse("2026-02-01T12:00:00Z")
+  const gap = (since: string, until?: string) => auditGap({ auditGap: { since, until } }, now)
+  expect(auditGap({}, now)).toBeNull()
+  expect(gap("2026-01-10T12:00:00Z")?.text).toMatch(/^sem a auditoria desde 10\/01\/2026/)
+  expect(gap("2026-01-10T12:00:00Z", "2026-01-12T12:00:00Z")?.text).toMatch(/^faltam registros de 10\/01.* a 12\/01/)
+  expect(gap("2026-01-10T12:00:00Z", "2026-01-10T12:00:00Z")?.text).toMatch(/^faltam registros em 10\/01/)
+  const old = gap("2025-11-10T12:00:00Z", "2025-11-12T12:00:00Z")
+  expect(old?.text).toBeUndefined()
+  expect(old?.help).toMatch(/Auditoria → Exportar/)
 })

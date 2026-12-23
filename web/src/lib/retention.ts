@@ -5,7 +5,7 @@ const YEAR = 365
 /** Os prazos oferecidos, em dias; 0 guarda para sempre. */
 export const AUDIT_DAYS = [180, YEAR, 2 * YEAR, 3 * YEAR, 5 * YEAR, 0]
 export const TASK_DAYS = [30, 90, 180, YEAR, 2 * YEAR, 0]
-export const USAGE_DAYS = [91, 180, YEAR, 400, 2 * YEAR, 0]
+export const USAGE_DAYS = [93, 180, YEAR, 400, 2 * YEAR, 0]
 
 const NUMBER = new Intl.NumberFormat("pt-BR")
 const count = (n: number, one: string, many: string) => `${NUMBER.format(n)} ${n === 1 ? one : many}`

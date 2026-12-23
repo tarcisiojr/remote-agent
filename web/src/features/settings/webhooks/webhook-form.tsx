@@ -148,7 +148,8 @@ export function WebhookForm({ policy, webhook, copy, onCancel, onCreated, onSave
           {events.includes(AUDIT_EVENT) && (
             <FieldDescription>
               Leva cada ação da auditoria, com quem a fez, e sem textos digitados. Se o destino cair, a plataforma tenta
-              por 72 horas e avisa a administração do que se perder. Pausar o webhook descarta a fila.
+              por 72 horas e mostra aqui o que se perder. Pausar, apagar ou trocar o endereço avisa a administração e o
+              próprio destino.
             </FieldDescription>
           )}
         </FieldSet>

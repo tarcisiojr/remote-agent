@@ -1777,6 +1777,8 @@ export interface Webhook {
   failingSince?: string
   lastDeliveredAt?: string
   createdAt: string
+  /** O período em que faltam registros da auditoria no destino; sem `until`, a cópia está parada. */
+  auditGap?: { since: string; until?: string }
   /** Por que um webhook ligado não recebe nada. */
   blocked?: "policy" | "host" | "access" | "team"
   can: string[]

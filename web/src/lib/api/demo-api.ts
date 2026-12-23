@@ -1237,6 +1237,18 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
       failingSince: new Date(t0 - 4 * 86_400_000).toISOString(),
     }),
     demoWebhook({
+      id: "whk-siem",
+      name: "Cópia da auditoria",
+      scope: "organization",
+      host: "siem.example.com",
+      events: ["audit.recorded"],
+      lastDeliveredAt: new Date(t0 - 60_000).toISOString(),
+      auditGap: {
+        since: new Date(t0 - 3 * 86_400_000).toISOString(),
+        until: new Date(t0 - 3 * 86_400_000 + 5_400_000).toISOString(),
+      },
+    }),
+    demoWebhook({
       id: "whk-bia",
       ownerId: "bia",
       owner: "Bia Campos",
@@ -1695,7 +1707,13 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
       return { ...hook, secret: demoSecret() }
     },
     async updateWebhook(id, patch) {
-      const hook = Object.assign(findWebhook(id), patch)
+      const old = findWebhook(id)
+      const copies = (w: Webhook) => w.state === "active" && w.events.includes("audit.recorded")
+      const did = copies(old)
+      const hook = Object.assign(old, patch)
+      const at = new Date(now()).toISOString()
+      if (did && !copies(hook)) hook.auditGap = { since: at }
+      if (!did && copies(hook) && hook.auditGap) hook.auditGap.until ??= at
       hook.host = new URL(hook.url!).hostname
       if (patch.state === "active") delete hook.failingSince
       return structuredClone(hook)

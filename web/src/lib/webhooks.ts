@@ -102,7 +102,10 @@ export function scopeLabel(hook: Pick<Webhook, "scope" | "teamId">, me: Pick<Me,
 export type WebhookHealth = "ok" | "new" | "failing" | "stopped" | "paused" | "blocked"
 
 const BLOCKED: Record<NonNullable<Webhook["blocked"]>, { text: string; help: string }> = {
-  policy: { text: "parado pela organização", help: "A organização desligou os webhooks. Nada é enviado nem guardado." },
+  policy: {
+    text: "parado pela organização",
+    help: "A organização desligou os webhooks. O que acontece agora não é enviado nem guardado.",
+  },
   host: { text: "destino não aceito", help: "A organização não aceita mais este destino. Troque o endereço." },
   access: { text: "sem acesso", help: "Quem criou este webhook perdeu o acesso ao que ele acompanha." },
   team: { text: "parado pelo time", help: "O time não deixa sair o que é dele. Um administrador muda isso em Times." },
@@ -115,14 +118,15 @@ export function webhookHealth(hook: Webhook): { health: WebhookHealth; text: str
       health: "stopped",
       text: "desligado por falhas",
       help:
-        "O destino falhou por dias seguidos. Corrija-o e ligue de novo; os eventos desse intervalo não são enviados." +
-        (hook.events.includes(AUDIT_EVENT) ? " Os registros que faltaram estão em Auditoria → Exportar." : ""),
+        "O destino falhou por dias seguidos. Corrija-o e ligue de novo; os eventos desse intervalo não são enviados" +
+        (hook.events.includes(AUDIT_EVENT) ? ", menos os da auditoria que já esperavam, por até 72 horas." : "."),
     }
   }
   if (hook.state === "gone") {
     return { health: "stopped", text: "recusado pelo destino", help: "O destino respondeu 410: não quer mais eventos." }
   }
-  if (hook.state === "paused") return { health: "paused", text: "pausado", help: "Nada é enviado nem guardado." }
+  if (hook.state === "paused")
+    return { health: "paused", text: "pausado", help: "O que acontece agora não é enviado nem guardado." }
   if (hook.blocked) return { health: "blocked", ...BLOCKED[hook.blocked] }
   if (hook.failingSince) {
     return {
@@ -134,6 +138,28 @@ export function webhookHealth(hook: Webhook): { health: WebhookHealth; text: str
     }
   }
   return hook.lastDeliveredAt ? { health: "ok", text: "entregando" } : { health: "new", text: "nada enviado ainda" }
+}
+
+const MOMENT = new Intl.DateTimeFormat("pt-BR", { dateStyle: "short", timeStyle: "short" })
+const GAP_SHOWN = 30 * 86_400_000
+
+/** O que faltou da auditoria no destino. `text` só vem enquanto merece estar na linha do webhook. */
+export function auditGap(hook: Pick<Webhook, "auditGap">, now = Date.now()): { text?: string; help: string } | null {
+  if (!hook.auditGap) return null
+  const { since, until } = hook.auditGap
+  const from = MOMENT.format(new Date(since))
+  if (!until) {
+    return {
+      text: `sem a auditoria desde ${from}`,
+      help: `O destino não recebe a auditoria desde ${from}. Quando voltar, ele recebe um registro com o período que faltou.`,
+    }
+  }
+  const to = MOMENT.format(new Date(until))
+  const period = from === to ? `em ${from}` : `de ${from} a ${to}`
+  return {
+    text: now - Date.parse(until) < GAP_SHOWN ? `faltam registros ${period}` : undefined,
+    help: `Podem faltar no destino registros da auditoria ${period}. Baixe o período em Auditoria → Exportar.`,
+  }
 }
 
 const ERRORS: Record<NonNullable<WebhookDelivery["error"]>, string> = {

@@ -351,3 +351,14 @@ it("oferece a auditoria só no webhook da organização, e a esquece ao trocar",
     )
   )
 })
+
+it("mostra na linha do webhook o que faltou da auditoria", async () => {
+  const since = new Date(Date.now() - 2 * 86_400_000).toISOString()
+  const siem = { scope: "organization" as const, events: ["audit.recorded"], state: "paused" as const }
+  api.listWebhooks.mockResolvedValue([hook({ ...siem, auditGap: { since } })])
+  renderWithQuery(<WebhooksSection />, ADMIN)
+  await open(/sem a auditoria desde/)
+  expect(screen.getByText(/recebe um registro com o período que faltou/)).toBeInTheDocument()
+  await click("Apagar CI")
+  expect(screen.getByText(/ainda saem, com o desta exclusão/)).toBeInTheDocument()
+})
