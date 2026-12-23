@@ -421,6 +421,7 @@ type Store interface {
 	AuthorshipStore
 	RepoBaseStore
 	BlueprintStore
+	UpkeepStore
 	MemoryStore
 	ProfileStore
 	AuditStore

@@ -156,6 +156,10 @@ const (
 	// imagens; VersionBlocked, a que elas impediram.
 	VersionScanning = "scanning"
 	VersionBlocked  = "blocked"
+	// VersionTesting é a que espera o teste de uma sandbox, e VersionRejected, a que não
+	// passou nele.
+	VersionTesting  = "testing"
+	VersionRejected = "rejected"
 	VersionReady    = "ready"
 	VersionFailed   = "failed"
 )
@@ -170,11 +174,15 @@ type BlueprintVersion struct {
 	Image        string     `json:"-"`
 	Proof        ImageProof `json:"-"`
 	// Check é o que se sabe da imagem dela; nil enquanto não há uma.
-	Check     *ImageView `json:"imageCheck,omitempty"`
-	Status    string     `json:"status"`
-	Log       string     `json:"log,omitempty"`
-	Author    string     `json:"author"`
-	CreatedAt time.Time  `json:"createdAt"`
+	Check  *ImageView `json:"imageCheck,omitempty"`
+	Status string     `json:"status"`
+	Log    string     `json:"log,omitempty"`
+	Author string     `json:"author"`
+	// NeedsTest é decidido ao salvar: desligar o teste depois não a publica.
+	NeedsTest bool `json:"-"`
+	// Automatic é a que a manutenção fez, com os mesmos arquivos da que valia.
+	Automatic bool      `json:"automatic,omitempty"`
+	CreatedAt time.Time `json:"createdAt"`
 }
 
 // BlueprintProposal é um blueprint sugerido pelo agente de uma sandbox, à

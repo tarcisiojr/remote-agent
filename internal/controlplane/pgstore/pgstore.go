@@ -494,14 +494,16 @@ func (s *Store) DeleteRepoBase(ctx context.Context, volume string) error {
 }
 
 func (s *Store) DeleteBlueprint(ctx context.Context, id string) error {
-	tag, err := s.pool.Exec(ctx, "DELETE FROM blueprints WHERE id = $1", id)
-	if err != nil {
-		return err
-	}
-	if tag.RowsAffected() == 0 {
-		return cp.ErrNotFound
-	}
-	return nil
+	return s.inTx(ctx, func(tx pgx.Tx) error {
+		tag, err := tx.Exec(ctx, "DELETE FROM blueprints WHERE id = $1", id)
+		if err != nil {
+			return err
+		}
+		if tag.RowsAffected() == 0 {
+			return cp.ErrNotFound
+		}
+		return dropUpkeep(ctx, tx, id)
+	})
 }
 
 func (s *Store) AppendAudit(ctx context.Context, e cp.AuditEntry) error {

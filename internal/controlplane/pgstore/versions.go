@@ -3,30 +3,40 @@ package pgstore
 import (
 	"context"
 
+	"github.com/jackc/pgx/v5/pgconn"
+
 	cp "remote-agents/internal/controlplane"
 )
 
 func (s *Store) CreateBlueprintVersion(ctx context.Context, v cp.BlueprintVersion) error {
-	_, err := s.pool.Exec(ctx, `INSERT INTO blueprint_versions
-		(blueprint_id, version, devcontainer, dockerfile, image, status, log, author, digest, signature, adoptable) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
-		v.BlueprintID, v.Version, v.Devcontainer, v.Dockerfile, v.Image, v.Status, v.Log, v.Author, v.Proof.Digest, v.Proof.Signature, v.Proof.Adoptable)
+	return createVersion(ctx, s.pool, v)
+}
+
+func createVersion(ctx context.Context, db interface {
+	Exec(ctx context.Context, sql string, args ...any) (pgconn.CommandTag, error)
+}, v cp.BlueprintVersion) error {
+	_, err := db.Exec(ctx, `INSERT INTO blueprint_versions
+		(blueprint_id, version, devcontainer, dockerfile, image, status, log, author, digest, signature, adoptable, needs_test, automatic)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)`,
+		v.BlueprintID, v.Version, v.Devcontainer, v.Dockerfile, v.Image, v.Status, v.Log, v.Author, v.Proof.Digest, v.Proof.Signature, v.Proof.Adoptable, v.NeedsTest, v.Automatic)
 	return mapErr(err)
 }
 
+// versionCols são as colunas que versions lê; log é a da saída, ou um texto vazio.
+func versionCols(log string) string {
+	return "blueprint_id, version, devcontainer, dockerfile, image, status, " + log + ", author, created_at, digest, signature, adoptable, needs_test, automatic"
+}
+
 func (s *Store) ListBlueprintVersions(ctx context.Context, blueprintID string) ([]cp.BlueprintVersion, error) {
-	return s.versions(ctx, `SELECT blueprint_id, version, devcontainer, dockerfile, image, status, log, author, created_at, digest, signature, adoptable
-		FROM blueprint_versions WHERE blueprint_id = $1 ORDER BY version DESC`, blueprintID)
+	return s.versions(ctx, "SELECT "+versionCols("log")+" FROM blueprint_versions WHERE blueprint_id = $1 ORDER BY version DESC", blueprintID)
 }
 
 func (s *Store) ReadyBlueprintVersions(ctx context.Context) ([]cp.BlueprintVersion, error) {
-	return s.versions(ctx, `SELECT DISTINCT ON (blueprint_id)
-		blueprint_id, version, devcontainer, dockerfile, image, status, '', author, created_at, digest, signature, adoptable
-		FROM blueprint_versions WHERE status = $1 ORDER BY blueprint_id, version DESC`, cp.VersionReady)
+	return s.versions(ctx, "SELECT DISTINCT ON (blueprint_id) "+versionCols("''")+" FROM blueprint_versions WHERE status = $1 ORDER BY blueprint_id, version DESC", cp.VersionReady)
 }
 
 func (s *Store) ImageVersions(ctx context.Context) ([]cp.BlueprintVersion, error) {
-	return s.versions(ctx, `SELECT blueprint_id, version, devcontainer, dockerfile, image, status, '', author, created_at, digest, signature, adoptable
-		FROM blueprint_versions WHERE image <> '' ORDER BY blueprint_id, version DESC`)
+	return s.versions(ctx, "SELECT "+versionCols("''")+" FROM blueprint_versions WHERE image <> '' ORDER BY blueprint_id, version DESC")
 }
 
 func (s *Store) SetBlueprintProof(ctx context.Context, blueprintID string, version int, p cp.ImageProof) error {
@@ -51,7 +61,7 @@ func (s *Store) versions(ctx context.Context, sql string, args ...any) ([]cp.Blu
 	for rows.Next() {
 		var v cp.BlueprintVersion
 		if err := rows.Scan(&v.BlueprintID, &v.Version, &v.Devcontainer, &v.Dockerfile, &v.Image, &v.Status, &v.Log,
-			&v.Author, &v.CreatedAt, &v.Proof.Digest, &v.Proof.Signature, &v.Proof.Adoptable); err != nil {
+			&v.Author, &v.CreatedAt, &v.Proof.Digest, &v.Proof.Signature, &v.Proof.Adoptable, &v.NeedsTest, &v.Automatic); err != nil {
 			return nil, err
 		}
 		out = append(out, v)

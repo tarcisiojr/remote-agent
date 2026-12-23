@@ -30,6 +30,8 @@ func Run(t *testing.T, newStore func(t *testing.T) cp.Store) {
 	t.Run("blueprints", func(t *testing.T) { testBlueprints(t, newStore(t)) })
 	t.Run("versoes", func(t *testing.T) { testVersions(t, newStore(t)) })
 	t.Run("situacao das versoes", func(t *testing.T) { testVersionStatus(t, newStore(t)) })
+	t.Run("manutencao dos blueprints", func(t *testing.T) { testUpkeep(t, newStore(t)) })
+	t.Run("rodadas da manutencao", func(t *testing.T) { testRuns(t, newStore(t)) })
 	t.Run("verificacoes das imagens", func(t *testing.T) { testImageScans(t, newStore(t)) })
 	t.Run("excecoes das imagens", func(t *testing.T) { testImageExceptions(t, newStore(t)) })
 	t.Run("limpeza das imagens", func(t *testing.T) { testImageCleanup(t, newStore(t)) })

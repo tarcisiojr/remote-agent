@@ -15,9 +15,13 @@ func (s *Store) CreateBlueprintVersion(_ context.Context, v cp.BlueprintVersion)
 	if s.version(v.BlueprintID, v.Version) != nil {
 		return cp.ErrConflict
 	}
+	s.addVersion(v)
+	return nil
+}
+
+func (s *Store) addVersion(v cp.BlueprintVersion) {
 	v.CreatedAt = time.Now().UTC()
 	s.versions = append(s.versions, v)
-	return nil
 }
 
 func (s *Store) version(blueprintID string, n int) *cp.BlueprintVersion {

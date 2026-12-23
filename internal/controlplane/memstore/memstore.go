@@ -30,6 +30,8 @@ type Store struct {
 	blueprints     map[string]cp.Blueprint
 	proposals      map[string]cp.BlueprintProposal // por sandbox
 	versions       []cp.BlueprintVersion           // na ordem de criação
+	upkeep         map[string]cp.Upkeep            // por blueprint
+	runs           []cp.BlueprintRun               // na ordem de criação
 	imageScans     map[string]cp.ImageScan         // por digest
 	exceptions     []cp.ImageException             // na ordem de criação
 	cleanup        cp.ImageCleanup
@@ -88,6 +90,7 @@ type Store struct {
 func New() *Store {
 	return &Store{
 		users:        map[string]cp.User{},
+		upkeep:       map[string]cp.Upkeep{},
 		flowCards:    map[cardKey]cp.FlowCard{},
 		sessions:     map[string]webSession{},
 		sandboxes:    map[string]cp.Sandbox{},
@@ -388,6 +391,8 @@ func (s *Store) DeleteBlueprint(_ context.Context, id string) error {
 		return cp.ErrNotFound
 	}
 	delete(s.blueprints, id)
+	delete(s.upkeep, id)
+	s.runs = slices.DeleteFunc(s.runs, func(r cp.BlueprintRun) bool { return r.BlueprintID == id })
 	return nil
 }
 
