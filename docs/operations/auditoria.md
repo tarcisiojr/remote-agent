@@ -102,7 +102,7 @@ Em **Configurações → Retenção de dados**. Enquanto ninguém mexe, vale o p
 | Registro | Padrão | Mínimo | O que é |
 |---|---|---|---|
 | Auditoria | Para sempre | 180 dias | O que cada pessoa e cada agente fez, e os pedidos de [rede](rede.md) já respondidos |
-| Tarefas e revisões encerradas | Para sempre | 7 dias | As tarefas e as [revisões de código](revisor-de-codigo.md), a contar do último movimento. O que está em andamento ou ainda tem sandbox fica. Um push num MR cuja revisão já saiu recebe um resumo novo, em vez de atualizar o anterior |
+| Tarefas e revisões encerradas | Para sempre | 7 dias | As tarefas e as [revisões de código](revisor-de-codigo.md), a contar do último movimento. O que está em andamento, ainda tem sandbox ou tem o [CI acompanhado](correcao-do-ci.md) fica. O histórico das tentativas de correção sai com a tarefa. Um push num MR cuja revisão já saiu recebe um resumo novo, em vez de atualizar o anterior |
 | Registros de execução | 400 dias | 93 dias | Quando cada sandbox ficou ligada, e as sessões e tarefas que abriram. O [painel de uso](uso.md) e o [custo](orcamento.md) saem daqui |
 
 **Conversas, anexos, [prints](navegador.md) e quem [conduziu uma sessão](compartilhar-sessao.md#dar-o-controle) não estão aqui**: somem com a sandbox, no prazo de **Configurações → Tempos e limites**, onde os prints têm também o deles. O registro de quem conduziu e quando fica na auditoria.

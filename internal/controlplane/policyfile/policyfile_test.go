@@ -55,6 +55,8 @@ var keptByRestricted = map[string]string{
 	"review.maxDiffKB":     "o revisor fica desligado",
 	"review.maxMinutes":    "o revisor fica desligado",
 	"review.maxComments":   "o revisor fica desligado",
+	"fix.maxAttempts":      "a correção do CI fica desligada",
+	"fix.logKB":            "a correção do CI fica desligada",
 	"apiTokens.maxDays":    "os tokens ficam desligados",
 	"apiTokens.loginDays":  "os tokens ficam desligados",
 	"profiles.maxFileKb":   "é tamanho, e não acesso",

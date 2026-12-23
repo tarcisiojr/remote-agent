@@ -108,6 +108,15 @@ func testRetention(t *testing.T, s cp.Store) {
 	h.check(fmt.Sprintf("com o MR aberto: %v %v", n, err), err == nil && n[cp.ExpiredTasks] == 4)
 	open.Change = false
 	h.must(s.PutFlowCard(ctx, open))
+	// Também a que tem o CI de um MR acompanhado; quando ele para, ela sai, e leva o histórico.
+	fix := cp.ChangeFix{ID: "fix-r", TaskID: "tsk-1", IID: 4, Branch: "agent/issue-2", State: cp.FixWatching, CheckAt: &soon}
+	fix.Version, err = s.PutFix(ctx, fix)
+	h.must(err)
+	n, err = s.CountExpired(ctx, map[cp.ExpiredKind]time.Time{cp.ExpiredTasks: soon})
+	h.check(fmt.Sprintf("com o CI acompanhado: %v %v", n, err), err == nil && n[cp.ExpiredTasks] == 4)
+	fix.State, fix.CheckAt = cp.FixDone, nil
+	_, err = s.PutFix(ctx, fix)
+	h.must(err)
 	// A varredura da rede não leva o respondido: o prazo dele é o da auditoria.
 	_, err = s.SweepNetworkRequests(ctx, now.Add(time.Minute))
 	h.must(err)
@@ -128,6 +137,8 @@ func testRetention(t *testing.T, s cp.Store) {
 	purge(cp.ExpiredTasks, soon, 2, 4) // o lote vale para cada parte
 	purge(cp.ExpiredTasks, soon, 2, 1)
 	purge(cp.ExpiredTasks, soon, 2, 0)
+	_, err = s.GetFix(ctx, "fix-r")
+	h.check("o acompanhamento sai com a tarefa", errors.Is(err, cp.ErrNotFound))
 	reviews, err := s.TriggerReviews(ctx, "trg-r", time.Time{}, 10)
 	h.must(err)
 	h.check(fmt.Sprintf("ficam a revisão aberta e a que tem sandbox: %+v", reviews), len(reviews) == 2 && !slices.ContainsFunc(reviews, func(r cp.Review) bool { return r.ID == "rev-0" || r.ID == "rev-1" }))

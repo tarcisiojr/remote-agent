@@ -2,6 +2,7 @@ package memstore
 
 import (
 	"context"
+	"maps"
 	"slices"
 	"time"
 
@@ -39,6 +40,16 @@ func (s *Store) SetDataRetention(_ context.Context, r cp.DataRetention, change c
 	return nil
 }
 
+// followed diz se o CI de um MR da tarefa ainda é acompanhado.
+func (s *Store) followed(taskID string) bool {
+	for _, f := range s.fixes {
+		if f.TaskID == taskID && f.CheckAt != nil {
+			return true
+		}
+	}
+	return false
+}
+
 // sweep passa por todos os registros de um tipo e tira os que drop escolhe.
 func (s *Store) sweep(kind cp.ExpiredKind, before time.Time, drop func(part int) bool) {
 	old := func(part int, at time.Time) bool { return at.Before(before) && drop(part) }
@@ -52,9 +63,10 @@ func (s *Store) sweep(kind cp.ExpiredKind, before time.Time, drop func(part int)
 		}
 	case cp.ExpiredTasks:
 		for id, t := range s.tasks {
-			if _, alive := s.sandboxes[t.SandboxID]; !alive && t.State != cp.TaskStarting && t.State != cp.TaskWaiting && !s.flowCards[cardKey{t.TriggerID, t.IssueIID}].Change && old(0, t.UpdatedAt) {
+			if _, alive := s.sandboxes[t.SandboxID]; !alive && t.State != cp.TaskStarting && t.State != cp.TaskWaiting && !s.flowCards[cardKey{t.TriggerID, t.IssueIID}].Change && !s.followed(id) && old(0, t.UpdatedAt) {
 				delete(s.tasks, id)
 				delete(s.notes, id)
+				maps.DeleteFunc(s.fixes, func(_ string, f cp.ChangeFix) bool { return f.TaskID == id })
 			}
 		}
 		for id, r := range s.reviews {

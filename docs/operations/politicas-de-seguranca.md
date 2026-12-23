@@ -22,10 +22,6 @@ O que os agentes podem fazer é decidido pela organização. Cada time pode fech
 | Tempo de cada revisão, em minutos | `review.maxMinutes` | 1 a 120 | 20 | 20 |
 | Comentários por revisão | `review.maxComments` | 1 a 100 | 20 | 20 |
 | Permitir a correção do CI | `fix.enabled` | `true`, `false` | `true` | `true` |
-| Continuar se o pipeline mudar na correção | `fix.pipelineFiles` | `true`, `false` | `false` | `false` |
-| Tentativas por MR ou PR | `fix.maxAttempts` | 1 a 5 | 5 | 5 |
-| Trecho do log do CI, em KB | `fix.logKB` | 1 a 128 | 32 | 32 |
-| Permitir a correção do CI | `fix.enabled` | `true`, `false` | `true` | `true` |
 | Deixar o pipeline mudar durante a correção | `fix.pipelineFiles` | `true`, `false` | `false` | `false` |
 | Tentativas por MR ou PR | `fix.maxAttempts` | 1 a 5 | 5 | 5 |
 | Trecho do log do CI, em KB | `fix.logKB` | 1 a 128 | 32 | 32 |

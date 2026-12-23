@@ -41,9 +41,11 @@ func (s *Store) SetDataRetention(ctx context.Context, r cp.DataRetention, change
 // endedTasks são as tarefas que não mudam mais sozinhas e já não têm sandbox. A
 // que diz rodar sem ela está parada, como na lista. A que tem um MR aberto fica: sem
 // ela, um comentário nele não acha o agente, e o merge não move o cartão. Só o quadro
-// do gatilho sabe disso: o vínculo com o MR some com a sandbox.
+// do gatilho e o acompanhamento do CI, enquanto dura, sabem disso: o vínculo com o MR some
+// com a sandbox.
 const endedTasks = `state NOT IN ('starting', 'waiting') AND NOT EXISTS (SELECT 1 FROM sandboxes s WHERE s.id = tasks.sandbox_id)
-	AND NOT EXISTS (SELECT 1 FROM flow_cards c WHERE c.trigger_id = tasks.trigger_id AND c.issue_iid = tasks.issue_iid AND c.change)`
+	AND NOT EXISTS (SELECT 1 FROM flow_cards c WHERE c.trigger_id = tasks.trigger_id AND c.issue_iid = tasks.issue_iid AND c.change)
+	AND NOT EXISTS (SELECT 1 FROM change_fixes f WHERE f.task_id = tasks.id AND f.check_at IS NOT NULL)`
 
 // expired são as partes de cada tipo: a tabela, a chave, a data e o que mais o
 // registro precisa para sair. O que vive na sandbox some com ela e não está aqui: quem
