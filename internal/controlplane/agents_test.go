@@ -22,7 +22,7 @@ func TestAdministradorHomologaOsAgentes(t *testing.T) {
 	if err != nil || len(agents) != 2 || !agents[0].Enabled || !agents[0].Default || !agents[1].Enabled {
 		t.Fatalf("instalação: todos homologados, Claude padrão: %+v %v", agents, err)
 	}
-	if hosts, _ := e.Svc.AgentHosts(ctx); len(hosts) != 5 {
+	if hosts, _ := e.Svc.AgentHosts(ctx); len(hosts.Running) != 5 {
 		t.Fatalf("destinos dos dois: %v", hosts)
 	}
 
@@ -47,7 +47,7 @@ func TestAdministradorHomologaOsAgentes(t *testing.T) {
 	if agents[0].Enabled || !agents[1].Enabled || !agents[1].Default {
 		t.Fatalf("só o OpenCode: %+v", agents)
 	}
-	if hosts, _ := e.Svc.AgentHosts(ctx); len(hosts) != 2 || hosts[0] != "opencode.ai" {
+	if hosts, _ := e.Svc.AgentHosts(ctx); len(hosts.Running) != 2 || hosts.Running[0] != "opencode.ai" {
 		t.Fatalf("só os destinos do OpenCode: %v", hosts)
 	}
 
@@ -148,7 +148,7 @@ func TestAdministradorCadastraUmLauncher(t *testing.T) {
 	if err := e.Svc.SetAgents(ctx, e.Admin, &cp.AgentSettings{Enabled: []string{"claude", "acme"}, Default: "acme"}); err != nil {
 		t.Fatal(err)
 	}
-	if hosts, _ := e.Svc.AgentHosts(ctx); !slices.Contains(hosts, "llm.acme.com.br") {
+	if hosts, _ := e.Svc.AgentHosts(ctx); !slices.Contains(hosts.Running, "llm.acme.com.br") {
 		t.Fatalf("os destinos dele entram na rede: %v", hosts)
 	}
 	sb := cptest.RunningSandbox(t, e)

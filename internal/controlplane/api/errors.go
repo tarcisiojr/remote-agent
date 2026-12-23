@@ -11,6 +11,7 @@ import (
 	cp "remote-agents/internal/controlplane"
 	"remote-agents/internal/controlplane/blueprints"
 	"remote-agents/internal/controlplane/connections"
+	"remote-agents/internal/controlplane/network"
 	"remote-agents/internal/controlplane/sharing"
 	"remote-agents/internal/controlplane/themes"
 )
@@ -85,6 +86,7 @@ func writeDomainError(w http.ResponseWriter, err error) {
 	var suggestion *sharing.Refusal
 	var image *cp.ImageError
 	var trial *blueprints.TrialRunningError
+	var restricted *network.Refusal
 	switch {
 	case errors.As(err, &trial):
 		writeJSON(w, http.StatusConflict, errorBody{Error: errorDetail{
@@ -96,6 +98,8 @@ func writeDomainError(w http.ResponseWriter, err error) {
 		writeJSON(w, http.StatusConflict, errorBody{Error: errorDetail{
 			Code: "running_limit", Message: err.Error(), Sandboxes: full.Sandboxes, RequestID: w.Header().Get(requestIDHeader),
 		}})
+	case errors.As(err, &restricted):
+		writeError(w, http.StatusConflict, restricted.Code, err.Error())
 	case errors.As(err, &image):
 		writeError(w, http.StatusConflict, image.Code, err.Error())
 	case cp.RepoDenied(err):

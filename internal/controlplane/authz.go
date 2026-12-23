@@ -128,9 +128,12 @@ const (
 	// FollowTask abre a sessão em que o agente trabalha na tarefa.
 	FollowTask Action = "task:follow"
 
-	ViewBlueprint   Action = "blueprint:view"
-	EditBlueprint   Action = "blueprint:edit"
-	DeleteBlueprint Action = "blueprint:delete"
+	ViewBlueprint Action = "blueprint:view"
+	EditBlueprint Action = "blueprint:edit"
+	// EditBlueprintNetwork muda os destinos do blueprint. É separada para que um token de
+	// API que edita blueprints não afrouxe a rede.
+	EditBlueprintNetwork Action = "blueprint:network"
+	DeleteBlueprint      Action = "blueprint:delete"
 	// LendBlueprint põe a própria conta de código na manutenção do blueprint.
 	LendBlueprint Action = "blueprint:lend"
 
@@ -252,10 +255,11 @@ var rules = map[Action][]Relation{
 	ViewTask:   {IsOwner, IsFormerOwner, IsOrgAdmin},
 	FollowTask: {IsOwner},
 
-	ViewBlueprint:   {IsOwner, IsFormerOwner, IsMember, IsAnyone},
-	EditBlueprint:   {IsOwner, IsEditor, IsOrgAdmin},
-	LendBlueprint:   {IsOwner, IsEditor, IsOrgAdmin},
-	DeleteBlueprint: {IsOwner, IsFormerOwner, IsMaintainer, IsOrgAdmin},
+	ViewBlueprint:        {IsOwner, IsFormerOwner, IsMember, IsAnyone},
+	EditBlueprint:        {IsOwner, IsEditor, IsOrgAdmin},
+	DeleteBlueprint:      {IsOwner, IsFormerOwner, IsMaintainer, IsOrgAdmin},
+	EditBlueprintNetwork: {IsOwner, IsEditor, IsOrgAdmin},
+	LendBlueprint:        {IsOwner, IsEditor, IsOrgAdmin},
 
 	ViewMemory:   {IsOwner, IsFormerOwner, IsMember},
 	EditMemory:   {IsOwner, IsEditor},

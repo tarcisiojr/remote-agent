@@ -161,12 +161,24 @@ func newHarnessLive(t *testing.T, cfg Config, live cp.LiveSource) harness {
 	vault := secrets.NewStore(secrets.NewMemory())
 	logins := &LoginRoutes{Logins: access.New(svc, store, vault), Secret: vault.LoginSecret}
 	srv := New(cfg, services, authn, relay, log, Themes{}, AgentTools{Token: relayToken}, logins,
-		&NetworkRoutes{Network: network.New(store, svc, log), Token: relayToken}, &ImageRoutes{Images: svc.Images().(*images.Service)})
+		&NetworkRoutes{Network: testNetwork(store, svc, services.Blueprints.Library, log), Token: relayToken}, &ImageRoutes{Images: svc.Images().(*images.Service)})
 	ts := httptest.NewServer(handler(t, srv))
 	t.Cleanup(ts.Close)
 	cutOff := func(ctx context.Context, id string) { services.Sharing.Recheck(ctx); svc.CutOffPerson(ctx, id) }
 	logins.Logins.CutOff, services.Sessions.CutOff = cutOff, cutOff
 	return harness{sharing: services.Sharing, logins: logins, ts: ts, svc: svc, blueprints: services.Blueprints, memories: services.Memories, store: store, relay: relay, authn: authn}
+}
+
+// testNetwork é a rede com as listas por blueprint ligadas e a identificação conferida.
+func testNetwork(store cp.Store, svc *cp.Service, library *blueprints.Library, log *slog.Logger) *network.Service {
+	n := network.New(store, svc, log)
+	n.Blueprints = library.UserBlueprint
+	n.Identify(func(context.Context) ([]provider.Endpoint, error) {
+		return []provider.Endpoint{{IPs: []string{"10.0.0.5"}, Build: true}}, nil
+	})
+	_ = store.SetNetworkIdentity(context.Background(), cp.NetworkIdentity{State: cp.IdentityOK, CheckedAt: time.Now()})
+	svc.UseNetwork(n)
+	return n
 }
 
 // client faz login (modo dev) e devolve um http.Client com o cookie de sessão.

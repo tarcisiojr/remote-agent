@@ -71,10 +71,11 @@ var matrix = map[Action]struct{ team, personal string }{
 	ViewTask:   {join(owner, former, "admin"), join(owner, former, "admin")},
 	FollowTask: {owner, owner},
 
-	ViewBlueprint:   {join(owner, former, members), join(owner, former)},
-	EditBlueprint:   {join(owner, editors, "admin"), join(owner, "admin")},
-	LendBlueprint:   {join(owner, editors, "admin"), join(owner, "admin")},
-	DeleteBlueprint: {join(owner, former, maintainers, "admin"), join(owner, former, "admin")},
+	ViewBlueprint:        {join(owner, former, members), join(owner, former)},
+	EditBlueprint:        {join(owner, editors, "admin"), join(owner, "admin")},
+	EditBlueprintNetwork: {join(owner, editors, "admin"), join(owner, "admin")},
+	DeleteBlueprint:      {join(owner, former, maintainers, "admin"), join(owner, former, "admin")},
+	LendBlueprint:        {join(owner, editors, "admin"), join(owner, "admin")},
 
 	ViewMemory:   {join(owner, former, members), join(owner, former)},
 	EditMemory:   {join(owner, editors), owner},

@@ -11,6 +11,7 @@ import (
 	"remote-agents/internal/controlplane/cptest"
 	"remote-agents/internal/controlplane/memstore"
 	"remote-agents/internal/controlplane/storetest"
+	"remote-agents/internal/protocol"
 )
 
 type auditLog []string
@@ -25,12 +26,12 @@ var (
 	now   = time.Date(2026, 12, 20, 12, 0, 0, 0, time.UTC)
 )
 
-func newService(t *testing.T, store cp.NetworkStore) (*Service, *auditLog) {
+func newService(t *testing.T, store Store) (*Service, *auditLog) {
 	t.Helper()
 	audit := &auditLog{}
 	s := New(store, audit, cptest.QuietLog())
 	s.now = func() time.Time { return now }
-	if _, err := s.Sync(context.Background(), []string{"pypi.org", ".github.com", "pypi.org", " "}, nil); err != nil {
+	if _, err := s.Sync(context.Background(), protocol.EgressSync{Base: []string{"pypi.org", ".github.com", "pypi.org", " "}}); err != nil {
 		t.Fatal(err)
 	}
 	return s, audit
@@ -65,9 +66,9 @@ func TestLiberarEDesligar(t *testing.T) {
 		!got[".github.com"].Allowed || !got[".exemplo.com"].Allowed {
 		t.Fatalf("Hosts: %+v", got)
 	}
-	allow, err := s.Sync(ctx, []string{"pypi.org", ".github.com"}, nil)
-	if err != nil || !slices.Equal(allow, []string{".github.com", ".exemplo.com"}) {
-		t.Fatalf("allowlist sem o desligado: %v %v", allow, err)
+	policy, err := s.Sync(ctx, protocol.EgressSync{Base: []string{"pypi.org", ".github.com"}})
+	if err != nil || policy.Narrowed || !slices.Equal(policy.Allow, []string{".github.com", ".exemplo.com"}) {
+		t.Fatalf("allowlist sem o desligado: %+v %v", policy, err)
 	}
 
 	if h, err := s.Allow(ctx, admin, "PyPI.org"); err != nil || h.Source != SourceInstallation || !h.Allowed {
@@ -105,19 +106,21 @@ func TestSoAdministrador(t *testing.T) {
 func TestBloqueios(t *testing.T) {
 	ctx := context.Background()
 	s, _ := newService(t, memstore.New())
-	blocked := []cp.NetworkBlock{
-		{Host: "evil.example", Count: 3, LastAt: now},
+	blocked := []protocol.EgressBlock{
+		{Host: "evil.example", Count: 1, LastAt: now.Add(-time.Hour), Sandbox: "sbx-a"},
+		{Host: "evil.example", Count: 2, LastAt: now, Sandbox: "sbx-b", Cause: protocol.CauseOrganization},
+		{Host: "fechado.example", Count: 1, LastAt: now, Sandbox: "sbx-b", Cause: protocol.CauseBlueprint},
 		{Host: "files.exemplo.com", Count: 1, LastAt: now.Add(-time.Minute)},
 		{Host: "api.github.com", Count: 1, LastAt: now}, // já liberado por .github.com
 	}
-	if _, err := s.Sync(ctx, []string{"pypi.org", ".github.com"}, blocked); err != nil {
+	if _, err := s.Sync(ctx, protocol.EgressSync{Base: []string{"pypi.org", ".github.com"}, Blocked: blocked}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := s.Allow(ctx, admin, "*.exemplo.com"); err != nil {
 		t.Fatal(err)
 	}
 	list, err := s.Blocks(ctx)
-	if err != nil || len(list) != 1 || list[0].Host != "evil.example" || list[0].Count != 3 {
+	if err != nil || len(list) != 1 || list[0].Host != "evil.example" || list[0].Count != 3 || !list[0].LastAt.Equal(now) {
 		t.Fatalf("Blocks esconde os liberados: %+v %v", list, err)
 	}
 }
@@ -128,8 +131,8 @@ func TestFalhasDoBanco(t *testing.T) {
 	s, _ := newService(t, store)
 	store.Fail("RecordNetworkBlocks")
 	// Os bloqueios são só informativos: a política sai mesmo sem guardá-los.
-	if allow, err := s.Sync(ctx, []string{"pypi.org"}, []cp.NetworkBlock{{Host: "x.example", Count: 1, LastAt: now}}); err != nil || len(allow) != 1 {
-		t.Fatalf("Sync sem guardar bloqueios: %v %v", allow, err)
+	if p, err := s.Sync(ctx, protocol.EgressSync{Base: []string{"pypi.org"}, Blocked: []protocol.EgressBlock{{Host: "x.example", Count: 1, LastAt: now}}}); err != nil || len(p.Allow) != 1 {
+		t.Fatalf("Sync sem guardar bloqueios: %+v %v", p, err)
 	}
 	store.Fail("ListNetworkRules", "ListNetworkBlocks", "PutNetworkRule", "DeleteNetworkRule", "RecordNetworkBlocks")
 	if _, err := s.Hosts(ctx); err == nil {
@@ -145,7 +148,7 @@ func TestFalhasDoBanco(t *testing.T) {
 		t.Fatal("Remove sem banco")
 	}
 	// Sem banco o proxy não recebe política nova e mantém a que tem.
-	if _, err := s.Sync(ctx, nil, []cp.NetworkBlock{{Host: "x.example", Count: 1, LastAt: now}}); err == nil {
+	if _, err := s.Sync(ctx, protocol.EgressSync{}); err == nil {
 		t.Fatal("Sync sem banco")
 	}
 }
@@ -155,7 +158,7 @@ func TestDestinosDosAgentesHomologados(t *testing.T) {
 	s, _ := newService(t, memstore.New())
 	agents := []string{"opencode.ai", "pypi.org"}
 	var agentsErr error
-	s.Agents = func(context.Context) ([]string, error) { return agents, agentsErr }
+	s.Agents = func(context.Context) (cp.AgentHosts, error) { return cp.AgentHosts{Running: agents}, agentsErr }
 
 	got := hosts(t, s)
 	if got["opencode.ai"].Source != SourceAgent || !got["opencode.ai"].Allowed || got["pypi.org"].Source != SourceInstallation {
@@ -217,7 +220,7 @@ func TestEsperaAProximaSincronizacaoDoProxy(t *testing.T) {
 		time.Sleep(time.Millisecond)
 	}
 	time.Sleep(10 * time.Millisecond)
-	if _, err := s.Sync(ctx, []string{"pypi.org"}, nil); err != nil {
+	if _, err := s.Sync(ctx, protocol.EgressSync{Base: []string{"pypi.org"}}); err != nil {
 		t.Fatal(err)
 	}
 	select {

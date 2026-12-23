@@ -25,8 +25,16 @@ func (n *NetworkRoutes) Register(mux *http.ServeMux, s *Server) {
 		route{pattern: "POST /api/v1/network/hosts", summary: "Libera um destino", handler: n.handleAllow, action: cp.ManageNetwork, body: hostBody{}, needs: []string{"host"}, status: http.StatusCreated, out: network.Host{}},
 		route{pattern: "DELETE /api/v1/network/hosts/{host}", summary: "Bloqueia um destino", handler: n.handleRemove, action: cp.ManageNetwork},
 		route{pattern: "GET /api/v1/network/blocks", summary: "Lista as tentativas recusadas", handler: n.handleBlocks, action: cp.ManageNetwork, list: &networkBlockList, out: cp.NetworkBlock{}},
+		route{
+			pattern: "GET /api/v1/blueprints/{id}/network", summary: "Mostra os destinos da internet de um blueprint", handler: n.handleBlueprintNetwork, scopes: []cp.Scope{cp.BlueprintsRead}, out: network.BlueprintNetwork{},
+			note: "Sem `restricted`, o blueprint usa os destinos da organização. Com ele e `hosts` vazio, as sandboxes só falam com o agente. Um destino `outside` está na lista, mas a organização não o libera.",
+		},
+		route{pattern: "PUT /api/v1/blueprints/{id}/network", summary: "Restringe os destinos da internet de um blueprint", handler: n.handleSetBlueprintNetwork, body: network.ListRequest{}, needs: []string{"hosts"}, out: network.BlueprintNetwork{},
+			note: "Vale para todas as sandboxes do blueprint, inclusive as abertas. `revision` é a da lista lida; 0, se não havia lista."},
+		route{pattern: "DELETE /api/v1/blueprints/{id}/network", summary: "Volta um blueprint aos destinos da organização", handler: n.handleClearBlueprintNetwork, query: []param{{name: "revision", about: "a revisão da lista lida", required: true}}},
 	)
-	mux.HandleFunc("POST "+protocol.EgressPolicyPath, n.handleEgressSync)
+	mux.HandleFunc("POST "+protocol.EgressPolicyPath, n.internal(n.handleEgressSync))
+	mux.HandleFunc("POST "+protocol.EgressCallerPath, n.internal(n.handleEgressCaller))
 }
 
 func (n *NetworkRoutes) handleHosts(w http.ResponseWriter, r *http.Request) {
@@ -72,26 +80,44 @@ func (n *NetworkRoutes) handleBlocks(w http.ResponseWriter, r *http.Request) {
 	writeList(w, r, networkBlockList, blocks)
 }
 
-// handleEgressSync atende o proxy de saída. Só ele conhece o token; a rota fica
-// fora de /api e a interface web não a publica.
+// maxSyncBody é o corpo de uma sincronia do proxy, com os bloqueios de cada sandbox.
+const maxSyncBody = 512 << 10
+
+// internal atende só o proxy de saída. Só ele conhece o token; as rotas ficam fora de /api
+// e a interface web não as publica.
+func (n *NetworkRoutes) internal(next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		token, _ := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+		if n.Token == "" || subtle.ConstantTimeCompare([]byte(token), []byte(n.Token)) != 1 {
+			writeError(w, http.StatusUnauthorized, "unauthorized", "não autorizado")
+			return
+		}
+		next(w, r)
+	}
+}
+
 func (n *NetworkRoutes) handleEgressSync(w http.ResponseWriter, r *http.Request) {
-	token, _ := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
-	if n.Token == "" || subtle.ConstantTimeCompare([]byte(token), []byte(n.Token)) != 1 {
-		writeError(w, http.StatusUnauthorized, "unauthorized", "não autorizado")
-		return
-	}
 	var body protocol.EgressSync
-	if !DecodeJSON(w, r, &body) {
+	if !decodeLimited(w, r, &body, maxSyncBody) {
 		return
 	}
-	blocked := make([]cp.NetworkBlock, 0, len(body.Blocked))
-	for _, b := range body.Blocked {
-		blocked = append(blocked, cp.NetworkBlock{Host: b.Host, Count: b.Count, LastAt: b.LastAt})
-	}
-	allow, err := n.Network.Sync(r.Context(), body.Base, blocked)
+	policy, err := n.Network.Sync(r.Context(), body)
 	if err != nil {
 		writeDomainError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, protocol.EgressPolicy{Allow: allow})
+	writeJSON(w, http.StatusOK, policy)
+}
+
+func (n *NetworkRoutes) handleEgressCaller(w http.ResponseWriter, r *http.Request) {
+	var body protocol.EgressCallerQuery
+	if !DecodeJSON(w, r, &body) {
+		return
+	}
+	caller, err := n.Network.Caller(r.Context(), body.IP)
+	if err != nil {
+		writeDomainError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, caller)
 }

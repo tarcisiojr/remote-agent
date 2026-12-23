@@ -25,6 +25,8 @@ var never = []Action{
 	HandOffSandbox, AnswerHandoff,
 	// Emprestar a própria conta à manutenção de um blueprint, também.
 	LendBlueprint,
+	// Quem fecha a rede de um blueprint espera que só gente a abra de novo.
+	EditBlueprintNetwork,
 }
 
 func withScopes(user User, scopes ...Scope) User {

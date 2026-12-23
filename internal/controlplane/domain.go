@@ -109,6 +109,9 @@ type Blueprint struct {
 	// AccountTeam é o time cuja conta de código leu o workspace: ver
 	// Sandbox.AccountTeam. Só quem é dele agora usa o blueprint (UsableBy).
 	AccountTeam string `json:"-"`
+	// Network é a lista de destinos com que ele nasce; nil é a da organização. Só
+	// CreateBlueprint a lê: depois, quem sabe dela é NetworkListStore.
+	Network []string `json:"-"`
 	// Version é a versão editada em vigor; 0 se nunca foi editado.
 	Version   int       `json:"version,omitempty"`
 	CreatedBy string    `json:"createdBy,omitempty"`
@@ -272,6 +275,9 @@ type Sandbox struct {
 	// ImageDigest é o conteúdo da imagem com que ela foi pedida; vazio, se não foi
 	// construída aqui.
 	ImageDigest string `json:"-"`
+	// NetworkLimit é o que ela não pode ultrapassar na internet, mesmo depois de o
+	// agente trocar de blueprint: nil é sem limite, e vazio é nada além do agente.
+	NetworkLimit []string `json:"-"`
 }
 
 // Retention é a exclusão marcada de uma sandbox suspensa. Retomá-la a desfaz.

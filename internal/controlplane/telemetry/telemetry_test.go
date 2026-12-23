@@ -266,18 +266,30 @@ func TestContagensDependenciasEConexoes(t *testing.T) {
 	f := setup()
 	stats := &fakeStats{stats: cp.Stats{
 		Sandboxes: map[cp.SandboxState]int{cp.StateRunning: 2, "estado-novo": 1},
-		Tasks:     map[cp.TaskGroup]int{{State: cp.TaskFailed, Source: cp.ProviderGitHub}: 5}, SchedulerLag: 90 * time.Second, WebhookLag: 30 * time.Second,
+		Tasks:     map[cp.TaskGroup]int{{State: cp.TaskFailed, Source: cp.ProviderGitHub}: 5}, SchedulerLag: 90 * time.Second, WebhookLag: 30 * time.Second, NetworkIdentity: cp.IdentityFailing,
 	}}
 	checks := health.New(quiet, health.Check{Name: Database, Probe: func(context.Context) error { return nil }},
 		health.Check{Name: Relay, Probe: func(context.Context) error { return errX }})
 	f.Collect(Sources{Stats: stats, Health: checks, TokenTTL: func(context.Context) (time.Duration, bool, error) { return time.Hour, true, nil }}, quiet)
 	f.has(t, `sandboxes{state="running"} 2`, `sandboxes{state="failed"} 0`, `sandboxes{state="other"} 1`,
-		`tasks{source="github",state="failed"} 5`, `scheduler_lag_seconds 90`, `webhook_queue_lag_seconds 30`,
+		`tasks{source="github",state="failed"} 5`, `scheduler_lag_seconds 90`, `webhook_queue_lag_seconds 30`, `network_identity_ok 0`,
 		`db_pool_connections{state="in_use"} 3`, `db_pool_connections{state="idle"} 1`, `db_pool_max_connections 10`, `db_pool_waits_total 4`,
 		`dependency_up{dependency="database"} 1`, `dependency_up{dependency="relay"} 0`, `vault_token_ttl_seconds 3600`)
 	f.scrape(t)
 	if stats.calls != 1 {
 		t.Errorf("%d consultas ao banco em duas coletas seguidas", stats.calls)
+	}
+}
+
+func TestIdentificacaoNasMetricas(t *testing.T) {
+	for state, want := range map[string]string{cp.IdentityOK: `
+remote_agents_network_identity_ok{component="controlplane"} 1`, cp.IdentityUnknown: ""} {
+		f := setup()
+		f.Collect(Sources{Stats: &fakeStats{stats: cp.Stats{NetworkIdentity: state}}, Health: health.New(quiet)}, quiet)
+		body := f.scrape(t)
+		if has := strings.Contains(body, "\nremote_agents_network_identity_ok"); has != (want != "") || !strings.Contains(body, want) {
+			t.Errorf("%s: %v", state, has)
+		}
 	}
 }
 

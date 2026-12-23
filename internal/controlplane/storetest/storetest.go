@@ -35,6 +35,7 @@ func Run(t *testing.T, newStore func(t *testing.T) cp.Store) {
 	t.Run("verificacoes das imagens", func(t *testing.T) { testImageScans(t, newStore(t)) })
 	t.Run("excecoes das imagens", func(t *testing.T) { testImageExceptions(t, newStore(t)) })
 	t.Run("limpeza das imagens", func(t *testing.T) { testImageCleanup(t, newStore(t)) })
+	t.Run("rede por blueprint", func(t *testing.T) { testNetworkLists(t, newStore(t)) })
 	t.Run("propostas", func(t *testing.T) { testProposals(t, newStore(t)) })
 	t.Run("temas", func(t *testing.T) { testThemes(t, newStore(t)) })
 	t.Run("auditoria", func(t *testing.T) { testAudit(t, newStore(t)) })

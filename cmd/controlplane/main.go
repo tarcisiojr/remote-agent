@@ -235,6 +235,7 @@ func run(log *slog.Logger) error {
 		Meter: measures, Log: log, SandboxImage: cfg.SandboxImage, AgentImages: agentImages,
 	})
 	svc.UseImages(imageService)
+	networks := networkService(store, svc, library, prov, cfg, log)
 	shares := sharing.New(store, svc, relay, relay, log)
 	svc.UseSharing(shares.EndSession)
 	blueprints := blueprints.New(cfg, library, store, prov, svc, userSecrets, log)
@@ -316,7 +317,7 @@ func run(log *slog.Logger) error {
 		api.Themes{},
 		&api.LoginRoutes{Logins: logins, Secret: userSecrets.LoginSecret},
 		api.AgentTools{Token: must("RELAY_API_TOKEN")},
-		&api.NetworkRoutes{Network: networkService(store, svc, log), Token: must("RELAY_API_TOKEN")},
+		&api.NetworkRoutes{Network: networks, Token: must("RELAY_API_TOKEN")},
 		&api.ImageRoutes{Images: imageService},
 		&api.AutomationRoutes{Automation: automation, HookBaseURL: env("CP_HOOK_BASE_URL", publicURL)},
 	)
@@ -595,10 +596,18 @@ func split(raw string) []string {
 	return out
 }
 
-// networkService soma à allowlist os destinos dos agentes homologados.
-func networkService(store cp.NetworkStore, svc *cp.Service, log *slog.Logger) *network.Service {
+// networkService liga a rede das sandboxes: soma à allowlist os destinos dos agentes, sabe
+// de quem é cada endereço e diz até onde vai cada blueprint.
+func networkService(store cp.Store, svc *cp.Service, library *blueprints.Library, prov provider.Provider, cfg cp.Config, log *slog.Logger) *network.Service {
 	n := network.New(store, svc, log)
-	n.Agents = svc.AgentHosts
+	n.Agents, n.Blueprints = svc.AgentHosts, library.UserBlueprint
+	for _, server := range cfg.SCM {
+		n.GitHosts = append(n.GitHosts, network.GitHostsOf(server.BaseURL)...)
+	}
+	if finder, ok := prov.(provider.CallerFinder); ok {
+		n.Identify(func(ctx context.Context) ([]provider.Endpoint, error) { return finder.Endpoints(ctx, cfg.Network) })
+	}
+	svc.UseNetwork(n)
 	svc.UseEgressSync(n.WaitSync) // a instalação de um agente espera o proxy conhecer os destinos dela
 	return n
 }

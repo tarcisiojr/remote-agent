@@ -1,0 +1,280 @@
+package network
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net/url"
+	"slices"
+	"strings"
+	"time"
+
+	cp "remote-agents/internal/controlplane"
+)
+
+// Refusal é uma recusa que a tela precisa distinguir das outras.
+type Refusal struct{ Code, Message string }
+
+func (r *Refusal) Error() string { return r.Message }
+
+func (r *Refusal) Unwrap() error { return cp.ErrConflict }
+
+// Recusas ao mudar uma lista.
+var (
+	// ErrListChanged: a revisão enviada não é mais a que está guardada.
+	ErrListChanged = &Refusal{"network_list_changed", "Outra pessoa mudou esta lista. Carregue a atual antes de salvar."}
+	// ErrNotIdentified: restringir agora derrubaria a rede de todos.
+	ErrNotIdentified = &Refusal{"network_not_identified", "A plataforma ainda não reconhece de qual sandbox vem o tráfego. Quem administra vê o motivo em Configurações → Rede."}
+)
+
+// Situação de um destino da lista.
+const (
+	// StatusActive: as sandboxes o alcançam.
+	StatusActive = "active"
+	// StatusOutside: a organização não o libera. Fica guardado, sem efeito.
+	StatusOutside = "outside"
+)
+
+// ListedHost é um destino da lista de um blueprint.
+type ListedHost struct {
+	Host           string `json:"host"`
+	Status         string `json:"status"`
+	AcceptsUploads bool   `json:"acceptsUploads,omitempty"`
+}
+
+// BlueprintNetwork é a rede de um blueprint como a tela mostra.
+type BlueprintNetwork struct {
+	// Restricted diz que o blueprint tem lista própria. Sem ela, vale a da organização, e
+	// Hosts vem vazio; com ela e sem nenhum destino, as sandboxes só falam com o agente.
+	Restricted bool         `json:"restricted"`
+	Hosts      []ListedHost `json:"hosts"`
+	// Revision é 0 sem lista.
+	Revision  int       `json:"revision"`
+	UpdatedAt time.Time `json:"updatedAt,omitzero"`
+	// Warnings é o que pode deixar de funcionar com esta lista.
+	Warnings []string `json:"warnings"`
+	Editable bool     `json:"editable"`
+	// UpdatedBy e Available, os destinos que a lista pode ter, só vão a quem a edita.
+	UpdatedBy string   `json:"updatedBy,omitempty"`
+	Available []string `json:"available,omitempty"`
+}
+
+// ListRequest troca a lista de um blueprint. Revision é a da lista que a pessoa viu; 0,
+// ela não viu nenhuma.
+type ListRequest struct {
+	Hosts    []string `json:"hosts"`
+	Revision int      `json:"revision"`
+}
+
+// blueprint devolve o que a pessoa vê; o resto não existe para ela.
+func (s *Service) blueprint(ctx context.Context, user cp.User, id string) (cp.Blueprint, error) {
+	b, err := s.Blueprints(ctx, user, id)
+	if errors.Is(err, cp.ErrInvalidInput) {
+		err = cp.ErrNotFound
+	}
+	return b, err
+}
+
+// List devolve a rede do blueprint.
+func (s *Service) List(ctx context.Context, user cp.User, id string) (BlueprintNetwork, error) {
+	b, err := s.blueprint(ctx, user, id)
+	if err != nil {
+		return BlueprintNetwork{}, err
+	}
+	list, err := s.store.NetworkList(ctx, id)
+	if err != nil {
+		return BlueprintNetwork{}, err
+	}
+	org, err := s.organization(ctx)
+	if err != nil {
+		return BlueprintNetwork{}, err
+	}
+	return s.view(org, user, b, list), nil
+}
+
+func (s *Service) view(org organization, user cp.User, b cp.Blueprint, list *cp.NetworkList) BlueprintNetwork {
+	out := BlueprintNetwork{Hosts: []ListedHost{}, Warnings: []string{}, Editable: cp.Can(user, cp.EditBlueprintNetwork, b.Resource())}
+	ceiling := cp.JoinHosts(org.hosts)
+	if out.Editable {
+		out.Available = ceiling
+	}
+	if list == nil {
+		return out
+	}
+	out.Restricted, out.Revision, out.UpdatedAt = true, list.Revision, list.UpdatedAt
+	if out.Editable {
+		out.UpdatedBy = list.UpdatedBy
+	}
+	for _, h := range list.Hosts {
+		item := ListedHost{Host: h, Status: StatusOutside, AcceptsUploads: AcceptsUploads(h)}
+		if len(cp.IntersectHosts([]string{h}, ceiling)) > 0 {
+			item.Status = StatusActive
+		}
+		out.Hosts = append(out.Hosts, item)
+	}
+	out.Warnings = s.warnings(b, ceiling, list.Hosts)
+	return out
+}
+
+const (
+	goModules  = "proxy.golang.org"
+	goChecksum = "sum.golang.org"
+)
+
+// registries são os servidores de imagens mais comuns: sem nenhum deles, um blueprint com
+// Docker dificilmente baixa alguma.
+var registries = []string{"registry-1.docker.io", "ghcr.io", "quay.io", "gcr.io", "public.ecr.aws", "mcr.microsoft.com", "registry.gitlab.com"}
+
+// warnings diz o que a lista deixa sem funcionar. Nada disto impede salvar.
+func (s *Service) warnings(b cp.Blueprint, ceiling, list []string) []string {
+	out := []string{}
+	reached := cp.IntersectHosts(ceiling, list)
+	for _, h := range s.GitHosts {
+		if cp.HostWithin(ceiling, h) && !cp.HostWithin(reached, h) {
+			out = append(out, fmt.Sprintf("Sandboxes sem conta de código não vão clonar de %s.", h))
+		}
+	}
+	modules, checksum := cp.HostWithin(reached, goModules), cp.HostWithin(reached, goChecksum)
+	if modules != checksum {
+		missing := goChecksum
+		if checksum {
+			missing = goModules
+		}
+		out = append(out, fmt.Sprintf("Projetos em Go precisam também de %s.", missing))
+	}
+	if b.Docker && !slices.ContainsFunc(registries, func(h string) bool { return cp.HostWithin(reached, h) }) {
+		out = append(out, "Este blueprint tem Docker, e a lista não tem nenhum servidor de imagens: docker pull vai falhar.")
+	}
+	return out
+}
+
+// GitHostsOf tira os nomes dos endereços dos servidores de código.
+func GitHostsOf(urls ...string) []string {
+	var out []string
+	for _, raw := range urls {
+		if u, err := url.Parse(raw); err == nil && u.Hostname() != "" {
+			out = append(out, u.Hostname())
+		}
+	}
+	return out
+}
+
+// normalizeList confere os destinos de uma lista e tira os repetidos.
+func normalizeList(raw []string) ([]string, error) {
+	if raw == nil {
+		return nil, fmt.Errorf("%w: informe os destinos; uma lista vazia fecha todos", cp.ErrInvalidInput)
+	}
+	hosts := make([]string, 0, len(raw))
+	for _, item := range raw {
+		h, err := cp.NormalizeHost(item)
+		if err != nil {
+			return nil, err
+		}
+		hosts = append(hosts, h)
+	}
+	slices.SortFunc(hosts, func(a, b string) int { return strings.Compare(strings.TrimPrefix(a, "."), strings.TrimPrefix(b, ".")) })
+	hosts = slices.Compact(hosts)
+	if len(hosts) > cp.MaxNetworkHosts {
+		return nil, fmt.Errorf("%w: uma lista tem até %d destinos", cp.ErrInvalidInput, cp.MaxNetworkHosts)
+	}
+	return hosts, nil
+}
+
+// SetList restringe as sandboxes do blueprint a estes destinos, inclusive as abertas. O que
+// a organização não libera fica guardado, sem efeito: nada aqui amplia o alcance dela.
+func (s *Service) SetList(ctx context.Context, user cp.User, id string, req ListRequest) (BlueprintNetwork, error) {
+	b, err := s.blueprint(ctx, user, id)
+	if err != nil {
+		return BlueprintNetwork{}, err
+	}
+	if err := cp.Authorize(user, cp.EditBlueprintNetwork, b.Resource()); err != nil {
+		return BlueprintNetwork{}, err
+	}
+	hosts, err := normalizeList(req.Hosts)
+	if err != nil {
+		return BlueprintNetwork{}, err
+	}
+	if err := s.requireIdentity(ctx); err != nil {
+		return BlueprintNetwork{}, err
+	}
+	org, err := s.organization(ctx)
+	if err != nil {
+		return BlueprintNetwork{}, err
+	}
+	before, err := s.store.NetworkList(ctx, id)
+	if err != nil {
+		return BlueprintNetwork{}, err
+	}
+	saved, err := s.store.PutNetworkList(ctx, cp.NetworkList{BlueprintID: id, Hosts: hosts, Revision: req.Revision, UpdatedBy: user.Name, UpdatedAt: s.now().UTC()})
+	if errors.Is(err, cp.ErrConflict) {
+		return BlueprintNetwork{}, ErrListChanged
+	}
+	if err != nil {
+		return BlueprintNetwork{}, err
+	}
+	s.audit.Audit(ctx, user, "blueprint.network", id, changeDetail(before, &saved, org.hosts))
+	return s.view(org, user, b, &saved), nil
+}
+
+// ClearList volta o blueprint aos destinos da organização.
+func (s *Service) ClearList(ctx context.Context, user cp.User, id string, revision int) error {
+	b, err := s.blueprint(ctx, user, id)
+	if err != nil {
+		return err
+	}
+	if err := cp.Authorize(user, cp.EditBlueprintNetwork, b.Resource()); err != nil {
+		return err
+	}
+	org, err := s.organization(ctx)
+	if err != nil {
+		return err
+	}
+	before, err := s.store.NetworkList(ctx, id)
+	if err != nil {
+		return err
+	}
+	err = s.store.DeleteNetworkList(ctx, id, revision)
+	if errors.Is(err, cp.ErrConflict) {
+		return ErrListChanged
+	}
+	if err != nil {
+		return err
+	}
+	s.audit.Audit(ctx, user, "blueprint.network", id, changeDetail(before, nil, org.hosts))
+	return nil
+}
+
+// changeDetail diz o que entrou e o que saiu, e marca a mudança que ampliou o alcance.
+func changeDetail(before, after *cp.NetworkList, ceiling []string) string {
+	hosts := func(l *cp.NetworkList) []string {
+		if l == nil {
+			return nil
+		}
+		return l.Hosts
+	}
+	old, now := hosts(before), hosts(after)
+	var parts []string
+	switch {
+	case after == nil:
+		parts = append(parts, "voltou aos destinos da organização")
+	case before == nil:
+		parts = append(parts, "passou a ter lista própria")
+	}
+	missing := func(in, from []string) string {
+		return strings.Join(slices.DeleteFunc(slices.Clone(in), func(h string) bool { return slices.Contains(from, h) }), ", ")
+	}
+	if in := missing(now, old); in != "" {
+		parts = append(parts, "entrou: "+in)
+	}
+	if out := missing(old, now); out != "" {
+		parts = append(parts, "saiu: "+out)
+	}
+	if len(parts) == 0 {
+		parts = append(parts, "sem mudança")
+	}
+	detail := strings.Join(parts, "; ")
+	if !cp.HostsWithin(cp.NarrowHosts(ceiling, now), cp.NarrowHosts(ceiling, old)) {
+		detail += " (afrouxou)"
+	}
+	return detail
+}

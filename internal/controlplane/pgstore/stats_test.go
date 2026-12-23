@@ -12,7 +12,7 @@ func TestContagens(t *testing.T) {
 	ctx := context.Background()
 	s := newStore(t).(*Store)
 	empty, err := s.Stats(ctx)
-	if err != nil || len(empty.Sandboxes) != 0 || len(empty.Tasks) != 0 || empty.SchedulerLag != 0 || empty.WebhookLag != 0 {
+	if err != nil || len(empty.Sandboxes) != 0 || len(empty.Tasks) != 0 || empty.SchedulerLag != 0 || empty.WebhookLag != 0 || empty.NetworkIdentity != cp.IdentityUnknown {
 		t.Fatalf("banco vazio: %+v %v", empty, err)
 	}
 	for _, sql := range []string{

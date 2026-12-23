@@ -48,6 +48,7 @@ var tokenRoutes = map[string][]cp.Scope{
 	"POST /schedules/{id}/run":                   {cp.SchedulesWrite},
 	"DELETE /schedules/{id}":                     {cp.SchedulesWrite},
 	"GET /blueprints":                            {cp.BlueprintsRead},
+	"GET /blueprints/{id}/network":               {cp.BlueprintsRead},
 	"GET /blueprints/{id}":                       {cp.BlueprintsRead},
 	"GET /blueprint-proposals":                   {cp.BlueprintsRead},
 	"PUT /blueprints/{id}":                       {cp.BlueprintsWrite},
@@ -135,6 +136,8 @@ var browserRoutes = []string{
 	"GET /network/hosts", "POST /network/hosts", "DELETE /network/hosts/{host}", "GET /network/blocks",
 	"GET /themes", "POST /themes", "PUT /themes/active", "GET /themes/{id}/theme.css", "DELETE /themes/{id}",
 	"GET /notifications", "PUT /notifications/google-chat", "DELETE /notifications/google-chat",
+	// Um token vazado não abre a rede das sandboxes.
+	"PUT /blueprints/{id}/network", "DELETE /blueprints/{id}/network",
 	// Aprovar o que um agente propôs é decisão de gente.
 	"POST /blueprint-proposals/{id}/approve", "DELETE /blueprint-proposals/{id}",
 }

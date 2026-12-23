@@ -62,7 +62,7 @@ func TestAgenteECopiaAbremCadaUmComOSeu(t *testing.T) {
 			}
 		}
 	}
-	if hosts, _ := e.Svc.AgentHosts(ctx); !slices.Contains(hosts, "llm.acme.com") || !slices.Contains(hosts, "homolog.acme.com") {
+	if hosts, _ := e.Svc.AgentHosts(ctx); !slices.Contains(hosts.Running, "llm.acme.com") || !slices.Contains(hosts.Running, "homolog.acme.com") {
 		t.Fatalf("os destinos dos dois: %v", hosts)
 	}
 

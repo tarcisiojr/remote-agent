@@ -42,6 +42,11 @@ func (s *Store) Stats(ctx context.Context) (cp.Stats, error) {
 	err = s.pool.QueryRow(ctx, `SELECT coalesce(extract(epoch FROM now() - min(d.next_attempt_at)), 0)::float8
 		FROM webhook_deliveries d JOIN webhooks w ON w.id = d.webhook_id AND w.state = 'active' AND w.failing_since IS NULL
 		WHERE d.status = 'pending' AND d.next_attempt_at <= now()`).Scan(&hooks)
+	if err != nil {
+		return cp.Stats{}, err
+	}
+	identity, err := s.NetworkIdentity(ctx)
+	out.NetworkIdentity = identity.State
 	out.SchedulerLag, out.WebhookLag = time.Duration(lag*float64(time.Second)), time.Duration(hooks*float64(time.Second))
 	return out, err
 }

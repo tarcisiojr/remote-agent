@@ -23,7 +23,6 @@ import (
 	"remote-agents/internal/controlplane/gitlab"
 	"remote-agents/internal/controlplane/images"
 	"remote-agents/internal/controlplane/memstore"
-	"remote-agents/internal/controlplane/network"
 	"remote-agents/internal/controlplane/scm"
 	"remote-agents/internal/controlplane/secrets"
 	"remote-agents/internal/controlplane/storetest"
@@ -110,7 +109,7 @@ func newFaultyHarness(t *testing.T) faultyHarness {
 	srv := New(Config{PublicURL: "/"}, services, authn, relay, log, Themes{}, AgentTools{Token: relayToken},
 		&Integrations{Secrets: sec, Connections: accounts}, &AutomationRoutes{Automation: auto},
 		&LoginRoutes{Logins: access.New(svc, db, sec), Secret: sec.LoginSecret},
-		&NetworkRoutes{Network: network.New(db, svc, log), Token: relayToken}, &ImageRoutes{Images: svc.Images().(*images.Service)})
+		&NetworkRoutes{Network: testNetwork(db, svc, services.Blueprints.Library, log), Token: relayToken}, &ImageRoutes{Images: svc.Images().(*images.Service)})
 	ts := httptest.NewServer(handler(t, srv))
 	t.Cleanup(ts.Close)
 	return faultyHarness{harness: harness{ts: ts, svc: svc, blueprints: services.Blueprints, memories: services.Memories, store: store, authn: authn}, db: db, vault: vault, auto: auto, broken: relay, gl: glServer}

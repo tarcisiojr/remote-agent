@@ -249,7 +249,7 @@ func TestInstalacaoSemCacheComDestinosProprios(t *testing.T) {
 	synced := make(chan struct{}, 1)
 	e.Svc.UseEgressSync(func(context.Context) error {
 		// O proxy só é consultado com os destinos da instalação já valendo.
-		if hosts, _ := e.Svc.AgentHosts(ctx); !slices.Contains(hosts, "downloads.acme.com") {
+		if hosts, _ := e.Svc.AgentHosts(ctx); !slices.Contains(hosts.Installing, "downloads.acme.com") {
 			t.Errorf("a instalação esperou o proxy sem os destinos dela: %v", hosts)
 		}
 		synced <- struct{}{}
@@ -263,14 +263,14 @@ func TestInstalacaoSemCacheComDestinosProprios(t *testing.T) {
 		t.Fatalf("destinos de instalação normalizados: %+v %v", saved, err)
 	}
 	<-synced
-	if hosts, _ := e.Svc.AgentHosts(ctx); slices.Contains(hosts, "llm.acme.com") {
+	if hosts, _ := e.Svc.AgentHosts(ctx); slices.Contains(hosts.Running, "llm.acme.com") {
 		t.Fatalf("os destinos de uso só valem com o agente homologado: %v", hosts)
 	}
 	close(gate)
 	if ready := customAgent(t, e, "acme"); ready.Build != cp.AgentReady || !b.reqs[0].NoCache {
 		t.Fatalf("a instalação roda sem cache: %+v %+v", ready, b.reqs[0])
 	}
-	if hosts, _ := e.Svc.AgentHosts(ctx); slices.Contains(hosts, "downloads.acme.com") {
+	if hosts, _ := e.Svc.AgentHosts(ctx); slices.Contains(hosts.Installing, "downloads.acme.com") {
 		t.Fatalf("terminada a instalação, os destinos dela saem: %v", hosts)
 	}
 

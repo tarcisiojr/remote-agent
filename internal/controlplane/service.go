@@ -196,6 +196,7 @@ type Service struct {
 	workspace  WorkspaceReader
 	access     AgentAccess
 	images     ImageGuard
+	network    NetworkGuard
 	egressSync func(ctx context.Context) error
 	notices    notices
 	meter      Meter
@@ -238,7 +239,7 @@ func NewService(cfg Config, store ServiceStore, prov provider.Provider, live Liv
 	}
 	s := &Service{
 		cfg: cfg, store: store, prov: prov, secrets: secrets, accounts: NewAccounts(store, secrets, cfg.SCM), blueprints: blueprints, log: log,
-		now: time.Now, meter: noMeter{}, images: plainImages{}, staleAt: map[string]time.Time{},
+		now: time.Now, meter: noMeter{}, images: plainImages{}, network: openNetwork{}, staleAt: map[string]time.Time{},
 	}
 	s.branches = scm.NewDefaultBranches(func() time.Time { return s.now() })
 	if live != nil {

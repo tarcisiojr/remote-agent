@@ -12,6 +12,8 @@ type Stats struct {
 	// WebhookLag é o mesmo para as entregas dos webhooks, sem contar os destinos
 	// que estão falhando: esses esperam por culpa deles.
 	WebhookLag time.Duration
+	// NetworkIdentity diz se a plataforma reconhece de qual sandbox vem o tráfego.
+	NetworkIdentity string
 }
 
 // TaskGroup junta as tarefas de um estado vindas da mesma origem.

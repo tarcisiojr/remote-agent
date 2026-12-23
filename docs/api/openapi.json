@@ -3902,6 +3902,52 @@
           "lastAt"
         ]
       },
+      "NetworkBlueprintNetwork": {
+        "type": "object",
+        "properties": {
+          "restricted": {
+            "type": "boolean"
+          },
+          "hosts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/NetworkListedHost"
+            }
+          },
+          "revision": {
+            "type": "integer"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "warnings": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "editable": {
+            "type": "boolean"
+          },
+          "updatedBy": {
+            "type": "string"
+          },
+          "available": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "restricted",
+          "hosts",
+          "revision",
+          "warnings",
+          "editable"
+        ]
+      },
       "NetworkHost": {
         "type": "object",
         "properties": {
@@ -3930,6 +3976,39 @@
           "allowed",
           "source",
           "acceptsUploads"
+        ]
+      },
+      "NetworkListRequestInput": {
+        "type": "object",
+        "properties": {
+          "hosts": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "revision": {
+            "type": "integer"
+          }
+        },
+        "additionalProperties": false
+      },
+      "NetworkListedHost": {
+        "type": "object",
+        "properties": {
+          "host": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "acceptsUploads": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "host",
+          "status"
         ]
       },
       "NewMemberInput": {
@@ -10475,6 +10554,157 @@
           }
         ],
         "summary": "Duplica um blueprint",
+        "tags": [
+          "blueprints"
+        ]
+      }
+    },
+    "/api/v1/blueprints/{id}/network": {
+      "delete": {
+        "description": "Só pelo navegador: não aceita token de API.",
+        "operationId": "deleteBlueprintsByIdNetwork",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "a revisão da lista lida",
+            "in": "query",
+            "name": "revision",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Volta um blueprint aos destinos da organização",
+        "tags": [
+          "blueprints"
+        ]
+      },
+      "get": {
+        "description": "Sem `restricted`, o blueprint usa os destinos da organização. Com ele e `hosts` vazio, as sandboxes só falam com o agente. Um destino `outside` está na lista, mas a organização não o libera.\n\nToken de API com `blueprints:read`.",
+        "operationId": "getBlueprintsByIdNetwork",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NetworkBlueprintNetwork"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "apiToken": [
+              "blueprints:read"
+            ]
+          }
+        ],
+        "summary": "Mostra os destinos da internet de um blueprint",
+        "tags": [
+          "blueprints"
+        ]
+      },
+      "put": {
+        "description": "Vale para todas as sandboxes do blueprint, inclusive as abertas. `revision` é a da lista lida; 0, se não havia lista.\n\nSó pelo navegador: não aceita token de API.",
+        "operationId": "putBlueprintsByIdNetwork",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "allOf": [
+                  {
+                    "$ref": "#/components/schemas/NetworkListRequestInput"
+                  },
+                  {
+                    "required": [
+                      "hosts"
+                    ]
+                  }
+                ]
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NetworkBlueprintNetwork"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Restringe os destinos da internet de um blueprint",
         "tags": [
           "blueprints"
         ]

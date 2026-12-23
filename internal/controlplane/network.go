@@ -23,6 +23,36 @@ type NetworkBlock struct {
 	LastAt time.Time `json:"lastAt"`
 }
 
+// NetworkGuard diz até onde as sandboxes de cada blueprint alcançam. Quem faz a conta é
+// o pacote network; daqui saem as perguntas de quem troca e copia blueprints.
+type NetworkGuard interface {
+	// MoveLimit é o limite da sandbox que continua o trabalho de sb no blueprint to. widens
+	// diz que to alcança algo que sb não alcança.
+	MoveLimit(ctx context.Context, sb Sandbox, to string) (limit []string, widens bool, err error)
+	// CopyList é a lista de quem nasce do blueprint, dentro de limit: nil é sem lista. O
+	// que foi liberado só a ele não vai junto.
+	CopyList(ctx context.Context, blueprintID string, limit []string) ([]string, error)
+	// SandboxHosts são os destinos da sandbox agora.
+	SandboxHosts(ctx context.Context, sb Sandbox) ([]string, error)
+}
+
+// openNetwork é a rede sem listas: todo blueprint alcança o mesmo.
+type openNetwork struct{}
+
+func (openNetwork) MoveLimit(_ context.Context, sb Sandbox, _ string) ([]string, bool, error) {
+	return sb.NetworkLimit, false, nil
+}
+func (openNetwork) CopyList(_ context.Context, _ string, limit []string) ([]string, error) {
+	return limit, nil
+}
+func (openNetwork) SandboxHosts(context.Context, Sandbox) ([]string, error) { return nil, nil }
+
+// UseNetwork liga as listas por blueprint. Chame antes de começar a atender.
+func (s *Service) UseNetwork(g NetworkGuard) { s.network = g }
+
+// Network é quem sabe até onde cada blueprint alcança.
+func (s *Service) Network() NetworkGuard { return s.network }
+
 // NetworkStore guarda as regras de rede e os bloqueios recentes.
 type NetworkStore interface {
 	ListNetworkRules(ctx context.Context) ([]NetworkRule, error)

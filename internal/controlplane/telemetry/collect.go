@@ -31,6 +31,7 @@ func (t *Telemetry) Collect(src Sources, log *slog.Logger) {
 		{Name: "tasks", Help: "Tarefas autônomas por estado e origem.", Labels: []metrics.Label{state(taskStates), {Name: "source", Values: taskSources}}},
 		{Name: "scheduler_lag_seconds", Help: "Atraso da tarefa agendada que mais espera; zero se nenhuma venceu."},
 		{Name: "webhook_queue_lag_seconds", Help: "Atraso da entrega de webhook que mais espera, sem contar os destinos que estão falhando; zero se nenhuma venceu."},
+		{Name: "network_identity_ok", Help: "1 se a plataforma reconhece de qual sandbox vem o tráfego, 0 se não; ausente enquanto não há tráfego para conferir."},
 	}, func() []metrics.Sample {
 		now, err := stats.get()
 		if err != nil {
@@ -111,6 +112,12 @@ func countSamples(s cp.Stats) []metrics.Sample {
 	}
 	for group, n := range s.Tasks {
 		out = append(out, metrics.Sample{Name: "tasks", Value: float64(n), Labels: []string{group.State, group.Source}})
+	}
+	switch s.NetworkIdentity {
+	case cp.IdentityOK:
+		out = append(out, metrics.Sample{Name: "network_identity_ok", Value: 1})
+	case cp.IdentityFailing:
+		out = append(out, metrics.Sample{Name: "network_identity_ok"})
 	}
 	return append(out,
 		metrics.Sample{Name: "scheduler_lag_seconds", Value: s.SchedulerLag.Seconds()},

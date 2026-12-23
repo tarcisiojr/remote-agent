@@ -37,6 +37,8 @@ const (
 	// consulta: envia os destinos da instalação e os bloqueios, recebe a
 	// allowlist que vale.
 	EgressPolicyPath = "/internal/egress"
+	// EgressCallerPath é onde o proxy pergunta de quem é um endereço.
+	EgressCallerPath = "/internal/egress/caller"
 	// GoProxyPath é o espelho de módulos Go no proxy de saída
 	// (GOPROXY=http://egress:3128/go).
 	GoProxyPath = "/go/"

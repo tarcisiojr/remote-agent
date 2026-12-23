@@ -170,6 +170,9 @@ var routeAccess = map[string]struct {
 	"GET /blueprints/{id}":                                    {"", []string{"dona", "membro", "maintainer"}},
 	"PUT /blueprints/{id}":                                    {`{"devcontainer":"{}"}`, []string{"dona"}},
 	"DELETE /blueprints/{id}":                                 {"", []string{"dona", "maintainer", "admin"}},
+	"GET /blueprints/{id}/network":                            {"", []string{"dona", "membro", "maintainer"}},
+	"PUT /blueprints/{id}/network":                            {`{"hosts":[]}`, []string{"dona"}},
+	"DELETE /blueprints/{id}/network":                         {"", []string{"dona"}},
 	"POST /blueprints/{id}/duplicate":                         {"", []string{"dona", "membro", "maintainer"}},
 	"DELETE /blueprints/{id}/versions":                        {"", []string{"dona"}},
 	"GET /blueprints/{id}/versions/{n}/findings":              {"", []string{"dona", "membro", "maintainer"}},
@@ -245,6 +248,8 @@ var editorRoutes = []string{
 	"POST /schedules/{id}/run",
 	"PUT /memories/{id}",
 	"PUT /blueprints/{id}",
+	"PUT /blueprints/{id}/network",
+	"DELETE /blueprints/{id}/network",
 	"DELETE /blueprints/{id}/versions",
 	"POST /blueprints/{id}/versions/{n}/scan",
 	"PUT /blueprints/{id}/upkeep",
@@ -500,7 +505,7 @@ func TestListasPorPessoa(t *testing.T) {
 		}
 	}
 	// O detalhe e a lista dizem o mesmo sobre o blueprint.
-	for name, want := range map[string]string{"dona": `"can":["blueprint:delete","blueprint:edit","blueprint:lend","blueprint:view"]`, "membro": `"can":["blueprint:view"]`} {
+	for name, want := range map[string]string{"dona": `"can":["blueprint:delete","blueprint:edit","blueprint:lend","blueprint:network","blueprint:view"]`, "membro": `"can":["blueprint:view"]`} {
 		if _, body := do(t, s.clients[name], http.MethodGet, s.h.ts.URL+"/api/v1/blueprints/snap-1", "", nil); !strings.Contains(body, want) {
 			t.Errorf("blueprint, %s: %s", name, body)
 		}

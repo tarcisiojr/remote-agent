@@ -432,6 +432,7 @@ type Store interface {
 	LimitStore
 	AgentStore
 	NetworkStore
+	NetworkListStore
 	TriggerStore
 	TaskStore
 	FlowStore

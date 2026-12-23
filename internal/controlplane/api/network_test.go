@@ -62,3 +62,45 @@ func TestRedeSoParaAdmin(t *testing.T) {
 		}
 	}
 }
+
+func TestRedeDeUmBlueprint(t *testing.T) {
+	h := newHarness(t)
+	owner := h.login(t, ana)
+	var own struct {
+		ID string `json:"id"`
+	}
+	if status, body := do(t, owner, "POST", h.ts.URL+"/api/v1/blueprints/linux-claude/duplicate", "", csrf); json.Unmarshal([]byte(body), &own) != nil || own.ID == "" {
+		t.Fatalf("duplicar: %d %s", status, body)
+	}
+	expect := func(method, path, body string, status int, contains string) {
+		t.Helper()
+		got, out := do(t, owner, method, h.ts.URL+"/api/v1/blueprints/"+own.ID+"/network"+path, body, csrf)
+		if got != status || !strings.Contains(out, contains) {
+			t.Fatalf("%s %s: %d %s", method, path, got, out)
+		}
+	}
+	caller := func(token string) (int, string) {
+		return do(t, http.DefaultClient, "POST", h.ts.URL+protocol.EgressCallerPath, `{"ip":"10.0.0.5"}`, map[string]string{"Authorization": "Bearer " + token})
+	}
+	egressSync(t, h, relayToken, `{"base":["pypi.org"],"identifies":true,"sources":["10.0.0.5"]}`)
+
+	expect("GET", "", "", 200, `"restricted":false`)
+	expect("PUT", "", `{}`, 422, "informe os destinos")
+	expect("PUT", "", `{"hosts":["pypi.org","fora.example"]}`, 200, `"status":"outside"`)
+	expect("PUT", "", `{"hosts":[]}`, 409, `"code":"network_list_changed"`)
+	expect("PUT", "", `{"hosts":[],"revision":1}`, 200, `"restricted":true,"hosts":[]`)
+	expect("DELETE", "?revision=1", "", 409, `"code":"network_list_changed"`)
+
+	// Um proxy que não pergunta de quem é cada conexão não recebe a lista.
+	if status, _ := egressSync(t, h, relayToken, `{"base":["pypi.org"]}`); status != http.StatusConflict {
+		t.Fatalf("proxy anterior: %d", status)
+	}
+	expect("DELETE", "?revision=2", "", 204, "")
+
+	if status, _ := caller("errado"); status != http.StatusUnauthorized {
+		t.Fatalf("token errado: %d", status)
+	}
+	if status, body := caller(relayToken); status != 200 || !strings.Contains(body, `"kind":"build"`) || !strings.Contains(body, "pypi.org") {
+		t.Fatalf("de quem é: %d %s", status, body)
+	}
+}

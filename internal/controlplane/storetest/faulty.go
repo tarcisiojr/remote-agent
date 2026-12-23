@@ -745,3 +745,27 @@ func (f *Faulty) SyncImageLeftovers(ctx context.Context, found []cp.ImageLeftove
 func (f *Faulty) DeleteImageLeftover(ctx context.Context, ref string) error {
 	return run(f, "DeleteImageLeftover", func() error { return f.Store.DeleteImageLeftover(ctx, ref) })
 }
+
+func (f *Faulty) NetworkList(ctx context.Context, blueprintID string) (*cp.NetworkList, error) {
+	return query(f, "NetworkList", func() (*cp.NetworkList, error) { return f.Store.NetworkList(ctx, blueprintID) })
+}
+
+func (f *Faulty) PutNetworkList(ctx context.Context, l cp.NetworkList) (cp.NetworkList, error) {
+	return query(f, "PutNetworkList", func() (cp.NetworkList, error) { return f.Store.PutNetworkList(ctx, l) })
+}
+
+func (f *Faulty) DeleteNetworkList(ctx context.Context, blueprintID string, revision int) error {
+	return run(f, "DeleteNetworkList", func() error { return f.Store.DeleteNetworkList(ctx, blueprintID, revision) })
+}
+
+func (f *Faulty) NetworkNarrowed(ctx context.Context, now time.Time) (bool, error) {
+	return query(f, "NetworkNarrowed", func() (bool, error) { return f.Store.NetworkNarrowed(ctx, now) })
+}
+
+func (f *Faulty) NetworkIdentity(ctx context.Context) (cp.NetworkIdentity, error) {
+	return query(f, "NetworkIdentity", func() (cp.NetworkIdentity, error) { return f.Store.NetworkIdentity(ctx) })
+}
+
+func (f *Faulty) SetNetworkIdentity(ctx context.Context, i cp.NetworkIdentity) error {
+	return run(f, "SetNetworkIdentity", func() error { return f.Store.SetNetworkIdentity(ctx, i) })
+}

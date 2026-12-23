@@ -311,20 +311,27 @@ func (s *Service) SetAgents(ctx context.Context, user User, a *AgentSettings) er
 	return nil
 }
 
-// AgentHosts são os destinos de que os agentes homologados precisam, mais os
-// de instalação dos agentes que estão sendo instalados agora.
-func (s *Service) AgentHosts(ctx context.Context) ([]string, error) {
+// AgentHosts são os destinos de que os agentes precisam.
+type AgentHosts struct {
+	// Running são os de uso dos homologados.
+	Running []string
+	// Installing são os de instalação dos que estão sendo instalados agora.
+	Installing []string
+}
+
+// AgentHosts devolve os destinos dos agentes homologados e os das instalações em curso.
+func (s *Service) AgentHosts(ctx context.Context) (AgentHosts, error) {
 	agents, err := s.Agents(ctx)
 	if err != nil {
-		return nil, err
+		return AgentHosts{}, err
 	}
-	var hosts []string
+	var hosts AgentHosts
 	for _, a := range agents {
 		if a.Enabled {
-			hosts = append(hosts, a.Hosts...)
+			hosts.Running = append(hosts.Running, a.Hosts...)
 		}
 		if a.Build == AgentBuilding {
-			hosts = append(hosts, a.InstallHosts...)
+			hosts.Installing = append(hosts.Installing, a.InstallHosts...)
 		}
 	}
 	return hosts, nil

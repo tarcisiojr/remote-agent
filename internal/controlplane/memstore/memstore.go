@@ -54,6 +54,7 @@ type Store struct {
 	agentLeftovers map[string]bool
 	networkRules   map[string]cp.NetworkRule
 	networkBlocks  map[string]cp.NetworkBlock
+	network        networkState
 	links          map[string][]cp.Link                  // por sandbox
 	agentAccess    map[string]cp.AgentCredential         // por sandbox
 	marks          map[string]map[string]authorship.Mark // por sandbox e sessão
@@ -318,6 +319,10 @@ func (s *Store) CreateBlueprint(_ context.Context, b cp.Blueprint) error {
 		return err
 	}
 	b.CreatedAt = time.Now().UTC()
+	if b.Network != nil {
+		s.network.putList(cp.NetworkList{BlueprintID: b.ID, Hosts: b.Network, UpdatedBy: b.CreatedBy, UpdatedAt: b.CreatedAt})
+		b.Network = nil
+	}
 	s.blueprints[b.ID] = b
 	return nil
 }
@@ -381,18 +386,6 @@ func (s *Store) DeleteRepoBase(_ context.Context, volume string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.repoBases = slices.DeleteFunc(s.repoBases, func(x cp.RepoBase) bool { return x.Volume == volume })
-	return nil
-}
-
-func (s *Store) DeleteBlueprint(_ context.Context, id string) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if _, ok := s.blueprints[id]; !ok {
-		return cp.ErrNotFound
-	}
-	delete(s.blueprints, id)
-	delete(s.upkeep, id)
-	s.runs = slices.DeleteFunc(s.runs, func(r cp.BlueprintRun) bool { return r.BlueprintID == id })
 	return nil
 }
 
