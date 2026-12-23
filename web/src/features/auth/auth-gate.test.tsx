@@ -2,7 +2,7 @@ import { render, screen, waitFor, within } from "@testing-library/react"
 import { useQuery } from "@tanstack/react-query"
 import userEvent from "@testing-library/user-event"
 import { Toaster } from "sonner"
-import { beforeEach, expect, it, vi } from "vitest"
+import { afterAll, beforeEach, expect, it, vi } from "vitest"
 
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 import { renderWithQuery } from "@/test/render"
@@ -36,6 +36,9 @@ beforeEach(() => {
   api.touchLogin.mockResolvedValue({ endsIn: 43_200, idleSeconds: 0 })
   api.getLoginOptions.mockResolvedValue({ local: true, sso: true, providers: [{ id: "lp-1", name: "Google" }] })
 })
+
+// O sonner tira o aviso da tela 200 ms depois, mesmo desmontado: sem esperar, dispara sem o jsdom.
+afterAll(() => new Promise((done) => setTimeout(done, 300)))
 
 it("mostra a aplicação para quem já entrou", async () => {
   api.me.mockResolvedValue({ id: "u", name: "Ana", email: "a@x", role: "dev" })
