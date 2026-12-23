@@ -2,7 +2,10 @@ package provider
 
 import (
 	"context"
+	"errors"
 	"io"
+	"net/http"
+	"net/url"
 	"os"
 	"testing"
 
@@ -22,7 +25,14 @@ func TestDockerConstroiDeNovoDeVerdade(t *testing.T) {
 	var made []string
 	t.Cleanup(func() {
 		for i := len(made) - 1; i >= 0; i-- {
-			_ = d.RemoveImage(context.Background(), made[i])
+			if err := d.RemoveImage(context.Background(), made[i]); err != nil && !errors.Is(err, ErrNotFound) {
+				t.Errorf("sobrou %s: %v", made[i], err)
+			}
+		}
+		// O construtor clássico deixa etapas sem nome.
+		filters := url.QueryEscape(`{"dangling":["true"],"label":["ra-teste=` + id + `"]}`)
+		if err := d.do(context.Background(), http.MethodPost, "/images/prune?filters="+filters, nil, nil); err != nil {
+			t.Errorf("etapas: %v", err)
 		}
 	})
 	build := func(tag, dockerfile string, fresh bool) string {
@@ -34,7 +44,7 @@ func TestDockerConstroiDeNovoDeVerdade(t *testing.T) {
 		made = append(made, got.Digest)
 		return got.Digest
 	}
-	file := "FROM " + base + "\nUSER 0:0\nRUN cat /proc/sys/kernel/random/uuid > /sorteio"
+	file := "FROM " + base + "\nUSER 0:0\nLABEL ra-teste=" + id + "\nRUN cat /proc/sys/kernel/random/uuid > /sorteio"
 	build(base, "FROM "+image+"\nLABEL versao=1", false)
 	first := build(tag, file, false)
 	if again := build(tag, file, false); again != first {

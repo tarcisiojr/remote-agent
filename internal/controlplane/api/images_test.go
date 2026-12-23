@@ -80,12 +80,15 @@ func TestSegurancaDasImagens(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	agent := cp.Agent{ID: "acme", Name: "Acme", Args: []string{"acme"}, Login: []string{"acme", "entrar"}, Custom: true, Image: versions[0].Image, Proof: versions[0].Proof}
+	agent := cp.Agent{ID: "acme", Name: "Acme", Args: []string{"acme"}, Login: []string{"acme", "entrar"}, Hosts: []string{}, Env: []string{}, Prompt: cp.PromptArgument, Custom: true, Image: versions[0].Image, Proof: versions[0].Proof}
 	if err := store.SaveCustomAgent(t.Context(), agent); err != nil {
 		t.Fatal(err)
 	}
 	if out := expect(dev, "GET", "/agents", "", 200, `CVE-2099-0002 em lodash`); strings.Count(out, `"blocked":"A imagem do agente acme foi impedida`) != 2 {
 		t.Fatalf("o agente e a entrada de login dele: %s", out)
+	}
+	if err := store.DeleteCustomAgent(t.Context(), "acme"); err != nil {
+		t.Fatal(err)
 	}
 
 	expect(admin, "GET", "/image-security", "", 200, `"signingKey":"SHA256:`, `"scanner":true`, `"base":{`)
