@@ -209,7 +209,8 @@ function AppForm({
               ligado. Em Repository permissions, dê leitura e escrita em <code className="font-mono">Contents</code>,{" "}
               <code className="font-mono">Pull requests</code>, <code className="font-mono">Issues</code> e{" "}
               <code className="font-mono">Workflows</code>. Para mover cartões, dê também{" "}
-              <code className="font-mono">Projects</code> em Organization permissions.
+              <code className="font-mono">Projects</code> em Organization permissions; para corrigir o CI, leitura em{" "}
+              <code className="font-mono">Actions</code>.
             </p>
           ) : (
             <p>

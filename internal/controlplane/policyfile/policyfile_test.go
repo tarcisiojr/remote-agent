@@ -59,6 +59,7 @@ var keptByRestricted = map[string]string{
 	"fix.logKB":            "a correção do CI fica desligada",
 	"apiTokens.maxDays":    "os tokens ficam desligados",
 	"apiTokens.loginDays":  "os tokens ficam desligados",
+	"personalTokensOff":    "sem a aplicação de cada servidor cadastrada, ninguém conectaria uma conta",
 	"profiles.maxFileKb":   "é tamanho, e não acesso",
 	"profiles.maxFiles":    "é tamanho, e não acesso",
 	"profiles.maxSkills":   "é tamanho, e não acesso",
@@ -119,7 +120,7 @@ func TestPadraoIgualAUmaInstalacaoNova(t *testing.T) {
 func samples() []cp.SecurityRules {
 	open := factory()
 	open.TeamPolicy = cp.TeamPolicy{
-		MaintainersEdit: true, TeamAccounts: true, TeamAccountsAnyRepo: true, BoardMovers: true,
+		MaintainersEdit: true, TeamAccounts: true, TeamAccountsAnyRepo: true, BoardMovers: true, PersonalTokensOff: true,
 		Sharing:    cp.Sharing{OutsideTeam: new(true), Drive: new(true), Attachments: new(true), MaxSeconds: new(int64(cp.MaxShareSeconds)), DriveSeconds: new(int64(cp.MaxDriveSeconds))},
 		Git:        cp.GitRules{ProtectDefault: new(cp.LevelOff), PushOptions: new(cp.LevelOff)},
 		Blueprints: cp.BlueprintRules{BlockFrom: new(cp.SeverityNever)},

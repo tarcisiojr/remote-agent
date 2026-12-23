@@ -40,6 +40,7 @@ O `api` do GitLab alcança tudo o que a pessoa alcança. O que limita os agentes
    | Repository → **Pull requests** | Leitura e escrita | Abrir PRs, ler a mudança e comentar nela |
    | Repository → **Issues** | Leitura e escrita | Ler a issue, comentar e pôr labels |
    | Repository → **Workflows** | Escrita | Enviar mudanças em `.github/workflows`. Sem ela, só esses pushes são recusados |
+   | Repository → **Actions** | Leitura | [Corrigir o CI que falhou](correcao-do-ci.md). Só se usar a correção |
    | Organization → **Projects** | Leitura e escrita | [Mover cartões](trabalhar-pelo-quadro.md). Só se usar o quadro |
 
    São as mesmas do token *fine-grained*. O GitHub ainda acrescenta **Metadata**, de leitura.

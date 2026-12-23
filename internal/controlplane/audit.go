@@ -47,6 +47,7 @@ var closedDetails = []string{
 	"attachment.upload",
 	"auth.login",
 	"blueprint.blocked", "blueprint.propose", "blueprint.refresh", "blueprint.reject", "blueprint.restore", "blueprint.run_cancel", "blueprint.scan", "blueprint.test", "blueprint.test_failed", "blueprint.unblocked", "blueprint.upkeep", "blueprint.upkeep_paused",
+	"code_app.create", "code_app.delete", "code_app.update",
 	"connection.create", "connection.delete", "connection.import", "connection.update",
 	"image.new_flaw", "image.signature_failed",
 	"image_exception.create", "image_exception.expire", "image_exception.revoke",

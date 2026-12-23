@@ -222,6 +222,13 @@ export const POLICY_RULES: Record<string, PolicyRule> = {
     closing: "As que estavam em todos param até alguém escolher os repositórios.",
     opening: "Uma conta de time poderá alcançar todos os repositórios que o token dela alcança.",
   },
+  personalTokensOff: {
+    label: "Contas de código com token pessoal",
+    value: (off: boolean) => allowed(!off),
+    closing:
+      "Ninguém conecta uma conta nova com token: só pela aplicação do servidor, que precisa estar cadastrada em Acesso. As que já existem continuam.",
+    opening: "Cada pessoa poderá colar um token pessoal, com as permissões e o prazo que ela escolher.",
+  },
   boardMovers: {
     label: "Quem move cartões no quadro comanda o agente",
     value: allowed,

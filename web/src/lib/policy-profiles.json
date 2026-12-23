@@ -42,6 +42,7 @@
     },
     "maintainersEdit": false,
     "noWebhooks": false,
+    "personalTokensOff": false,
     "profiles": {
       "commands": false,
       "maxFileKb": 256,

@@ -21,6 +21,7 @@ O token é o da [conta de código](contas-de-time.md) do gatilho.
 |---|---|---|
 | GitLab | escopo `api`, e papel de developer ou mais no projeto | **Eventos de pipeline** (*Pipeline events*) |
 | GitHub, token fine-grained | permissão **Actions**, de leitura, além das que a tarefa já usa | **Workflow runs** |
+| GitHub, conta conectada pelo [GitHub App](conectar-por-oauth.md) | permissão **Actions**, de leitura, no App | **Workflow runs** |
 | GitHub, token clássico | escopo `repo` | **Workflow runs** |
 
 Em **Configurações → Contas de código → Permissões**, confira se o token do GitHub lê o Actions.

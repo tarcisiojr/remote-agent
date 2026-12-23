@@ -50,6 +50,7 @@ var appKeys = []struct{ key, name, label string }{
 	{scm.KeyIssues, "issues", "Issues"},
 	{scm.KeyBoards, "organization_projects", "Projects da organização"},
 	{scm.KeyWorkflows, "workflows", "Workflows"},
+	{scm.KeyActions, "actions", "Actions"},
 }
 
 // appReport diz o que o App pode onde foi instalado e quais dos repositórios da
@@ -72,14 +73,17 @@ func (c *Client) appReport(ctx context.Context, base, token string, repos []stri
 	for _, k := range appKeys {
 		p := scm.Permission{Key: k.key, State: scm.PermissionGranted, Detail: k.label + ", nas contas em que o App está instalado."}
 		var lacking []string
-		personal := 0
+		personal, access := 0, "escrita"
+		if k.key == scm.KeyActions { // só para ler o CI que falhou
+			access = "leitura"
+		}
 		for _, in := range found.Installations {
 			// Projects é da organização: numa conta pessoal, o App não tem como tê-la.
 			if k.key == scm.KeyBoards && in.Account.Type == "User" {
 				personal++
 				continue
 			}
-			if level := in.Permissions[k.name]; level != "write" && level != "admin" {
+			if level := in.Permissions[k.name]; level != "write" && level != "admin" && (k.key != scm.KeyActions || level != "read") {
 				lacking = append(lacking, in.Account.Login)
 			}
 		}
@@ -87,7 +91,7 @@ func (c *Client) appReport(ctx context.Context, base, token string, repos []stri
 		case len(found.Installations) == 0:
 			p.State, p.Detail = scm.PermissionMissing, "O App não está instalado em nenhuma conta sua. Instale-o e escolha os repositórios."
 		case len(lacking) > 0:
-			p.State, p.Detail = scm.PermissionMissing, fmt.Sprintf("Falta %s de escrita em %s: peça a quem cuida do App.", k.label, strings.Join(lacking, ", "))
+			p.State, p.Detail = scm.PermissionMissing, fmt.Sprintf("Falta %s de %s em %s: peça a quem cuida do App.", k.label, access, strings.Join(lacking, ", "))
 		case personal > 0 && personal == len(found.Installations):
 			p.State, p.Detail = scm.PermissionMissing, "O GitHub não deixa um App mexer em projetos de conta pessoal: para o quadro de uma, use um token clássico."
 		case k.key == scm.KeyContents && len(outside) > 0:
