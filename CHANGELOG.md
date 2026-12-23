@@ -4,11 +4,11 @@ O que muda para quem instala e usa o Remote Agents. O formato segue o [Keep a Ch
 
 ## [Não lançado]
 
-### Corrigido
+## [0.8.0] - 2026-12-23
 
-- O terminal aberto não some mais quando a sandbox reconecta ou o Relay demora a responder. A tela trocava para "Sessão encerrada" por alguns segundos e perdia, sem aviso, o que a pessoa digitava.
-- O guia de versões copiava as imagens para o registry do cluster sem a assinatura. O `oras cp` agora leva `-r`.
-- **Durante uma atualização, dar ou assumir o controle não manda mais criar outra sandbox.** Se o Relay ainda é da versão anterior, a tela diz que a plataforma está sendo atualizada e pede para tentar em alguns minutos. O convite e o controle já dado continuam valendo.
+O provedor de login pode pôr e tirar pessoas dos times, pelos grupos de lá. O cluster pode recusar imagens sem a assinatura esperada. Quem conduz a sessão de outra pessoa perde o controle se o dono se afasta.
+
+**Os grupos do login** foram testados com um provedor simulado, e ainda não com um de verdade. Comece por um time de teste.
 
 ### Adicionado
 
@@ -20,13 +20,15 @@ O que muda para quem instala e usa o Remote Agents. O formato segue o [Keep a Ch
 
 ### Corrigido
 
+- O terminal aberto não some mais quando a sandbox reconecta ou o Relay demora a responder. A tela trocava para "Sessão encerrada" por alguns segundos e perdia, sem aviso, o que a pessoa digitava.
+- O guia de versões copiava as imagens para o registry do cluster sem a assinatura. O `oras cp` agora leva `-r`.
+- **Durante uma atualização, dar ou assumir o controle não manda mais criar outra sandbox.** Se o Relay ainda é da versão anterior, a tela diz que a plataforma está sendo atualizada e pede para tentar em alguns minutos. O convite e o controle já dado continuam valendo.
 - **Com o login por senha desligado, uma conta com senha não conta mais como o administrador que resta**: ela não entra, e a plataforma podia ficar sem ninguém que a administrasse.
 
 ### O que muda ao atualizar
 
 - **Quem já deixa dar o controle passa a ter o prazo de 5 minutos.** Para outro valor, use **Configurações → Times**. Não há como desligá-lo.
 - **Quem já aplicou o perfil Restrito** continua com 5 minutos: aplique-o de novo para ter os 3.
-- **Nada muda até alguém ligar um grupo a um time.**
 - **Nada muda nos times até alguém ligar um grupo a um deles.**
 - **Restaurar um backup** desliga os grupos de todos os provedores. As ligações ficam para conferir.
 
@@ -294,7 +296,8 @@ A primeira versão. A plataforma funciona no ambiente local e no Kubernetes, mas
 
 - Uma sandbox com mais de 30 dias deixava de conectar para sempre, no Docker e no Kubernetes. Agora ela continua conectada, e as que já tinham parado voltam ao retomar.
 
-[Não lançado]: https://github.com/tarcisiojr/remote-agents/compare/v0.7.0...main
+[Não lançado]: https://github.com/tarcisiojr/remote-agents/compare/v0.8.0...main
+[0.8.0]: https://github.com/tarcisiojr/remote-agents/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/tarcisiojr/remote-agents/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/tarcisiojr/remote-agents/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/tarcisiojr/remote-agents/compare/v0.4.0...v0.5.0
