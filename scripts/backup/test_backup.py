@@ -333,6 +333,9 @@ class EstadoAntigo(Caso):
               ('con-token', '{ANA}', 'gitlab', 'Token', 'https://git.example.com', 'ana', '{{"all": true, "only": []}}', 'token', '', ''),
               ('con-oauth', '{ANA}', 'gitlab', 'Autorizada', 'https://git.example.com', 'ana', '{{"all": true, "only": []}}', 'oauth', 'app-1', ''),
               ('con-parada', '{ANA}', 'gitlab', 'Parada', 'https://git.example.com', 'ana', '{{"all": true, "only": []}}', 'oauth', 'app-0', 'app_gone');
+            INSERT INTO teams (id, name, policy) VALUES ('time-robo', 'Robôs', '{{}}');
+            INSERT INTO git_connections (id, team_id, provider, name, base_url, username, repositories, auth, app_id, installation_id) VALUES
+              ('con-app', 'time-robo', 'github', 'App', 'https://github.example.com', 'acme-agentes[bot]', '{{"all": false, "only": ["github.example.com/acme/api"]}}', 'installation', 'app-1', 77);
             INSERT INTO api_tokens (id, owner_id, name, token_hash, hint, scopes, created_at, expires_at)
               VALUES ('tok-1', '{ANA}', 'CI', 'h', 'abcd', '{{tasks:read}}', {VELHO}, now() + interval '30 days');
             INSERT INTO web_sessions (token_hash, id, user_id, created_at, expires_at)
@@ -415,7 +418,8 @@ class EstadoAntigo(Caso):
         self.assertEqual([sql(b, "SELECT count(*) FROM triggers WHERE fix IS NOT NULL") for b in ("origem", "destino")], [["1"], ["0"]])
         self.assertEqual(sql("destino", "SELECT count(*) FROM repo_bases"), ["0"])
         # A renovação guardada na cópia já foi gasta: a conta fica, e pede outra autorização.
-        self.assertEqual(sql("destino", "SELECT id, reconnect FROM git_connections ORDER BY id"), ["con-oauth|restored", "con-parada|restored", "con-token|"])
+        # A de um App instalado também espera alguém confirmar: a cópia não age por ela.
+        self.assertEqual(sql("destino", "SELECT id, reconnect FROM git_connections ORDER BY id"), ["con-app|restored", "con-oauth|restored", "con-parada|restored", "con-token|"])
         self.assertEqual(sql("destino", "SELECT client_id FROM code_apps"), ["id"])
         # Um token de API revogado depois da cópia não volta a valer.
         self.assertEqual(sql("destino", "SELECT count(*) FROM api_tokens"), ["0"])

@@ -68,7 +68,9 @@ SEMPRE = [
     # Cada renovação do acesso de uma conta autorizada no servidor de código vale uma
     # vez, e a da cópia já foi gasta. Usá-la de novo ainda poderia derrubar o acesso da
     # plataforma de onde a cópia veio. O dono autoriza de novo, e a conta é a mesma.
-    ("git_connections", "reconnect", "UPDATE public.git_connections SET reconnect = 'restored' WHERE auth = 'oauth'"),
+    # A de um App instalado não gasta nada, mas a cópia teria a chave dele e agiria nos
+    # mesmos repositórios que a plataforma de origem: quem cuida do time confirma antes.
+    ("git_connections", "reconnect", "UPDATE public.git_connections SET reconnect = 'restored' WHERE auth <> 'token'"),
     # A cópia traria de volta um token de API revogado depois dela, talvez porque
     # vazou, e nada no banco diria isso. Quem ainda usa um cria outro.
     ("api_tokens", "token_hash", "DELETE FROM public.api_tokens"),
