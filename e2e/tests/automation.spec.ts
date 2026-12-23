@@ -63,7 +63,8 @@ test("a issue com a label abre uma tarefa com o repositório clonado", async ({ 
   await task.getByRole("button", { name: "Acompanhar" }).click({ timeout: 60_000 })
 
   const terminal = new TerminalPage(app)
-  await terminal.expectText("O total ignora o desconto.")
+  await terminal.type("reler O total ignora o desconto.")
+  await terminal.expectText("a tarefa traz isso")
   await terminal.type("ler LEIAME.md")
   await terminal.expectText("conteúdo: repositório da acme")
 

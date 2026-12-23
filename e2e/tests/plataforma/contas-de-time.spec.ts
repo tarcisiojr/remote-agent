@@ -329,7 +329,8 @@ test("o gatilho do time age com o robô, a pedido de uma pessoa, e para quando e
       timeout: 60_000,
     })
     const terminal = new TerminalPage(page)
-    await terminal.expectText("O total ignora o desconto.")
+    await terminal.type("reler O total ignora o desconto.")
+    await terminal.expectText("a tarefa traz isso")
     await send(note(personal, "confira também o frete"))
     await terminal.expectText("confira também o frete")
 

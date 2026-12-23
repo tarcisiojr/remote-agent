@@ -22,6 +22,7 @@
 #   consertar       lê a falha do CI com a ferramenta da plataforma, a guarda em
 #                   falha.json e envia tudo no branch em que está. O aviso da
 #                   plataforma de que o CI falhou faz o mesmo
+#   reler TEXTO     se a tarefa que abriu a sessão traz TEXTO, que pode já ter saído da tela
 #   procurar TEXTO  se TEXTO está no ambiente dos processos ou nos arquivos da pessoa
 #
 # Um comando escrito como [eco: comando] na tarefa ou num comentário também vale:
@@ -89,6 +90,7 @@ atender() {
     revisar) revisar "$2" ;;
     "valor "*) line=${line#valor } && printf '%s vale [%s]\n' "$line" "${!line}" ;;
     consertar | *"$CI_FALHOU"*) consertar 2>&1 ;;
+    "reler "*) [[ $TAREFA == *"${line#reler }"* ]] && echo "a tarefa traz isso" || echo "a tarefa não traz isso" ;;
     "procurar "*)
       if cat /proc/[0-9]*/environ 2>/dev/null | grep -qaF -- "${line#procurar }" ||
         grep -rqsF -- "${line#procurar }" "$HOME" "$PWD"; then
@@ -104,6 +106,7 @@ atender() {
     *) echo "eco: $line" ;;
   esac
 }
+TAREFA=$*
 echo "eco pronto em $PWD"
 if [ $# -gt 0 ]; then
   printf 'tarefa: %s\n' "$*"
