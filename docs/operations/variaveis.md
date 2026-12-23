@@ -44,9 +44,11 @@ No menu **…** da sandbox, **Variáveis** mostra de onde vem cada uma, sem o va
 
 ## Quando uma mudança vale
 
-As sandboxes ligadas recebem a mudança em segundos, e as suspensas, ao retomar. **Só as sessões novas abrem com ela.** Uma sessão aberta, ou um processo que já roda, continua com o valor que leu até terminar.
+**Só as sessões novas abrem com ela:** a sandbox confere as variáveis antes de abrir cada uma. Uma sessão aberta, ou um processo que já roda, continua com o valor que leu até terminar.
 
 O mesmo vale quando alguém sai do time, a sandbox muda de time ou a regra é desligada: as sessões novas abrem sem as variáveis, e as abertas ficam com o que têm.
+
+Se a plataforma não responde em 3 segundos, a sessão abre **sem as do time**, e o terminal avisa. As suas continuam. Abra outra quando a plataforma voltar.
 
 ### Alguém saiu, ou um valor vazou
 
@@ -67,7 +69,14 @@ Proibida, nenhuma sandbox recebe as do time e ninguém guarda outra. As que exis
 - 100 suas em todos os repositórios, mais 50 somando as de cada um; 50 por time. Cada valor tem até 8 KB.
 - Letras maiúsculas, números e `_`, sem começar por número.
 - Os nomes que a plataforma usa são recusados, como `HTTP_PROXY`.
-- **Num time**, também são recusados os que mudam como os programas rodam ou para onde falam: `NODE_OPTIONS`, `LD_*`, `GIT_*`, `PIP_INDEX_URL` e parecidos. Eles mandariam na sandbox de cada membro. Na sua conta, você pode usá-los.
+- **Num time**, também são recusados os que mudam como os programas rodam ou para onde falam: `NODE_OPTIONS`, `LD_*`, `GIT_*`, `PIP_*`, `KUBECONFIG` e parecidos. Eles mandariam na sandbox de cada membro. As credenciais conhecidas passam, como `NPM_TOKEN` e `CARGO_REGISTRY_TOKEN`. Na sua conta, você pode usar todos. A lista não cobre todo programa: dê o papel de maintainer só a quem os membros confiam.
+- `NODE_EXTRA_CA_CERTS` não vale quando a plataforma usa um certificado próprio: ela já define esse nome.
+
+### Chaves de agente num time
+
+Uma chave que toma o lugar do login do agente é recusada no time: cada membro passaria a usar, e a gastar, a conta de outro sem perceber. Guarde-a na sua conta.
+
+A chave de um provedor de modelos que o agente apenas soma aos outros é aceita. **O uso de todos os membros é cobrado nela**, e qualquer um deles consegue lê-la na sandbox.
 
 ## Se algo não aparece
 
@@ -77,6 +86,8 @@ Proibida, nenhuma sandbox recebe as do time e ninguém guarda outra. As que exis
 | A do time não chega | Confira se a sandbox é do time, no menu dela, e se a regra está permitida |
 | A de um repositório não chega | Compare com o repositório da sandbox: servidor, porta e caminho precisam ser iguais |
 | Está na lista, mas o agente não a vê | A sessão abriu antes da mudança: abra outra |
+| Aparece como **Sem valor** | O cofre não confirmou a gravação ou a exclusão. Salve de novo ou remova |
+| Uma nota ou um perfil é recusado por ter o valor de uma variável | Tire o valor do texto. Das do time, só contam as que parecem segredo |
 | Sumiram depois de restaurar um backup | As de time e as de repositório [não voltam](backup.md): guarde-as de novo |
 
 Guardar e remover ficam na auditoria, com o nome e o repositório, sem o valor: `secret.put` e `secret.delete` nas suas, `team.variable_put` e `team.variable_delete` nas do time.
