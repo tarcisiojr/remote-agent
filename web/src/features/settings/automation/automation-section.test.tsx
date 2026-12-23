@@ -71,6 +71,13 @@ it("pede para conectar uma conta e abre a tarefa em andamento", async () => {
   expect(onOpenSession).toHaveBeenCalledWith("sbx-1", "issue-7")
 })
 
+it("diz o que a tarefa na fila espera", async () => {
+  const detail = "esperando o orçamento do time: volta em 1º de janeiro, ou quando a administração aumentar"
+  api.listTasks.mockResolvedValue({ items: [task({ state: "waiting", detail })], nextCursor: null })
+  renderWithQuery(<AutomationSection onOpenConnections={vi.fn()} onOpenSession={vi.fn()} />)
+  expect(await screen.findByText(detail)).toBeVisible()
+})
+
 it("não pede uma conta a quem já tem a do time", async () => {
   api.listTeamAccounts.mockResolvedValue({
     rules: { enabled: true, anyRepo: false },

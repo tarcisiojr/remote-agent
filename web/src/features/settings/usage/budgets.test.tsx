@@ -23,12 +23,12 @@ const month = { month: "2026-12", currency: "BRL" }
 const budgets: Budgets = {
   price,
   teams: [
-    { teamId: "a", teamName: "API", ...month, amount: 1000 * UNIT, spent: 820 * UNIT },
-    { teamId: "b", teamName: "Busca", ...month, amount: 100 * UNIT, spent: 104.5 * UNIT },
-    { teamId: "c", teamName: "Catálogo", ...month, spent: 12.3 * UNIT, unknownResources: true },
+    { teamId: "a", teamName: "API", ...month, amount: 1000 * UNIT, spent: 820 * UNIT, on: 3, running: 5 },
+    { teamId: "b", teamName: "Busca", ...month, amount: 100 * UNIT, spent: 104.5 * UNIT, on: 1, block: true },
+    { teamId: "c", teamName: "Catálogo", ...month, spent: 12.3 * UNIT, unknownResources: true, on: 0 },
   ],
 }
-const stored: Budgets = { teams: [{ teamId: "a", teamName: "API", amount: 5 * UNIT }] }
+const stored: Budgets = { teams: [{ teamId: "a", teamName: "API", amount: 5 * UNIT, on: 2 }] }
 
 let priced = true
 const report = (query: UsageQuery): UsageReport => {
@@ -64,6 +64,7 @@ beforeEach(() => {
   vi.spyOn(api, "setUsagePrice").mockResolvedValue()
   vi.spyOn(api, "deleteUsagePrice").mockResolvedValue()
   vi.spyOn(api, "setTeamBudget").mockResolvedValue()
+  vi.spyOn(api, "deleteTeamBudget").mockResolvedValue()
 })
 afterEach(() => vi.restoreAllMocks())
 
@@ -112,6 +113,21 @@ describe("orçamento de um time", () => {
     expect(await screen.findByText("Orçamento atingido: 104%")).toBeVisible()
     expect(screen.getByText(/Passou 4,50 BRL do valor/)).toBeVisible()
     expect(screen.queryByText(/O gasto real é maior/)).not.toBeInTheDocument()
+  })
+
+  it("quando impede, diz até quando", async () => {
+    vi.spyOn(api, "getTeamBudget").mockResolvedValue(budgets.teams[1])
+    await openTeam()
+    expect(
+      await screen.findByText(/Novas sandboxes esperam até 1º de janeiro; o que está ligado continua/)
+    ).toBeVisible()
+  })
+
+  it("só com o limite de ligadas, mostra quantas há", async () => {
+    vi.spyOn(api, "getTeamBudget").mockResolvedValue({ teamId: "a", teamName: "API", on: 2, running: 2 })
+    await openTeam()
+    expect(await screen.findByText("2 de 2 ligadas: limite atingido")).toBeVisible()
+    expect(screen.getByText("Limite do time")).toBeVisible()
   })
 
   it("diz quando o gasto está incompleto", async () => {
@@ -186,18 +202,25 @@ describe("preço e orçamentos", () => {
     renderWithQuery(<UsageSection />, admin)
     await user.click(await button("Remover preço"))
     const dialog = await screen.findByRole("alertdialog")
-    expect(dialog).toHaveTextContent("O custo some das telas e os avisos param. Os orçamentos ficam guardados.")
+    expect(dialog).toHaveTextContent(
+      "O custo some das telas, os avisos param e nenhum orçamento impede novas sandboxes. Os orçamentos ficam guardados."
+    )
     await user.click(within(dialog).getByRole("button", { name: "Remover preço" }))
     await waitFor(() => expect(api.deleteUsagePrice).toHaveBeenCalled())
   })
 
   it("cada time tem o estado por escrito, e o orçamento muda no lugar", async () => {
     renderWithQuery(<UsageSection />, admin)
-    const list = await screen.findByRole("list", { name: "Orçamento por time" })
+    const list = await screen.findByRole("list", { name: "Orçamentos de dezembro" })
     const rows = within(list).getAllByRole("listitem")
     expect(rows[0]).toHaveTextContent("82% usado")
-    expect(rows[1]).toHaveTextContent("Orçamento atingido: 104%")
-    expect(rows[2]).toHaveTextContent("Gastou 12,30 BRLSem orçamentoO gasto real é maior")
+    expect(rows[0]).toHaveTextContent("3 de 5 ligadas")
+    expect(rows[1]).toHaveTextContent(
+      "Orçamento atingido: 104%1 ligada, sem limiteNovas sandboxes esperam até 1º de janeiro"
+    )
+    expect(rows[2]).toHaveTextContent(
+      "Gastou 12,30 BRLSem orçamentoO gasto real é maior: parte do tempo não tem os recursos registrados.0 ligadas, sem limite"
+    )
     expect(rows[0]).not.toHaveTextContent("O gasto real é maior")
     expect(screen.getByText(/0,10 por vCPU·h e 0,025 por GB·h, em BRL/)).toBeVisible()
     expect(screen.getByText(/Sandboxes sem time não entram em nenhum orçamento/)).toHaveTextContent(
@@ -205,7 +228,7 @@ describe("preço e orçamentos", () => {
         "Em 100%, avisamos os maintainers e a administração."
     )
 
-    await user.click(await button("Definir orçamento de Catálogo"))
+    await user.click(await button("Definir orçamento e limite de Catálogo"))
     const input = screen.getByLabelText("Orçamento mensal, em BRL")
     expect(input).toHaveFocus()
     await user.type(input, "0{Enter}")
@@ -213,14 +236,65 @@ describe("preço e orçamentos", () => {
     expect(api.setTeamBudget).not.toHaveBeenCalled()
     await user.clear(input)
     await user.type(input, "1.500,50{Enter}")
-    await waitFor(() => expect(api.setTeamBudget).toHaveBeenCalledWith("c", 1500.5 * UNIT))
-    await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Orçamento de Catálogo salvo"))
-    expect(await button("Definir orçamento de Catálogo")).toHaveFocus()
+    await waitFor(() =>
+      expect(api.setTeamBudget).toHaveBeenCalledWith("c", { amount: 1500.5 * UNIT, block: false, running: 0 })
+    )
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Catálogo: mudanças salvas"))
+    expect(await button("Definir orçamento e limite de Catálogo")).toHaveFocus()
 
-    await user.click(await button("Mudar orçamento de API"))
+    await user.click(await button("Mudar orçamento e limite de API"))
     expect(screen.getByLabelText("Orçamento mensal, em BRL")).toHaveValue("1000")
     await user.click(await button("Deixar sem orçamento"))
-    await waitFor(() => expect(api.setTeamBudget).toHaveBeenLastCalledWith("a", null))
+    await waitFor(() => expect(api.deleteTeamBudget).toHaveBeenCalledWith("a"))
+  })
+
+  it("impedir e limitar dizem o efeito antes de salvar", async () => {
+    renderWithQuery(<UsageSection />, admin)
+    await user.click(await button("Mudar orçamento e limite de API"))
+    const block = screen.getByRole("checkbox", { name: "Impedir novas sandboxes ao atingir o orçamento" })
+    expect(block).not.toBeChecked()
+    expect(block).toHaveAccessibleDescription(/O que está ligado continua, e as pessoas ainda retomam as suas/)
+    await user.click(block)
+    expect(screen.queryByText(/já gastou este valor/)).not.toBeInTheDocument()
+    await fill("Orçamento mensal, em BRL", "500")
+    expect(screen.getByText(/já gastou este valor: ao salvar, novas sandboxes esperam até 1º de janeiro/)).toBeVisible()
+    await fill("Limite de sandboxes ligadas", "2")
+    expect(screen.getByText(/O time tem 3 ligadas agora. Nenhuma é desligada/)).toBeVisible()
+    await user.click(await button("Salvar"))
+    await waitFor(() =>
+      expect(api.setTeamBudget).toHaveBeenCalledWith("a", { amount: 500 * UNIT, block: true, running: 2 })
+    )
+  })
+
+  it("impedir exige um orçamento, e o limite, um número que sirva", async () => {
+    renderWithQuery(<UsageSection />, admin)
+    await user.click(await button("Definir orçamento e limite de Catálogo"))
+    await user.click(screen.getByRole("checkbox"))
+    await user.click(await button("Salvar"))
+    expect(screen.getByRole("alert")).toHaveTextContent("maior que zero")
+    await user.click(screen.getByRole("checkbox"))
+    for (const wrong of ["0", "-1", "dez", "10001"]) {
+      await fill("Limite de sandboxes ligadas", wrong)
+      await user.click(await button("Salvar"))
+      expect(screen.getByRole("alert")).toHaveTextContent("de 1 a 10.000")
+    }
+    expect(api.setTeamBudget).not.toHaveBeenCalled()
+    await fill("Limite de sandboxes ligadas", "4")
+    await user.click(await button("Salvar"))
+    await waitFor(() => expect(api.setTeamBudget).toHaveBeenCalledWith("c", { running: 4 }))
+  })
+
+  it("sem preço, dá para limitar as ligadas", async () => {
+    vi.mocked(api.getBudgets).mockResolvedValue(stored)
+    renderWithQuery(<UsageSection />, admin)
+    const list = await screen.findByRole("list", { name: "Limite de ligadas por time" })
+    expect(within(list).getByRole("listitem")).toHaveTextContent("APIDefinir2 ligadas, sem limite")
+    await user.click(await button("Definir limite de API"))
+    expect(screen.queryByRole("checkbox")).not.toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: "Deixar sem orçamento" })).not.toBeInTheDocument()
+    expect(screen.getByLabelText("Limite de sandboxes ligadas")).toHaveFocus()
+    await user.keyboard("3{Enter}")
+    await waitFor(() => expect(api.setTeamBudget).toHaveBeenCalledWith("a", { running: 3 }))
   })
 
   it("na falha ao carregar, dá para tentar de novo", async () => {

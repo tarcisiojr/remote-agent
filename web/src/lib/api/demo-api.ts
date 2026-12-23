@@ -25,6 +25,7 @@ import {
   type RepoRule,
   type RepoRuleChange,
   type PlatformApi,
+  type Policy,
   type SandboxInfo,
   type HandoffOffer,
   type ReceivedHandoff,
@@ -67,7 +68,7 @@ import { reaches } from "../network-hosts"
 import { demoCheck, demoFindings } from "./demo-images"
 import { demoProfiles } from "./demo-profiles"
 import { commandersOf } from "../commanders"
-import { demoBudgets } from "./demo-budgets"
+import { demoBudgets, nextMonth } from "./demo-budgets"
 import { effectiveRules } from "../security"
 import { effectiveSharing } from "../sharing"
 import { ALL_REPOS, covers, repoName, sameRule } from "../repo-rule"
@@ -1324,9 +1325,16 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
     return info(sbx)
   }
 
+  const budgets = demoBudgets(now)
+  /** O mês em que o time atingiu a verba, se ela impede. */
+  const blockedBudget = async (teamId?: string): Promise<Policy["budget"]> => {
+    const { month, amount, spent = 0, block } = teamId ? await budgets.getTeamBudget(teamId) : {}
+    return block && month && amount && spent >= amount ? { month, returnsOn: nextMonth(month) } : undefined
+  }
+
   const api: PlatformApi = {
     ...demoProfiles(now),
-    ...demoBudgets(now),
+    ...budgets,
     async me() {
       return {
         id: "demo",
@@ -1378,7 +1386,7 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
     },
     async getPolicy(teamId) {
       const team = teamId ? findTeam(teamId).team.policy : undefined
-      return demoPolicy(limits, organization.policy, team)
+      return { ...demoPolicy(limits, organization.policy, team), budget: await blockedBudget(teamId) }
     },
     async countDockerSandboxes() {
       return 0 // nenhum blueprint da demonstração tem Docker
@@ -2036,6 +2044,9 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
         throw new ApiError(400, "invalid_request", "Blueprint inexistente.")
       }
       checkRepo(req.repoUrl, req.teamId, req.connectionId)
+      if (await blockedBudget(req.teamId)) {
+        throw new ApiError(409, "team_budget_reached", "o time atingiu o orçamento do mês")
+      }
       takeSlot()
       counter += 1
       const id = `sbx-demo${counter}`

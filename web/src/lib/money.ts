@@ -47,3 +47,7 @@ const MONTH = new Intl.DateTimeFormat("pt-BR", { month: "long", timeZone: "UTC" 
 
 /** "dezembro", de "2026-12". */
 export const monthName = (month: string) => MONTH.format(new Date(`${month}-01T00:00:00Z`))
+
+/** "1º de janeiro", o dia em que a verba de "2026-12" volta. */
+export const budgetReturns = (month: string) =>
+  `1º de ${MONTH.format(new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5, 7)), 1)))}`

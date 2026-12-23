@@ -1,4 +1,4 @@
-import { screen, waitFor } from "@testing-library/react"
+import { screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { beforeEach, expect, it, vi } from "vitest"
 
@@ -168,6 +168,31 @@ it("no limite de ligadas, suspende uma e cria sem perder o formulário", async (
   expect(api.suspendSandbox).toHaveBeenCalledWith("sbx-9")
   expect(api.createSandbox).toHaveBeenLastCalledWith(expect.objectContaining({ title: "Corrigir o login" }))
   expect(toast.error).not.toHaveBeenCalled()
+})
+
+it("com o time no limite, diz o que fazer mesmo sem nenhuma sua para suspender", async () => {
+  api.createSandbox.mockRejectedValueOnce(Object.assign(new Error("cheio"), { code: "team_running_limit" }))
+  const { user } = await open()
+  await user.click(screen.getByRole("button", { name: "Criar sandbox" }))
+  const alert = await screen.findByRole("alert")
+  expect(alert).toHaveTextContent("O time está no limite de sandboxes ligadas")
+  expect(alert).toHaveTextContent("Espere alguém liberar uma vaga ou peça à administração")
+  expect(within(alert).queryByRole("list")).toBeNull()
+  expect(toast.error).not.toHaveBeenCalled()
+})
+
+it("avisa que o time atingiu o orçamento assim que ele é escolhido", async () => {
+  api.getPolicy.mockImplementation(async (id?: string) => ({
+    ...policy(),
+    ...(id === "team-web" && { budget: { month: "2026-12", returnsOn: "2027-01-01" } }),
+  }))
+  const { user } = await open({ teams: [TEAM_WEB] })
+  expect(screen.queryByText(/atingiu o orçamento/)).toBeNull()
+  await user.click(screen.getByRole("combobox", { name: "Quem vê" }))
+  await user.click(await screen.findByRole("option", { name: "Time Web" }))
+  expect(await screen.findByText(/atingiu o orçamento de dezembro/)).toHaveTextContent(
+    "Novas sandboxes voltam em 1º de janeiro, ou quando a administração aumentar o valor. Para criar agora, escolha “Só eu”."
+  )
 })
 
 const found = (name: string, allowed = true) => ({ name, url: `https://${name}`, allowed })

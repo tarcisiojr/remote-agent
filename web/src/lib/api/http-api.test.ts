@@ -774,8 +774,8 @@ it("lê e muda o preço e os orçamentos, e lê o custo da sandbox", async () =>
   await api.setUsagePrice({ currency: "BRL", cpuHour: 1, gbHour: 2, timeZone: "UTC" }, true)
   await api.deleteUsagePrice()
   await api.getTeamBudget("t/1")
-  await api.setTeamBudget("t1", 5)
-  await api.setTeamBudget("t1", null)
+  await api.setTeamBudget("t1", { amount: 5, block: true })
+  await api.deleteTeamBudget("t1")
   await api.getSandboxCost("s1")
   const calls = fetcher.mock.calls as unknown as [string, RequestInit | undefined][]
   expect(calls.map(([url, init]) => `${init?.method ?? "GET"} ${url} ${init?.body ?? ""}`.trim())).toEqual([
@@ -783,7 +783,7 @@ it("lê e muda o preço e os orçamentos, e lê o custo da sandbox", async () =>
     'PUT /api/v1/budgets/price {"currency":"BRL","cpuHour":1,"gbHour":2,"timeZone":"UTC","confirmCurrency":true}',
     "DELETE /api/v1/budgets/price",
     "GET /api/v1/teams/t%2F1/budget",
-    'PUT /api/v1/teams/t1/budget {"amount":5}',
+    'PUT /api/v1/teams/t1/budget {"amount":5,"block":true}',
     "DELETE /api/v1/teams/t1/budget",
     "GET /api/v1/sandboxes/s1/cost",
   ])

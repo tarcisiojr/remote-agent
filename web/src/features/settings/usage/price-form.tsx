@@ -197,7 +197,7 @@ export function RemovePrice({ onRemoved }: { onRemoved: () => Promise<unknown> }
       className=""
       disabled={remove.isPending}
       title="Remover o preço?"
-      description="O custo some das telas e os avisos param. Os orçamentos ficam guardados."
+      description="O custo some das telas, os avisos param e nenhum orçamento impede novas sandboxes. Os orçamentos ficam guardados."
       confirmLabel="Remover preço"
       onConfirm={() => remove.mutate()}
     />

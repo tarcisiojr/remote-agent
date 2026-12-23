@@ -17,7 +17,7 @@ import { Spinner } from "@/components/ui/spinner"
 import { useMe } from "@/features/auth/auth-gate"
 import { AccountField, RepoBlocked } from "@/features/connections/account-field"
 import { useAccountChoice } from "@/features/connections/use-connections"
-import { BlueprintField, SizeField, useSizeChoice } from "@/features/sandboxes/creation-fields"
+import { BlueprintField, SizeField, TeamBudgetNote, useSizeChoice } from "@/features/sandboxes/creation-fields"
 import { RunningLimitNote } from "@/features/sandboxes/running-limit"
 import { LoadError } from "@/features/settings/load-error"
 import { TeamField } from "@/features/teams/team-field"
@@ -185,8 +185,9 @@ function AcceptForm({ handoff, onClose }: { handoff: ReceivedHandoff; onClose: (
               : "O conteúdo é de um time de que você não faz parte: a sandbox fica só com você."}
           </FieldDescription>
         )}
+        <TeamBudgetNote budget={size.budget} personal={!teams || teams.includes("")} />
         <SizeField id={`${field}-size`} choice={size} />
-        {running && <RunningLimitNote sandboxes={running} pending={accept.isPending} onFreed={() => accept.mutate()} />}
+        {running && <RunningLimitNote limit={running} pending={accept.isPending} onFreed={() => accept.mutate()} />}
         {failure && <FieldError className="first-letter:uppercase">{failure.message.replace(/\.$/, "")}.</FieldError>}
         <p className="text-sm text-pretty">
           O código do branch vai rodar com as suas contas. Aceite se confia em quem enviou.

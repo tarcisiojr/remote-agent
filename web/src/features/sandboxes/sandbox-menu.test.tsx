@@ -27,7 +27,7 @@ const { api, toast } = vi.hoisted(() => ({
     getSandboxCost: vi.fn(),
     getHandoff: vi.fn(),
   },
-  toast: { success: vi.fn(), error: vi.fn() },
+  toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn() },
 }))
 vi.mock("@/lib/api", () => ({ api }))
 vi.mock("sonner", () => ({ toast }))
@@ -379,6 +379,26 @@ it("no limite de ligadas, suspende outra e retoma", async () => {
   await userEvent.click(within(dialog).getByRole("button", { name: "Suspender Fila e continuar" }))
   await waitFor(() => expect(api.resumeSandbox).toHaveBeenCalledTimes(2))
   expect(api.suspendSandbox).toHaveBeenCalledWith("sbx-1")
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
+})
+
+it("retoma mesmo com o time sem verba, e conta que ele já passou", async () => {
+  api.getPolicy.mockResolvedValue({ ...policy({}), budget: { month: "2026-12", returnsOn: "2027-01-01" } })
+  await open(sandbox({ state: "suspended", teamId: "team-web" }))
+  await userEvent.click(await screen.findByRole("menuitem", { name: "Retomar" }))
+  await waitFor(() =>
+    expect(toast.warning).toHaveBeenCalledWith("Retomada. O time já passou do orçamento de dezembro", expect.anything())
+  )
+  expect(api.resumeSandbox).toHaveBeenCalledWith("sbx-abc")
+})
+
+it("com o time no limite e nenhuma sua para suspender, diz o que fazer", async () => {
+  api.resumeSandbox.mockRejectedValueOnce(Object.assign(new Error("cheio"), { code: "team_running_limit" }))
+  await open(sandbox({ state: "suspended", teamId: "team-web" }))
+  await userEvent.click(await screen.findByRole("menuitem", { name: "Retomar" }))
+  const dialog = await screen.findByRole("dialog", { name: "Limite de sandboxes ligadas do time" })
+  expect(dialog).toHaveTextContent("Espere alguém liberar uma vaga")
+  await userEvent.click(within(dialog).getByText("Fechar", { selector: "button" }))
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
 })
 

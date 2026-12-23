@@ -1,9 +1,9 @@
-import { useState } from "react"
+import { useState, type ReactNode } from "react"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 
 import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
-import { api, type Budgets, type UsagePrice } from "@/lib/api"
+import { api, type Budgets, type TeamBudget, type UsagePrice } from "@/lib/api"
 import { formatPrice, monthName } from "@/lib/money"
 import { queryKeys } from "@/lib/query-keys"
 import { LoadError } from "../load-error"
@@ -56,13 +56,20 @@ function BudgetsContent({ budgets: { price, teams } }: { budgets: Budgets }) {
   )
   if (!price) {
     return (
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm">
-        <p className="text-muted-foreground">
-          Defina um preço por vCPU·h e GB·h para ver o custo.
-          {kept > 0 &&
-            ` ${kept === 1 ? "O orçamento de 1 time está guardado" : `Os orçamentos de ${kept} times estão guardados`}.`}
-        </p>
-        {edit}
+      <div className="flex flex-col gap-6">
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm">
+          <p className="text-muted-foreground">
+            Defina um preço por vCPU·h e GB·h para ver o custo.
+            {kept > 0 &&
+              ` ${kept === 1 ? "O orçamento de 1 time está guardado" : `Os orçamentos de ${kept} times estão guardados`}.`}
+          </p>
+          {edit}
+        </div>
+        {teams.length > 0 && (
+          <TeamList title="Limite de ligadas por time" teams={teams}>
+            {RUNNING_HELP}
+          </TeamList>
+        )}
       </div>
     )
   }
@@ -77,20 +84,38 @@ function BudgetsContent({ budgets: { price, teams } }: { budgets: Budgets }) {
         </div>
       </div>
       {month !== undefined && (
-        <div className="flex flex-col gap-3">
-          <h4 className="text-sm font-medium">Orçamentos de {monthName(month)}</h4>
-          <ul aria-label="Orçamento por time" className="divide-y divide-border border-y border-border">
-            {teams.map((t) => (
-              <TeamBudgetRow key={t.teamId} budget={t} currency={price.currency} />
-            ))}
-          </ul>
-          <p className="max-w-[65ch] text-sm text-muted-foreground">
-            O valor vale para cada mês. Em 80% do orçamento, avisamos os maintainers do time ou, se não há nenhum, a
-            administração. Em 100%, avisamos os maintainers e a administração. Nada é interrompido. Sandboxes sem time
-            não entram em nenhum orçamento.
-          </p>
-        </div>
+        <TeamList title={`Orçamentos de ${monthName(month)}`} teams={teams} currency={price.currency}>
+          O valor vale para cada mês. Em 80% do orçamento, avisamos os maintainers do time ou, se não há nenhum, a
+          administração. Em 100%, avisamos os maintainers e a administração. Nada do que está ligado é interrompido.
+          Sandboxes sem time não entram em nenhum orçamento. {RUNNING_HELP}
+        </TeamList>
       )}
+    </div>
+  )
+}
+
+const RUNNING_HELP = "O limite de ligadas vale ao criar e ao retomar, e soma as sandboxes de todas as pessoas no time."
+
+function TeamList({
+  title,
+  teams,
+  currency,
+  children,
+}: {
+  title: string
+  teams: TeamBudget[]
+  currency?: string
+  children: ReactNode
+}) {
+  return (
+    <div className="flex flex-col gap-3">
+      <h4 className="text-sm font-medium">{title}</h4>
+      <ul aria-label={title} className="divide-y divide-border border-y border-border">
+        {teams.map((t) => (
+          <TeamBudgetRow key={t.teamId} budget={t} currency={currency} />
+        ))}
+      </ul>
+      <p className="max-w-[65ch] text-sm text-muted-foreground">{children}</p>
     </div>
   )
 }

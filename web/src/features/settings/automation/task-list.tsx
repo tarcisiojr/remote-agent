@@ -105,6 +105,9 @@ export function TaskList({ onOpenSession }: { onOpenSession: (sandboxId: string,
                   </p>
                   {t.board && <BoardPlace board={t.board} />}
                   {t.state === "failed" && t.detail && <p className="truncate text-xs text-destructive">{t.detail}</p>}
+                  {t.state === "waiting" && t.detail && (
+                    <p className="text-xs text-pretty text-muted-foreground first-letter:uppercase">{t.detail}</p>
+                  )}
                 </TableCell>
                 <TableCell className="hidden sm:table-cell">
                   <Badge variant={TASK_STATE[t.state].variant}>{TASK_STATE[t.state].label}</Badge>

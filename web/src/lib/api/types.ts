@@ -131,6 +131,8 @@ export interface Policy extends Record<LimitedTime, Setting<number>> {
   boardMovers: Setting<boolean>
   sharing: SharingPolicy
   blueprints: BlueprintRulesPolicy
+  /** O time atingiu o orçamento do mês e não cria sandboxes até `returnsOn` (AAAA-MM-DD). */
+  budget?: { month: string; returnsOn: string }
 }
 
 /** A partir de qual gravidade uma falha impede a imagem; em "never", só avisa. */
@@ -1194,7 +1196,7 @@ export interface Task extends Permitted {
   title: string
   branch: string
   /**
-   * "waiting": espera a pessoa ter vaga para ligar outra sandbox. "done": o MR
+   * "waiting": espera uma vaga da pessoa ou do time, ou a verba dele; `detail` diz qual. "done": o MR
    * foi aceito. "stopped": a sandbox da tarefa foi apagada.
    */
   state: "waiting" | "starting" | "running" | "failed" | "stopped" | "done"
@@ -1524,7 +1526,7 @@ export interface UsagePrice {
   timeZone: string
 }
 
-/** O mês de um time. Sem preço, não há moeda nem gasto; sem orçamento, não há `amount`. */
+/** O mês de um time e o limite de ligadas. Sem preço, não há moeda nem gasto; sem orçamento, não há `amount`. */
 export interface TeamBudget {
   teamId: string
   teamName: string
@@ -1533,8 +1535,22 @@ export interface TeamBudget {
   currency?: string
   amount?: number
   spent?: number
+  /** Atingido o orçamento, novas sandboxes esperam o mês seguinte. */
+  block?: boolean
+  /** Quantas sandboxes o time pode ter ligadas ao mesmo tempo; ausente, sem limite. */
+  running?: number
+  /** Quantas estão ligadas agora. */
+  on: number
   /** Parte do tempo não tem os recursos registrados: o gasto real é maior. */
   unknownResources?: boolean
+}
+
+/** O que mudar no time; o que falta fica como está. */
+export interface TeamBudgetChange {
+  amount?: number
+  block?: boolean
+  /** Zero tira o limite. */
+  running?: number
 }
 
 export interface Budgets {
@@ -2038,8 +2054,9 @@ export interface PlatformApi {
   /** Os orçamentos ficam guardados. */
   deleteUsagePrice(): Promise<void>
   getTeamBudget(teamId: string): Promise<TeamBudget>
-  /** null deixa o time sem orçamento. */
-  setTeamBudget(teamId: string, amount: number | null): Promise<void>
+  setTeamBudget(teamId: string, change: TeamBudgetChange): Promise<void>
+  /** Tira o orçamento e o bloqueio; o limite de ligadas fica. */
+  deleteTeamBudget(teamId: string): Promise<void>
   /** Só para quem é dono da sandbox. */
   getSandboxCost(sandboxId: string): Promise<SandboxCost>
   createMergeRequest(sandboxId: string, req: MergeRequestRequest): Promise<{ iid: number; webUrl: string }>
@@ -2076,7 +2093,7 @@ export interface PlatformApi {
 export class ApiError extends Error {
   readonly status: number
   readonly code: string
-  /** Em "running_limit", as sandboxes ligadas que ocupam as vagas. */
+  /** Em "running_limit" e "team_running_limit", as ligadas que a pessoa pode suspender para abrir a vaga. */
   readonly sandboxes: { id: string; title?: string }[]
 
   constructor(status: number, code: string, message: string, sandboxes: { id: string; title?: string }[] = []) {

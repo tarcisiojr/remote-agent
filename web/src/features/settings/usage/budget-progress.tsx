@@ -38,3 +38,16 @@ export function IncompleteSpending() {
     </p>
   )
 }
+
+/** Quantas o time tem ligadas, contra o limite dele. */
+export function RunningCount({ on, running }: { on: number; running?: number }) {
+  const full = running !== undefined && on >= running
+  return (
+    <p className="flex items-center gap-1.5 text-sm tabular-nums">
+      {full && <TriangleAlertIcon aria-hidden className="size-4 shrink-0 text-warning" />}
+      {running === undefined
+        ? `${on} ${on === 1 ? "ligada" : "ligadas"}, sem limite`
+        : `${on} de ${running} ${running === 1 ? "ligada" : "ligadas"}${full ? ": limite atingido" : ""}`}
+    </p>
+  )
+}

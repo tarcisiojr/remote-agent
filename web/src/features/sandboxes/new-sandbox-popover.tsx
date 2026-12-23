@@ -20,7 +20,7 @@ import { BLUEPRINT_SIZE } from "@/lib/lifecycle"
 import { queryKeys } from "@/lib/query-keys"
 import { runningLimit } from "@/lib/running-limit"
 import { toastError } from "@/lib/toast-error"
-import { BlueprintField, SizeField, useSizeChoice } from "./creation-fields"
+import { BlueprintField, SizeField, TeamBudgetNote, useSizeChoice } from "./creation-fields"
 import { RunningLimitNote } from "./running-limit"
 
 /**
@@ -177,10 +177,9 @@ export function NewSandboxPopover({ onCreated }: { onCreated?: (id: string) => v
               value={teamId}
               onChange={setTeamId}
             />
+            <TeamBudgetNote budget={size.budget} personal />
             <SizeField id="new-sandbox-size" choice={size} />
-            {running && (
-              <RunningLimitNote sandboxes={running} pending={create.isPending} onFreed={() => create.mutate()} />
-            )}
+            {running && <RunningLimitNote limit={running} pending={create.isPending} onFreed={() => create.mutate()} />}
             <Button
               type="submit"
               size="sm"

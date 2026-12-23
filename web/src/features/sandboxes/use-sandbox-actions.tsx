@@ -1,5 +1,6 @@
 import { useRef, useState, type RefObject } from "react"
 import { useMutation, useQueryClient } from "@tanstack/react-query"
+import { toast } from "sonner"
 
 import {
   AlertDialog,
@@ -13,6 +14,7 @@ import {
 } from "@/components/ui/alert-dialog"
 import { useHandoff } from "@/features/handoff/use-handoffs"
 import { api } from "@/lib/api"
+import { monthName } from "@/lib/money"
 import { allows } from "@/lib/permissions"
 import { queryKeys } from "@/lib/query-keys"
 import { runningLimit } from "@/lib/running-limit"
@@ -44,13 +46,27 @@ export function useSandboxActions(sandbox: SandboxView, after?: RefObject<HTMLEl
         await api.deleteSandbox(sandbox.id)
       }
     },
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: queryKeys.sandboxes }),
+    onSuccess: (_, action) => {
+      if (action === "resume" && sandbox.teamId) void warnOverBudget(sandbox.teamId)
+      return queryClient.invalidateQueries({ queryKey: queryKeys.sandboxes })
+    },
     onError: (err: Error) => {
       if (!runningLimit(err)) {
         toastError("Não foi possível concluir a ação")(err)
       }
     },
   })
+  // Retomar continua possível sem verba, para ninguém perder o trabalho, mas gasta.
+  const warnOverBudget = async (teamId: string) => {
+    const policy = await queryClient
+      .fetchQuery({ queryKey: queryKeys.policyOf(teamId), queryFn: () => api.getPolicy(teamId) })
+      .catch(() => null)
+    if (policy?.budget) {
+      toast.warning(`Retomada. O time já passou do orçamento de ${monthName(policy.budget.month)}`, {
+        description: "Salve o que precisa e suspenda a sandbox quando terminar.",
+      })
+    }
+  }
   const close = (open: boolean) => !open && setAsking(null)
   const recoverable = sandbox.loss === "container" || sandbox.loss === "home"
 
@@ -75,7 +91,7 @@ export function useSandboxActions(sandbox: SandboxView, after?: RefObject<HTMLEl
       <>
         <RunningLimitDialog
           label={sandbox.label}
-          sandboxes={runningLimit(run.error)}
+          limit={runningLimit(run.error)}
           pending={run.isPending}
           onFreed={() => run.mutate("resume")}
           onClose={run.reset}

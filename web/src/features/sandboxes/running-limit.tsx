@@ -13,11 +13,18 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog"
 import { Spinner } from "@/components/ui/spinner"
-import { api, type ApiError } from "@/lib/api"
+import { api } from "@/lib/api"
 import { queryKeys } from "@/lib/query-keys"
+import type { RunningLimit } from "@/lib/running-limit"
 import { toastError } from "@/lib/toast-error"
 
-const HELP = "Suspender guarda os arquivos e a conversa, e você retoma quando quiser."
+/** O que fazer para abrir a vaga; `goal` é "criar esta" ou "retomar Tal". */
+function advice({ team, sandboxes }: RunningLimit, goal: string) {
+  if (sandboxes.length === 0) {
+    return "Nenhuma das ligadas é sua para suspender. Espere alguém liberar uma vaga ou peça à administração para aumentar o limite."
+  }
+  return `Suspenda uma${team ? " das que ocupam vagas nele" : ""} para ${goal}. Suspender guarda os arquivos e a conversa, e dá para retomar depois.`
+}
 
 /** As ligadas que ocupam as vagas; suspender uma libera a vaga e segue com o pedido. */
 function RunningList({
@@ -25,7 +32,7 @@ function RunningList({
   pending,
   onFreed,
 }: {
-  sandboxes: ApiError["sandboxes"]
+  sandboxes: RunningLimit["sandboxes"]
   /** O pedido que esperava a vaga está sendo refeito. */
   pending: boolean
   onFreed: () => void
@@ -69,8 +76,10 @@ function RunningList({
   )
 }
 
+type LimitProps = Omit<Parameters<typeof RunningList>[0], "sandboxes">
+
 /** A recusa dentro do formulário de criação. */
-export function RunningLimitNote(props: Parameters<typeof RunningList>[0]) {
+export function RunningLimitNote({ limit, ...props }: LimitProps & { limit: RunningLimit }) {
   // Num formulário alto, a recusa nasce abaixo da dobra.
   const ref = useRef<HTMLDivElement>(null)
   useEffect(() => {
@@ -78,9 +87,11 @@ export function RunningLimitNote(props: Parameters<typeof RunningList>[0]) {
   }, [])
   return (
     <div ref={ref} role="alert" className="flex flex-col gap-2">
-      <p className="text-sm font-medium">Você está no limite de sandboxes ligadas</p>
-      <p className="text-sm text-pretty text-muted-foreground">Suspenda uma para criar esta. {HELP}</p>
-      <RunningList {...props} />
+      <p className="text-sm font-medium">
+        {limit.team ? "O time está no limite de sandboxes ligadas" : "Você está no limite de sandboxes ligadas"}
+      </p>
+      <p className="text-sm text-pretty text-muted-foreground">{advice(limit, "criar esta")}</p>
+      {limit.sandboxes.length > 0 && <RunningList sandboxes={limit.sandboxes} {...props} />}
     </div>
   )
 }
@@ -88,27 +99,29 @@ export function RunningLimitNote(props: Parameters<typeof RunningList>[0]) {
 /** A recusa ao retomar `label`, que não tem um formulário onde aparecer. */
 export function RunningLimitDialog({
   label,
-  sandboxes,
+  limit,
   onClose,
   ...props
-}: Omit<Parameters<typeof RunningList>[0], "sandboxes"> & {
+}: LimitProps & {
   label: string
   /** Nulo, fechado. */
-  sandboxes: ApiError["sandboxes"] | null
+  limit: RunningLimit | null
   onClose: () => void
 }) {
   return (
-    <Dialog open={sandboxes !== null} onOpenChange={(open) => !open && onClose()}>
+    <Dialog open={limit !== null} onOpenChange={(open) => !open && onClose()}>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>Limite de sandboxes ligadas</DialogTitle>
-          <DialogDescription>
-            Suspenda uma para retomar {label}. {HELP}
-          </DialogDescription>
+          <DialogTitle>
+            {limit?.team ? "Limite de sandboxes ligadas do time" : "Limite de sandboxes ligadas"}
+          </DialogTitle>
+          <DialogDescription>{limit && advice(limit, `retomar ${label}`)}</DialogDescription>
         </DialogHeader>
-        {sandboxes && <RunningList sandboxes={sandboxes} {...props} />}
+        {limit && limit.sandboxes.length > 0 && <RunningList sandboxes={limit.sandboxes} {...props} />}
         <DialogFooter>
-          <DialogClose render={<Button type="button" variant="outline" />}>Cancelar</DialogClose>
+          <DialogClose render={<Button type="button" variant="outline" />}>
+            {limit?.sandboxes.length ? "Cancelar" : "Fechar"}
+          </DialogClose>
         </DialogFooter>
       </DialogContent>
     </Dialog>
