@@ -160,6 +160,43 @@ func TestStoreDeSegredos(t *testing.T) {
 				t.Fatal("apagar um token não mexe no outro")
 			}
 
+			// A autorização tem o mesmo cuidado, e é de uma aplicação só.
+			byApp := personal
+			byApp.Auth, byApp.AppID = cp.AuthOAuth, "app-1"
+			at := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
+			given := cp.CodeGrant{AppID: "app-1", Access: "acesso", Refresh: "renovacao", RenewAt: at, ExpiresAt: at.Add(time.Hour)}
+			if got, err := s.ConnectionGrant(ctx, byApp); err != nil || got != (cp.CodeGrant{}) {
+				t.Fatalf("o token pessoal não é uma autorização: %+v %v", got, err)
+			}
+			if err := s.SetConnectionGrant(ctx, byApp, given); err != nil {
+				t.Fatal(err)
+			}
+			if got, err := s.ConnectionGrant(ctx, byApp); err != nil || got != given {
+				t.Fatalf("autorização: %+v %v", got, err)
+			}
+			if token(personal) != "" {
+				t.Fatal("a autorização saiu como token pessoal")
+			}
+			elsewhere, someone, otherApp := byApp, byApp, byApp
+			elsewhere.BaseURL, someone.Username, otherApp.AppID = "https://evil.example.com", "bia", "app-2"
+			for _, c := range []cp.Connection{elsewhere, someone, otherApp} {
+				if got, err := s.ConnectionGrant(ctx, c); err != nil || got != (cp.CodeGrant{}) {
+					t.Fatalf("a autorização saiu com a identidade errada: %+v %v", got, err)
+				}
+			}
+			if err := s.SetCodeAppSecret(ctx, "app-1", "segredo"); err != nil {
+				t.Fatal(err)
+			}
+			if secret, err := s.CodeAppSecret(ctx, "app-1"); err != nil || secret != "segredo" {
+				t.Fatalf("segredo da aplicação: %q %v", secret, err)
+			}
+			if err := s.DeleteCodeAppSecret(ctx, "app-1"); err != nil {
+				t.Fatal(err)
+			}
+			if secret, err := s.CodeAppSecret(ctx, "app-1"); err != nil || secret != "" {
+				t.Fatalf("segredo apagado: %q %v", secret, err)
+			}
+
 			// O formato antigo, de uma conta por servidor.
 			if err := kv.Write(ctx, "users/u1/gitlab", map[string]string{"token": "antigo", "baseUrl": "https://gitlab.com", "username": "ana"}); err != nil {
 				t.Fatal(err)

@@ -238,6 +238,44 @@ func TestQuemMudaAsContasDeTime(t *testing.T) {
 	}
 }
 
+// Recusar tokens pessoais novos é só da organização, e a auditoria diz para que lado foi.
+func TestQuemRecusaTokensPessoais(t *testing.T) {
+	ctx := context.Background()
+	e := cptest.Setup(t, nil, nil)
+	svc := teams.New(e.Store, e.Svc, cptest.NoAccounts{})
+	on, off := true, false
+	set := func(change teams.PolicyChange) cp.TeamPolicy {
+		t.Helper()
+		o, err := svc.SetOrganization(ctx, e.Admin, "Acme", change, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return o.Policy
+	}
+	if !set(teams.PolicyChange{PersonalTokensOff: &on}).PersonalTokensOff || !set(teams.PolicyChange{}).PersonalTokensOff {
+		t.Error("ligada, e ausente fica como está")
+	}
+	if got := audited(t, e); !strings.Contains(got, "personalTokensOff de herdado para true)") {
+		t.Errorf("auditoria: %s", got)
+	}
+	if set(teams.PolicyChange{PersonalTokensOff: &off}).PersonalTokensOff {
+		t.Error("deveria ter desligado")
+	}
+	if got := audited(t, e); !strings.Contains(got, "personalTokensOff de true para herdado (afrouxou)") {
+		t.Errorf("auditoria: %s", got)
+	}
+	team, err := svc.Create(ctx, e.Admin, "Web")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.Update(ctx, e.Admin, team.ID, "Web", teams.PolicyChange{PersonalTokensOff: &on}, ""); !errors.Is(err, cp.ErrInvalidInput) {
+		t.Errorf("o time não decide pelas contas das pessoas: %v", err)
+	}
+	if _, err := svc.SetOrganization(ctx, e.Ana, "Acme", teams.PolicyChange{PersonalTokensOff: &on}, ""); !errors.Is(err, cp.ErrForbidden) {
+		t.Errorf("quem não administra: %v", err)
+	}
+}
+
 func second[T any](_ T, err error) error { return err }
 
 // Compartilhar sessões é uma regra como as outras: ausente fica como está, vazia
