@@ -13,8 +13,11 @@ Com a chave do App, a plataforma pede ao GitHub um token de uma hora para uma in
 
 - **É uma conta de time com outra credencial.** `auth` ganha `installation`. O id não muda ao trocar o token pelo App, e tudo o que aponta para a conta segue. Vale só para times: a pessoa continua publicando como ela mesma.
 - **Quem escolhe a instalação prova que administra cada repositório.** A prova é feita com a conta pessoal dela, conectada pelo mesmo App, que o GitHub responde repositório por repositório. O número da instalação não é segredo e não prova nada. A prova se repete para cada repositório que entra na lista e em cada confirmação. Isto não é uma opção: afrouxá-la entregaria a um maintainer repositórios de outros.
+- **A prova é do repositório, e não do nome.** A conta guarda o número que o GitHub dá a cada um, e o token é pedido por ele. Se o endereço passou a ser de outro, ou se o repositório mudou de nome, o uso nele para até alguém provar de novo. Seguir a mudança de nome sozinho pouparia uma confirmação, mas a lista da conta passaria a dizer um endereço e valer para outro.
 - **A lista é de repositórios, um a um.** Nem grupo nem "todos", porque um repositório criado depois entraria sem prova.
 - **Um token por repositório e por operação.** Cada método do conector declara as permissões de que precisa, e um teste cobra que nenhum fique sem declarar. O token vive em memória, é pedido de novo quando falta pouco e nunca entra na sandbox.
+- **O pedido de token não é de quem o fez.** Outros do time esperam por ele: a desistência de um não o interrompe nem pausa a conta, e a lista é conferida de novo quando chega a vez dele.
+- **Nos quadros, quem limita é a plataforma.** A permissão de Projects é da organização, e o GitHub não diz que ela se limita ao repositório do token. A conta por App só usa os projetos ligados ao repositório, em toda operação que recebe um quadro.
 - **Quem usa a conta recebe uma referência, e não um token.** O conector a troca pelo token certo na hora de falar com o GitHub. Assim, nenhum código no caminho tem um token para guardar por engano, e a referência não vale nada fora do processo.
 - **A chave é conferida ao salvar e fica no cofre.** O nome do App vem do GitHub, e não do que alguém digitou.
 - **O App não comanda, em time nenhum.** Uma instalação pode servir a vários times, e o que o App escreve num repositório chega aos gatilhos de todos.
@@ -38,4 +41,5 @@ Com a chave do App, a plataforma pede ao GitHub um token de uma hora para uma in
 - Cada operação nova faz até dois pedidos a mais ao GitHub na primeira vez em cada hora. O limite é da instalação e é dividido pelos times que a usam.
 - O PR é do App: quem pediu o trabalho pode aprová-lo. O [guia](../operations/robo-por-github-app.md) diz como exigir outra pessoa.
 - Uma versão anterior da plataforma não conhece essas contas: voltar atrás exige o backup de antes da atualização.
-- Os testes usam um GitHub simulado. Falta provar com o real: os limites de uso, a aceitação de permissões novas e o Enterprise Server.
+- Uma falha no conector ainda alcançaria os projetos de toda a organização, porque o limite deles não está no token. Quem não usa o quadro não deve dar essa permissão ao App.
+- Os testes usam um GitHub simulado. A documentação do GitHub não diz de que permissão um App precisa para resolver uma conversa do PR: é preciso conferir. Falta provar com o real: os limites de uso, a aceitação de permissões novas e o Enterprise Server.

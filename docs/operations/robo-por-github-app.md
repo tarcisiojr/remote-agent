@@ -40,7 +40,7 @@ Quem faz é um maintainer do time ou quem administra a plataforma, com as [conta
 2. Em **Configurações → Times**, abra o time e escolha **Cadastrar conta do time**, e **GitHub**.
 3. Escolha onde o App está instalado e marque os repositórios.
 
-**Só aparecem os repositórios que você administra no GitHub.** Sem isso, um maintainer poderia pôr no time um repositório que não é dele, porque o App alcança todos os da instalação. A conferência se repete a cada repositório que entra na lista. Se depois você deixar de administrá-lo, a conta continua: ela é do time.
+**Só aparecem os repositórios que você administra no GitHub.** Sem isso, um maintainer poderia pôr no time um repositório que não é dele, porque o App alcança todos os da instalação. A conferência se repete a cada repositório que entra na lista, e a plataforma guarda o número dele no GitHub, que não muda com o nome. Se depois você deixar de administrá-lo, a conta continua: ela é do time.
 
 A lista é sempre de repositórios, um a um. Um grupo ou "todos" não vale aqui, nem que a organização os permita: um repositório criado amanhã entraria sem ninguém provar nada.
 
@@ -66,11 +66,19 @@ O caminho de volta também existe: edite a conta e use **Usar um token no lugar 
 | **CI** | Um push ou PR do App aciona o GitHub Actions, como o de uma pessoa. Só o token do próprio Actions não aciona |
 | **Correção do CI** | Precisa da permissão **Actions**, de leitura |
 | **Checks** | A plataforma lê o resultado do Actions e não publica checks. A permissão **Checks** não é usada |
-| **GitHub Projects** | Só projetos de organização, com a permissão **Projects** dela. O de uma conta pessoal não funciona com App: use um [token clássico](trabalhar-pelo-quadro.md) |
-| **Revisões** | O [revisor](revisor-de-codigo.md) comenta como o App. O App não pode aprovar o PR que ele mesmo abriu, e a plataforma nunca aprova nenhum |
+| **GitHub Projects** | Só projetos de organização, com a permissão **Projects** dela, e só os **ligados ao repositório**: [ligue-o antes](#a-permissão-projects-não-se-limita-a-um-repositório). O de uma conta pessoal não funciona com App: use um [token clássico](trabalhar-pelo-quadro.md) |
+| **Revisões** | O [revisor](revisor-de-codigo.md) comenta como o App. **A conferir com o GitHub de verdade:** a documentação dele não diz de que permissão um App precisa para marcar uma conversa como resolvida. Se ele recusar, a revisão segue, e as conversas ficam abertas. O App não pode aprovar o PR que ele mesmo abriu, e a plataforma nunca aprova nenhum |
 | **Revisão obrigatória** | Como o PR é do App, quem pediu o trabalho pode aprová-lo no GitHub. Se a sua regra é ter uma segunda pessoa, exija duas aprovações ou CODEOWNERS |
 | **Issues** | Ler, comentar, pôr labels e fechar precisam de **Issues**, de leitura e escrita |
 | **`.github/workflows`** | Sem a permissão **Workflows**, só esses pushes são recusados |
+
+### A permissão Projects não se limita a um repositório
+
+O GitHub limita por repositório o que o acesso alcança no código, nos PRs, nas issues e no Actions. Com **Projects** é diferente: a permissão é da organização, e a documentação dele não diz que ela diminui quando o acesso é de um repositório só. Conte com que o acesso alcance **todos os projetos da organização**.
+
+Quem limita é a plataforma: a conta do time só lista, lê e move cartões nos projetos **ligados ao repositório** da operação, e recusa os outros. Para usar um projeto, ligue-o ao repositório no GitHub, na página do projeto ou na aba **Projects** do repositório. O acesso só leva essa permissão nas operações do quadro e nunca entra na sandbox.
+
+Se ninguém usa o quadro com a conta do time, não dê a permissão **Projects** ao App.
 
 ### Limites do GitHub
 
@@ -94,13 +102,15 @@ Em todos, depois de resolver, escolha **Confirmar a instalação** na conta. A p
 
 **Se só um repositório sair da instalação**, a conta continua nos outros. O uso naquele é recusado, com o motivo, e volta sozinho quando o App for posto nele de novo.
 
+**Se um repositório mudar de nome ou de dono, ou for apagado e criado de novo**, o uso nele é recusado, e os outros seguem. A prova era daquele repositório, e outro pode ter ficado com o endereço. Edite a conta, escolha **Trocar ou confirmar a instalação** e marque-o de novo.
+
 **A chave recusada ou o GitHub fora do ar não param a conta.** O acesso em uso vale até vencer, e a plataforma tenta de novo. Se a chave foi trocada no GitHub, cole a nova em **Acesso**.
 
 A plataforma descobre a mudança no primeiro uso depois dela, e não na hora: ela não recebe o webhook do App.
 
 ## Em Permissões
 
-O botão **Permissões** da conta mostra o que a instalação permite e o que falta, e quais dos repositórios das automações, até 10, estão fora dela.
+O botão **Permissões** da conta mostra o que a instalação permite e o que falta, e quais dos repositórios das automações, até 10, estão fora dela. Com mais de 10, a tela diz quantos ficaram sem conferir.
 
 ## Apagar
 

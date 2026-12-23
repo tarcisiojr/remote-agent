@@ -25,6 +25,7 @@ O que muda para quem instala e usa o Remote Agents. O formato segue o [Keep a Ch
 - O ambiente das tarefas abertas antes de atualizar ainda tem os valores até ser recriado. Para tirá-los já, apague essas sandboxes.
 - **Nada muda nas contas de time até alguém cadastrar a chave do App.** Se as pessoas já conectam pelo GitHub App, é o mesmo App.
 - **O que um App instalado escreve não aciona nem comanda gatilho nenhum**, em qualquer time, mesmo que ele esteja em **Quem mais pode acionar**.
+- **Uma conta de time por App só usa projetos do GitHub ligados ao repositório.** Ao trocar o token pelo App, ligue antes o projeto que um gatilho usa.
 - **Depois de restaurar um backup**, as contas de time por App ficam paradas até quem cuida de cada time confirmar a instalação.
 
 ## [0.6.0] - 2026-12-23
