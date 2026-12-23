@@ -10,7 +10,7 @@ interface Line {
   data: { entry: { action: string; target: string; detail?: string } }
 }
 
-test("a auditoria chega ao destino e ao arquivo com o mesmo id, sem o nome das sessões", async ({ admin, person }) => {
+test("a auditoria chega ao destino e ao arquivo com o mesmo id, sem o nome das sessões", async ({ page, admin, person }) => {
   const mark = randomUUID()
   await admin.send("PUT", "/api/v1/webhook-policy", { enabled: true, hosts: [] })
   const hook = await admin.send<{ id: string }>("POST", "/api/v1/webhooks", {
@@ -41,6 +41,20 @@ test("a auditoria chega ao destino e ao arquivo com o mesmo id, sem o nome das s
     expect(text).not.toContain(session)
     const lines = text.trim().split("\n").map((l) => JSON.parse(l) as Line)
     for (const r of got) expect(lines).toContainEqual(r.line)
+
+    // Pausar a cópia não passa calado: o registro da pausa ainda chega, e o do que faltou, na volta.
+    const about = async () =>
+      (await receivedByHook(`instavel-${mark}`)).map((r) => (JSON.parse(r.body) as Line).data.entry)
+        .filter((e) => e.target === hook.id).map((e) => e.action)
+    await admin.send("PATCH", `/api/v1/webhooks/${hook.id}`, { state: "paused" })
+    await expect.poll(about, { timeout: 60_000 }).toContain("webhook.update")
+    await page.context().addCookies((await admin.http.storageState()).cookies)
+    await page.goto("/")
+    await page.getByRole("button", { name: "Configurações" }).click()
+    await page.getByRole("navigation", { name: "Seções das configurações" }).getByRole("button", { name: "Webhooks", exact: true }).click()
+    await expect(page.getByRole("button", { name: `siem-${mark}` })).toContainText("sem a auditoria desde")
+    await admin.send("PATCH", `/api/v1/webhooks/${hook.id}`, { state: "active" })
+    await expect.poll(about, { timeout: 60_000 }).toContain("webhook.resume")
 
     // Quem não administra nem audita não exporta, nem cria um webhook com a auditoria.
     expect((await person.api.fetch("GET", "/api/v1/audit/export?format=csv")).status()).toBe(403)
