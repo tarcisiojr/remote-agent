@@ -34,9 +34,15 @@ export function TeamBudgetForm({
   const id = useId()
   const queryClient = useQueryClient()
   const { teamId, teamName, spent = 0, on, month } = budget
-  const [amount, setAmount] = useState(budget.amount === undefined ? "" : moneyInput(budget.amount))
-  const [block, setBlock] = useState(budget.block ?? false)
-  const [running, setRunning] = useState(budget.running?.toString() ?? "")
+  // O que o formulário abriu: salvar manda só o que mudou, e não desfaz o que outra pessoa gravou.
+  const [before] = useState({
+    amount: budget.amount === undefined ? "" : moneyInput(budget.amount),
+    block: budget.block ?? false,
+    running: budget.running ?? 0,
+  })
+  const [amount, setAmount] = useState(before.amount)
+  const [block, setBlock] = useState(before.block)
+  const [running, setRunning] = useState(before.running ? String(before.running) : "")
   const [invalid, setInvalid] = useState<"amount" | "running" | null>(null)
 
   const save = useMutation({
@@ -63,7 +69,13 @@ export function TeamBudgetForm({
     } else if (nextRunning === undefined) {
       setInvalid("running")
     } else {
-      save.mutate({ ...(currency !== undefined && nextAmount && { amount: nextAmount, block }), running: nextRunning })
+      const change: TeamBudgetChange = {
+        ...(currency !== undefined && nextAmount && amount !== before.amount && { amount: nextAmount }),
+        ...(currency !== undefined && block !== before.block && { block }),
+        ...(nextRunning !== before.running && { running: nextRunning }),
+      }
+      if (Object.keys(change).length === 0) onClose()
+      else save.mutate(change)
     }
   }
   const reached = block && !!nextAmount && spent >= nextAmount && month !== undefined
@@ -142,7 +154,7 @@ export function TeamBudgetForm({
         )}
         {crowded && (
           <p role="status" className="text-sm text-pretty">
-            O time tem {on} ligadas agora. Nenhuma é desligada; as novas esperam uma vaga.
+            O time tem {on} sandboxes ligadas agora. Nenhuma é desligada; as novas esperam uma vaga.
           </p>
         )}
       </Field>

@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import { TriangleAlertIcon } from "lucide-react"
 import { toast } from "sonner"
 
 import { OptionSelect } from "@/components/option-select"
@@ -125,6 +126,7 @@ function UpkeepOptions({ detail, upkeep }: { detail: BlueprintDetail; upkeep: Bl
         disabled={!editable || save.isPending}
         onChange={(on) => save.mutate(on ? { test: on } : { test: on, refresh: false })}
       />
+      {test && upkeep.noRoom && <NoRoomNote whose={upkeep.noRoom} />}
       {test && (
         <>
           <Checks commands={checks} />
@@ -170,6 +172,19 @@ function UpkeepOptions({ detail, upkeep }: { detail: BlueprintDetail; upkeep: Bl
         </>
       )}
     </div>
+  )
+}
+
+/** Com o limite de uma ligada, o teste espera para sempre: ele só usa a vaga que sobra. */
+function NoRoomNote({ whose }: { whose: NonNullable<BlueprintUpkeep["noRoom"]> }) {
+  return (
+    <p role="status" className="flex max-w-[65ch] items-start gap-2 text-sm text-pretty">
+      <TriangleAlertIcon aria-hidden className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
+      <span>
+        Com a sua conta, o teste nunca abre: {whose === "team" ? "o time" : "cada pessoa"} pode ter uma sandbox ligada,
+        e o teste precisa de um limite de duas ou mais.
+      </span>
+    </p>
   )
 }
 

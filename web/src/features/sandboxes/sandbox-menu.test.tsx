@@ -382,6 +382,35 @@ it("no limite de ligadas, suspende outra e retoma", async () => {
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
 })
 
+it("a de outra pessoa diz de quem é e só é suspensa com confirmação", async () => {
+  api.resumeSandbox.mockRejectedValueOnce(
+    Object.assign(new Error("cheio"), {
+      code: "team_running_limit",
+      sandboxes: [
+        { id: "sbx-1", title: "Fila" },
+        { id: "sbx-2", title: "Busca", ownerName: "Bia" },
+      ],
+    })
+  )
+  await open(sandbox({ state: "suspended", teamId: "team-web" }))
+  await userEvent.click(await screen.findByRole("menuitem", { name: "Retomar" }))
+  const dialog = await screen.findByRole("dialog", { name: "Limite de sandboxes ligadas do time" })
+  expect(within(dialog).getByText("De Bia")).toBeVisible()
+  const suspend = within(dialog).getByRole("button", { name: "Suspender Busca, de Bia, e continuar" })
+  await userEvent.click(suspend)
+  const confirm = within(dialog).getByRole("group", { name: "Suspender a sandbox de Bia?" })
+  expect(confirm).toHaveTextContent("Suspender interrompe o que estiver rodando nela.")
+  expect(within(confirm).getByRole("button", { name: "Manter ligada" })).toHaveFocus()
+  await userEvent.click(within(confirm).getByRole("button", { name: "Manter ligada" }))
+  expect(within(dialog).queryByRole("group")).toBeNull()
+  expect(suspend).toHaveFocus()
+  expect(api.suspendSandbox).not.toHaveBeenCalled()
+  await userEvent.click(suspend)
+  await userEvent.click(within(dialog).getByRole("button", { name: "Suspender mesmo assim" }))
+  await waitFor(() => expect(api.resumeSandbox).toHaveBeenCalledTimes(2))
+  expect(api.suspendSandbox).toHaveBeenCalledWith("sbx-2")
+})
+
 it("retoma mesmo com o time sem verba, e conta que ele já passou", async () => {
   api.getPolicy.mockResolvedValue({ ...policy({}), budget: { month: "2026-12", returnsOn: "2027-01-01" } })
   await open(sandbox({ state: "suspended", teamId: "team-web" }))

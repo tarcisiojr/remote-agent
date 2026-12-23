@@ -388,6 +388,8 @@ export interface BlueprintUpkeep {
   branch?: string
   /** Só para a pessoa responsável. */
   connectionId?: string
+  /** O teste nunca abre com a vaga de quem vê: o limite, de cada pessoa ou do time, é de uma ligada. */
+  noRoom?: "person" | "team"
   /** Quem empresta a conta de código; ausente, ninguém ainda. */
   responsible?: { name: string; me: boolean }
   editable: boolean
@@ -420,6 +422,7 @@ export interface BlueprintRun {
   /** 0 é o blueprint original. */
   version: number
   commit?: string
+  /** Por que falhou ou foi pulada; em "waiting", o que o teste espera. */
   error?: string
   /** O fim da saída; só vem no detalhe, para quem edita. */
   log?: string
@@ -2089,14 +2092,22 @@ export interface PlatformApi {
   openPreview(sandboxId: string, port: number): Promise<{ url: string }>
 }
 
+/** Uma sandbox que ocupa uma vaga. */
+export interface BusySandbox {
+  id: string
+  title?: string
+  /** O dono, só nas de outra pessoa. */
+  ownerName?: string
+}
+
 /** Erro devolvido pela API, com código estável para a interface decidir o que mostrar. */
 export class ApiError extends Error {
   readonly status: number
   readonly code: string
   /** Em "running_limit" e "team_running_limit", as ligadas que a pessoa pode suspender para abrir a vaga. */
-  readonly sandboxes: { id: string; title?: string }[]
+  readonly sandboxes: BusySandbox[]
 
-  constructor(status: number, code: string, message: string, sandboxes: { id: string; title?: string }[] = []) {
+  constructor(status: number, code: string, message: string, sandboxes: BusySandbox[] = []) {
     super(message)
     this.sandboxes = sandboxes
     this.name = "ApiError"

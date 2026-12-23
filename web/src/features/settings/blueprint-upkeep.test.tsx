@@ -204,6 +204,18 @@ it("diz quem empresta a conta e deixa outra pessoa assumir", async () => {
   )
 })
 
+it("diz o que o teste espera, e que ele nunca abre com o limite de uma ligada", async () => {
+  api.getBlueprint.mockResolvedValue(detail())
+  api.getUpkeep.mockResolvedValue(upkeep({ test: true, noRoom: "team" }))
+  const error = "o orçamento do time, que volta em 1º de janeiro"
+  api.listRuns.mockResolvedValue([run({ state: "waiting", error, finishedAt: undefined })])
+  mount()
+  expect(
+    await screen.findByText(/O teste da versão 8 aguarda o orçamento do time, que volta em 1º de janeiro\./)
+  ).toBeVisible()
+  expect(await screen.findByText(/o teste nunca abre: o time pode ter uma sandbox ligada/)).toBeVisible()
+})
+
 it("acompanha o teste em curso e o cancela", async () => {
   api.getBlueprint.mockResolvedValue(
     detail({ latestVersion: 8, versions: [version({ version: 8, status: "testing" }), version()] })

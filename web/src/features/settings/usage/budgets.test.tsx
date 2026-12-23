@@ -236,9 +236,7 @@ describe("preço e orçamentos", () => {
     expect(api.setTeamBudget).not.toHaveBeenCalled()
     await user.clear(input)
     await user.type(input, "1.500,50{Enter}")
-    await waitFor(() =>
-      expect(api.setTeamBudget).toHaveBeenCalledWith("c", { amount: 1500.5 * UNIT, block: false, running: 0 })
-    )
+    await waitFor(() => expect(api.setTeamBudget).toHaveBeenCalledWith("c", { amount: 1500.5 * UNIT }))
     await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Catálogo: mudanças salvas"))
     expect(await button("Definir orçamento e limite de Catálogo")).toHaveFocus()
 
@@ -259,11 +257,24 @@ describe("preço e orçamentos", () => {
     await fill("Orçamento mensal, em BRL", "500")
     expect(screen.getByText(/já gastou este valor: ao salvar, novas sandboxes esperam até 1º de janeiro/)).toBeVisible()
     await fill("Limite de sandboxes ligadas", "2")
-    expect(screen.getByText(/O time tem 3 ligadas agora. Nenhuma é desligada/)).toBeVisible()
+    expect(screen.getByText(/O time tem 3 sandboxes ligadas agora. Nenhuma é desligada/)).toBeVisible()
     await user.click(await button("Salvar"))
     await waitFor(() =>
       expect(api.setTeamBudget).toHaveBeenCalledWith("a", { amount: 500 * UNIT, block: true, running: 2 })
     )
+  })
+
+  it("salvar manda só o que mudou, e nada se nada mudou", async () => {
+    renderWithQuery(<UsageSection />, admin)
+    await user.click(await button("Mudar orçamento e limite de API"))
+    await user.click(await button("Salvar"))
+    expect(await button("Mudar orçamento e limite de API")).toHaveFocus()
+    expect(api.setTeamBudget).not.toHaveBeenCalled()
+
+    await user.click(await button("Mudar orçamento e limite de API"))
+    await user.click(screen.getByRole("checkbox"))
+    await user.click(await button("Salvar"))
+    await waitFor(() => expect(api.setTeamBudget).toHaveBeenCalledWith("a", { block: true }))
   })
 
   it("impedir exige um orçamento, e o limite, um número que sirva", async () => {

@@ -141,7 +141,7 @@ export function TrialStatus({ detail }: { detail: BlueprintDetail }) {
           )}
           <span>
             {active?.state === "waiting"
-              ? `O teste da ${versionName(version)} aguarda uma vaga entre as sandboxes de quem ${isAutomatic(active) ? "empresta a conta" : "o pediu"}.`
+              ? `O teste da ${versionName(version)} aguarda ${active.error || `uma vaga entre as sandboxes de quem ${isAutomatic(active) ? "empresta a conta" : "o pediu"}`}.`
               : `Testando a ${versionName(version)}.`}{" "}
             {version !== (detail.version ?? 0) && stillValid(detail.version)}
           </span>

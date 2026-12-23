@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react"
+import { useEffect, useRef, useState } from "react"
 import { useMutation, useQueryClient } from "@tanstack/react-query"
 import { PauseIcon } from "lucide-react"
 
@@ -26,7 +26,7 @@ function advice({ team, sandboxes }: RunningLimit, goal: string) {
   return `Suspenda uma${team ? " das que ocupam vagas nele" : ""} para ${goal}. Suspender guarda os arquivos e a conversa, e dá para retomar depois.`
 }
 
-/** As ligadas que ocupam as vagas; suspender uma libera a vaga e segue com o pedido. */
+/** As ligadas que ocupam as vagas; suspender uma libera a vaga e segue com o pedido. A de outra pessoa pede confirmação. */
 function RunningList({
   sandboxes,
   pending,
@@ -46,22 +46,27 @@ function RunningList({
     },
     onError: toastError("Não foi possível suspender"),
   })
+  const [asking, setAsking] = useState("")
   const busy = suspend.isPending || pending
   return (
     <ul className="flex flex-col divide-y divide-border border-y border-border">
-      {sandboxes.map(({ id, title }) => (
-        <li key={id} className="flex min-h-10 items-center gap-2 py-1">
-          <span className="min-w-0 flex-1 truncate text-sm" title={title ? `${title} (${id})` : id}>
-            {title || <span className="font-mono">{id}</span>}
+      {sandboxes.map(({ id, title, ownerName }) => (
+        <li key={id} className="flex min-h-10 flex-wrap items-center gap-x-2 gap-y-1 py-1">
+          <span className="flex min-w-0 flex-1 flex-col text-sm">
+            <span className="truncate" title={title ? `${title} (${id})` : id}>
+              {title || <span className="font-mono">{id}</span>}
+            </span>
+            {ownerName && <span className="truncate text-xs text-muted-foreground">De {ownerName}</span>}
           </span>
           <Button
             type="button"
             variant="outline"
             size="sm"
             className="pointer-coarse:h-11"
-            aria-label={`Suspender ${title || id} e continuar`}
+            aria-label={`Suspender ${title || id}${ownerName ? `, de ${ownerName},` : ""} e continuar`}
+            aria-expanded={ownerName ? asking === id : undefined}
             disabled={busy}
-            onClick={() => suspend.mutate(id)}
+            onClick={() => (ownerName ? setAsking(asking === id ? "" : id) : suspend.mutate(id))}
           >
             {busy && suspend.variables === id ? (
               <Spinner data-icon="inline-start" />
@@ -70,6 +75,42 @@ function RunningList({
             )}
             Suspender
           </Button>
+          {ownerName && asking === id && (
+            <div
+              role="group"
+              aria-label={`Suspender a sandbox de ${ownerName}?`}
+              className="flex w-full flex-col gap-2 pb-2"
+            >
+              <p className="text-sm text-pretty">
+                Esta sandbox é de {ownerName}. Suspender interrompe o que estiver rodando nela.
+              </p>
+              <div className="flex flex-wrap gap-2">
+                <Button
+                  type="button"
+                  size="sm"
+                  className="pointer-coarse:h-11"
+                  disabled={busy}
+                  onClick={() => suspend.mutate(id)}
+                >
+                  Suspender mesmo assim
+                </Button>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  className="pointer-coarse:h-11"
+                  autoFocus // um segundo Enter não suspende
+                  disabled={busy}
+                  onClick={(e) => {
+                    e.currentTarget.closest("li")?.querySelector("button")?.focus()
+                    setAsking("")
+                  }}
+                >
+                  Manter ligada
+                </Button>
+              </div>
+            </div>
+          )}
         </li>
       ))}
     </ul>

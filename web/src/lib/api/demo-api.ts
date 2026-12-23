@@ -893,7 +893,7 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
       throw new ApiError(
         409,
         "running_limit",
-        `O limite é de ${limits.runningPerUser} sandboxes ligadas ao mesmo tempo.`,
+        `O limite é de ${limits.runningPerUser === 1 ? "1 sandbox ligada" : `${limits.runningPerUser} sandboxes ligadas`} ao mesmo tempo.`,
         on.map(({ id, title }) => ({ id, title }))
       )
     }
@@ -1895,6 +1895,7 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
       return {
         ...upkeepOf(id),
         checks: checksOf(devcontainer),
+        noRoom: limits.runningPerUser === 1 ? "person" : undefined,
         refreshable: !!dockerfile,
         inForce: dockerfile ? { version, devcontainer, dockerfile, digest: `v${version}` } : undefined,
       }

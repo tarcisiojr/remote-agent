@@ -5,6 +5,7 @@ import {
   type ApiToken,
   type AuditEntry,
   type Blueprint,
+  type BusySandbox,
   type BlueprintProposal,
   type BlueprintRun,
   type ImageException,
@@ -53,7 +54,7 @@ export const MAX_UPLOAD_BYTES = 25 * 1024 * 1024
 export const CSRF_HEADER = { "X-Requested-With": "remote-agents" }
 
 interface ErrorEnvelope {
-  error?: { code?: string; message?: string; requestId?: string; sandboxes?: { id: string; title?: string }[] }
+  error?: { code?: string; message?: string; requestId?: string; sandboxes?: BusySandbox[] }
 }
 
 /**
