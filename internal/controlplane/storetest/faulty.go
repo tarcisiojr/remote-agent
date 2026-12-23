@@ -607,6 +607,26 @@ func (f *Faulty) DeleteSessionShares(ctx context.Context, filter cp.ShareFilter)
 	return query(f, "DeleteSessionShares", func() ([]cp.SessionShare, error) { return f.Store.DeleteSessionShares(ctx, filter) })
 }
 
+func (f *Faulty) PutSessionDrive(ctx context.Context, d cp.SessionDrive) (cp.SessionDrive, error) {
+	return query(f, "PutSessionDrive", func() (cp.SessionDrive, error) { return f.Store.PutSessionDrive(ctx, d) })
+}
+
+func (f *Faulty) SessionDrives(ctx context.Context, filter cp.DriveFilter) ([]cp.SessionDrive, error) {
+	return query(f, "SessionDrives", func() ([]cp.SessionDrive, error) { return f.Store.SessionDrives(ctx, filter) })
+}
+
+func (f *Faulty) MarkDriveTyped(ctx context.Context, id string, at time.Time) error {
+	return run(f, "MarkDriveTyped", func() error { return f.Store.MarkDriveTyped(ctx, id, at) })
+}
+
+func (f *Faulty) EndSessionDrives(ctx context.Context, filter cp.DriveFilter, at time.Time, reason string) ([]cp.SessionDrive, error) {
+	return query(f, "EndSessionDrives", func() ([]cp.SessionDrive, error) { return f.Store.EndSessionDrives(ctx, filter, at, reason) })
+}
+
+func (f *Faulty) SandboxDrivers(ctx context.Context, sandboxID string) ([]cp.User, error) {
+	return query(f, "SandboxDrivers", func() ([]cp.User, error) { return f.Store.SandboxDrivers(ctx, sandboxID) })
+}
+
 func (f *Faulty) SetSandboxResources(ctx context.Context, id string, cpus, memoryMB int) error {
 	return run(f, "SetSandboxResources", func() error { return f.Store.SetSandboxResources(ctx, id, cpus, memoryMB) })
 }

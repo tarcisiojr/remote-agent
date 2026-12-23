@@ -214,12 +214,23 @@ func (c *Client) ServeHTTP(w http.ResponseWriter, r *http.Request) { c.proxy.Ser
 // Watch abre a tela de uma sessão, só para ver. A recusa do Relay vem como
 // *StatusError, com a mensagem dele.
 func (c *Client) Watch(ctx context.Context, sandboxID, session string) (*websocket.Conn, error) {
-	conn, resp, err := c.dial(ctx, fmt.Sprintf("/v1/sandboxes/%s/sessions/%s/watch", url.PathEscape(sandboxID), url.PathEscape(session)))
+	return c.screen(ctx, sandboxID, session, "watch", nil)
+}
+
+// Drive abre a tela de uma sessão para driver a conduzir: os frames binários que ela
+// recebe são teclas. O Relay a fecha com protocol.StatusOwnerTyped ou StatusOwnerLeft
+// quando o dono digita ou sai. As recusas são as de Watch.
+func (c *Client) Drive(ctx context.Context, sandboxID, session, driver string) (*websocket.Conn, error) {
+	return c.screen(ctx, sandboxID, session, "drive", url.Values{"driver": {driver}})
+}
+
+func (c *Client) screen(ctx context.Context, sandboxID, session, channel string, query url.Values) (*websocket.Conn, error) {
+	conn, resp, err := c.dial(ctx, fmt.Sprintf("/v1/sandboxes/%s/sessions/%s/%s", url.PathEscape(sandboxID), url.PathEscape(session), channel), query)
 	if err != nil {
 		if resp != nil && resp.StatusCode >= http.StatusBadRequest {
 			return nil, statusError(resp)
 		}
-		return nil, fmt.Errorf("abrindo a sessão para acompanhar: %w", err)
+		return nil, fmt.Errorf("abrindo a tela da sessão: %w", err)
 	}
 	conn.SetReadLimit(watchReadLimit)
 	return conn, nil
@@ -228,10 +239,11 @@ func (c *Client) Watch(ctx context.Context, sandboxID, session string) (*websock
 // watchReadLimit é o maior frame da tela: o mesmo limite do Relay.
 const watchReadLimit = 1 << 20
 
-func (c *Client) dial(ctx context.Context, path string) (*websocket.Conn, *http.Response, error) {
+func (c *Client) dial(ctx context.Context, path string, query url.Values) (*websocket.Conn, *http.Response, error) {
 	u := *c.base
 	u.Scheme = strings.Replace(u.Scheme, "http", "ws", 1)
 	u = *u.JoinPath(path)
+	u.RawQuery = query.Encode()
 	header := http.Header{"Authorization": {"Bearer " + c.token}}
 	logging.Propagate(ctx, header)
 	return websocket.Dial(ctx, u.String(), &websocket.DialOptions{HTTPClient: c.client, HTTPHeader: header})
@@ -240,7 +252,7 @@ func (c *Client) dial(ctx context.Context, path string) (*websocket.Conn, *http.
 // DialPort abre uma conexão com a porta TCP da sandbox, pelo Relay e pelo
 // agentd. É o que o proxy de preview usa no lugar de uma conexão de rede.
 func (c *Client) DialPort(ctx context.Context, sandboxID string, port int) (net.Conn, error) {
-	conn, _, err := c.dial(ctx, fmt.Sprintf("/v1/sandboxes/%s/ports/%d", url.PathEscape(sandboxID), port))
+	conn, _, err := c.dial(ctx, fmt.Sprintf("/v1/sandboxes/%s/ports/%d", url.PathEscape(sandboxID), port), nil)
 	if err != nil {
 		return nil, fmt.Errorf("abrindo a porta %d da sandbox: %w", port, err)
 	}

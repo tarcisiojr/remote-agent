@@ -6275,6 +6275,18 @@
               "null",
               "integer"
             ]
+          },
+          "drive": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
+          "driveSeconds": {
+            "type": [
+              "null",
+              "integer"
+            ]
           }
         }
       },
@@ -6289,6 +6301,31 @@
           },
           "copied": {
             "type": "boolean"
+          }
+        },
+        "additionalProperties": false
+      },
+      "SharingControl": {
+        "type": "object",
+        "properties": {
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "connected": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "expiresAt",
+          "connected"
+        ]
+      },
+      "SharingControlRequestInput": {
+        "type": "object",
+        "properties": {
+          "seconds": {
+            "type": "integer"
           }
         },
         "additionalProperties": false
@@ -6388,6 +6425,18 @@
               "null",
               "integer"
             ]
+          },
+          "drive": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
+          "driveSeconds": {
+            "type": [
+              "null",
+              "integer"
+            ]
           }
         },
         "additionalProperties": false
@@ -6471,6 +6520,12 @@
           },
           "maxSeconds": {
             "$ref": "#/components/schemas/Setting"
+          },
+          "drive": {
+            "$ref": "#/components/schemas/Toggle"
+          },
+          "driveSeconds": {
+            "$ref": "#/components/schemas/Setting"
           }
         },
         "required": [
@@ -6478,7 +6533,9 @@
           "suggest",
           "handoff",
           "outsideTeam",
-          "maxSeconds"
+          "maxSeconds",
+          "drive",
+          "driveSeconds"
         ]
       },
       "SharingReceived": {
@@ -6502,6 +6559,13 @@
           },
           "canSuggest": {
             "type": "boolean"
+          },
+          "controlUntil": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
           }
         },
         "required": [
@@ -6609,6 +6673,16 @@
           },
           "watching": {
             "type": "boolean"
+          },
+          "control": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SharingControl"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -18648,6 +18722,118 @@
         ]
       }
     },
+    "/api/v1/sandboxes/{id}/shares/{shareId}/control": {
+      "delete": {
+        "description": "Corta quem digitava na hora. O que já chegou à sessão não se desfaz. A pessoa continua acompanhando. Digitar no terminal faz o mesmo.\n\nSó pelo navegador: não aceita token de API.",
+        "operationId": "deleteSandboxesByIdSharesByShareIdControl",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "shareId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Retoma o controle da sessão",
+        "tags": [
+          "sandboxes"
+        ]
+      },
+      "post": {
+        "description": "Quem conduz digita com a conta, os segredos e as permissões de quem é dono da sandbox. Vem desligado: a organização o liga em `sharing.drive`. Uma pessoa por vez na sandbox, e só com o dono e ela na sessão. Responde 403 `drive_not_allowed` se a política não deixa, e 409 com `drive_taken`, `owner_away`, `guest_away` ou `session_unconfirmed`.\n\nSó pelo navegador: não aceita token de API.",
+        "operationId": "postSandboxesByIdSharesByShareIdControl",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "shareId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "allOf": [
+                  {
+                    "$ref": "#/components/schemas/SharingControlRequestInput"
+                  },
+                  {
+                    "required": [
+                      "seconds"
+                    ]
+                  }
+                ]
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SharingControl"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Dá a quem acompanha o controle da sessão, ou renova o prazo",
+        "tags": [
+          "sandboxes"
+        ]
+      }
+    },
     "/api/v1/sandboxes/{id}/suggestions/{suggestionId}/accept": {
       "post": {
         "description": "Só para quem é dono da sandbox. `digest` é o do texto que a pessoa leu. O texto só é digitado com o agente parado, à espera de uma instrução; senão, 409 com `agent_busy`, `agent_waiting`, `agent_unknown` ou `draft`, e a sugestão continua esperando. Com `copied`, só registra que a pessoa levou o texto. `delivery` diz o que houve: `sent`, `unsent` (na linha, sem o Enter), `unknown` ou `copied`.\n\nSó pelo navegador: não aceita token de API.",
@@ -19764,6 +19950,76 @@
           }
         ],
         "summary": "Lista as sessões que outras pessoas compartilharam com você",
+        "tags": [
+          "shared-sessions"
+        ]
+      }
+    },
+    "/api/v1/shared-sessions/{id}/control": {
+      "delete": {
+        "description": "Só pelo navegador: não aceita token de API.",
+        "operationId": "deleteSharedSessionsByIdControl",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Devolve o controle da sessão ao dono",
+        "tags": [
+          "shared-sessions"
+        ]
+      },
+      "get": {
+        "description": "WebSocket: a origem do navegador é conferida, e os frames binários são as teclas. Os de texto são descartados. Fecha com 4410 quando só o controle acaba, e com os códigos de quem acompanha nos outros casos, com o motivo no texto.\n\nSó pelo navegador: não aceita token de API.",
+        "operationId": "getSharedSessionsByIdControl",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "101": {
+            "description": "Switching Protocols"
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Conduz a sessão que o dono deixou no seu controle",
         "tags": [
           "shared-sessions"
         ]

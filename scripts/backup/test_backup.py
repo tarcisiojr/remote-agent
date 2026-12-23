@@ -309,6 +309,9 @@ class EstadoAntigo(Caso):
               VALUES ('shr-1', 'ligada', 's', '{ANA}', '{BIA}', 'watch', {VELHO}, now() + interval '1 day', {VELHO}, true);
             INSERT INTO session_suggestions (id, share_id, session_created_at, text, digest, state, created_at, expires_at)
               VALUES ('sug-1', 'shr-1', {VELHO}, 'Sugestão de Bia: x', 'd', 'pending', {VELHO}, now() + interval '1 day');
+            INSERT INTO session_drives (id, sandbox_id, session, share_id, user_id, created_at, expires_at, typed_at, ended_at, reason) VALUES
+              ('drv-1', 'ligada', 's', 'shr-1', '{BIA}', {VELHO}, now() + interval '1 hour', {VELHO}, NULL, ''),
+              ('drv-0', 'ligada', 's', 'shr-0', '{BIA}', {VELHO}, {VELHO}, NULL, {VELHO}, 'retomado');
             INSERT INTO handoffs (id, sandbox_id, owner_id, user_id, title, branch, commit_id, summary, created_at, expires_at)
               VALUES ('hof-1', 'ligada', '{ANA}', '{BIA}', 'Login', 'login', 'a', 'resumo', {VELHO}, now() + interval '1 day');
             INSERT INTO sandbox_briefs (sandbox_id, from_id, from_name, text, created_at) VALUES ('ligada', '{BIA}', 'Bia', 'resumo', {VELHO});
@@ -345,6 +348,9 @@ class EstadoAntigo(Caso):
         self.assertEqual(sql("destino", "SELECT count(*) FROM api_tokens"), ["0"])
         # Nem o convite para uma sessão, que existia na origem.
         self.assertEqual([sql(b, "SELECT count(*) FROM session_shares") for b in ("origem", "destino")], [["1"], ["0"]])
+        # Nem o controle dela; que ela digitou na sandbox, o banco continua dizendo.
+        self.assertEqual(sql("destino", "SELECT id, ended_at > now() - interval '1 hour', reason, typed_at IS NOT NULL FROM session_drives ORDER BY id"),
+                         ["drv-0|f|retomado|f", "drv-1|t|restaurada de um backup|t"])
         # Nem o que a pessoa convidada sugeriu.
         self.assertEqual([sql(b, "SELECT count(*) FROM session_suggestions") for b in ("origem", "destino")], [["1"], ["0"]])
         # Nem o trabalho que esperava resposta; o resumo do que já foi aceito fica.

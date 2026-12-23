@@ -75,6 +75,7 @@ type Store struct {
 	lastTeams      map[string]lastTeam
 	shares         []cp.SessionShare // na ordem de criação
 	suggestions    []cp.Suggestion   // na ordem de criação
+	drives         []cp.SessionDrive // na ordem de criação
 	handoffs       []cp.Handoff      // na ordem de criação
 	briefs         map[string]cp.SandboxBrief
 	flowCards      map[cardKey]cp.FlowCard
@@ -303,6 +304,7 @@ func (s *Store) DeleteSandbox(_ context.Context, id string) error {
 	delete(s.sandboxes, id)
 	delete(s.proposals, id)
 	s.dropShares(func(o cp.SessionShare) bool { return o.SandboxID == id })
+	s.drives = slices.DeleteFunc(s.drives, func(d cp.SessionDrive) bool { return d.SandboxID == id })
 	s.dropHandoffs(func(h cp.Handoff) bool { return h.SandboxID == id })
 	delete(s.briefs, id)
 	delete(s.links, id)

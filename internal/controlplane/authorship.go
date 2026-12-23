@@ -222,6 +222,26 @@ func (s *Service) SandboxTask(ctx context.Context, sandboxID string) (string, er
 // reabre, as anteriores a esta versão ou um agente que não diz a dele), vale a
 // origem da sandbox: a de uma tarefa é autônoma.
 func (s *Service) SessionMark(ctx context.Context, sb Sandbox, session string) authorship.Mark {
+	names := []string{}
+	for _, u := range s.drivers(ctx, sb.ID) {
+		names = append(names, u.Name)
+	}
+	return s.openedMark(ctx, sb, session).Driven(names)
+}
+
+// drivers são as pessoas que conduziram a sandbox sem ser o dono. Quem conduz uma sessão
+// alcança as outras, e o agente segue fazendo o que ela pediu: vale para a sandbox
+// inteira, e não acaba com o controle.
+func (s *Service) drivers(ctx context.Context, sandboxID string) []User {
+	drivers, err := s.store.SandboxDrivers(ctx, sandboxID)
+	if err != nil {
+		s.log.WarnContext(ctx, "não foi possível saber quem conduziu a sandbox", "sandbox", sandboxID, "erro", err)
+	}
+	return drivers
+}
+
+// openedMark é a autoria pelo modo como a sessão abriu.
+func (s *Service) openedMark(ctx context.Context, sb Sandbox, session string) authorship.Mark {
 	marks := s.sessionMarks(ctx, sb.ID)
 	i := slices.IndexFunc(marks, func(m SessionMark) bool { return m.Session == session })
 	if i < 0 {
@@ -272,6 +292,9 @@ func (s *Service) AuthorDetail(ctx context.Context, sandboxID, session string) s
 		out = "origem=desconhecida"
 	case task != "":
 		out = "origem=tarefa tarefa=" + task
+	}
+	for _, u := range s.drivers(ctx, sandboxID) {
+		out += " conduzida_por=" + u.Email
 	}
 	if !protocol.ValidID(session) {
 		return out + " sessão não informada"

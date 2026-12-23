@@ -19,8 +19,9 @@ var never = []Action{
 	ViewTeamAccounts, UseTeamAccount, ManageTeamAccounts,
 	// Um token não muda o próprio limite de gasto.
 	ManageBudgets,
-	// Abrir a tela a outra pessoa, vê-la e sugerir é de quem está no navegador.
-	ShareSession, WatchSession, SuggestInput,
+	// Abrir a tela a outra pessoa, vê-la, sugerir, conduzir e deixar conduzir é de quem
+	// está no navegador.
+	ShareSession, WatchSession, SuggestInput, LendSession, DriveSession,
 	// Passar um trabalho e recebê-lo, também.
 	HandOffSandbox, AnswerHandoff,
 	// Emprestar a própria conta à manutenção de um blueprint, também.

@@ -437,6 +437,7 @@ type Store interface {
 	PlatformKeyStore
 	ShareStore
 	SuggestionStore
+	DriveStore
 	HandoffStore
 	LinkStore
 	AuthorshipStore

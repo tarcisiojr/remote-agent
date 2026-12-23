@@ -42,6 +42,42 @@ type Mark struct {
 
 	// requestedBy é quem pediu, quando a conta usada não é a de uma pessoa.
 	requestedBy string
+	// drivenBy são as outras pessoas que digitaram na sandbox, como vão ao rodapé.
+	drivenBy string
+}
+
+// Driven é a marca do que sai de uma sandbox que outras pessoas também conduziram: quem
+// está nela tem um shell, e não dá para saber de quem foi cada comando.
+func (m Mark) Driven(names []string) Mark {
+	list := make([]string, len(names))
+	for i, name := range names {
+		list[i] = escape(DriverName(name))
+	}
+	m.drivenBy = strings.Join(list, ", ")
+	if last := len(list) - 1; last > 0 {
+		m.drivenBy = strings.Join(list[:last], ", ") + " e " + list[last]
+	}
+	return m
+}
+
+// maxDriver é o tamanho do nome de quem conduz, que cabe numa linha de commit.
+const maxDriver = 60
+
+// DriverName é o nome de quem conduz como ele sai no git: numa linha só e sem e-mail.
+func DriverName(name string) string {
+	r := []rune(person(name))
+	if name = strings.TrimSpace(string(r[:min(len(r), maxDriver)])); name == "" {
+		return "outra pessoa"
+	}
+	return name
+}
+
+// driven completa o rodapé com quem mais conduziu.
+func (m Mark) driven() string {
+	if m.drivenBy == "" {
+		return ""
+	}
+	return ", conduzida também por " + m.drivenBy
 }
 
 // ForTeamAccount é a marca do que sai com a conta de um time: ela diz a pedido
@@ -143,7 +179,7 @@ func (m Mark) Footer() string {
 		if m.requestedBy != "" {
 			session = ", a pedido de " + escape(m.requestedBy)
 		}
-		return signature + " " + escape(m.agent()) + " (assistido)" + session + where + "."
+		return signature + " " + escape(m.agent()) + " (assistido)" + session + where + m.driven() + "."
 	}
 	parts := []string{signature + " " + escape(m.agent()) + " (autônomo)"}
 	if cause := causes[m.Trigger]; cause != "" {
@@ -155,7 +191,7 @@ func (m Mark) Footer() string {
 	if name := person(m.AuthorizedBy); name != "" {
 		parts = append(parts, "autorizado por "+escape(name))
 	}
-	return strings.Join(parts, ", ") + "."
+	return strings.Join(parts, ", ") + m.driven() + "."
 }
 
 // markdown são os caracteres que mudariam a aparência ou citariam alguém.

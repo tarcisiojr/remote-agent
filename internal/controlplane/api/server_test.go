@@ -64,6 +64,7 @@ func (nopProvider) SnapshotVolume(context.Context, string, string, string) error
 
 // fakeRelay registra o que chegou "ao Relay".
 type fakeRelay struct {
+	driving func(name string) // o nome de quem conduz
 	mu      sync.Mutex
 	paths   []string
 	created []string
@@ -80,6 +81,16 @@ func (f *fakeRelay) CreateSession(_ context.Context, sbx, name string, launch cp
 		name = "s1"
 	}
 	return name, nil
+}
+
+func (f *fakeRelay) Drive(ctx context.Context, sandboxID, session, driver string) (*websocket.Conn, error) {
+	f.mu.Lock()
+	note := f.driving
+	f.mu.Unlock()
+	if note != nil {
+		note(driver)
+	}
+	return f.Watch(ctx, sandboxID, session)
 }
 
 func (f *fakeRelay) Watch(ctx context.Context, sandboxID, session string) (*websocket.Conn, error) {

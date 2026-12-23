@@ -49,6 +49,9 @@ func (r Reason) Error() string { return string(r) }
 
 // code é o motivo na auditoria.
 func (r Reason) code() string {
+	if r.OnlyControl() {
+		return controlCodes[r]
+	}
 	return map[Reason]string{
 		Revoked: "revogado", Expired: "prazo", SessionEnded: "sessão encerrada", Lost: "acesso ou política", SignedOut: "login encerrado", Unavailable: "sem confirmação",
 		TooManyWindows: "janelas demais", Full: "gente demais",
@@ -230,12 +233,17 @@ func (s *Service) Refresh(ctx context.Context) error {
 
 func (s *Service) refreshShares(ctx context.Context, look *lookup) error {
 	open := s.watching.list()
+	drives, err := s.store.SessionDrives(ctx, cp.DriveFilter{}) // antes dos convites; ver refreshDrives
+	if err != nil {
+		s.unconfirmed(open)
+		return err
+	}
 	shares, err := s.store.SessionShares(ctx, cp.ShareFilter{})
 	if err != nil {
 		s.unconfirmed(open)
 		return err
 	}
-	valid, failed := map[string]time.Time{}, s.sweepSuggestions(ctx)
+	valid, failed := map[string]access{}, s.sweepSuggestions(ctx)
 	suggestions, err := s.store.Suggestions(ctx, cp.SuggestionFilter{})
 	if err != nil {
 		failed = err
@@ -254,14 +262,17 @@ func (s *Service) refreshShares(ctx context.Context, look *lookup) error {
 		case err != nil:
 			failed, unknown[o.ID] = err, true
 		default:
-			valid[o.ID] = got.until
+			valid[o.ID] = got
 			if err := s.dropSuggestions(ctx, got, suggestions); err != nil {
 				failed = err
 			}
 		}
 	}
+	if err := s.refreshDrives(ctx, drives, valid, unknown); err != nil {
+		failed = err
+	}
 	for _, w := range open {
-		until, ok := valid[w.ID]
+		got, ok := valid[w.ID]
 		switch {
 		case unknown[w.ID]:
 			s.unconfirmed([]*Watch{w})
@@ -277,7 +288,7 @@ func (s *Service) refreshShares(ctx context.Context, look *lookup) error {
 			failed = err
 			s.unconfirmed([]*Watch{w})
 		default:
-			s.watching.confirm(w, until, s.now())
+			s.watching.confirm(w, got.until, s.now())
 		}
 	}
 	return failed

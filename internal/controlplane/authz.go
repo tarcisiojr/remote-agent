@@ -99,6 +99,10 @@ const (
 	WatchSession Action = "shared-session:watch"
 	// SuggestInput escreve uma sugestão para a sessão. Aceitar é ShareSession.
 	SuggestInput Action = "shared-session:suggest"
+	// LendSession dá a quem acompanha a sessão o controle dela, e o retoma. DriveSession
+	// digita nela, com a conta e os segredos do dono.
+	LendSession  Action = "sandbox:lend"
+	DriveSession Action = "shared-session:drive"
 	// ViewSandboxCost diz quanto a sandbox custou: é o uso de uma pessoa.
 	ViewSandboxCost Action = "sandbox:cost"
 	// ViewSandboxNetwork mostra o que a rede recusou à sandbox.
@@ -185,6 +189,8 @@ const (
 	IsGuest Relation = "guest"
 	// IsSuggester é o convidado de quem o dono quer ouvir sugestões.
 	IsSuggester Relation = "suggester"
+	// IsDriver é o convidado que o dono deixou no controle da sessão.
+	IsDriver Relation = "driver"
 	// IsAnyone vale para o recurso aberto a toda a organização.
 	IsAnyone Relation = "anyone"
 )
@@ -243,6 +249,8 @@ var rules = map[Action][]Relation{
 	ShareSession:   {IsOwner},
 	WatchSession:   {IsGuest},
 	SuggestInput:   {IsSuggester},
+	LendSession:    {IsOwner},
+	DriveSession:   {IsDriver},
 	HandOffSandbox: {IsOwner},
 	AnswerHandoff:  {IsGuest},
 	// Ninguém escolhe a conta de outra pessoa, nem quem edita os recursos dela.
@@ -304,6 +312,8 @@ type Resource struct {
 	GuestByName bool
 	// GuestSuggests diz que o convite deixa sugerir.
 	GuestSuggests bool
+	// GuestDrives diz que o convidado está no controle da sessão agora.
+	GuestDrives bool
 	// Open marca o que toda a organização usa.
 	Open bool
 	// Schedule separa o agendamento do gatilho, que têm as mesmas regras e
@@ -379,6 +389,9 @@ func relations(user User, res Resource) []Relation {
 		out = append(out, IsGuest)
 		if res.GuestSuggests {
 			out = append(out, IsSuggester)
+		}
+		if res.GuestDrives {
+			out = append(out, IsDriver)
 		}
 	}
 	if res.Open {

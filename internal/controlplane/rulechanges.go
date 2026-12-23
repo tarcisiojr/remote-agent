@@ -114,6 +114,22 @@ var ruleLoosens = map[string]loosens{
 		}
 		return size(to) > size(from)
 	},
+	// No time, não escolher é deixar o que a organização deixa.
+	"sharing.drive": func(from, to TeamPolicy, team bool) bool {
+		allows := func(p TeamPolicy) bool {
+			return p.Sharing.Drive == nil && team || p.Sharing.Drive != nil && *p.Sharing.Drive
+		}
+		return allows(to) && !allows(from)
+	},
+	"sharing.driveSeconds": func(from, to TeamPolicy, team bool) bool {
+		size := func(p TeamPolicy) int64 {
+			if team && p.Sharing.DriveSeconds == nil {
+				return MaxDriveSeconds
+			}
+			return EffectiveSharing(p.Sharing).DriveSeconds.Value
+		}
+		return size(to) > size(from)
+	},
 	"limits.idleSuspend":   lasts(func(l TeamLimits) *int64 { return l.IdleSuspend }, true),
 	"limits.doneSuspend":   lasts(func(l TeamLimits) *int64 { return l.DoneSuspend }, true),
 	"limits.doneKeep":      lasts(func(l TeamLimits) *int64 { return l.DoneKeep }, true),

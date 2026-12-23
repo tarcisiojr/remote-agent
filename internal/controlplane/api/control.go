@@ -1,0 +1,113 @@
+package api
+
+import (
+	"context"
+	"errors"
+	"net/http"
+
+	"github.com/coder/websocket"
+
+	"remote-agents/internal/controlplane/authorship"
+	"remote-agents/internal/controlplane/sharing"
+	"remote-agents/internal/protocol"
+)
+
+// driverReadLimit é o maior frame de quem conduz: uma colagem vem inteira num só.
+const driverReadLimit = 1 << 20
+
+// controlRoutes expõe o controle de uma sessão compartilhada: o dono o dá e o retoma, e
+// quem o recebeu digita. Nenhuma aceita token de API.
+func (s *Server) controlRoutes(mux *http.ServeMux) {
+	s.routes(mux,
+		route{
+			pattern: "POST /api/v1/sandboxes/{id}/shares/{shareId}/control", summary: "Dá a quem acompanha o controle da sessão, ou renova o prazo", handler: s.handleGiveControl,
+			note: "Quem conduz digita com a conta, os segredos e as permissões de quem é dono da sandbox. Vem desligado: a organização o liga em `sharing.drive`. Uma pessoa por vez na sandbox, e só com o dono e ela na sessão. Responde 403 `drive_not_allowed` se a política não deixa, e 409 com `drive_taken`, `owner_away`, `guest_away` ou `session_unconfirmed`.",
+			body: sharing.ControlRequest{}, needs: []string{"seconds"}, out: sharing.Control{},
+		},
+		route{
+			pattern: "DELETE /api/v1/sandboxes/{id}/shares/{shareId}/control", summary: "Retoma o controle da sessão", handler: s.handleTakeControl,
+			note: "Corta quem digitava na hora. O que já chegou à sessão não se desfaz. A pessoa continua acompanhando. Digitar no terminal faz o mesmo.",
+		},
+		route{
+			pattern: "GET /api/v1/shared-sessions/{id}/control", summary: "Conduz a sessão que o dono deixou no seu controle", handler: s.handleDriveSession,
+			note:   "WebSocket: a origem do navegador é conferida, e os frames binários são as teclas. Os de texto são descartados. Fecha com 4410 quando só o controle acaba, e com os códigos de quem acompanha nos outros casos, com o motivo no texto.",
+			status: http.StatusSwitchingProtocols,
+		},
+		route{pattern: "DELETE /api/v1/shared-sessions/{id}/control", summary: "Devolve o controle da sessão ao dono", handler: s.handleReturnControl},
+	)
+}
+
+func (s *Server) handleGiveControl(w http.ResponseWriter, r *http.Request) {
+	var req sharing.ControlRequest
+	if !DecodeJSON(w, r, &req) {
+		return
+	}
+	respond(w, http.StatusOK)(s.sharing.GiveControl(r.Context(), UserFrom(r), r.PathValue("id"), r.PathValue("shareId"), req))
+}
+
+func (s *Server) handleTakeControl(w http.ResponseWriter, r *http.Request) {
+	respondEmpty(w, s.sharing.TakeControl(r.Context(), UserFrom(r), r.PathValue("id"), r.PathValue("shareId")))
+}
+
+func (s *Server) handleReturnControl(w http.ResponseWriter, r *http.Request) {
+	respondEmpty(w, s.sharing.ReturnControl(r.Context(), UserFrom(r), r.PathValue("id")))
+}
+
+// handleDriveSession liga o navegador de quem conduz à sessão. Como em
+// handleWatchSession, a sandbox e a sessão vêm do convite.
+func (s *Server) handleDriveSession(w http.ResponseWriter, r *http.Request) {
+	signedIn, ok := s.signedIn(w, r)
+	if !ok {
+		return
+	}
+	user := UserFrom(r)
+	drive, err := s.sharing.OpenDrive(r.Context(), user, r.PathValue("id"), signedIn)
+	if err == nil {
+		defer drive.Close()
+	}
+	viewer, ok := s.acceptGuest(w, r, driverReadLimit, err)
+	if !ok {
+		return
+	}
+	defer viewer.CloseNow()
+	ctx, gone := context.WithCancel(r.Context())
+	defer gone()
+	screen, err := s.relay.Drive(drive, drive.SandboxID, drive.Session, authorship.DriverName(user.Name))
+	if err != nil {
+		if why, ended := errors.AsType[sharing.Reason](context.Cause(drive)); ended {
+			viewer.Close(closeFor(why))
+			return
+		}
+		var refused interface{ ErrorCode() string }
+		if errors.As(err, &refused) && refused.ErrorCode() == sharing.OwnerAway {
+			drive.Ended(sharing.OwnerLeft)
+			viewer.Close(closeFor(sharing.OwnerLeft))
+			return
+		}
+		viewer.Close(watchRefused(err))
+		return
+	}
+	defer screen.CloseNow()
+	viewer.Close(s.show(ctx, guest{
+		Watch: drive.Watch, opened: drive.Started,
+		typed: func(data []byte) error {
+			return drive.Type(func(ctx context.Context) error {
+				ctx, done := context.WithTimeout(ctx, viewerWrite)
+				defer done()
+				return screen.Write(ctx, websocket.MessageBinary, data)
+			})
+		},
+		ended: func(ctx context.Context, watch *sharing.Watch, err error) (websocket.StatusCode, string) {
+			why := sharing.ControlTaken
+			switch websocket.CloseStatus(err) {
+			case protocol.StatusOwnerTyped:
+			case protocol.StatusOwnerLeft:
+				why = sharing.OwnerLeft
+			default:
+				return s.screenEnded(ctx, watch, err)
+			}
+			drive.Ended(why)
+			return closeFor(why)
+		},
+	}, viewer, screen))
+}

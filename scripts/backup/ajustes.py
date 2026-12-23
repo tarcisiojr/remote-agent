@@ -39,6 +39,10 @@ SEMPRE = [
     # Pela mesma razão, um convite para acompanhar uma sessão, que pode ter sido
     # revogado. E a sessão de agora pode não ser a que o dono compartilhou.
     ("session_shares", "session", "DELETE FROM public.session_shares"),
+    # E o controle de uma sessão. A linha fica: ela diz que os commits da sandbox podem
+    # ser de quem a conduziu.
+    ("session_drives", "ended_at", """UPDATE public.session_drives SET ended_at = now(), reason = 'restaurada de um backup'
+        WHERE ended_at IS NULL"""),
     # E uma oferta de trabalho, que pode ter sido aceita, recusada ou cancelada depois.
     ("handoffs", "summary", "DELETE FROM public.handoffs"),
     # E um destino de rede liberado a um blueprint, que pode ter sido encerrado; os

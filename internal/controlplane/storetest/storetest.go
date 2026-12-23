@@ -25,6 +25,7 @@ func Run(t *testing.T, newStore func(t *testing.T) cp.Store) {
 	t.Run("tokens de api", func(t *testing.T) { testAPITokens(t, newStore(t)) })
 	t.Run("sandboxes", func(t *testing.T) { testSandboxes(t, newStore(t)) })
 	t.Run("convites das sessões", func(t *testing.T) { testShares(t, newStore(t)) })
+	t.Run("condução das sessões", func(t *testing.T) { testDrives(t, newStore(t)) })
 	t.Run("sugestões nas sessões", func(t *testing.T) { testSuggestions(t, newStore(t)) })
 	t.Run("trabalhos passados adiante", func(t *testing.T) { testHandoffs(t, newStore(t)) })
 	t.Run("blueprints", func(t *testing.T) { testBlueprints(t, newStore(t)) })

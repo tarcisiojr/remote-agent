@@ -30,6 +30,8 @@ type LiveSandbox struct {
 	Reported bool `json:"reported"`
 	// Ports são as portas abertas na sandbox, que a pessoa pode abrir no preview.
 	Ports []int `json:"ports,omitempty"`
+	// Terminals é quantas telas o dono tem abertas em cada sessão, como o Relay as conta.
+	Terminals map[string]int `json:"terminals,omitempty"`
 }
 
 // LiveSource consulta o Relay.
@@ -148,6 +150,7 @@ type ServiceStore interface {
 	RepoBaseStore
 	LinkStore
 	AuthorshipStore
+	DriveStore
 	LimitStore
 	AgentStore
 	AuditStore

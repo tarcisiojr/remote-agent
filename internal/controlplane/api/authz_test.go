@@ -32,7 +32,7 @@ var everyone = []string{"dona", "membro", "maintainer", "de fora", "convidada", 
 func newTeam(t *testing.T, edit bool) *team {
 	t.Helper()
 	s := &team{h: newFaultyHarness(t), clients: map[string]*http.Client{}, users: map[string]cp.User{}}
-	org := cp.Organization{Name: "Acme", Policy: cp.TeamPolicy{MaintainersEdit: edit, TeamAccounts: true, Sharing: cp.Sharing{OutsideTeam: new(true)}}}
+	org := cp.Organization{Name: "Acme", Policy: cp.TeamPolicy{MaintainersEdit: edit, TeamAccounts: true, Sharing: cp.Sharing{OutsideTeam: new(true), Drive: new(true)}}}
 	if err := s.h.store.SetOrganization(context.Background(), org); err != nil {
 		t.Fatal(err)
 	}
@@ -148,6 +148,10 @@ var routeAccess = map[string]struct {
 	"POST /sandboxes/{id}/sessions/{name}/shares":             {`{"email":"membro@x.com","seconds":3600}`, []string{"dona"}},
 	"DELETE /sandboxes/{id}/sessions/{name}/shares":           {"", []string{"dona"}},
 	"DELETE /sandboxes/{id}/shares/{shareId}":                 {"", []string{"dona"}},
+	"POST /sandboxes/{id}/shares/{shareId}/control":           {`{"seconds":600}`, []string{"dona"}},
+	"DELETE /sandboxes/{id}/shares/{shareId}/control":         {"", []string{"dona"}},
+	"GET /shared-sessions/{id}/control":                       {"", []string{"convidada"}},
+	"DELETE /shared-sessions/{id}/control":                    {"", []string{"convidada"}},
 	"GET /shared-sessions/{id}/terminal":                      {"", []string{"convidada"}},
 	"POST /shared-sessions/{id}/suggestions":                  {`{"text":"x"}`, []string{"convidada"}},
 	"GET /shared-sessions/{id}/suggestions":                   {"", []string{"convidada"}},
@@ -436,7 +440,9 @@ func checkRoutes(t *testing.T, edit bool) {
 			}
 			path = strings.NewReplacer("{name}", "s1", "{run}", ids["{run}"], "{n}", "0", "{deliveryId}", "whd-1", "{connectionId}", fmt.Sprintf("bot-%d", s.n), "{shareId}", ids["{shareId}"], "{suggestionId}", ids["{suggestionId}"], "{userId}", s.users["membro"].ID).Replace(path)
 			status, body := call(name, path, strings.ReplaceAll(rule.body, "{team}", ids["/teams/"]), who)
-			refused := status == http.StatusForbidden || strings.Contains(body, `"code":"not_found"`)
+			// A convidada é de fora do time: a política recusa o controle, e a rota, não.
+			byPolicy := strings.Contains(body, `"code":"drive_not_allowed"`)
+			refused := status == http.StatusForbidden && !byPolicy || strings.Contains(body, `"code":"not_found"`)
 			allowed := slices.Contains(rule.who, who) || edit && who == "maintainer" && slices.Contains(editorRoutes, name)
 			switch {
 			case allowed && refused:

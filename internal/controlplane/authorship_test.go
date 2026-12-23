@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"remote-agents/internal/agenttoken"
 	cp "remote-agents/internal/controlplane"
@@ -181,7 +182,28 @@ func TestAutoriaDeSessaoSemRegistro(t *testing.T) {
 			t.Errorf("auditoria, sessão %q: %q", session, got)
 		}
 	}
-	db.Fail("GetSandbox")
+	// Quem conduziu e digitou entra no rodapé e na auditoria, em qualquer sessão da sandbox.
+	plain := e.Svc.SessionMark(ctx, sb, "minha")
+	if _, err := e.Store.PutSessionDrive(ctx, cp.SessionDrive{ID: "drv-1", SandboxID: sb.ID, Session: "tarefa", ShareID: "shr-1", UserID: e.Bia.ID, CreatedAt: time.Now(), ExpiresAt: time.Now().Add(time.Hour)}); err != nil {
+		t.Fatal(err)
+	}
+	if got := e.Svc.SessionMark(ctx, sb, "minha"); got != plain {
+		t.Errorf("sem digitar, já marcou: %+v", got)
+	}
+	if err := e.Store.MarkDriveTyped(ctx, "drv-1", time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if got := e.Svc.SessionMark(ctx, sb, "minha").Footer(); !strings.Contains(got, "conduzida também por Bia") {
+		t.Errorf("rodapé: %s", got)
+	}
+	if got := e.Svc.AuthorDetail(ctx, sb.ID, "minha"); !strings.Contains(got, " conduzida_por=bia@x.com") {
+		t.Errorf("auditoria: %s", got)
+	}
+	db.Fail("SandboxDrivers")
+	if got := e.Svc.SessionMark(ctx, sb, "minha"); got != plain {
+		t.Errorf("sem saber quem conduziu: %+v", got)
+	}
+	db.Fail("GetSandbox", "SandboxDrivers")
 	if got := e.Svc.AuthorDetail(ctx, sb.ID, ""); got != "origem=desconhecida sessão não informada" {
 		t.Errorf("sem ler a sandbox: %q", got)
 	}

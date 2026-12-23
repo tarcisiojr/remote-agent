@@ -241,7 +241,7 @@ func run(log *slog.Logger) error {
 	blueprints := blueprints.New(cfg, library, store, prov, svc, userSecrets, log)
 	blueprints.UseMeter(measures)
 	// O uso primeiro: ele precisa ver as sandboxes como a queda as deixou.
-	if err := errors.Join(svc.StartUsage(ctx), blueprints.Reconcile(ctx), svc.Reconcile(ctx)); err != nil {
+	if err := errors.Join(svc.StartUsage(ctx), blueprints.Reconcile(ctx), svc.Reconcile(ctx), shares.Reconcile(ctx)); err != nil {
 		log.Warn("reconciliação inicial falhou", "erro", err)
 	}
 

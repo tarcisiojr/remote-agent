@@ -23,6 +23,9 @@ const (
 	// closeUnsupported é a sandbox de antes deste recurso: tentar de novo não
 	// adianta.
 	closeUnsupported websocket.StatusCode = 4409
+	// closeControlEnded é o controle que acabou, com o convite em vigor: quem conduzia
+	// volta a só ver.
+	closeControlEnded websocket.StatusCode = 4410
 	// closeFull é gente ou janela demais: tentar sozinha não adianta, alguém
 	// precisa sair.
 	closeFull websocket.StatusCode = 4429
@@ -61,6 +64,7 @@ func (s *Server) shareRoutes(mux *http.ServeMux) {
 		},
 	)
 	s.suggestionRoutes(mux)
+	s.controlRoutes(mux)
 }
 
 // sharesBody são os convites feitos por um pedido: ao time, um por pessoa.
@@ -102,41 +106,19 @@ func (s *Server) handleSharedSessions(w http.ResponseWriter, r *http.Request) {
 // handleWatchSession liga o navegador de quem foi convidado à tela da sessão. A
 // sandbox e a sessão vêm do convite, nunca do pedido.
 func (s *Server) handleWatchSession(w http.ResponseWriter, r *http.Request) {
-	login, err := r.Cookie(sessionCookie)
-	if err != nil { // User já o exigiu
-		writeDomainError(w, cp.ErrNotFound)
+	signedIn, ok := s.signedIn(w, r)
+	if !ok {
 		return
 	}
-	watch, err := s.sharing.Open(r.Context(), UserFrom(r), r.PathValue("id"), func(ctx context.Context) error {
-		_, err := s.sessions.User(ctx, login.Value)
-		return err
-	})
-	notNow, invited := errors.AsType[sharing.Reason](err)
-	if err != nil && !invited {
-		writeDomainError(w, err)
-		return
-	}
+	watch, err := s.sharing.Open(r.Context(), UserFrom(r), r.PathValue("id"), signedIn)
 	if err == nil {
 		defer watch.Close()
 	}
-	if !isWebSocket(r) {
-		writeError(w, http.StatusUpgradeRequired, "upgrade_required", "esta rota é um WebSocket")
-		return
-	}
-	// User já conferiu a origem.
-	viewer, err := websocket.Accept(w, r, &websocket.AcceptOptions{InsecureSkipVerify: true})
-	if err != nil {
-		s.log.WarnContext(r.Context(), "handshake de quem acompanha recusado", "erro", err)
+	viewer, ok := s.acceptGuest(w, r, viewerReadLimit, err)
+	if !ok {
 		return
 	}
 	defer viewer.CloseNow()
-	viewer.SetReadLimit(viewerReadLimit)
-	// Só depois de aceitar: a página não lê a resposta de um WebSocket recusado, e
-	// tentaria de novo sem saber por que não abriu.
-	if watch == nil {
-		viewer.Close(closeFor(notNow))
-		return
-	}
 	// O contexto do pedido só acaba depois do fechamento: cancelá-lo antes
 	// derrubaria a conexão sem o motivo.
 	ctx, gone := context.WithCancel(r.Context())
@@ -147,7 +129,49 @@ func (s *Server) handleWatchSession(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer screen.CloseNow()
-	viewer.Close(s.show(ctx, watch, viewer, screen))
+	viewer.Close(s.show(ctx, guest{Watch: watch, opened: watch.Opened, ended: s.screenEnded}, viewer, screen))
+}
+
+// signedIn devolve como conferir se o login do pedido ainda vale.
+func (s *Server) signedIn(w http.ResponseWriter, r *http.Request) (func(context.Context) error, bool) {
+	login, err := r.Cookie(sessionCookie)
+	if err != nil { // User já o exigiu
+		writeDomainError(w, cp.ErrNotFound)
+		return nil, false
+	}
+	return func(ctx context.Context) error {
+		_, err := s.sessions.User(ctx, login.Value)
+		return err
+	}, true
+}
+
+// acceptGuest aceita o WebSocket de quem foi convidado. err é o que impediu de abrir a
+// sessão: o convite que não existe responde como tal, e o que não dá agora fecha a
+// conexão com o motivo.
+func (s *Server) acceptGuest(w http.ResponseWriter, r *http.Request, limit int64, err error) (viewer *websocket.Conn, ok bool) {
+	notNow, invited := errors.AsType[sharing.Reason](err)
+	if err != nil && !invited {
+		writeDomainError(w, err)
+		return nil, false
+	}
+	if !isWebSocket(r) {
+		writeError(w, http.StatusUpgradeRequired, "upgrade_required", "esta rota é um WebSocket")
+		return nil, false
+	}
+	// User já conferiu a origem.
+	viewer, err = websocket.Accept(w, r, &websocket.AcceptOptions{InsecureSkipVerify: true})
+	if err != nil {
+		s.log.WarnContext(r.Context(), "handshake de quem acompanha recusado", "erro", err)
+		return nil, false
+	}
+	viewer.SetReadLimit(limit)
+	// Só depois de aceitar: a página não lê a resposta de um WebSocket recusado, e
+	// tentaria de novo sem saber por que não abriu.
+	if invited {
+		viewer.Close(closeFor(notNow))
+		return nil, false
+	}
+	return viewer, true
 }
 
 // watchRefused diz como fechar quando o Relay não abriu a tela.
@@ -159,16 +183,32 @@ func watchRefused(err error) (websocket.StatusCode, string) {
 	return websocket.StatusTryAgainLater, "A sandbox não está respondendo."
 }
 
+// guest é quem está na sessão de outra pessoa.
+type guest struct {
+	*sharing.Watch
+	// opened diz que a tela apareceu, e ended, como fechar quando o fim vem da sandbox.
+	opened func()
+	ended  func(ctx context.Context, watch *sharing.Watch, err error) (websocket.StatusCode, string)
+	// typed recebe as teclas de quem conduz. Sem ele, o que o navegador manda só mostra
+	// que a pessoa está lá.
+	typed func(data []byte) error
+}
+
 // show copia a tela para quem vê até um dos lados acabar, e diz como fechar.
-// Nada vai no outro sentido: o que o navegador manda só mostra que ele está lá.
-func (s *Server) show(ctx context.Context, watch *sharing.Watch, viewer, screen *websocket.Conn) (websocket.StatusCode, string) {
+func (s *Server) show(ctx context.Context, watch guest, viewer, screen *websocket.Conn) (websocket.StatusCode, string) {
 	seeing, stop := context.WithCancelCause(watch)
 	defer stop(nil)
 	go func() {
 		defer stop(context.Canceled)
 		for {
-			if _, _, err := viewer.Read(ctx); err != nil {
+			typ, data, err := viewer.Read(ctx)
+			if err != nil {
 				return
+			}
+			// Uma tecla que não passou não fecha nada: o fim do controle, ou o da tela,
+			// chega com o motivo.
+			if watch.typed != nil && typ == websocket.MessageBinary && watch.typed(data) != nil {
+				watch.typed = nil
 			}
 		}
 	}()
@@ -193,12 +233,12 @@ func (s *Server) show(ctx context.Context, watch *sharing.Watch, viewer, screen 
 	for {
 		typ, data, err := screen.Read(seeing)
 		if err != nil && seeing.Err() == nil {
-			return s.screenEnded(ctx, watch, err)
+			return watch.ended(ctx, watch.Watch, err)
 		}
 		if err != nil || seeing.Err() != nil {
 			break
 		}
-		watch.Opened()
+		watch.opened()
 		write, done := context.WithTimeout(ctx, viewerWrite)
 		err = viewer.Write(write, typ, data)
 		done()
@@ -214,6 +254,9 @@ func (s *Server) show(ctx context.Context, watch *sharing.Watch, viewer, screen 
 
 // closeFor diz como fechar pelo motivo.
 func closeFor(why sharing.Reason) (websocket.StatusCode, string) {
+	if why.OnlyControl() {
+		return closeControlEnded, string(why)
+	}
 	switch why {
 	case sharing.Unavailable:
 		return websocket.StatusTryAgainLater, string(why)

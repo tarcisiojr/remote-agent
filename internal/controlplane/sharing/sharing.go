@@ -27,6 +27,7 @@ type Store interface {
 	cp.ShareStore
 	cp.SuggestionStore
 	cp.HandoffStore
+	cp.DriveStore
 	GetSandbox(ctx context.Context, id string) (cp.Sandbox, error)
 	GetUser(ctx context.Context, id string) (cp.User, error)
 	ListUsers(ctx context.Context) ([]cp.User, error)
@@ -67,6 +68,8 @@ type Service struct {
 	patience time.Duration
 	// watching são as conexões abertas; ver watch.go.
 	watching watchers
+	// driving são as de quem conduz; ver drive.go.
+	driving driving
 	// notices são os avisos de sugestão ao dono; ver suggest.go.
 	notices notices
 }
@@ -105,6 +108,8 @@ type Share struct {
 	ExpiresAt time.Time     `json:"expiresAt"`
 	// Watching diz se a pessoa está vendo a sessão agora.
 	Watching bool `json:"watching"`
+	// Control vem quando a pessoa está no controle da sessão.
+	Control *Control `json:"control,omitempty"`
 }
 
 // Received é o convite como quem recebeu o vê.
@@ -116,6 +121,8 @@ type Received struct {
 	ExpiresAt    time.Time `json:"expiresAt"`
 	// CanSuggest diz se quem recebeu pode escrever sugestões.
 	CanSuggest bool `json:"canSuggest"`
+	// ControlUntil é até quando quem recebeu pode conduzir a sessão, se o dono deixou.
+	ControlUntil *time.Time `json:"controlUntil,omitempty"`
 }
 
 // invitation é para que se convida alguém pelo e-mail, e como recusar.
@@ -368,6 +375,10 @@ func (s *Service) Overview(ctx context.Context, user cp.User, sandboxID, session
 	if err != nil {
 		return Overview{}, err
 	}
+	controls, err := s.controls(ctx, cp.DriveFilter{SandboxID: sandboxID})
+	if err != nil {
+		return Overview{}, err
+	}
 	out, valid := []Share{}, []access{}
 	for _, o := range shares {
 		access, err := s.check(ctx, look, o)
@@ -377,7 +388,9 @@ func (s *Service) Overview(ctx context.Context, user cp.User, sandboxID, session
 		if err != nil {
 			return Overview{}, err
 		}
-		out, valid = append(out, s.view(o, access.guest, access.until)), append(valid, access)
+		share := s.view(o, access.guest, access.until)
+		share.Control = controls[o.ID]
+		out, valid = append(out, share), append(valid, access)
 	}
 	suggestions, err := s.pending(ctx, sandboxID, session, allowedNames(valid))
 	return Overview{policy, out, suggestions}, err
@@ -389,6 +402,12 @@ func (s *Service) Received(ctx context.Context, user cp.User) ([]Received, error
 	if err != nil || user.ID == "" {
 		return nil, err
 	}
+	var controls map[string]*Control
+	if len(shares) > 0 {
+		if controls, err = s.controls(ctx, cp.DriveFilter{}); err != nil {
+			return nil, err
+		}
+	}
 	look, out := s.look(), []Received{}
 	for _, o := range shares {
 		access, err := s.check(ctx, look, o)
@@ -398,7 +417,11 @@ func (s *Service) Received(ctx context.Context, user cp.User) ([]Received, error
 		if err != nil {
 			return nil, err
 		}
-		out = append(out, access.received())
+		received := access.received()
+		if c := controls[o.ID]; c != nil && access.drives {
+			received.ControlUntil = &c.ExpiresAt
+		}
+		out = append(out, received)
 	}
 	return out, nil
 }
@@ -454,6 +477,7 @@ func (s *Service) end(ctx context.Context, actor cp.User, action string, f cp.Sh
 func (s *Service) ended(ctx context.Context, actor cp.User, action string, gone []cp.SessionShare, why Reason) {
 	for _, o := range gone {
 		s.watching.cut(o.ID, why)
+		s.over(ctx, actor, cp.DriveFilter{ShareID: o.ID}, why)
 		s.audit.Audit(ctx, actor, action, o.SandboxID, fmt.Sprintf("sessão=%s com=%s motivo=%s", o.Session, s.person(ctx, o.UserID).Email, why.code()))
 	}
 }
@@ -495,6 +519,9 @@ type access struct {
 	confirmed bool
 	// suggests diz se o convite e a política deixam sugerir.
 	suggests bool
+	// drives diz se a política deixa a pessoa conduzir, e ownerHere, se o dono está com
+	// a sessão aberta.
+	drives, ownerHere bool
 }
 
 func (a access) received() Received {
@@ -530,7 +557,8 @@ func (s *Service) check(ctx context.Context, look *lookup, o cp.SessionShare) (a
 	case !policy.Watch.Value || !teams || cp.CheckOperator(owner) != nil || !canBeInvited(person, cp.WatchSession, sb.OwnerID, o.ByName):
 		return access{}, Lost
 	}
-	got := access{share: o, sandbox: sb, owner: owner, guest: person, until: until, suggests: policy.Suggest.Value && cp.Can(person, cp.SuggestInput, o.Resource())}
+	got := access{share: o, sandbox: sb, owner: owner, guest: person, until: until, suggests: policy.Suggest.Value && cp.Can(person, cp.SuggestInput, o.Resource()),
+		drives: policy.Drive.Value && o.TeamID != ""}
 	live, err := look.live(ctx, sb.ID)
 	if err != nil {
 		s.log.WarnContext(ctx, "não foi possível confirmar uma sessão compartilhada", "sandbox", sb.ID, "erro", err)
@@ -539,7 +567,7 @@ func (s *Service) check(ctx context.Context, look *lookup, o cp.SessionShare) (a
 		if !exists || !born.Equal(o.SessionCreatedAt) {
 			return access{}, SessionEnded
 		}
-		got.confirmed = true
+		got.confirmed, got.ownerHere = true, live.Terminals[o.Session] > 0
 	}
 	return got, nil
 }

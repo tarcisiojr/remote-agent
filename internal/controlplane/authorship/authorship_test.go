@@ -53,6 +53,18 @@ func TestRodape(t *testing.T) {
 			t.Errorf("%s", got)
 		}
 	}
+	for want, names := range map[string][]string{
+		"Agente: Claude Code (assistido), em sessão aberta pela pessoa.":                                                    nil,
+		"Agente: Claude Code (assistido), em sessão aberta pela pessoa, conduzida também por Bia.":                          {"Bia"},
+		`Agente: Claude Code (assistido), em sessão aberta pela pessoa, conduzida também por Bia, \*Caio\* e outra pessoa.`: {"Bia", "*Caio*\n", ""},
+	} {
+		if got := assisted.Driven([]string{"Duda"}).Driven(names).Footer(); got != want {
+			t.Errorf("%s", got)
+		}
+	}
+	if got := autonomous.Driven([]string{"Bia"}).Footer(); !strings.HasSuffix(got, "autorizado por Ana Conceição, conduzida também por Bia.") {
+		t.Error(got)
+	}
 	inTask := Mark{Agent: "OpenCode", Mode: Assisted, TaskID: "tsk-1"}
 	if got := inTask.Footer(); got != "Agente: OpenCode (assistido), em sessão aberta pela pessoa, na sandbox de uma tarefa autônoma." {
 		t.Error(got)

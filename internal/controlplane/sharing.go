@@ -90,12 +90,20 @@ type Sharing struct {
 	OutsideTeam *bool `json:"outsideTeam,omitempty"`
 	// MaxSeconds é o maior prazo de um convite.
 	MaxSeconds *int64 `json:"maxSeconds,omitempty"`
+	// Drive deixa o dono dar o controle de uma sessão a quem a acompanha: a pessoa
+	// digita com a conta e os segredos dele.
+	Drive *bool `json:"drive,omitempty"`
+	// DriveSeconds é o maior prazo do controle.
+	DriveSeconds *int64 `json:"driveSeconds,omitempty"`
 }
 
 // Check confere os valores.
 func (s Sharing) Check() error {
 	if s.MaxSeconds != nil && (*s.MaxSeconds < MinShareSeconds || *s.MaxSeconds > MaxShareSeconds) {
 		return fmt.Errorf("%w: o prazo máximo para compartilhar vai de 5 minutos a 7 dias", ErrInvalidInput)
+	}
+	if s.DriveSeconds != nil && (*s.DriveSeconds < MinDriveSeconds || *s.DriveSeconds > MaxDriveSeconds) {
+		return fmt.Errorf("%w: o prazo máximo para conduzir vai de 5 minutos a 1 hora", ErrInvalidInput)
 	}
 	return nil
 }
@@ -109,15 +117,20 @@ type SharingPolicy struct {
 	Handoff     Toggle  `json:"handoff"`
 	OutsideTeam Toggle  `json:"outsideTeam"`
 	MaxSeconds  Setting `json:"maxSeconds"`
+	// Drive só tem efeito com Watch, e só entre quem divide um time com o dono.
+	Drive        Toggle  `json:"drive"`
+	DriveSeconds Setting `json:"driveSeconds"`
 }
 
 // EffectiveSharing junta a organização e os times. Acompanhar, sugerir e passar
-// adiante vêm ligados, só entre quem divide um time; acompanhar, por até um dia. O time
-// desliga e encurta; o que ampliaria é ignorado.
+// adiante vêm ligados, só entre quem divide um time; acompanhar, por até um dia. Conduzir
+// vem desligado: é o único que empresta a conta do dono. O time desliga e encurta; o que
+// ampliaria é ignorado.
 func EffectiveSharing(org Sharing, teams ...Sharing) SharingPolicy {
 	p := SharingPolicy{
 		Watch: Toggle{true, FromInstallation}, Suggest: Toggle{true, FromInstallation}, Handoff: Toggle{true, FromInstallation},
 		OutsideTeam: Toggle{false, FromInstallation}, MaxSeconds: Setting{defaultShareSeconds, FromInstallation},
+		Drive: Toggle{false, FromInstallation}, DriveSeconds: Setting{defaultDriveSeconds, FromInstallation},
 	}
 	if org.Watch != nil {
 		p.Watch = Toggle{*org.Watch, FromOrganization}
@@ -134,10 +147,17 @@ func EffectiveSharing(org Sharing, teams ...Sharing) SharingPolicy {
 	if org.MaxSeconds != nil {
 		p.MaxSeconds = Setting{*org.MaxSeconds, FromOrganization}
 	}
+	if org.Drive != nil {
+		p.Drive = Toggle{*org.Drive, FromOrganization}
+	}
+	if org.DriveSeconds != nil {
+		p.DriveSeconds = Setting{*org.DriveSeconds, FromOrganization}
+	}
 	for _, team := range teams {
 		p.Watch, p.Suggest = onlyOff(p.Watch, team.Watch), onlyOff(p.Suggest, team.Suggest)
 		p.Handoff, p.OutsideTeam = onlyOff(p.Handoff, team.Handoff), onlyOff(p.OutsideTeam, team.OutsideTeam)
 		p.MaxSeconds = atMost(p.MaxSeconds, team.MaxSeconds)
+		p.Drive, p.DriveSeconds = onlyOff(p.Drive, team.Drive), atMost(p.DriveSeconds, team.DriveSeconds)
 	}
 	return p
 }

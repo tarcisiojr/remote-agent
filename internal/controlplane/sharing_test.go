@@ -54,18 +54,37 @@ func TestPoliticaDeCompartilhar(t *testing.T) {
 	yes, no := new(true), new(false)
 	hour, day, week := new(int64(3600)), new(int64(86400)), new(int64(7*86400))
 	installation, org, team := FromInstallation, FromOrganization, FromTeam
+	half, full := new(int64(1800)), new(int64(3600))
+	closed := func(drive Toggle, seconds, limit Setting, from PolicyOrigin) SharingPolicy {
+		off := Toggle{false, from}
+		return SharingPolicy{Watch: off, Suggest: off, Handoff: off, OutsideTeam: off, Drive: drive, DriveSeconds: seconds, MaxSeconds: limit}
+	}
+	factory := SharingPolicy{
+		Watch: Toggle{true, installation}, Suggest: Toggle{true, installation}, Handoff: Toggle{true, installation}, OutsideTeam: Toggle{false, installation},
+		Drive: Toggle{false, installation}, DriveSeconds: Setting{1800, installation}, MaxSeconds: Setting{86400, installation},
+	}
+	watchByOrg := factory
+	watchByOrg.Watch = Toggle{true, org}
+	open := Sharing{Watch: yes, Suggest: yes, Handoff: yes, OutsideTeam: yes, Drive: yes, DriveSeconds: half, MaxSeconds: day}
+	shut := Sharing{Watch: no, Suggest: no, Handoff: no, OutsideTeam: no, Drive: no, DriveSeconds: half, MaxSeconds: hour}
+	wide := open
+	wide.DriveSeconds, wide.MaxSeconds = full, week
+	five := new(int64(300))
+	short := shut
+	short.DriveSeconds = five
 	for name, c := range map[string]struct {
 		org  Sharing
 		team []Sharing
 		want SharingPolicy
 	}{
-		"de fábrica":       {Sharing{}, nil, SharingPolicy{Toggle{true, installation}, Toggle{true, installation}, Toggle{true, installation}, Toggle{false, installation}, Setting{86400, installation}}},
-		"organização":      {Sharing{no, no, no, yes, week}, nil, SharingPolicy{Toggle{false, org}, Toggle{false, org}, Toggle{false, org}, Toggle{true, org}, Setting{7 * 86400, org}}},
-		"time sem escolha": {Sharing{Watch: yes}, []Sharing{{}}, SharingPolicy{Toggle{true, org}, Toggle{true, installation}, Toggle{true, installation}, Toggle{false, installation}, Setting{86400, installation}}},
-		"time restringe":   {Sharing{yes, yes, yes, yes, day}, []Sharing{{no, no, no, no, hour}}, SharingPolicy{Toggle{false, team}, Toggle{false, team}, Toggle{false, team}, Toggle{false, team}, Setting{3600, team}}},
-		"time não amplia":  {Sharing{no, no, no, no, hour}, []Sharing{{yes, yes, yes, yes, week}}, SharingPolicy{Toggle{false, org}, Toggle{false, org}, Toggle{false, org}, Toggle{false, org}, Setting{3600, org}}},
-		"o mais restrito de dois times": {Sharing{yes, yes, yes, yes, day}, []Sharing{{Watch: no}, {Suggest: no, Handoff: no, OutsideTeam: no, MaxSeconds: hour}},
-			SharingPolicy{Toggle{false, team}, Toggle{false, team}, Toggle{false, team}, Toggle{false, team}, Setting{3600, team}}},
+		"de fábrica": {Sharing{}, nil, factory},
+		"organização": {Sharing{Watch: no, Suggest: no, Handoff: no, OutsideTeam: no, Drive: yes, DriveSeconds: full, MaxSeconds: week}, nil,
+			closed(Toggle{true, org}, Setting{3600, org}, Setting{7 * 86400, org}, org)},
+		"time sem escolha": {Sharing{Watch: yes}, []Sharing{{}}, watchByOrg},
+		"time restringe":   {open, []Sharing{short}, closed(Toggle{false, team}, Setting{300, team}, Setting{3600, team}, team)},
+		"time não amplia":  {shut, []Sharing{wide}, closed(Toggle{false, org}, Setting{1800, org}, Setting{3600, org}, org)},
+		"o mais restrito de dois times": {open, []Sharing{{Watch: no, Drive: no}, {Suggest: no, Handoff: no, OutsideTeam: no, DriveSeconds: five, MaxSeconds: hour}},
+			closed(Toggle{false, team}, Setting{300, team}, Setting{3600, team}, team)},
 	} {
 		if got := EffectiveSharing(c.org, c.team...); got != c.want {
 			t.Errorf("%s: %+v", name, got)
@@ -76,8 +95,37 @@ func TestPoliticaDeCompartilhar(t *testing.T) {
 			t.Errorf("prazo %d: %v", seconds, err)
 		}
 	}
+	for seconds, ok := range map[int64]bool{MinDriveSeconds - 1: false, MinDriveSeconds: true, MaxDriveSeconds: true, MaxDriveSeconds + 1: false, 0: false} {
+		if err := (Sharing{DriveSeconds: &seconds}).Check(); (err == nil) != ok {
+			t.Errorf("prazo do controle %d: %v", seconds, err)
+		}
+	}
 	if err := (Sharing{}).Check(); err != nil {
 		t.Error(err)
+	}
+}
+
+// Conduzir pede o convite e o controle: o convite sozinho, por mais que deixe, não basta.
+// E só o dono dá o controle.
+func TestQuemConduz(t *testing.T) {
+	for name, want := range map[string]bool{
+		"membro": true, "de fora": true, "maintainer": true, "admin": true, "auditor": false, "papel desconhecido": false, "ninguém": false,
+	} {
+		user := people[name]
+		res := SessionShare{OwnerID: "eva", UserID: user.ID, Level: ShareSuggest, ByName: true}.Resource()
+		if Can(user, DriveSession, res) {
+			t.Errorf("%s conduz sem ter o controle", name)
+		}
+		res.GuestDrives = true
+		if got := Can(user, DriveSession, res); got != want {
+			t.Errorf("%s, no controle: %v", name, got)
+		}
+		if Can(user, LendSession, res) {
+			t.Errorf("%s dá o controle da sessão de outra pessoa", name)
+		}
+		if user.ID != people["dona"].ID && Can(people["dona"], DriveSession, res) {
+			t.Errorf("outra pessoa conduz com o controle de %s", name)
+		}
 	}
 }
 
