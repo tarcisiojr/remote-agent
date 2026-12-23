@@ -101,7 +101,7 @@ func New(reg *metrics.Registry) *Telemetry {
 	operation := metrics.Label{Name: "operation", Values: []string{cp.OperationCreate, cp.OperationResume, cp.OperationSuspend, cp.OperationDelete}}
 	t := &Telemetry{
 		reg:      reg,
-		routines: reg.Routines(cp.RoutineIdle, cp.RoutineRepoBases, cp.RoutineAgentImages, cp.RoutineAlerts, cp.RoutineReclaim, cp.RoutineLost, cp.RoutineUsage, cp.RoutineBudgets, cp.RoutineImages, cp.RoutineImageScans, cp.RoutineImageCleanup, cp.RoutineUpkeep, webhooks.Routine, routineSchedules, routineDoneTasks),
+		routines: reg.Routines(cp.RoutineIdle, cp.RoutineRepoBases, cp.RoutineAgentImages, cp.RoutineAlerts, cp.RoutineReclaim, cp.RoutineLost, cp.RoutineUsage, cp.RoutineBudgets, cp.RoutineImages, cp.RoutineImageScans, cp.RoutineImageCleanup, cp.RoutineUpkeep, cp.RoutineNetwork, webhooks.Routine, routineSchedules, routineDoneTasks),
 		took:     reg.Durations("sandbox_operation_duration_seconds", "Duração das operações de sandbox que deram certo.", operationBuckets, operation),
 		failures: reg.Counter("sandbox_operation_failures_total", "Operações de sandbox que falharam, por motivo.", operation,
 			metrics.Label{Name: "reason", Values: []string{reasonTimeout, reasonVault, reasonDocker, reasonMissing, reasonProvider, metrics.Other}}),

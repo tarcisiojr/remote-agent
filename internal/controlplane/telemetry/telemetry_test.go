@@ -266,13 +266,13 @@ func TestContagensDependenciasEConexoes(t *testing.T) {
 	f := setup()
 	stats := &fakeStats{stats: cp.Stats{
 		Sandboxes: map[cp.SandboxState]int{cp.StateRunning: 2, "estado-novo": 1},
-		Tasks:     map[cp.TaskGroup]int{{State: cp.TaskFailed, Source: cp.ProviderGitHub}: 5}, SchedulerLag: 90 * time.Second, WebhookLag: 30 * time.Second, NetworkIdentity: cp.IdentityFailing,
+		Tasks:     map[cp.TaskGroup]int{{State: cp.TaskFailed, Source: cp.ProviderGitHub}: 5}, SchedulerLag: 90 * time.Second, WebhookLag: 30 * time.Second, NetworkIdentity: cp.IdentityFailing, NetworkRequests: 4,
 	}}
 	checks := health.New(quiet, health.Check{Name: Database, Probe: func(context.Context) error { return nil }},
 		health.Check{Name: Relay, Probe: func(context.Context) error { return errX }})
 	f.Collect(Sources{Stats: stats, Health: checks, TokenTTL: func(context.Context) (time.Duration, bool, error) { return time.Hour, true, nil }}, quiet)
 	f.has(t, `sandboxes{state="running"} 2`, `sandboxes{state="failed"} 0`, `sandboxes{state="other"} 1`,
-		`tasks{source="github",state="failed"} 5`, `scheduler_lag_seconds 90`, `webhook_queue_lag_seconds 30`, `network_identity_ok 0`,
+		`tasks{source="github",state="failed"} 5`, `scheduler_lag_seconds 90`, `webhook_queue_lag_seconds 30`, `network_identity_ok 0`, `network_requests_pending 4`,
 		`db_pool_connections{state="in_use"} 3`, `db_pool_connections{state="idle"} 1`, `db_pool_max_connections 10`, `db_pool_waits_total 4`,
 		`dependency_up{dependency="database"} 1`, `dependency_up{dependency="relay"} 0`, `vault_token_ttl_seconds 3600`)
 	f.scrape(t)

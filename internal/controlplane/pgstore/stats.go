@@ -45,6 +45,9 @@ func (s *Store) Stats(ctx context.Context) (cp.Stats, error) {
 	if err != nil {
 		return cp.Stats{}, err
 	}
+	if err := s.pool.QueryRow(ctx, "SELECT count(*) FROM network_requests WHERE status = 'pending'").Scan(&out.NetworkRequests); err != nil {
+		return cp.Stats{}, err
+	}
 	identity, err := s.NetworkIdentity(ctx)
 	out.NetworkIdentity = identity.State
 	out.SchedulerLag, out.WebhookLag = time.Duration(lag*float64(time.Second)), time.Duration(hooks*float64(time.Second))

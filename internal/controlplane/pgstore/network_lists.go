@@ -50,8 +50,9 @@ func (s *Store) DeleteNetworkList(ctx context.Context, blueprintID string, revis
 	return err
 }
 
-func (s *Store) NetworkNarrowed(ctx context.Context, _ time.Time) (narrowed bool, err error) {
-	err = s.pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM network_lists) OR EXISTS (SELECT 1 FROM sandboxes WHERE network_limit IS NOT NULL)`).Scan(&narrowed)
+func (s *Store) NetworkNarrowed(ctx context.Context, now time.Time) (narrowed bool, err error) {
+	err = s.pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM network_lists) OR EXISTS (SELECT 1 FROM sandboxes WHERE network_limit IS NOT NULL)
+		OR EXISTS (SELECT 1 FROM network_grants WHERE expires_at IS NULL OR expires_at > $1)`, now).Scan(&narrowed)
 	return narrowed, err
 }
 
@@ -83,6 +84,13 @@ func (s *Store) DeleteBlueprint(ctx context.Context, id string) error {
 		}
 		if err := dropUpkeep(ctx, tx, id); err != nil {
 			return err
+		}
+		// Os pedidos primeiro: uma aprovação em curso segura o dela, e a liberação que ela
+		// grava é apagada em seguida.
+		for _, table := range []string{"network_requests", "network_grants"} {
+			if _, err := tx.Exec(ctx, "DELETE FROM "+table+" WHERE blueprint_id = $1", id); err != nil {
+				return err
+			}
 		}
 		var hosts []string
 		err = tx.QueryRow(ctx, "DELETE FROM network_lists WHERE scope = 'blueprint' AND target_id = $1 RETURNING hosts", id).Scan(&hosts)

@@ -65,11 +65,24 @@ func (s *Service) organization(ctx context.Context) (organization, error) {
 // lista ou no limite é não ter.
 type reach struct {
 	org         organization
+	grants      []cp.NetworkGrant // em vigor, só deste blueprint
 	list, limit []string
 }
 
 func (s *Service) reachOf(ctx context.Context, org organization, blueprintID string, limit []string) (reach, error) {
-	r := reach{org: org, limit: limit}
+	r, err := s.listOf(ctx, blueprintID)
+	if err != nil {
+		return r, err
+	}
+	r.org, r.limit = org, limit
+	grants, err := s.store.NetworkGrants(ctx, blueprintID)
+	now := s.now()
+	r.grants = slices.DeleteFunc(grants, func(g cp.NetworkGrant) bool { return !g.Active(now) })
+	return r, err
+}
+
+// listOf traz só a lista do blueprint.
+func (s *Service) listOf(ctx context.Context, blueprintID string) (r reach, err error) {
 	list, err := s.store.NetworkList(ctx, blueprintID)
 	if err == nil && list != nil {
 		r.list = list.Hosts
@@ -77,8 +90,26 @@ func (s *Service) reachOf(ctx context.Context, org organization, blueprintID str
 	return r, err
 }
 
+// blueprintReach é até onde vai uma sandbox nova do blueprint.
+func (s *Service) blueprintReach(ctx context.Context, blueprintID string) (reach, error) {
+	org, err := s.organization(ctx)
+	if err != nil {
+		return reach{}, err
+	}
+	return s.reachOf(ctx, org, blueprintID, nil)
+}
+
 // ceiling é o máximo do blueprint: nenhuma lista passa daqui.
-func (r reach) ceiling() []string { return r.org.hosts }
+func (r reach) ceiling() []string {
+	out := slices.Clone(r.org.hosts)
+	for _, g := range r.grants {
+		out = append(out, g.Host)
+	}
+	return out
+}
+
+// listed diz se a lista do blueprint deixa o destino passar; sem lista, deixa.
+func (r reach) listed(host string) bool { return r.list == nil || cp.HostWithin(r.list, host) }
 
 // scope é o teto dentro da lista e do limite, sem contar o que sempre entra.
 func (r reach) scope() []string {

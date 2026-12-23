@@ -24,11 +24,16 @@ func (s *Store) ListNetworkRules(context.Context) ([]cp.NetworkRule, error) {
 func (s *Store) PutNetworkRule(_ context.Context, r cp.NetworkRule) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.putNetworkRule(r)
+	return nil
+}
+
+// putNetworkRule grava a regra, com a trava de quem chama.
+func (s *Store) putNetworkRule(r cp.NetworkRule) {
 	if s.networkRules == nil {
 		s.networkRules = map[string]cp.NetworkRule{}
 	}
 	s.networkRules[r.Host] = r
-	return nil
 }
 
 // DeleteNetworkRule devolve ErrNotFound se o host não tiver regra.

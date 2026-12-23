@@ -171,6 +171,7 @@ var routeAccess = map[string]struct {
 	"PUT /blueprints/{id}":                                    {`{"devcontainer":"{}"}`, []string{"dona"}},
 	"DELETE /blueprints/{id}":                                 {"", []string{"dona", "maintainer", "admin"}},
 	"GET /blueprints/{id}/network":                            {"", []string{"dona", "membro", "maintainer"}},
+	"GET /sandboxes/{id}/network":                             {"", []string{"dona"}},
 	"PUT /blueprints/{id}/network":                            {`{"hosts":[]}`, []string{"dona"}},
 	"DELETE /blueprints/{id}/network":                         {"", []string{"dona"}},
 	"POST /blueprints/{id}/duplicate":                         {"", []string{"dona", "membro", "maintainer"}},
@@ -267,11 +268,12 @@ var editorRoutes = []string{
 // adminRoutes recebem o id de algo da organização: 403 para quem não administra.
 var adminRoutes = []string{
 	"PUT /agents/custom/{id}", "DELETE /agents/custom/{id}", "PUT /access/providers/{id}", "DELETE /access/providers/{id}",
-	"PUT /access/people/{id}", "POST /access/people/{id}/password", "DELETE /network/hosts/{host}", "DELETE /themes/{id}", "DELETE /image-exceptions/{id}",
+	"PUT /access/people/{id}", "POST /access/people/{id}/password", "DELETE /network/hosts/{host}", "POST /network/requests/{id}/approve", "POST /network/requests/{id}/reject", "DELETE /network/grants/{blueprint}/{host}", "DELETE /themes/{id}", "DELETE /image-exceptions/{id}",
 }
 
 // otherRoutes não têm quem as recuse por pessoa, ou são testadas à parte.
 var otherRoutes = map[string]string{
+	"DELETE /network/requests/{id}":       "o pedido é procurado só entre os de quem pede; ver TestPedidoDeDestinoPelaAPI",
 	"PUT /secrets/{name}":                 "o nome é procurado só entre as variáveis de quem pede",
 	"DELETE /secrets/{name}":              "o nome é procurado só entre as variáveis de quem pede",
 	"GET /themes/{id}/theme.css":          "os temas são de toda a organização",
@@ -317,6 +319,8 @@ var organizationRoutes = map[string]struct {
 	"GET /network/hosts":                      {"", []string{"admin"}},
 	"POST /network/hosts":                     {"{}", []string{"admin"}},
 	"GET /network/blocks":                     {"", []string{"admin"}},
+	"GET /network/identity":                   {"", []string{"admin"}},
+	"GET /network/grants":                     {"", []string{"admin"}},
 	"POST /image-exceptions":                  {"{}", []string{"admin"}},
 	"GET /image-security":                     {"", []string{"admin"}},
 	"POST /image-security/signing-key/rotate": {"{}", []string{"admin"}},
@@ -368,6 +372,8 @@ var openRoutes = map[string]string{
 	"GET /organization":                 "o nome e as regras que valem para todos",
 	"GET /agents":                       "os agentes homologados",
 	"GET /openapi.json":                 "a especificação da API",
+	"GET /network/requests":             "só os da pessoa, para quem não administra; ver TestPedidoDeDestinoPelaAPI",
+	"POST /network/requests":            "pede por um blueprint que a pessoa usa; ver TestQuemPodePedir",
 	"GET /usage":                        "o próprio uso; o de um time e o da organização, em TestQuemVeCadaUso",
 	"GET /usage/export":                 "o próprio uso; o de um time e o da organização, em TestQuemVeCadaUso",
 }

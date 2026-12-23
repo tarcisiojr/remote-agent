@@ -235,7 +235,7 @@ func run(log *slog.Logger) error {
 		Meter: measures, Log: log, SandboxImage: cfg.SandboxImage, AgentImages: agentImages,
 	})
 	svc.UseImages(imageService)
-	networks := networkService(store, svc, library, prov, cfg, log)
+	networks := networkService(store, svc, library, prov, cfg, measures, log)
 	shares := sharing.New(store, svc, relay, relay, log)
 	svc.UseSharing(shares.EndSession)
 	blueprints := blueprints.New(cfg, library, store, prov, svc, userSecrets, log)
@@ -266,6 +266,7 @@ func run(log *slog.Logger) error {
 	svc.UseNotifier(chat, publicURL)
 	go svc.WatchAlerts(ctx, 15*time.Second)
 	go svc.WatchBudgets(ctx, 5*time.Minute)
+	go networks.Watch(ctx, time.Minute)
 	authn, err := authenticator(ctx, log, publicURL)
 	if err != nil {
 		return err
@@ -598,9 +599,10 @@ func split(raw string) []string {
 
 // networkService liga a rede das sandboxes: soma à allowlist os destinos dos agentes, sabe
 // de quem é cada endereço e diz até onde vai cada blueprint.
-func networkService(store cp.Store, svc *cp.Service, library *blueprints.Library, prov provider.Provider, cfg cp.Config, log *slog.Logger) *network.Service {
+func networkService(store cp.Store, svc *cp.Service, library *blueprints.Library, prov provider.Provider, cfg cp.Config, meter cp.Meter, log *slog.Logger) *network.Service {
 	n := network.New(store, svc, log)
-	n.Agents, n.Blueprints = svc.AgentHosts, library.UserBlueprint
+	n.Agents, n.Blueprints, n.AllBlueprints = svc.AgentHosts, library.UserBlueprint, library.All
+	n.Notify, n.Meter = svc.Notify, meter
 	for _, server := range cfg.SCM {
 		n.GitHosts = append(n.GitHosts, network.GitHostsOf(server.BaseURL)...)
 	}

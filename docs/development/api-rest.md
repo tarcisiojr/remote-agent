@@ -137,6 +137,8 @@ banco e ordenam só pela data, por padrão da mais recente para a mais antiga.
 | `/access/providers` | `name`, `kind`, `enabled` | `name` |
 | `/network/hosts` | `host`, `allowed`, `source`, `acceptsUploads`, `createdAt` | `host`, `createdAt` |
 | `/network/blocks` | `host`, `count`, `lastAt` | `host`, `count`, `lastAt` |
+| `/network/requests` | `host`, `blueprintId`, `status`, `mine`, `createdAt`, `expiresAt` | `createdAt`, `expiresAt`, `host` |
+| `/network/grants` | `host`, `blueprintId`, `createdAt`, `expiresAt` | `host`, `createdAt`, `expiresAt` |
 
 ## Expansão
 
@@ -228,6 +230,7 @@ Endereços relativos a `/api/v1`.
 | `GET /sandboxes/{id}` | Detalhe; aceita `_expand` |
 | `PATCH /sandboxes/{id}` | Muda o `title` (vazio devolve a escolha ao agente) e o `connectionId`, que só o dono troca, pelo navegador. `size` é um tamanho permitido (vazio, o do blueprint) e vale ao retomar. Só o dono usa `pinned`, que impede a exclusão automática, e `keepOnSeconds`, que a mantém ligada sem uso por esse tempo (0 cancela) |
 | `DELETE /sandboxes/{id}` | Apaga (202) |
+| `GET /sandboxes/{id}/network` | Destinos recusados à sandbox que continuam fora do alcance dela, só para o dono (sem token). `cause` é `organization`, `blueprint` ou `limit`; `next` diz o que fazer: `request`, `pending`, `include`, `ask` ou `none` |
 | `GET /sandboxes/{id}/cost` | Quanto a sandbox custou até agora (`cost`, em milionésimos de `currency`), só para o dono; vazio sem um [preço](../operations/orcamento.md) definido. `keptDays` diz que só os últimos dias entraram, e `unknownResources`, que o custo real é maior: parte do tempo não tem os recursos registrados |
 | `POST /sandboxes/{id}/suspend` | Suspende (202) |
 | `POST /sandboxes/{id}/resume` | Retoma (202) |
@@ -265,7 +268,7 @@ Endereços relativos a `/api/v1`.
 | `POST /blueprints/{id}/duplicate` | Duplica; a cópia do que veio de um time fica nele ou só com a pessoa, como ao salvar |
 | `DELETE /blueprints/{id}/versions` | Volta ao original |
 | `GET /blueprints/{id}/versions/{n}/findings` | Falhas da imagem de uma versão, das mais graves para as menos. `group` diz de onde vêm: `own` (da versão), `base` (da imagem da plataforma) ou `excepted` (com exceção em vigor) |
-| `GET /blueprints/{id}/network` | Destinos da internet do blueprint. Sem `restricted`, valem os da organização; com ele e `hosts` vazio, as sandboxes só falam com o agente. O `status` de cada um é `active` ou `outside` (a organização não libera). `warnings` diz o que pode deixar de funcionar |
+| `GET /blueprints/{id}/network` | Destinos da internet do blueprint. Sem `restricted`, valem os da organização; com ele e `hosts` vazio, as sandboxes só falam com o agente. O `status` de cada um é `active`, `pending` (pedido, à espera) ou `outside` (a organização não libera). `granted` traz os destinos liberados só a ele, com o prazo. `warnings` diz o que pode deixar de funcionar |
 | `PUT /blueprints/{id}/network` | Restringe os destinos (`hosts`, até 50), inclusive os das sandboxes abertas (sem token). `revision` é a da lista lida, ou 0. 409 `network_list_changed` se outra pessoa a mudou; 409 `network_not_identified` se a plataforma ainda não reconhece de qual sandbox vem o tráfego |
 | `DELETE /blueprints/{id}/network` | Volta aos destinos da organização; `?revision=` é a da lista lida (sem token) |
 | `POST /blueprints/{id}/versions/{n}/scan` | Pede para verificar a imagem de novo; no máximo uma vez a cada 10 minutos |
@@ -380,7 +383,15 @@ Endereços relativos a `/api/v1`.
 | `GET /network/hosts` | Destinos da internet liberados para as sandboxes (administrador); `source` é `installation` ou `admin` |
 | `POST /network/hosts` | Libera o `host` (aceita URL e `*.dominio`) ou religa um da instalação |
 | `DELETE /network/hosts/{host}` | Remove o liberado pelo administrador ou desliga um da instalação |
-| `GET /network/blocks` | Domínios recusados nos últimos 7 dias que continuam fora da lista |
+| `GET /network/blocks` | Domínios recusados nos últimos 7 dias que continuam fora da lista, e em que `blueprints`; nunca de quem |
+| `GET /network/identity` | Se o proxy reconhece de que sandbox é o tráfego (administrador): `unknown`, `ok` ou `failing` |
+| `GET /network/requests` | Pedidos de destinos: todos, para quem administra; os próprios, para as outras pessoas (sem token) |
+| `POST /network/requests` | Pede um `host` para um `blueprintId`, com um `reason` de 10 a 500 caracteres (sem token). Se o mesmo já foi pedido, devolve o que existe. 409: `network_host_available`, já está liberado; `network_outside_list`, a lista do blueprint o exclui e a pessoa não a edita; `network_requests_full`, 20 à espera |
+| `DELETE /network/requests/{id}` | Retira um pedido próprio que ainda espera (sem token) |
+| `POST /network/requests/{id}/approve` | Libera o destino só para o blueprint (administrador). `days` é 7, 30 ou 90, que é o padrão; `forever` é sem prazo; `note` vai a quem pediu. 409 `network_request_answered` se já foi respondido |
+| `POST /network/requests/{id}/reject` | Recusa, com uma `note` opcional (administrador) |
+| `GET /network/grants` | Destinos liberados por blueprint (administrador) |
+| `DELETE /network/grants/{blueprint}/{host}` | Encerra uma liberação; as conexões abertas caem em até 20 segundos |
 | `GET /audit` | Auditoria (administrador e auditor) |
 | `GET /usage` | [Uso](../operations/uso.md) de um período: pessoas ativas, sessões, tarefas, tempo ligada e recursos reservados. `scope` é `me` (padrão), `team` com `teamId` (maintainer do time, administrador e auditor) ou `organization` (administrador e auditor). `from` e `to` são dias incluídos, até 92, em `timeZone` (padrão `UTC`). Tempos em segundos; nenhum nome de pessoa. Com um [preço](../operations/orcamento.md) definido, traz `currency` e, em cada grupo e dia, `cost` em milionésimos da moeda |
 | `GET /usage/export` | O mesmo em CSV, uma linha por time, com horas. Aceita os mesmos parâmetros. Com um preço definido, termina com as colunas `custo` e `moeda`. O de um time e o da organização ficam na auditoria |

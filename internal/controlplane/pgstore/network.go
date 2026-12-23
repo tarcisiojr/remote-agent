@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 
 	cp "remote-agents/internal/controlplane"
 )
@@ -24,7 +25,14 @@ func (s *Store) ListNetworkRules(ctx context.Context) ([]cp.NetworkRule, error) 
 
 // PutNetworkRule cria ou substitui a regra do host.
 func (s *Store) PutNetworkRule(ctx context.Context, r cp.NetworkRule) error {
-	_, err := s.pool.Exec(ctx, `INSERT INTO network_rules (host, allowed, created_by, created_at) VALUES ($1, $2, $3, $4)
+	return putNetworkRule(ctx, s.pool, r)
+}
+
+// putNetworkRule grava a regra dentro ou fora de uma transação.
+func putNetworkRule(ctx context.Context, db interface {
+	Exec(ctx context.Context, sql string, args ...any) (pgconn.CommandTag, error)
+}, r cp.NetworkRule) error {
+	_, err := db.Exec(ctx, `INSERT INTO network_rules (host, allowed, created_by, created_at) VALUES ($1, $2, $3, $4)
 		ON CONFLICT (host) DO UPDATE SET allowed = $2, created_by = $3, created_at = $4`,
 		r.Host, r.Allowed, r.CreatedBy, r.CreatedAt)
 	return err

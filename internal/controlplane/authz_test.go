@@ -74,6 +74,7 @@ var matrix = map[Action]struct{ team, personal string }{
 	ViewBlueprint:        {join(owner, former, members), join(owner, former)},
 	EditBlueprint:        {join(owner, editors, "admin"), join(owner, "admin")},
 	EditBlueprintNetwork: {join(owner, editors, "admin"), join(owner, "admin")},
+	RequestNetworkHost:   {join(owner, members), owner},
 	DeleteBlueprint:      {join(owner, former, maintainers, "admin"), join(owner, former, "admin")},
 	LendBlueprint:        {join(owner, editors, "admin"), join(owner, "admin")},
 
@@ -84,7 +85,8 @@ var matrix = map[Action]struct{ team, personal string }{
 	// Nem o maintainer, nem o administrador, nem o auditor: o uso é da pessoa.
 	ViewOwnUsage: {join(owner, former), join(owner, former)},
 	// Nem quem mais vê a sandbox: o custo dela é o uso da dona.
-	ViewSandboxCost: {owner, owner},
+	ViewSandboxCost:    {owner, owner},
+	ViewSandboxNetwork: {owner, owner},
 
 	// Nem o administrador: o perfil pessoal é só da pessoa.
 	ViewProfile:   {join(owner, former), join(owner, former)},

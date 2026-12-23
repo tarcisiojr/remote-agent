@@ -172,7 +172,7 @@ func newHarnessLive(t *testing.T, cfg Config, live cp.LiveSource) harness {
 // testNetwork é a rede com as listas por blueprint ligadas e a identificação conferida.
 func testNetwork(store cp.Store, svc *cp.Service, library *blueprints.Library, log *slog.Logger) *network.Service {
 	n := network.New(store, svc, log)
-	n.Blueprints = library.UserBlueprint
+	n.Blueprints, n.AllBlueprints = library.UserBlueprint, library.All
 	n.Identify(func(context.Context) ([]provider.Endpoint, error) {
 		return []provider.Endpoint{{IPs: []string{"10.0.0.5"}, Build: true}}, nil
 	})

@@ -111,6 +111,7 @@ Em `result`, `refused` é a recusa esperada (o token da pessoa não pode, a issu
 | `routine` | O que faz |
 |---|---|
 | `idle_suspend`, `repo_bases`, `agent_images` | Suspende as ociosas e apaga bases de repositório e imagens que sobraram |
+| `network` | Vence pedidos e liberações de rede e avisa as que estão para vencer |
 | `images`, `image_scans` | Assina as imagens, encerra as exceções vencidas e decide as versões que esperam; baixa a base de falhas e verifica as imagens |
 | `image_cleanup` | Religa o registry que ficou parado, lista as imagens sem uso uma vez por dia, apaga as que passaram do prazo e recupera o disco |
 | `blueprint_upkeep` | Leva adiante as [rodadas da manutenção](manutencao-dos-blueprints.md), começa as atualizações na hora marcada e apaga as sandboxes de teste que terminaram. Falhando, as versões novas que precisam de teste ficam à espera, e as atuais continuam valendo |

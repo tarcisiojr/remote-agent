@@ -104,3 +104,53 @@ func TestRedeDeUmBlueprint(t *testing.T) {
 		t.Fatalf("de quem é: %d %s", status, body)
 	}
 }
+
+func TestPedidoDeDestinoPelaAPI(t *testing.T) {
+	h := newHarness(t)
+	admin, dev := h.login(t, ops), h.login(t, ana)
+	expect := func(who *http.Client, method, path, body string, status int, contains ...string) string {
+		t.Helper()
+		got, out := do(t, who, method, h.ts.URL+"/api/v1"+path, body, csrf)
+		if got != status {
+			t.Fatalf("%s %s: %d %s", method, path, got, out)
+		}
+		for _, c := range contains {
+			if !strings.Contains(out, c) {
+				t.Fatalf("%s %s sem %s: %s", method, path, c, out)
+			}
+		}
+		return out
+	}
+	ask := func(host string) string {
+		t.Helper()
+		var r struct{ ID string }
+		out := expect(dev, "POST", "/network/requests", `{"blueprintId":"linux-claude","host":"`+host+`","reason":"pacotes do projeto"}`, 201, `"status":"pending"`, `"mine":true`)
+		if err := json.Unmarshal([]byte(out), &r); err != nil {
+			t.Fatal(err)
+		}
+		return r.ID
+	}
+	egressSync(t, h, relayToken, `{"base":["pypi.org"],"identifies":true,"sources":["10.0.0.5"]}`)
+	expect(admin, "GET", "/network/identity", "", 200, `"state":"ok"`)
+	expect(dev, "POST", "/network/requests", `{"blueprintId":"linux-claude","host":"pypi.org","reason":"pacotes do projeto"}`, 409, `"network_host_available"`)
+
+	first, second, third := ask("a.example.com"), ask("b.example.com"), ask("c.example.com")
+	expect(admin, "GET", "/network/requests?status=pending", "", 200, first, second, third, `"requestedBy":`)
+	if out := expect(h.login(t, bia), "GET", "/network/requests", "", 200); strings.Contains(out, first) {
+		t.Fatalf("Bia vê o pedido de Ana: %s", out)
+	}
+	expect(admin, "DELETE", "/network/requests/"+first, "", 404)
+	expect(dev, "DELETE", "/network/requests/"+first, "", 204)
+	expect(admin, "POST", "/network/requests/"+second+"/reject", `{"note":"não"}`, 200, `"status":"rejected"`)
+	expect(admin, "POST", "/network/requests/"+third+"/approve", `{"days":365}`, 422)
+	expect(admin, "POST", "/network/requests/"+third+"/approve", `{"days":30}`, 200, `"status":"approved"`)
+	expect(admin, "POST", "/network/requests/"+third+"/approve", `{}`, 409, `"network_request_answered"`)
+	expect(admin, "GET", "/network/grants", "", 200, `"host":"c.example.com"`, `"expiresAt":`)
+	expect(dev, "GET", "/blueprints/linux-claude/network", "", 200, `"granted":[{"host":"c.example.com"`)
+	expect(admin, "DELETE", "/network/grants/linux-claude/c.example.com", "", 204)
+	expect(admin, "DELETE", "/network/grants/linux-claude/c.example.com", "", 404)
+
+	for _, path := range []string{"/network/requests", "/network/requests/x/approve", "/network/requests/x/reject"} {
+		expect(admin, "POST", path, `{`, 400)
+	}
+}

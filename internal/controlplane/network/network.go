@@ -8,7 +8,6 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"maps"
 	"slices"
 	"strings"
 	"sync"
@@ -16,7 +15,6 @@ import (
 
 	cp "remote-agents/internal/controlplane"
 	"remote-agents/internal/controlplane/provider"
-	"remote-agents/internal/egress"
 	"remote-agents/internal/protocol"
 )
 
@@ -54,6 +52,8 @@ type Host struct {
 type Store interface {
 	cp.NetworkStore
 	cp.NetworkListStore
+	cp.NetworkRequestStore
+	ListUsers(ctx context.Context) ([]cp.User, error)
 	GetSandbox(ctx context.Context, id string) (cp.Sandbox, error)
 	ListSandboxes(ctx context.Context, reach cp.Reach) ([]cp.Sandbox, error)
 }
@@ -64,6 +64,12 @@ type Service struct {
 	Agents func(ctx context.Context) (cp.AgentHosts, error)
 	// Blueprints acha o blueprint que a pessoa vê; ErrInvalidInput é não ver.
 	Blueprints func(ctx context.Context, user cp.User, id string) (cp.Blueprint, error)
+	// AllBlueprints traz todos, para dizer o nome de cada um a quem administra.
+	AllBlueprints func(ctx context.Context) ([]cp.Blueprint, error)
+	// Notify avisa uma pessoa em segundo plano; nil não avisa.
+	Notify func(userID, text string)
+	// Meter recebe o fim de cada rodada dos prazos; nil não mede.
+	Meter interface{ Routine(name string, err error) }
 	// GitHosts são os servidores de código da instalação.
 	GitHosts []string
 
@@ -85,7 +91,10 @@ type Service struct {
 
 // New cria o serviço.
 func New(store Store, audit cp.Auditor, log *slog.Logger) *Service {
-	return &Service{store: store, audit: audit, log: log, now: time.Now, wake: make(chan struct{})}
+	return &Service{
+		AllBlueprints: func(context.Context) ([]cp.Blueprint, error) { return nil, nil },
+		store:         store, audit: audit, log: log, now: time.Now, wake: make(chan struct{}),
+	}
 }
 
 // Identify liga o reconhecimento das sandboxes pela rede: list diz quem está de pé nela.
@@ -183,10 +192,14 @@ func (s *Service) Allow(ctx context.Context, user cp.User, raw string) (Host, er
 		return Host{}, err
 	}
 	s.audit.Audit(ctx, user, "network.allow", host, "")
+	if err := s.answerCovered(ctx, user); err != nil { // a rotina dos prazos tenta de novo
+		s.log.WarnContext(ctx, "pedidos do destino liberado não respondidos", "erro", err)
+	}
 	return Host{Host: host, Allowed: true, Source: SourceAdmin, AcceptsUploads: AcceptsUploads(host), CreatedBy: rule.CreatedBy, CreatedAt: rule.CreatedAt}, nil
 }
 
-// Remove tira o destino do administrador ou desliga um da instalação.
+// Remove tira o destino do administrador ou desliga um da instalação. As liberações dele
+// por blueprint terminam junto: quem fecha espera que feche.
 func (s *Service) Remove(ctx context.Context, user cp.User, host string) error {
 	if err := cp.Authorize(user, cp.ManageNetwork, cp.OrgWide); err != nil {
 		return err
@@ -197,31 +210,21 @@ func (s *Service) Remove(ctx context.Context, user cp.User, host string) error {
 	}
 	if _, ok := source[host]; ok {
 		rule := cp.NetworkRule{Host: host, Allowed: false, CreatedBy: user.Name, CreatedAt: s.now().UTC()}
-		if err := s.store.PutNetworkRule(ctx, rule); err != nil {
+		ended, err := s.store.CloseNetworkHost(ctx, host, &rule)
+		if err != nil {
 			return err
 		}
 		s.audit.Audit(ctx, user, "network.block", host, "destino da instalação desligado")
+		s.closed(ctx, user, ended)
 		return nil
 	}
-	if err := s.store.DeleteNetworkRule(ctx, host); err != nil {
+	ended, err := s.store.CloseNetworkHost(ctx, host, nil)
+	if err != nil {
 		return err
 	}
 	s.audit.Audit(ctx, user, "network.remove", host, "")
+	s.closed(ctx, user, ended)
 	return nil
-}
-
-// Blocks devolve os domínios recusados que continuam fora da allowlist.
-func (s *Service) Blocks(ctx context.Context) ([]cp.NetworkBlock, error) {
-	allow, err := s.allowlist(ctx)
-	if err != nil {
-		return nil, err
-	}
-	blocks, err := s.store.ListNetworkBlocks(ctx)
-	if err != nil {
-		return nil, err
-	}
-	policy := egress.ParseAllowlist(strings.Join(allow, ","))
-	return slices.DeleteFunc(blocks, func(b cp.NetworkBlock) bool { return policy.Allowed(b.Host) }), nil
 }
 
 // ErrOldProxy recusa a sincronia de um proxy que não pergunta de quem é cada conexão, se
@@ -253,30 +256,6 @@ func (s *Service) Sync(ctx context.Context, in protocol.EgressSync) (protocol.Eg
 	}
 	s.syncDone(turn)
 	return protocol.EgressPolicy{Allow: allow, Narrowed: narrowed}, nil
-}
-
-// recordBlocks guarda as recusas. Só as da organização vão para a tela de quem administra:
-// o que uma lista fechou foi escolha de quem cuida do blueprint.
-func (s *Service) recordBlocks(ctx context.Context, blocked []protocol.EgressBlock) {
-	byHost := map[string]cp.NetworkBlock{}
-	for _, b := range blocked {
-		if b.Cause != "" && b.Cause != protocol.CauseOrganization {
-			continue
-		}
-		sum := byHost[b.Host]
-		sum.Host, sum.Count = b.Host, sum.Count+b.Count
-		if b.LastAt.After(sum.LastAt) {
-			sum.LastAt = b.LastAt
-		}
-		byHost[b.Host] = sum
-	}
-	if len(byHost) == 0 {
-		return
-	}
-	if err := s.store.RecordNetworkBlocks(ctx, slices.Collect(maps.Values(byHost)), s.now().Add(-blockRetention), maxBlocks); err != nil {
-		// Os bloqueios são só informativos: a política segue valendo.
-		s.log.WarnContext(ctx, "falha ao guardar os bloqueios do proxy", "erro", err)
-	}
 }
 
 // syncDone anota que o proxy recebeu a allowlist lida na sincronização turn.

@@ -26,7 +26,9 @@ var never = []Action{
 	// Emprestar a própria conta à manutenção de um blueprint, também.
 	LendBlueprint,
 	// Quem fecha a rede de um blueprint espera que só gente a abra de novo.
-	EditBlueprintNetwork,
+	EditBlueprintNetwork, RequestNetworkHost,
+	// Os destinos contam o que a pessoa fez na sandbox.
+	ViewSandboxNetwork,
 }
 
 func withScopes(user User, scopes ...Scope) User {

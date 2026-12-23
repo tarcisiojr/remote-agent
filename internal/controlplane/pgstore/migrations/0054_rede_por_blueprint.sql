@@ -16,6 +16,7 @@ CREATE TABLE network_grants (
     blueprint_id text NOT NULL,
     host         text NOT NULL,
     reason       text NOT NULL,
+    requested_by uuid REFERENCES users(id) ON DELETE SET NULL,
     created_by   text NOT NULL DEFAULT '',
     created_at   timestamptz NOT NULL DEFAULT now(),
     expires_at   timestamptz,

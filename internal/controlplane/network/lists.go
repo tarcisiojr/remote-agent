@@ -33,6 +33,8 @@ const (
 	StatusActive = "active"
 	// StatusOutside: a organização não o libera. Fica guardado, sem efeito.
 	StatusOutside = "outside"
+	// StatusPending: fora da organização, com um pedido à espera.
+	StatusPending = "pending"
 )
 
 // ListedHost é um destino da lista de um blueprint.
@@ -40,6 +42,15 @@ type ListedHost struct {
 	Host           string `json:"host"`
 	Status         string `json:"status"`
 	AcceptsUploads bool   `json:"acceptsUploads,omitempty"`
+	// Granted diz que ele só vale neste blueprint; ExpiresAt falta se é sem prazo.
+	Granted   bool      `json:"granted,omitempty"`
+	ExpiresAt time.Time `json:"expiresAt,omitzero"`
+}
+
+// GrantedHost é um destino de fora da organização, liberado ao blueprint.
+type GrantedHost struct {
+	Host      string    `json:"host"`
+	ExpiresAt time.Time `json:"expiresAt,omitzero"`
 }
 
 // BlueprintNetwork é a rede de um blueprint como a tela mostra.
@@ -54,6 +65,8 @@ type BlueprintNetwork struct {
 	// Warnings é o que pode deixar de funcionar com esta lista.
 	Warnings []string `json:"warnings"`
 	Editable bool     `json:"editable"`
+	// Granted são os destinos liberados só a este blueprint, estejam ou não na lista.
+	Granted []GrantedHost `json:"granted"`
 	// UpdatedBy e Available, os destinos que a lista pode ter, só vão a quem a edita.
 	UpdatedBy string   `json:"updatedBy,omitempty"`
 	Available []string `json:"available,omitempty"`
@@ -85,21 +98,28 @@ func (s *Service) List(ctx context.Context, user cp.User, id string) (BlueprintN
 	if err != nil {
 		return BlueprintNetwork{}, err
 	}
-	org, err := s.organization(ctx)
+	r, err := s.blueprintReach(ctx, id)
 	if err != nil {
 		return BlueprintNetwork{}, err
 	}
-	return s.view(org, user, b, list), nil
+	return s.view(ctx, r, user, b, list)
 }
 
-func (s *Service) view(org organization, user cp.User, b cp.Blueprint, list *cp.NetworkList) BlueprintNetwork {
-	out := BlueprintNetwork{Hosts: []ListedHost{}, Warnings: []string{}, Editable: cp.Can(user, cp.EditBlueprintNetwork, b.Resource())}
-	ceiling := cp.JoinHosts(org.hosts)
+func (s *Service) view(ctx context.Context, r reach, user cp.User, b cp.Blueprint, list *cp.NetworkList) (BlueprintNetwork, error) {
+	out := BlueprintNetwork{Hosts: []ListedHost{}, Warnings: []string{}, Granted: []GrantedHost{}, Editable: cp.Can(user, cp.EditBlueprintNetwork, b.Resource())}
+	for _, g := range r.grants {
+		out.Granted = append(out.Granted, GrantedHost{g.Host, g.ExpiresAt})
+	}
+	ceiling := cp.JoinHosts(r.ceiling())
 	if out.Editable {
 		out.Available = ceiling
 	}
 	if list == nil {
-		return out
+		return out, nil
+	}
+	waiting, err := s.waiting(ctx, b.ID)
+	if err != nil {
+		return BlueprintNetwork{}, err
 	}
 	out.Restricted, out.Revision, out.UpdatedAt = true, list.Revision, list.UpdatedAt
 	if out.Editable {
@@ -107,13 +127,24 @@ func (s *Service) view(org organization, user cp.User, b cp.Blueprint, list *cp.
 	}
 	for _, h := range list.Hosts {
 		item := ListedHost{Host: h, Status: StatusOutside, AcceptsUploads: AcceptsUploads(h)}
-		if len(cp.IntersectHosts([]string{h}, ceiling)) > 0 {
+		grant := slices.IndexFunc(r.grants, func(g cp.NetworkGrant) bool { return overlap(h, g.Host) })
+		switch {
+		case overlap(h, r.org.hosts...):
 			item.Status = StatusActive
+		case grant >= 0:
+			item.Status, item.Granted, item.ExpiresAt = StatusActive, true, r.grants[grant].ExpiresAt
+		case cp.HostWithin(waiting, h):
+			item.Status = StatusPending
 		}
 		out.Hosts = append(out.Hosts, item)
 	}
 	out.Warnings = s.warnings(b, ceiling, list.Hosts)
-	return out
+	return out, nil
+}
+
+// overlap diz se algum nome cabe nos dois lados.
+func overlap(host string, others ...string) bool {
+	return len(cp.IntersectHosts([]string{host}, others)) > 0
 }
 
 const (
@@ -197,7 +228,7 @@ func (s *Service) SetList(ctx context.Context, user cp.User, id string, req List
 	if err := s.requireIdentity(ctx); err != nil {
 		return BlueprintNetwork{}, err
 	}
-	org, err := s.organization(ctx)
+	r, err := s.blueprintReach(ctx, id)
 	if err != nil {
 		return BlueprintNetwork{}, err
 	}
@@ -212,8 +243,8 @@ func (s *Service) SetList(ctx context.Context, user cp.User, id string, req List
 	if err != nil {
 		return BlueprintNetwork{}, err
 	}
-	s.audit.Audit(ctx, user, "blueprint.network", id, changeDetail(before, &saved, org.hosts))
-	return s.view(org, user, b, &saved), nil
+	s.audit.Audit(ctx, user, "blueprint.network", id, changeDetail(before, &saved, r.ceiling()))
+	return s.view(ctx, r, user, b, &saved)
 }
 
 // ClearList volta o blueprint aos destinos da organização.
@@ -225,7 +256,7 @@ func (s *Service) ClearList(ctx context.Context, user cp.User, id string, revisi
 	if err := cp.Authorize(user, cp.EditBlueprintNetwork, b.Resource()); err != nil {
 		return err
 	}
-	org, err := s.organization(ctx)
+	r, err := s.blueprintReach(ctx, id)
 	if err != nil {
 		return err
 	}
@@ -240,7 +271,7 @@ func (s *Service) ClearList(ctx context.Context, user cp.User, id string, revisi
 	if err != nil {
 		return err
 	}
-	s.audit.Audit(ctx, user, "blueprint.network", id, changeDetail(before, nil, org.hosts))
+	s.audit.Audit(ctx, user, "blueprint.network", id, changeDetail(before, nil, r.ceiling()))
 	return nil
 }
 

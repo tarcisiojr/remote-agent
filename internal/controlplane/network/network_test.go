@@ -134,7 +134,7 @@ func TestFalhasDoBanco(t *testing.T) {
 	if p, err := s.Sync(ctx, protocol.EgressSync{Base: []string{"pypi.org"}, Blocked: []protocol.EgressBlock{{Host: "x.example", Count: 1, LastAt: now}}}); err != nil || len(p.Allow) != 1 {
 		t.Fatalf("Sync sem guardar bloqueios: %+v %v", p, err)
 	}
-	store.Fail("ListNetworkRules", "ListNetworkBlocks", "PutNetworkRule", "DeleteNetworkRule", "RecordNetworkBlocks")
+	store.Fail("ListNetworkRules", "ListNetworkBlocks", "PutNetworkRule", "DeleteNetworkRule", "CloseNetworkHost", "RecordNetworkBlocks")
 	if _, err := s.Hosts(ctx); err == nil {
 		t.Fatal("Hosts sem banco")
 	}

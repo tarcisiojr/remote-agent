@@ -101,6 +101,10 @@ const (
 	SuggestInput Action = "shared-session:suggest"
 	// ViewSandboxCost diz quanto a sandbox custou: é o uso de uma pessoa.
 	ViewSandboxCost Action = "sandbox:cost"
+	// ViewSandboxNetwork mostra o que a rede recusou à sandbox.
+	ViewSandboxNetwork Action = "sandbox:network"
+	// RequestNetworkHost pede um destino de fora da organização para um blueprint.
+	RequestNetworkHost Action = "network:request"
 	// HandOffSandbox oferece o trabalho da sandbox a outra pessoa, e cancela a oferta.
 	HandOffSandbox Action = "sandbox:handoff"
 	// AnswerHandoff lê, aceita ou recusa uma oferta. Não alcança a sandbox de origem.
@@ -260,6 +264,8 @@ var rules = map[Action][]Relation{
 	DeleteBlueprint:      {IsOwner, IsFormerOwner, IsMaintainer, IsOrgAdmin},
 	EditBlueprintNetwork: {IsOwner, IsEditor, IsOrgAdmin},
 	LendBlueprint:        {IsOwner, IsEditor, IsOrgAdmin},
+	// Quem usa o blueprint pode pedir; quem só o vê, porque deixou de operar agentes, não.
+	RequestNetworkHost: {IsOwner, IsMember, IsAnyone},
 
 	ViewMemory:   {IsOwner, IsFormerOwner, IsMember},
 	EditMemory:   {IsOwner, IsEditor},
@@ -267,6 +273,8 @@ var rules = map[Action][]Relation{
 
 	ViewOwnUsage:    {IsOwner, IsFormerOwner},
 	ViewSandboxCost: {IsOwner},
+	// Os destinos recusados contam o que a pessoa fez: nem quem administra os vê.
+	ViewSandboxNetwork: {IsOwner},
 
 	ViewProfile:   {IsOwner, IsFormerOwner},
 	EditProfile:   {IsOwner},

@@ -134,6 +134,9 @@ var browserRoutes = []string{
 	"GET /agents", "PUT /agents", "DELETE /agents", "POST /agents/custom", "PUT /agents/custom/{id}", "DELETE /agents/custom/{id}",
 	"GET /limits", "PUT /limits", "DELETE /limits", "POST /limits/preview", "GET /policy", "GET /policy/docker",
 	"GET /network/hosts", "POST /network/hosts", "DELETE /network/hosts/{host}", "GET /network/blocks",
+	"GET /network/identity", "GET /network/requests", "POST /network/requests", "DELETE /network/requests/{id}", "POST /network/requests/{id}/approve", "POST /network/requests/{id}/reject",
+	"GET /network/grants", "DELETE /network/grants/{blueprint}/{host}", "GET /sandboxes/{id}/network",
+
 	"GET /themes", "POST /themes", "PUT /themes/active", "GET /themes/{id}/theme.css", "DELETE /themes/{id}",
 	"GET /notifications", "PUT /notifications/google-chat", "DELETE /notifications/google-chat",
 	// Um token vazado não abre a rede das sandboxes.

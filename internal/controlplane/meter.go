@@ -28,6 +28,7 @@ const (
 	// RoutineImageCleanup relata e apaga as imagens sem uso.
 	RoutineImageCleanup = "image_cleanup"
 	RoutineUpkeep       = "blueprint_upkeep"
+	RoutineNetwork      = "network"
 )
 
 // Meter recebe as medidas do domínio. Os nomes são os das constantes acima:

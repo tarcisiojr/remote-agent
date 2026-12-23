@@ -2,6 +2,7 @@ package memstore
 
 import (
 	"context"
+	"maps"
 	"slices"
 	"time"
 
@@ -12,6 +13,9 @@ import (
 type networkState struct {
 	lists    map[string]cp.NetworkList // por blueprint
 	identity *cp.NetworkIdentity
+	requests map[string]cp.NetworkRequest
+	grants   map[grantKey]cp.NetworkGrant
+	blocks   map[sandboxHost]cp.SandboxBlock
 }
 
 // putList grava a lista, com a trava de quem chama.
@@ -55,11 +59,16 @@ func (s *Store) DeleteNetworkList(_ context.Context, blueprintID string, revisio
 	return nil
 }
 
-func (s *Store) NetworkNarrowed(context.Context, time.Time) (bool, error) {
+func (s *Store) NetworkNarrowed(_ context.Context, now time.Time) (bool, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for _, sb := range s.sandboxes {
 		if sb.NetworkLimit != nil {
+			return true, nil
+		}
+	}
+	for _, g := range s.network.grants {
+		if g.Active(now) {
 			return true, nil
 		}
 	}
@@ -93,6 +102,8 @@ func (s *Store) DeleteBlueprint(_ context.Context, id string) error {
 	delete(s.blueprints, id)
 	delete(s.upkeep, id)
 	s.runs = slices.DeleteFunc(s.runs, func(r cp.BlueprintRun) bool { return r.BlueprintID == id })
+	maps.DeleteFunc(s.network.requests, func(_ string, r cp.NetworkRequest) bool { return r.BlueprintID == id })
+	maps.DeleteFunc(s.network.grants, func(k grantKey, _ cp.NetworkGrant) bool { return k.blueprint == id })
 	l, ok := s.network.lists[id]
 	if !ok {
 		return nil

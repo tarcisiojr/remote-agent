@@ -36,6 +36,8 @@ func TestContagens(t *testing.T) {
 		`INSERT INTO webhook_deliveries (id, webhook_id, event_id, type, body, owner_id, team_id, sandbox_id, trigger_id, next_attempt_at, created_at)
 			VALUES ('1', 'whk-active1', 'a', '', '', '', '', '', '', now() - interval '3 minutes', now()), ('2', 'whk-active2', 'a', '', '', '', '', '', '', now() - interval '1 hour', now()),
 			('3', 'whk-paused1', 'a', '', '', '', '', '', '', now() - interval '1 hour', now()), ('4', 'whk-active1', 'b', '', '', '', '', '', '', now() + interval '1 hour', now())`,
+		`INSERT INTO network_requests (id, blueprint_id, host, reason, requested_by, status, expires_at)
+			SELECT 'nrq-' || n, 'b', 'h' || n, 'r', '00000000-0000-4000-8000-000000000001', CASE WHEN n < 3 THEN 'pending' ELSE 'rejected' END, now() FROM generate_series(1, 3) n`,
 	} {
 		if _, err := s.pool.Exec(ctx, sql); err != nil {
 			t.Fatal(err)
@@ -50,6 +52,9 @@ func TestContagens(t *testing.T) {
 	}
 	if got.Tasks[cp.TaskGroup{State: "done", Source: "schedule"}] != 2 || got.Tasks[cp.TaskGroup{State: "done", Source: "gitlab"}] != 1 {
 		t.Errorf("tarefas: %v", got.Tasks)
+	}
+	if got.NetworkRequests != 2 {
+		t.Errorf("pedidos à espera: %d", got.NetworkRequests)
 	}
 	if got.SchedulerLag < 90*time.Second || got.SchedulerLag > 5*time.Minute {
 		t.Errorf("atraso: %s", got.SchedulerLag)

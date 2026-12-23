@@ -433,6 +433,7 @@ type Store interface {
 	AgentStore
 	NetworkStore
 	NetworkListStore
+	NetworkRequestStore
 	TriggerStore
 	TaskStore
 	FlowStore
