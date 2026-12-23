@@ -127,7 +127,7 @@ No Docker local, o próprio Docker constrói a imagem. No Kubernetes, um pod des
 - A sandbox usa a imagem pelo digest, e a assinatura é conferida antes de criá-la. O chart pode fazer o cluster exigir o digest (`sandboxes.requireDigest`).
 - Uma nova versão não substitui a anterior em sessões ativas; vale para as próximas.
 - Com o [teste antes de publicar](../operations/manutencao-dos-blueprints.md) ligado, a versão, com ou sem Dockerfile, só vale depois de abrir uma sandbox descartável, terminar a preparação e passar nos comandos de `checks` ([ADR 0030](../adr/0030-manutencao-dos-blueprints.md)).
-- As imagens em vigor são verificadas de novo toda semana. Construir de novo sozinha, para receber as correções, ainda é planejado.
+- As imagens em vigor são verificadas de novo toda semana. Quem edita o blueprint pode ligar a [atualização automática](../operations/manutencao-dos-blueprints.md#atualizar-automaticamente), que refaz a imagem numa data ou quando surge uma correção, e só publica o que passa no teste (ADR 0030).
 
 ## Blueprint configurado (snapshot do ambiente)
 

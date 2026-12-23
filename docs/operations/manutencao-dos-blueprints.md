@@ -1,5 +1,7 @@
 # Manutenção dos blueprints
 
+Testar cada versão antes de ela valer e refazer a imagem de tempos em tempos. As duas vêm desligadas, por blueprint.
+
 Em **Configurações → Blueprints**, abra um blueprint e veja o bloco **Manutenção**. O porquê das escolhas está no [ADR 0030](../adr/0030-manutencao-dos-blueprints.md).
 
 ## Testar antes de publicar
@@ -40,11 +42,35 @@ Ele não recebe as variáveis de ambiente, o login dos agentes nem os perfis de 
 
 | | Quem usa o blueprint | Quem o edita |
 |---|---|---|
-| Se é testado, os comandos e o resultado de cada rodada | Sim | Sim |
+| Se é testado, quando é atualizado, os comandos e o resultado de cada rodada | Sim | Sim |
 | O repositório do teste e a saída dos comandos | Não | Sim |
-| Ligar, testar agora, cancelar e assumir | Não | Sim, só pelo navegador |
+| Ligar, testar ou atualizar agora, cancelar e assumir | Não | Sim, só pelo navegador |
 
 A saída passa por um filtro de formatos conhecidos de segredo, mas não escreva um comando que mostre um.
+
+## Atualizar automaticamente
+
+Refaz a imagem com os pacotes e as correções mais recentes, usando os mesmos arquivos. Precisa do teste ligado e de um Dockerfile em vigor: uma imagem pronta não tem o que refazer.
+
+1. Ligue **Atualizar automaticamente**. A atualização passa a usar **a sua** conta de código e uma vaga sua, mesmo quando outra pessoa edita o blueprint.
+2. Escolha **quando**: no máximo uma vez por dia. O padrão é domingo, às 3h, no seu fuso. Uma manutenção roda por vez em toda a plataforma, então ela pode começar depois.
+3. Se quiser, ligue **Atualizar também quando surgir uma correção para uma falha de segurança**. Valem as falhas da própria imagem com correção publicada, a partir da gravidade que a organização impede; se ela só avisa, as críticas. No máximo uma por semana.
+
+Cada atualização cria uma versão assinada por **Plataforma**, que só vale depois de construída, verificada e testada. As sandboxes abertas continuam como estão. **Atualizar agora** faz o mesmo na hora, com a sua conta.
+
+- **O que está fixado não muda.** `FROM imagem@sha256:…` e `pacote=1.2.3` continuam iguais. Se uma falha continua depois de refazer, a plataforma avisa uma vez, e o Dockerfile precisa mudar.
+- **Uma edição passa na frente:** salvar cancela a atualização em curso. Enquanto a última versão de alguém não vale, por falha ou por estar impedida, nada é refeito: corrija-a, ou salve de novo os arquivos da que vale.
+
+### Quando ela para
+
+O bloco **Manutenção** diz por quê, e a lista de blueprints marca **Manutenção pausada**.
+
+| Motivo | O que fazer |
+|---|---|
+| Outra pessoa mudou os arquivos | Quem empresta a conta lê o `devcontainer.json` e o Dockerfile e usa **Confirmar e retomar**. Ou quem mudou assume com a própria conta |
+| A conta de código foi removida | Escolha outra conta no mesmo formulário |
+| Quem emprestava a conta saiu ou não edita mais o blueprint | Outra pessoa que edita usa **Assumir com a minha conta** |
+| Três atualizações seguidas falharam | Veja a saída em **Últimas rodadas**, corrija e retome |
 
 ## Quando o teste falha
 
@@ -64,6 +90,7 @@ Quem fez o blueprint e quem empresta a conta recebem um aviso, uma vez por rodad
 ## Para quem administra
 
 - As sandboxes de teste aparecem no uso como reservas, e na auditoria como `sandbox.create`, com o blueprint e a pessoa.
-- Ligar, desligar e trocar a conta ficam em `blueprint.upkeep`; o teste pedido, em `blueprint.test`; o cancelado, em `blueprint.run_cancel`; o que falhou, em `blueprint.test_failed`.
+- Ligar, desligar e trocar a conta ficam em `blueprint.upkeep`; o teste pedido, em `blueprint.test`; o cancelado, em `blueprint.run_cancel`; o que falhou, em `blueprint.test_failed`; a imagem refeita, em `blueprint.refresh`; e a atualização que parou, em `blueprint.upkeep_paused`.
+- Blueprints parados há mais de 7 dias disparam o alerta `RemoteAgentsManutencaoParada`.
 - As métricas e a rotina `blueprint_upkeep` estão em [observabilidade](observabilidade.md), e os eventos `blueprint.updated` e `blueprint.update_failed`, em [webhooks](../development/webhooks.md).
 - Depois de [restaurar um backup](backup.md), as versões que estavam em teste ficam como "não passou no teste": salve-as de novo.

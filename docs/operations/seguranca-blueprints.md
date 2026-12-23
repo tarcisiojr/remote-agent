@@ -120,4 +120,4 @@ O backup leva a chave junto com os outros segredos do cofre. Restaurar o banco s
 - **Não detecta um Dockerfile mal-intencionado.** O verificador lê o que a imagem declara ter; quem quiser esconder um pacote consegue.
 - **Não verifica o que é instalado depois**, na sandbox aberta ou no `postStartCommand`, nem as dependências do repositório.
 - **Não verifica as imagens de fora** que um administrador escolher em `image`, sem Dockerfile: elas constam como não verificadas.
-- **Não corrige.** Uma imagem antiga continua antiga até alguém salvar uma versão nova.
+- **Não corrige sozinha.** Uma imagem antiga continua antiga até alguém salvar uma versão nova ou ligar a [atualização automática](manutencao-dos-blueprints.md#atualizar-automaticamente).

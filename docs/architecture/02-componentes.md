@@ -62,7 +62,7 @@ flowchart TB
 | **Provisioner** | Traduz "workspace do blueprint X" em chamadas ao `ComputeProvider` certo; mantém warm pools |
 | **Compute Providers** | `K8sSandboxProvider`, `KubeVirtProvider`, `OrchardProvider` (detalhes abaixo) |
 | **Blueprint Service** | Catálogo versionado de blueprints ([06 — Blueprints](06-blueprints.md)) |
-| **Image Builder** | Constrói as imagens dos blueprints e dos agentes, assina com a chave da instalação e verifica com o Trivy num contêiner isolado ([ADR 0026](../adr/0026-verificacao-e-assinatura-das-imagens.md)); Packer é planejado |
+| **Image Builder** | Constrói as imagens dos blueprints e dos agentes, refaz as dos blueprints que pedem ([ADR 0030](../adr/0030-manutencao-dos-blueprints.md)), assina com a chave da instalação e verifica com o Trivy num contêiner isolado ([ADR 0026](../adr/0026-verificacao-e-assinatura-das-imagens.md)); Packer é planejado |
 | **Adapter Registry** | Catálogo de adaptadores de client ([05 — Adaptadores](05-adaptadores-e-contexto.md)) |
 | **Context Composer** | Monta as camadas de contexto e gera os arquivos no formato de cada client |
 | **Platform MCP** | MCP server que o agente usa para falar com a plataforma |

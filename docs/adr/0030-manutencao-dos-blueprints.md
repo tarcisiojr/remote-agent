@@ -1,4 +1,4 @@
-# 0030 — Uma versão de blueprint é testada numa sandbox, com a conta de uma pessoa
+# 0030 — Versões de blueprint são testadas, e refeitas, com a conta de uma pessoa
 
 - **Status:** Aceito
 - **Data:** 2026-12-23
@@ -19,6 +19,14 @@ Atualizar sozinho sem testar trocaria um problema por outro. O teste vem primeir
 - **A saída só aparece para quem edita o blueprint,** depois de limpa. Avisos, webhooks e auditoria levam o comando e o código, nunca a saída.
 - **Vem desligado, por blueprint.** Ligar gasta uma vaga e uns minutos de alguém a cada versão.
 
+### Refazer a imagem sozinho
+
+- **A atualização é uma versão nova com os arquivos que já valem.** Ela é construída sem cache, verificada e testada como uma edição. Sem o teste ligado, não há atualização automática. Só vale para blueprints com Dockerfile: numa imagem pronta, não há o que refazer.
+- **Quando:** na data escolhida, no máximo uma vez por dia. Com a opção ligada, também quando surge a correção de uma falha da própria imagem que as regras impedem (ou crítica, se elas só avisam), no máximo uma vez por semana.
+- **Uma por vez na instalação,** para as construções não disputarem a máquina. **Uma edição passa na frente:** ela cancela a atualização em curso, e enquanto há uma versão de alguém sem valer, nada é refeito por cima dela.
+- **A conta é de quem ligou, e o sim vale para os arquivos daquele momento.** Se outra pessoa os muda, as atualizações param até a responsável confirmar: código novo de outra pessoa não roda com a conta dela sem ela saber. Ninguém liga a atualização com a conta de outra pessoa.
+- **Ela também para** se a responsável sai ou deixa de poder editar o blueprint, se a conta de código é removida e depois de três falhas seguidas. Quem pode agir recebe um aviso; quando dá certo, ninguém recebe.
+
 ## Alternativas consideradas
 
 - **Rodar os comandos no fim do build:** não prova o clone, a preparação, a rede nem o usuário sem privilégio, que é onde as versões quebram.
@@ -27,10 +35,15 @@ Atualizar sozinho sem testar trocaria um problema por outro. O teste vem primeir
 - **Entregar as variáveis de ambiente ao teste:** qualquer pessoa que edita o blueprint escreveria um comando que as lê.
 - **Tentar de novo sozinho quando um comando falha:** esconderia o teste que falha às vezes. Só a queda da própria sandbox é repetida, uma vez.
 - **Publicar e voltar atrás se falhar:** quem abrisse uma sandbox no meio receberia a versão quebrada.
+- **Aceitar de uma vez tudo o que outros editarem:** simples, mas quem pode editar o blueprint passaria a escrever comandos que rodam com a conta de outra pessoa, de madrugada.
+- **Refazer todas as imagens na mesma noite:** uma instalação com um só construtor passaria a manhã na fila, atrás de quem quer salvar uma edição.
+- **Mudar as versões fixadas no Dockerfile:** é uma decisão de quem o escreveu. A plataforma avisa quando a falha continua por causa delas.
 
 ## Consequências
 
 - Salvar demora mais para valer num blueprint com teste, e a edição seguinte espera o resultado ou o cancela.
 - O teste pode passar e a sandbox de alguém falhar, por uma variável, um login ou um tamanho que ele não tem. A tela diz o que ele não cobre.
+- Uma equipe em que várias pessoas editam o mesmo blueprint precisa que a responsável confirme depois das edições dos outros. É o preço de não rodar código novo com a conta de quem não sabe dele.
+- Uma atualização pode trazer um pacote novo que quebra algo que os `checks` não cobrem. As versões anteriores ficam no histórico para voltar.
 - Quem não tem folga entre as sandboxes ligadas espera; depois de 24 horas sem vaga, o teste falha com esse motivo.
 - A imagem da sandbox precisa trazer um `agentd` que conheça o teste. Num blueprint com Dockerfile de uma base antiga, ele falha e diz isso; construir de novo resolve.
