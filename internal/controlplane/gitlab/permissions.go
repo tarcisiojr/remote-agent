@@ -11,16 +11,15 @@ import (
 // Permissions lê os escopos do token. No GitLab eles valem para tudo que a
 // conta alcança; o escopo api cobre MRs, issues e quadros.
 func (c *Client) Permissions(ctx context.Context, base, token string, _ []string) (scm.TokenReport, error) {
+	// Cada tipo de token tem a sua rota, e a do outro responde 401. A do OAuth vem
+	// antes: nele, um 401 faz a plataforma renovar o acesso (ver scm.Rotations).
+	if scopes, err := c.oauthScopes(ctx, base, token); err == nil {
+		return scopesReport("OAuth", scopes), nil
+	}
 	var self struct {
 		Scopes []string `json:"scopes"`
 	}
 	err := c.do(ctx, base, token, http.MethodGet, "/personal_access_tokens/self", nil, &self)
-	if status := scm.StatusOf(err); status >= 400 && status < 500 && status != http.StatusTooManyRequests {
-		// A rota é só dos tokens pessoais; o do OAuth diz os escopos em outra.
-		if scopes, oauthErr := c.oauthScopes(ctx, base, token); oauthErr == nil {
-			return scopesReport("OAuth", scopes), nil
-		}
-	}
 	if scm.StatusOf(err) == http.StatusNotFound {
 		// Versões antigas do GitLab não têm a rota.
 		return unknownReport(), nil

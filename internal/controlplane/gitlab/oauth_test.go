@@ -16,7 +16,8 @@ func TestPermissoesDoOAuthNoGitLab(t *testing.T) {
 			_, _ = w.Write([]byte(`{"scope":["api","write_repository"]}`))
 			return
 		}
-		w.WriteHeader(http.StatusBadRequest)
+		t.Errorf("pediu %s: um 401 ali faria a plataforma renovar o acesso sem precisar", r.URL.Path)
+		w.WriteHeader(http.StatusUnauthorized)
 	}))
 	defer ts.Close()
 	report, err := NewWithHTTP(ts.Client()).Permissions(context.Background(), ts.URL, "acesso", nil)
