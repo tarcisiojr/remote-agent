@@ -14,10 +14,10 @@ Recusar toda a rede interna pararia quem usa um servidor de git da empresa, que 
 - **O IP é conferido no momento da conexão**, depois do DNS, em todo caminho do proxy: HTTPS, HTTP, o espelho de módulos Go com os redirecionamentos dele e a porta da base de falhas. De um nome com vários endereços, só os permitidos são usados.
 - **Nunca se alcança, nem com exceção:** a própria máquina, link-local, multicast, os metadados das nuvens e as redes em que o proxy está. É nelas que ficam o banco, o cofre e as sandboxes.
 - **As faixas privadas (RFC 1918, CGNAT e ULA) dependem de quem liberou.** Um nome exato foi escolhido por alguém que conhece aquele servidor: passa. Um curinga libera nomes que ninguém conferiu: só passa se a instalação declarar a faixa em `EGRESS_ALLOWED_CIDRS`.
-- **Só conta o nome exato de quem administra:** na organização, na instalação ou numa liberação ao blueprint. A lista do blueprint não conta, ou quem cuida dele faria de um curinga um nome exato.
+- **Só conta o nome exato de quem administra:** na organização, na instalação ou numa liberação ao blueprint ou ao time. A lista do blueprint não conta, ou quem cuida dele faria de um curinga um nome exato.
 - **As outras faixas reservadas** só passam declaradas.
 - **O IPv4 dentro de um IPv6** (mapeado ou NAT64) segue a regra do IPv4. Os outros formatos que embutem um IPv4 são recusados.
-- **A recusa tem causa própria**, e a tela não oferece pedir liberação, que não resolveria. O endereço só aparece nos registros do proxy.
+- **A recusa tem causa própria**, e a tela não oferece pedir liberação, que não resolveria. Se só falta o nome completo, dá para pedi-lo ([ADR 0037](0037-rede-por-time.md)). O endereço só aparece nos registros do proxy.
 
 ## Alternativas consideradas
 

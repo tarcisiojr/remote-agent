@@ -22,7 +22,7 @@ Os comandos do `make` são para o ambiente do Docker Compose, menos o `backup-ve
 | [Convites para acompanhar sessões](compartilhar-sessao.md) e as sugestões feitas por eles | Sim, mas **a restauração os apaga**: um encerrado depois da cópia voltaria a valer | O dono convida de novo |
 | [Controle de uma sessão](compartilhar-sessao.md#dar-o-controle) dado a outra pessoa | Sim, mas **a restauração o encerra**. Continua registrado quem já conduziu cada sandbox, para os commits dizerem | O dono dá de novo |
 | [Trabalhos oferecidos a outra pessoa](compartilhar-sessao.md#passar-adiante), ainda sem resposta | Sim, mas **a restauração os apaga**: um cancelado depois da cópia voltaria a valer | O dono oferece de novo |
-| [Destinos de rede liberados a um blueprint](rede.md) e os pedidos | Sim, mas **a restauração os apaga**: um encerrado depois da cópia voltaria a valer. As listas dos blueprints voltam como estavam na cópia | Quem precisa pede de novo; confira as listas |
+| [Destinos de rede liberados a um blueprint ou a um time](rede.md) e os pedidos | Sim, mas **a restauração os apaga**: um encerrado depois da cópia voltaria a valer. As listas dos blueprints voltam como estavam na cópia | Quem precisa pede de novo; confira as listas |
 | [Prints do navegador](navegador.md) | Não: têm prazo curto, e um que o dono apagou voltaria | O agente tira outros |
 | Login do agente (volume por pessoa) | Não | A pessoa entra de novo no agente |
 | Workspace dos blueprints salvos de uma sandbox (volumes `ra-tpl-…`) | Não | O blueprint continua na lista, mas sem os arquivos: salve-o de novo, ou copie o volume |

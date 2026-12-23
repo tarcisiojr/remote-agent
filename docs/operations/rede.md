@@ -1,14 +1,15 @@
 # Rede das sandboxes
 
-Uma sandbox só sai para a internet pelo proxy da plataforma, e ele só abre os destinos liberados. São três camadas:
+Uma sandbox só sai para a internet pelo proxy da plataforma, e ele só abre os destinos liberados. São quatro camadas:
 
 | Camada | Quem decide | O que faz |
 |---|---|---|
 | Organização | Quem administra, em **Configurações → Rede**, e a instalação | O máximo para todas as sandboxes |
 | Liberado a um blueprint | Quem administra, a pedido de alguém | Acrescenta um destino só naquele blueprint, em geral com prazo |
-| Lista do blueprint | Quem cuida do blueprint, no editor | Só reduz: vale o que está nela e numa das duas de cima |
+| Liberado a um time | Quem administra, a pedido de alguém do time | Acrescenta um destino só nas sandboxes daquele time |
+| Lista do blueprint | Quem cuida do blueprint, no editor | Só reduz: vale o que está nela e numa das três de cima |
 
-Ficam de fora das listas a API dos agentes homologados, que toda sandbox alcança, e o git que passa pela plataforma, que tem as [regras dele](repositorios.md). O porquê do desenho está no [ADR 0029](../adr/0029-rede-por-blueprint.md).
+Ficam de fora das listas a API dos agentes homologados, que toda sandbox alcança, e o git que passa pela plataforma, que tem as [regras dele](repositorios.md). O porquê do desenho está nos ADRs [0029](../adr/0029-rede-por-blueprint.md) e [0037](../adr/0037-rede-por-time.md).
 
 ## Restringir um blueprint
 
@@ -17,6 +18,7 @@ Em **Configurações → Blueprints**, abra o blueprint e, em **Rede**, escolha 
 - **Vale também para as sandboxes abertas**, em até 20 segundos, e corta as conexões que perderam o destino.
 - Um destino que a organização não libera fica guardado, sem efeito, até ser liberado.
 - Ao salvar, a tela avisa do que costuma faltar: `sum.golang.org` em projetos Go, e o servidor de git, para quem não tem conta de código.
+- Um destino liberado só a um time aparece como **Só nas sandboxes do time**, para quem é dele.
 - O [teste de uma versão](manutencao-dos-blueprints.md) usa a mesma lista. As versões novas, também as automáticas, não mudam a lista.
 - O Dockerfile continua sendo construído com os destinos da organização.
 - Duplicar um blueprint, ou salvar outro a partir de uma sandbox dele, leva a lista junto. Apagar o blueprint não abre a rede das sandboxes que ele deixou.
@@ -33,18 +35,30 @@ Quando a rede recusa algo, o terminal diz por quê, e a sandbox mostra **Destino
 | A lista do blueprint não inclui, e você cuida dele | **Incluir na lista** |
 | A lista não inclui, e outra pessoa cuida dele | Falar com ela |
 | A sandbox veio de um blueprint mais restrito | Criar uma sandbox nova |
-| O nome aponta para a [rede interna](#destinos-na-rede-interna) e só um curinga o libera | Se for da empresa, pedir a quem administra que libere o **nome completo** em **Configurações → Rede** |
+| O nome aponta para a [rede interna](#destinos-na-rede-interna) e só um curinga o libera | Se for da empresa, **Pedir o nome completo** |
 | O nome está liberado, mas aponta para a [rede interna](#destinos-na-rede-interna) | Falar com quem administra; pedir liberação não resolve |
 
-Quem administra recebe um aviso e responde em **Configurações → Rede**, em **Pedidos**. A liberação vale só para aquele blueprint, por 7, 30 ou 90 dias ou sem prazo, e começa a valer sem reiniciar nada. A tela avisa quando o destino recebe arquivos de qualquer pessoa: código e dados podem sair por ele.
+Quem administra recebe um aviso e responde em **Configurações → Rede**, em **Pedidos**. A liberação vale só para o blueprint ou o time do pedido, por 7, 30 ou 90 dias ou sem prazo, e começa a valer sem reiniciar nada. A tela avisa quando o destino recebe arquivos de qualquer pessoa: código e dados podem sair por ele. Avisa também, em destaque, quando o nome completo pedido leva à rede interna da empresa.
+
+Na sandbox de um time, a pessoa escolhe para quem pede: as sandboxes do time ou quem usa o blueprint.
 
 - O pedido sem resposta vence em 30 dias. Cada pessoa tem até 20 à espera.
 - Sete dias antes de uma liberação vencer, quem pediu e quem administra são avisados.
-- **Liberados por blueprint** lista o que está valendo, e dá para encerrar a qualquer momento.
-- Liberar o destino para toda a organização responde os pedidos dele. Fechá-lo encerra também o que foi liberado a blueprints.
+- **Liberados por blueprint e por time** lista o que está valendo, e dá para encerrar a qualquer momento.
+- Liberar o destino para toda a organização responde os pedidos dele. Fechá-lo encerra também o que foi liberado a blueprints e times.
 - O agente não pede nem aprova: não há ferramenta para isso, e um token de API não serve.
 
 Tudo vai para a auditoria. A mudança que deixou um blueprint alcançar mais aparece marcada com `(afrouxou)`.
+
+## Destinos de um time
+
+Em **Configurações → Times**, abra o time: **Rede do time** mostra os destinos dele, até quando valem e o que espera resposta. Qualquer pessoa do time usa **Pedir destino**; quem administra responde em **Configurações → Rede** e pode encerrar nos dois lugares.
+
+- **Vale para as sandboxes do time**, inclusive as abertas, e não para as pessoais de quem é dele. Na sandbox pessoal, **Destinos recusados** diz qual time seu alcança o destino.
+- **Mudou de time, mudou o alcance**, em até 20 segundos e sem reiniciar. Vale também quando o dono sai do time ou perde o acesso.
+- **A lista de um blueprint continua valendo por cima.** Se ela não inclui o destino, a sandbox do time não o alcança.
+- Quem sai do time deixa de ver os destinos, e os pedidos que fez para ele somem. O que já foi liberado fica com o time.
+- O teste de um blueprint do time só alcança os destinos dele se a conta emprestada for de alguém do time.
 
 ## Destinos na rede interna
 
@@ -57,7 +71,7 @@ Um destino liberado pode apontar para dentro da sua rede, de propósito, como o 
 | Outra faixa reservada, como `198.18.0.0/15` | Só com a faixa declarada |
 | A própria máquina, link-local, metadados de nuvem ou as redes em que o proxy está | Nunca |
 
-Para o git interno, libere o nome exato. Se são muitos nomes, declare a faixa, separando várias por vírgula:
+Para o git interno, libere o nome exato, ou aprove o pedido do nome completo: ele vale só para o blueprint ou o time que pediu. Se são muitos nomes, declare a faixa, separando várias por vírgula:
 
 | Instalação | Onde |
 |---|---|
@@ -83,6 +97,7 @@ O proxy reconhece a sandbox pelo endereço de onde vem a conexão. No Docker, n�
 | "O proxy não reconhece as sandboxes pela rede" | NAT entre as sandboxes e o proxy, ou o proxy de uma versão anterior. As listas que já existem recusam tudo até resolver |
 | O control plane ficou fora | Com listas em uso, cada sandbox segue com os destinos que tinha por 5 minutos; depois, a internet dela para. Sem listas, nada muda |
 | "Ainda não recebeu os destinos da rede" | O control plane acabou de iniciar, e o proxy manda os destinos em até 15 segundos. Se continuar, o proxy está parado ou não alcança o control plane |
+| Liberei ao time e a sandbox não alcança | Ela precisa ser do time, e não pessoal. A lista do blueprint também precisa incluir o destino |
 | Liberei e continua recusado | Espere 20 segundos. Depois, veja se a lista do blueprint inclui o destino: a tela diz quando não inclui |
 | "Aponta para um endereço da rede interna" | O motivo está no registro do proxy. Se o destino é seu, veja [destinos na rede interna](#destinos-na-rede-interna); se não é, alguém o apontou para dentro |
 | O programa ignora o proxy | A sandbox não tem outra saída. Configure-o para usar `HTTPS_PROXY` |

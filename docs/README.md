@@ -30,7 +30,7 @@ Plataforma para provisionar ambientes remotos (VMs e pods) e operar **clients de
 | [Trabalhar pelo quadro](operations/trabalhar-pelo-quadro.md) | Acionar e acompanhar o agente pelos quadros do GitLab e do GitHub: passo a passo, quem comanda e o que fazer quando o cartão não anda |
 | [Acesso das sandboxes e troca da chave](operations/chave-dos-agentes.md) | Prazo do token das sandboxes, trocar a `AGENT_KEY` sem parar ninguém e o que fazer quando uma perde o acesso |
 | [Políticas de segurança](operations/politicas-de-seguranca.md) | Branches protegidos, opções de push, Docker, preview e navegador, por organização e time, e o que o token precisa |
-| [Rede](operations/rede.md) | A que destinos da internet as sandboxes chegam: a lista da organização, a de cada blueprint, os pedidos e o que o cluster precisa garantir |
+| [Rede](operations/rede.md) | A que destinos da internet as sandboxes chegam: a lista da organização, a de cada blueprint, os destinos de cada time, os pedidos e o que o cluster precisa garantir |
 | [Navegador da sandbox](operations/navegador.md) | O agente abre a aplicação, testa e tira prints: oferecer a imagem, ligar no blueprint, quem vê e o que fica de fora |
 | [Identificação do agente no git](operations/autoria-no-git.md) | O que aparece em commits, MRs e comentários, como ligar e desligar, e até onde confiar |
 | [Painel de uso](operations/uso.md) | Pessoas, sessões, tarefas, tempo e recursos por período: quem vê o quê, o que cada número conta e como exportar |
@@ -86,5 +86,6 @@ Plataforma para provisionar ambientes remotos (VMs e pods) e operar **clients de
 | [0032](adr/0032-endereco-dos-destinos-liberados.md) | O proxy de saída confere o endereço do destino, e o nome exato vale mais que o curinga | Aceito |
 | [0033](adr/0033-quota-e-bloqueio-por-time.md) | Limite de ligadas por time e orçamento que impede novas sandboxes, opcionais; nada ligado é desligado | Aceito |
 | [0034](adr/0034-conduzir-a-sessao.md) | Conduzir a sessão de outra pessoa: desligado de fábrica, por pouco tempo, uma pessoa por vez e com o dono presente | Aceito |
+| [0037](adr/0037-rede-por-time.md) | Rede por time: o destino segue a sandbox, e o nome completo se pede pela recusa | Aceito |
 
 Modelo de ADR: [adr/template.md](adr/template.md).
