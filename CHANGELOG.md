@@ -4,6 +4,12 @@ O que muda para quem instala e usa o Remote Agents. O formato segue o [Keep a Ch
 
 ## [Não lançado]
 
+## [0.3.0] - 2026-12-23
+
+O agente revisa MRs e PRs e testa a aplicação num navegador; o dono de uma sessão pode dar o controle a um colega; e cada time tem limite de sandboxes, orçamento que impede e destinos de rede próprios. Corrige duas falhas de segurança da 0.2.0 na rede interna.
+
+**O revisor e o quadro do git** foram testados de ponta a ponta com serviços simulados, e ainda não com contas reais do GitHub e do GitLab. Experimente primeiro num repositório de teste.
+
 ### Adicionado
 
 - **Limite de ligadas por time, e orçamento que impede novas sandboxes**, em **Configurações → Uso**. O limite soma as sandboxes de todas as pessoas no time e não exige um preço. Com a opção de impedir, o time que atinge a verba não cria até o dia 1 ou até a administração aumentar; tarefas esperam na fila, alertas e agendamentos são pulados com o motivo no gatilho. Nada ligado é desligado, e as pessoas ainda retomam as suas. Os dois vêm desligados: [como usar](docs/operations/orcamento.md#impedir-novas-sandboxes).
@@ -114,6 +120,7 @@ A primeira versão. A plataforma funciona no ambiente local e no Kubernetes, mas
 
 - Uma sandbox com mais de 30 dias deixava de conectar para sempre, no Docker e no Kubernetes. Agora ela continua conectada, e as que já tinham parado voltam ao retomar.
 
-[Não lançado]: https://github.com/tarcisiojr/remote-agents/compare/v0.2.0...main
+[Não lançado]: https://github.com/tarcisiojr/remote-agents/compare/v0.3.0...main
+[0.3.0]: https://github.com/tarcisiojr/remote-agents/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/tarcisiojr/remote-agents/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/tarcisiojr/remote-agents/releases/tag/v0.1.0
