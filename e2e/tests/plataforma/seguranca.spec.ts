@@ -2,7 +2,8 @@ import { randomBytes } from "node:crypto"
 import type { Page } from "@playwright/test"
 
 import { Api } from "../../support/api.ts"
-import { REPO_URL } from "../../support/platform.ts"
+import { adminPassword, REPO_URL } from "../../support/platform.ts"
+import { codeOf, turnOnFactor } from "../../support/segundo-fator.ts"
 import { expect, test } from "../../support/test.ts"
 import { expectConnected, openSession, signIn } from "../../support/ui.ts"
 
@@ -145,9 +146,17 @@ test("o administrador aplica o perfil Restrito e volta pelo arquivo exportado", 
   const withToken = () =>
     script.http.fetch("/api/v1/sandboxes", { headers: { Authorization: `Bearer ${secret}` } }).then((r) => r.status())
   expect(await withToken()).toBe(200)
+  expect((await ana.api.fetch("GET", path)).status()).toBe(403) // quem não administra não exporta
+
+  // O Restrito exige segundo fator de todos: quem o aplica precisa ter o seu, e o login do
+  // administrador, que os outros cenários usam, precisa atravessar a regra.
+  const { secret: key } = await turnOnFactor(boss.api, boss.password)
+  const shared = await turnOnFactor(admin, adminPassword)
 
   try {
     await signIn(page, boss)
+    await page.getByLabel("Código do aplicativo").fill(codeOf(key, "next"))
+    await page.getByRole("button", { name: "Entrar", exact: true }).click()
     await openSecurity(page)
     const [download] = await Promise.all([
       page.waitForEvent("download"),
@@ -186,13 +195,10 @@ test("o administrador aplica o perfil Restrito e volta pelo arquivo exportado", 
       expect(audit).toContain("perfil restricted: ")
       expect(audit).toContain("arquivo: ")
     })
-
-    await test.step("quem não administra não exporta", async () => {
-      expect((await ana.api.fetch("GET", path)).status()).toBe(403)
-    })
   } finally {
     const { revision } = await admin.send<{ revision: string }>("POST", `${path}/compare`, { file: original })
     await admin.send("POST", `${path}/apply`, { file: original, revision })
+    await shared.turnOff()
     await script.close()
   }
 })
