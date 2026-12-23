@@ -79,22 +79,26 @@ func main() {
 		log.Error("egress não iniciado", "erro", err)
 		os.Exit(1)
 	}
-	errs := make(chan error, 2)
-	serve := func(addr string, handler http.Handler) {
+	serve := func(addr string, handler http.Handler) error {
 		srv := &http.Server{Addr: addr, Handler: handler, ReadHeaderTimeout: 10 * time.Second, ErrorLog: logging.ServerErrors(log)}
 		go func() {
 			<-ctx.Done()
 			_ = srv.Close()
 		}()
 		log.Info("egress ouvindo", "endereco", addr)
-		errs <- srv.ListenAndServe()
+		return srv.ListenAndServe()
 	}
 	if scanAddr := os.Getenv("EGRESS_SCAN_ADDR"); scanAddr != "" {
 		// Lista fixa: a de Configurações > Rede é das sandboxes.
-		go serve(scanAddr, egress.New(egress.ParseAllowlist(cmp.Or(os.Getenv("EGRESS_SCAN_ALLOW"), egress.DefaultScanHosts)), log))
+		scan := egress.New(egress.ParseAllowlist(cmp.Or(os.Getenv("EGRESS_SCAN_ALLOW"), egress.DefaultScanHosts)), log)
+		go func() {
+			// Sem ela, só a base de falhas envelhece: as sandboxes não podem ficar sem rede.
+			if err := serve(scanAddr, scan); err != nil && err != http.ErrServerClosed {
+				log.Error("a porta da base de falhas não abriu", "endereco", scanAddr, "erro", err)
+			}
+		}()
 	}
-	go serve(addr, proxy)
-	if err := <-errs; err != nil && err != http.ErrServerClosed {
+	if err := serve(addr, proxy); err != nil && err != http.ErrServerClosed {
 		log.Error("egress encerrado", "erro", err)
 		os.Exit(1)
 	}
