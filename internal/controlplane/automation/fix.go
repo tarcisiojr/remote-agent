@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/http"
 	"slices"
 	"strings"
 	"time"
@@ -22,6 +23,8 @@ import (
 const (
 	// maxFixRound é quantas mudanças uma rodada olha.
 	maxFixRound = 20
+	// maxFixesAtOnce é quantas se conferem ao mesmo tempo.
+	maxFixesAtOnce = 4
 	// fixHorizon é por quanto tempo se olha um commit; depois, só um evento o faz.
 	fixHorizon = 14 * 24 * time.Hour
 	// fixPause é a espera do que uma pessoa precisa resolver.
@@ -96,19 +99,25 @@ func (a *Service) receiveChecks(ctx context.Context, t cp.Trigger, ev scm.CheckE
 	return Outcome{Result: "ok: o CI de uma tarefa terminou, e a plataforma vai conferir"}, nil
 }
 
-// Fixes olha o CI das mudanças cuja hora chegou. Uma rodada por vez.
+// Fixes olha o CI das mudanças cuja hora chegou, cada uma no seu prazo: a que demora não
+// atrasa as outras.
 func (a *Service) Fixes(ctx context.Context) error {
 	list, err := a.store.DueFixes(ctx, time.Now(), maxFixRound)
-	if err != nil || len(list) == 0 || !a.fixing.TryLock() {
-		return err
-	}
-	a.inBackground(func(ctx context.Context) {
-		defer a.fixing.Unlock()
-		for _, f := range list {
-			a.checkFix(ctx, f.ID)
+	for _, f := range list {
+		if _, running := a.fixing.LoadOrStore(f.ID, true); running {
+			continue
 		}
-	})
-	return nil
+		a.inBackground(func(ctx context.Context) {
+			defer a.fixing.Delete(f.ID)
+			select {
+			case a.fixTurns <- struct{}{}:
+				defer func() { <-a.fixTurns }()
+				a.checkFix(ctx, f.ID)
+			case <-ctx.Done():
+			}
+		})
+	}
+	return err
 }
 
 // fixJob é uma mudança acompanhada com tudo de que se precisa para agir nela.
@@ -212,19 +221,22 @@ func (a *Service) checkFix(ctx context.Context, id string) {
 		a.resendFix(ctx, f)
 		return
 	}
-	j, err := a.loadFix(ctx, f)
+	// O que se grava depois do prazo usa o contexto de fora.
+	look, cancel := context.WithTimeout(ctx, a.FixTimeout)
+	defer cancel()
+	j, err := a.loadFix(look, f)
 	if errors.Is(err, cp.ErrNotFound) && j.account.Token == "" && j.trigger.ID == "" {
 		return
 	}
 	if f.State == cp.FixStopped {
-		a.tellStopped(ctx, j, err)
+		a.tellStopped(look, j, err)
 		return
 	}
 	if err == nil && (j.trigger.Fix == nil || !j.policy.Enabled.Value) {
 		err = errFixOff
 	}
 	if err == nil {
-		err = a.lookAt(ctx, &j)
+		err = a.lookAt(look, &j)
 	}
 	if err != nil {
 		a.fixFailed(ctx, j.ChangeFix, err)
@@ -243,6 +255,9 @@ func (a *Service) fixFailed(ctx context.Context, f cp.ChangeFix, err error) {
 	switch {
 	case errors.Is(err, errFixOff):
 		f.Detail = errFixOff.Error()
+		pause()
+	case scm.StatusOf(err) == http.StatusNotFound:
+		f.Detail = "o servidor de código não achou o que a plataforma pediu: não existe mais, ou a conta do gatilho não o alcança; confira o projeto e as permissões do token"
 		pause()
 	case scm.Refused(err):
 		f.Detail = "o servidor de código não deixou a conta do gatilho ler o CI; no GitHub, o token precisa da permissão Actions, de leitura, e no GitLab, do escopo api"
@@ -285,9 +300,16 @@ func (a *Service) lookAt(ctx context.Context, j *fixJob) error {
 	if change.Head != j.Head {
 		j.Head, j.HeadAt = change.Head, time.Now().UTC()
 	}
-	if changed, err := a.pipelineChanged(ctx, j); err != nil {
+	if changed, err := a.pipelineChanged(ctx, j, change); err != nil {
 		return err
 	} else if changed {
+		// No meio da rodada, o agente ainda pode desfazer: vale o commit em que ela terminar.
+		if held, err := a.heldFix(ctx, *j); err != nil {
+			return err
+		} else if held != nil && held.round {
+			a.later(ctx, j.ChangeFix, held.reason)
+			return nil
+		}
 		a.stopFix(ctx, j, stopPipeline)
 		return nil
 	}
@@ -295,39 +317,81 @@ func (a *Service) lookAt(ctx context.Context, j *fixJob) error {
 	if err != nil {
 		return err
 	}
-	if j.Head != j.Handled {
-		j.State = cp.FixWatching
-	}
 	switch checks.State {
 	case scm.ChecksFailed:
-		if j.Head == j.Handled { // é a falha que o agente já recebeu
+		if j.Head == j.Handled && !j.Doubt { // é a falha que o agente já recebeu
 			a.later(ctx, j.ChangeFix, j.Detail)
 			return nil
 		}
 		return a.handleFailure(ctx, j, checks.Jobs)
 	case scm.ChecksPassed:
-		j.Failure, j.Jobs = "", nil
-		a.later(ctx, j.ChangeFix, "o CI passou")
+		return a.passed(ctx, j)
 	case scm.ChecksAborted:
+		j.waitNext()
 		a.later(ctx, j.ChangeFix, boardText(checks.Reason))
 	default:
+		j.waitNext()
 		a.later(ctx, j.ChangeFix, "")
 	}
 	return nil
 }
 
+// waitNext volta a acompanhar se há um commit depois do que o agente recebeu.
+func (j *fixJob) waitNext() {
+	if j.Head != j.Handled {
+		j.State = cp.FixWatching
+	}
+}
+
+// passed encerra a falha que o agente recebeu: o que mudar no branch dali em diante, até no
+// pipeline, não é mais por causa dela. No meio da rodada do agente, ainda pode ser.
+func (a *Service) passed(ctx context.Context, j *fixJob) error {
+	if j.Handled != "" {
+		held, err := a.heldFix(ctx, *j)
+		if err != nil {
+			return err
+		}
+		if held == nil || !held.round {
+			j.FixMark, j.Jobs = cp.FixMark{}, nil
+		}
+	}
+	if j.Handled == "" {
+		j.State = cp.FixWatching
+	}
+	a.later(ctx, j.ChangeFix, "o CI passou")
+	return nil
+}
+
 // pipelineChanged diz se, depois de o agente receber uma falha, a definição do pipeline
-// mudou no branch, e as regras mandam parar.
-func (a *Service) pipelineChanged(ctx context.Context, j *fixJob) (bool, error) {
+// mudou no branch, e as regras mandam parar. A que o branch de destino já tem não é uma
+// mudança do agente: chegou ao trazer o destino para o branch.
+func (a *Service) pipelineChanged(ctx context.Context, j *fixJob, change scm.Change) (bool, error) {
 	if j.Handled == "" || j.Head == j.Handled || j.Head == j.Compared || j.policy.PipelineFiles.Value {
 		return false, nil
 	}
-	version, err := j.client.PipelineVersion(ctx, j.account.BaseURL, j.account.Token, j.task.Project, j.Head)
+	version, err := j.pipeline(ctx, j.Head)
 	if err != nil {
 		return false, err
 	}
-	j.Compared = j.Head
-	return version != j.Pipeline, nil
+	same := version == j.Pipeline
+	for _, ref := range []string{change.TargetBranch, change.Base} { // o destino pode já ter andado
+		if same || ref == "" {
+			continue
+		}
+		target, err := j.pipeline(ctx, ref)
+		if err != nil {
+			return false, err
+		}
+		same = version == target
+	}
+	if same {
+		j.Compared, j.Pipeline = j.Head, version
+	}
+	return !same, nil
+}
+
+func (j *fixJob) pipeline(ctx context.Context, ref string) (string, error) {
+	return j.client.PipelineVersion(ctx, j.account.BaseURL, j.account.Token, j.task.Project, ref)
 }
 
 func (a *Service) endFix(ctx context.Context, f cp.ChangeFix, detail string) {
@@ -337,35 +401,42 @@ func (a *Service) endFix(ctx context.Context, f cp.ChangeFix, detail string) {
 
 // handleFailure decide o que fazer com uma falha do código no último commit.
 func (a *Service) handleFailure(ctx context.Context, j *fixJob, jobs []scm.FailedJob) error {
-	sign, err := a.signFailure(ctx, *j, jobs)
+	held, err := a.heldFix(ctx, *j)
 	if err != nil {
 		return err
 	}
 	j.Jobs = cleanJobs(j.trigger, jobs)
+	if held != nil && held.round && j.Handled != "" {
+		// Um commit no meio da rodada, dele ou de outra pessoa, ainda não é a correção.
+		a.later(ctx, j.ChangeFix, held.reason)
+		return nil
+	}
+	j.State = cp.FixWatching
+	// Os logs só são lidos quando decidem alguma coisa.
+	if j.Failure != "" || held == nil && j.Attempts < j.limit() {
+		if err := a.signFailure(ctx, j, jobs); err != nil {
+			return err
+		}
+	}
 	switch {
-	case j.Failure == sign:
+	case j.Failure != "" && j.Failure == j.Sign:
 		a.stopFix(ctx, j, stopSame)
 		return nil
 	case j.Attempts >= j.limit():
 		a.stopFix(ctx, j, fmt.Sprintf(stopLimit, attempts(j.Attempts)))
 		return nil
-	}
-	held, err := a.heldFix(ctx, *j)
-	if err != nil {
-		return err
-	}
-	if held != "" {
-		a.later(ctx, j.ChangeFix, held)
+	case held != nil:
+		a.later(ctx, j.ChangeFix, held.reason)
 		return nil
 	}
-	pipeline, err := j.client.PipelineVersion(ctx, j.account.BaseURL, j.account.Token, j.task.Project, j.Head)
+	pipeline, err := j.pipeline(ctx, j.Head)
 	if err != nil {
 		return err
 	}
 	// A tentativa é contada antes de o agente saber dela: um reinício não dá outra de graça.
 	before := j.FixMark
 	j.Undo = &before
-	j.FixMark = cp.FixMark{Handled: j.Head, Failure: sign, Pipeline: pipeline}
+	j.FixMark = cp.FixMark{Handled: j.Head, Failure: j.Sign, Pipeline: pipeline, Given: j.Jobs}
 	j.State, j.Detail, j.Limit = cp.FixSending, "", j.limit()
 	j.Attempts++
 	j.CheckAt = new(time.Now().Add(a.ReadyTimeout + 5*time.Minute))
@@ -392,17 +463,30 @@ func cleanJobs(t cp.Trigger, jobs []scm.FailedJob) []scm.FailedJob {
 	return out
 }
 
-// signFailure é a impressão da falha inteira. Sem o log, vale o nome do job e do passo.
-func (a *Service) signFailure(ctx context.Context, j fixJob, jobs []scm.FailedJob) (string, error) {
+// signFailure guarda em j a impressão da falha inteira, lida uma vez por falha. Sem o log de
+// um job, que o servidor não deu ou não deu a tempo, ela fica vazia.
+func (a *Service) signFailure(ctx context.Context, j *fixJob, jobs []scm.FailedJob) error {
+	jobs = jobs[:min(len(jobs), maxFixJobs)]
+	failure := j.Head
+	for _, job := range jobs {
+		failure += " " + job.ID
+	}
+	if j.Signed == failure {
+		return nil
+	}
+	download, cancel := context.WithTimeout(ctx, a.FixTimeout/2)
+	defer cancel()
 	signs := []string{}
-	for _, job := range jobs[:min(len(jobs), maxFixJobs)] {
-		text, err := a.jobLog(ctx, j, job.ID, rawFixLog)
-		if err != nil && !scm.Refused(err) && !errors.Is(err, scm.ErrLogTooLarge) {
-			return "", err
+	for _, job := range jobs {
+		text, err := a.jobLog(download, *j, job.ID, rawFixLog)
+		late := download.Err() != nil && ctx.Err() == nil
+		if err != nil && !late && !scm.Refused(err) && !errors.Is(err, scm.ErrLogTooLarge) {
+			return err
 		}
 		signs = append(signs, cilog.Sign(job.Name+"\n"+job.Step, text))
 	}
-	return cilog.Join(signs), nil
+	j.Signed, j.Sign = failure, cilog.Join(signs)
+	return nil
 }
 
 // jobLog baixa e limpa o fim do log de um job.

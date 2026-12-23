@@ -96,6 +96,23 @@ func (a *Service) setStage(ctx context.Context, task cp.Task, stage string) {
 	a.changeCard(ctx, task, func(*cp.FlowCard) string { return stage })
 }
 
+// sendWorking envia uma mensagem ao agente e, se ela foi aceita, leva a tarefa a trabalhando.
+// O cartão fica preso enquanto isso: o que o agente fizer em seguida muda a etapa depois.
+func (a *Service) sendWorking(ctx context.Context, task cp.Task, send func() error) error {
+	tried := false
+	var err error
+	a.changeCard(ctx, task, func(*cp.FlowCard) string {
+		if tried, err = true, send(); err != nil {
+			return ""
+		}
+		return cp.StageWorking
+	})
+	if !tried { // não há cartão, ou não deu para lê-lo
+		err = send()
+	}
+	return err
+}
+
 // changeCard muda o cartão da tarefa e o leva à etapa que change devolver; vazia,
 // ele fica onde está.
 func (a *Service) changeCard(ctx context.Context, task cp.Task, change func(card *cp.FlowCard) string) {

@@ -52,11 +52,16 @@ type ChangeFix struct {
 
 // FixMark identifica uma falha que o agente recebeu.
 type FixMark struct {
-	// Handled é o commit dela, e Failure, a impressão.
+	// Handled é o commit dela, e Failure, a impressão; vazia, não há com o que comparar.
 	Handled string `json:"handled,omitempty"`
 	Failure string `json:"failure,omitempty"`
 	// Pipeline é a definição do pipeline em Handled.
 	Pipeline string `json:"pipeline,omitempty"`
+	// Given são os jobs dela, que o agente lê mesmo com uma falha nova à espera.
+	Given []scm.FailedJob `json:"given,omitempty"`
+	// Doubt diz que um reinício pegou o aviso a caminho: a falha vai de novo, mas o agente
+	// pode já ter agido por ela.
+	Doubt bool `json:"doubt,omitempty"`
 }
 
 // FixData é a parte que o banco não consulta.
@@ -71,11 +76,14 @@ type FixData struct {
 	Undo *FixMark `json:"undo,omitempty"`
 	// Compared é o último commit cuja definição do pipeline foi comparada.
 	Compared string `json:"compared,omitempty"`
+	// Signed é a última falha cujos logs foram lidos, e Sign, a impressão dela.
+	Signed string `json:"signed,omitempty"`
+	Sign   string `json:"sign,omitempty"`
 	// Limit é quantas tentativas havia na última.
 	Limit int `json:"limit,omitempty"`
 	// Detail explica o estado a quem o vê na tela.
 	Detail string `json:"detail,omitempty"`
-	// Jobs são os que falharam na última falha tratada.
+	// Jobs são os que falharam na última falha vista.
 	Jobs []scm.FailedJob `json:"jobs,omitempty"`
 	// Tries conta as falhas seguidas ao avisar no MR que parou.
 	Tries int `json:"tries,omitempty"`

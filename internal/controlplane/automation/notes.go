@@ -311,8 +311,15 @@ func (a *Service) deliverBy(ctx context.Context, owner cp.User, t cp.Trigger, ta
 		}
 	}
 	if task.Session != "" {
-		a.setStage(ctx, task, cp.StageWorking) // antes: o agente pode responder em seguida
-		err := by.send(ctx, task.SandboxID, task.Session, strings.Join(strings.Fields(prompt), " "))
+		send := func() error {
+			return by.send(ctx, task.SandboxID, task.Session, strings.Join(strings.Fields(prompt), " "))
+		}
+		if by.ready != nil { // pode ser recusada, e o cartão não anda
+			err = a.sendWorking(ctx, task, send)
+		} else {
+			a.setStage(ctx, task, cp.StageWorking) // antes: o agente pode responder em seguida
+			err = send()
+		}
 		if err == nil {
 			if task.State == cp.TaskRunning {
 				return nil

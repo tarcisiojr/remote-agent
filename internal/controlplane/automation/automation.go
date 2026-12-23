@@ -91,10 +91,13 @@ type Service struct {
 	ReviewRetry time.Duration
 	// FixSettle é a espera entre o fim de um pipeline e a leitura do CI: os outros do mesmo
 	// commit costumam terminar ou começar junto.
-	FixSettle  time.Duration
+	FixSettle time.Duration
+	// FixTimeout limita uma conferência: a mudança lenta espera a próxima rodada.
+	FixTimeout time.Duration
 	events     sync.Mutex // evita duas tarefas do mesmo evento
 	taskLocks  sync.Map   // por tarefa: uma abertura ou entrega de cada vez
-	fixing     sync.Mutex // uma rodada de conferências do CI por vez
+	fixing     sync.Map   // por ChangeFix: a conferência do CI em andamento
+	fixTurns   chan struct{}
 	placing    sync.Mutex // uma rodada de movimentos atrasados por vez
 	boardTurns sync.Map   // boardTurn por gatilho
 	queueTold  sync.Map   // por queueNotice: o que já foi avisado da fila do quadro
@@ -105,7 +108,7 @@ type Service struct {
 func New(d Deps) *Service {
 	return &Service{
 		keys: d.Keys, svc: d.Sandboxes, blueprints: d.Blueprints, store: d.Store, sessions: d.Sessions, typist: d.Typist, accounts: d.Accounts, scm: d.SCM, profiles: d.Profiles, log: d.Log, PublicURL: d.PublicURL,
-		ReadyTimeout: 15 * time.Minute, PollInterval: 2 * time.Second, SettleTime: 8 * time.Second, ReviewRetry: time.Minute, FixSettle: 15 * time.Second,
+		ReadyTimeout: 15 * time.Minute, PollInterval: 2 * time.Second, SettleTime: 8 * time.Second, ReviewRetry: time.Minute, FixSettle: 15 * time.Second, FixTimeout: 2 * time.Minute, fixTurns: make(chan struct{}, maxFixesAtOnce),
 	}
 }
 

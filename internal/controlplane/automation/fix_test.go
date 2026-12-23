@@ -1,6 +1,7 @@
 package automation_test
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -30,6 +31,8 @@ type screen struct {
 	err      error
 	typed    []string
 	refuse   error // o que SuggestInput responde
+	delivery cp.SuggestionDelivery
+	answer   func() // o que o agente faz ao receber
 }
 
 func (s *screen) List(ctx context.Context) ([]cp.LiveSandbox, error) {
@@ -60,7 +63,10 @@ func (s *screen) SuggestInput(_ context.Context, _, _ string, _ time.Time, text 
 		return "", s.refuse
 	}
 	s.typed = append(s.typed, text)
-	return protocol.DeliverySent, s.refuse
+	if s.answer != nil {
+		s.answer()
+	}
+	return cmp.Or(s.delivery, cp.DeliverySent), s.refuse
 }
 
 // fixing é um gatilho com a correção ligada e o PR 9 aberto pela tarefa da issue 7.
@@ -213,7 +219,7 @@ func TestAFalhaVaiAoAgente(t *testing.T) {
 		t.Fatalf("leitura: %+v %v", got, err)
 	}
 	log := got.Jobs[0].Log
-	if !strings.Contains(log, "esperava 3") || strings.Contains(log, "TOKEN=segredo") || !strings.HasPrefix(log, "<log_do_ci>\n") || !strings.HasSuffix(log, "\n</log_do_ci>") {
+	if !strings.Contains(log, "esperava 3") || strings.Contains(log, "TOKEN=segredo") || !strings.HasPrefix(log, "<log-do-ci-") || !strings.HasSuffix(log, ">") {
 		t.Errorf("log: %q", log)
 	}
 	e.want(e.look(), cp.FixWorking, 1, 1, "") // o mesmo commit não avisa de novo
@@ -512,6 +518,7 @@ func TestOServidorDeCodigoFalha(t *testing.T) {
 		"erro 500":      {"PipelineVersion", "não respondeu como esperado", &scm.HTTPError{Status: 500}, false},
 		"log fora":      {"JobLog", "não respondeu como esperado", &scm.HTTPError{Status: 502}, false},
 	} {
+		e.fails(name, failure) // outra falha: os logs desta ainda não foram lidos
 		e.Commenter.FailChecks(c.method, c.err)
 		f := e.look()
 		e.want(f, cp.FixWatching, 0, 0, c.want)
@@ -523,7 +530,8 @@ func TestOServidorDeCodigoFalha(t *testing.T) {
 	e.Commenter.Set(func(f *cptest.FakeReviews) { f.Fails = map[string]error{"GetChange": scm.ErrChangeNotReady} })
 	e.want(e.look(), cp.FixWatching, 0, 0, "")
 	e.Commenter.Set(func(f *cptest.FakeReviews) { f.Fails = nil })
-	e.Commenter.FailChecks("JobLog", scm.ErrLogTooLarge) // sem o log, vale o nome do job
+	e.fails("c1", failure)
+	e.Commenter.FailChecks("JobLog", scm.ErrLogTooLarge)
 	e.want(e.look(), cp.FixWorking, 1, 1, "")
 	if got, err := e.Auto.ReadCIFailure(context.Background(), e.task.SandboxID); err != nil || !strings.Contains(got.Jobs[0].Log, "não conseguiu ler este log") {
 		t.Errorf("leitura sem o log: %+v %v", got, err)

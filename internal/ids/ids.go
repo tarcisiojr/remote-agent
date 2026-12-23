@@ -19,6 +19,10 @@ func Bytes(n int) []byte {
 // Hex sorteia n bytes e os devolve em hexadecimal (2n caracteres).
 func Hex(n int) string { return hex.EncodeToString(Bytes(n)) }
 
+// Mark sorteia o nome da marca que cerca um texto de terceiros entregue a um agente: o texto
+// não tem como adivinhá-lo para fechá-la.
+func Mark(name string) string { return name + "-" + Hex(8) }
+
 // New sorteia um identificador com o prefixo do tipo, como "sbx-k3f9...".
 // São 128 bits: não dá para adivinhar nem percorrer os de outras pessoas, e ele
 // não conta quantos existem nem quando foi criado. A posse continua conferida em
