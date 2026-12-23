@@ -18,6 +18,7 @@
 #   responder TEXTO comenta na issue com a ferramenta da plataforma
 #   revisar         tenta enviar código, lê a mudança em revisão e comenta cada linha
 #                   nova de total.py que tenha DEFEITO
+#   valor NOME      o que a variável vale nesta sessão
 #   procurar TEXTO  se TEXTO está no ambiente dos processos ou nos arquivos da pessoa
 #
 # Um comando escrito como [eco: comando] na tarefa ou num comentário também vale:
@@ -79,6 +80,7 @@ atender() {
     "enviar-em "*) enviar "${line#enviar-em }" ;;
     "publicar "*) publicar "${line#publicar }" 2>&1 && printf '\npublicado\n' ;;
     revisar) revisar "$2" ;;
+    "valor "*) line=${line#valor } && printf '%s vale [%s]\n' "$line" "${!line}" ;;
     "procurar "*)
       if cat /proc/[0-9]*/environ 2>/dev/null | grep -qaF -- "${line#procurar }" ||
         grep -rqsF -- "${line#procurar }" "$HOME" "$PWD"; then
