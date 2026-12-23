@@ -7,12 +7,14 @@ O que muda para quem instala e usa o Remote Agents. O formato segue o [Keep a Ch
 ### Adicionado
 
 - **Exportar a auditoria** em **Configurações → Auditoria**, em CSV ou JSON Lines, por período, ou pela API com o escopo `audit:export`. Textos digitados, nomes de sessão e segredos não saem, e cada exportação fica registrada: [como usar](docs/operations/auditoria.md).
-- **Entregar a auditoria a um SIEM** pelos webhooks da organização, com o evento `audit.recorded`: assinado, com o mesmo `id` do arquivo e com novas tentativas por 72 horas. Se registros se perderem, a administração é avisada. Vem desligado: [como usar](docs/operations/auditoria.md#entregar-a-um-sistema).
+- **Entregar a auditoria a um SIEM** pelos webhooks da organização, com o evento `audit.recorded`: assinado, com o mesmo `id` do arquivo e com novas tentativas por 72 horas. O webhook mostra o período que faltar no destino, e parar a cópia deixa um registro nela. Vem desligado: [como usar](docs/operations/auditoria.md#entregar-a-um-sistema).
 - **Retenção de dados** em **Configurações → Retenção de dados**: por quanto tempo ficam a auditoria, as tarefas e revisões encerradas e os registros de execução. A tela mostra o que um prazo menor apagaria e pede confirmação. Sem ninguém mexer, nada muda. A auditoria tem um mínimo de 180 dias, que só quem opera a instalação altera, em `CP_AUDIT_MIN_DAYS` ou `audit.minDays`: [como funciona](docs/operations/auditoria.md#por-quanto-tempo-guardar).
 
 ### O que muda ao atualizar
 
 - A limpeza dos registros de uso com mais de 400 dias passa a aparecer na auditoria (`retention.purge`) e na métrica da rotina `retention`, e não mais na `usage`.
+- Um pedido de rede respondido não é mais apagado em 30 dias: sai da tela nesse prazo e fica guardado pelo da auditoria, que de fábrica é para sempre.
+- O agente que recebe uma issue é instruído a continuar do branch dela, se ele já existir no servidor.
 
 ## [0.3.0] - 2026-12-23
 

@@ -250,7 +250,7 @@ Avise quem usa **tokens de API**: a restauração apaga todos, porque a cópia n
 
 Os **prazos dos registros** ([retenção](auditoria.md#por-quanto-tempo-guardar)) voltam em "para sempre", se alguém os tinha mudado: um prazo antigo apagaria registros minutos depois. Defina-os de novo em **Configurações > Retenção de dados**. O que a limpeza apagou depois da cópia volta com ela.
 
-Os **webhooks de saída** voltam ligados, mas o que esperava na fila é descartado: ou já saiu depois da cópia, ou conta o que não vale mais. O segredo volta a ser o do momento da cópia: quem o trocou depois dela precisa trocá-lo de novo.
+Os **webhooks de saída** voltam ligados, mas o que esperava na fila é descartado: ou já saiu depois da cópia, ou conta o que não vale mais. O que esperava da [auditoria](auditoria.md#entregar-a-um-sistema) aparece no webhook como período que falta no destino. O segredo volta a ser o do momento da cópia: quem o trocou depois dela precisa trocá-lo de novo.
 
 ## Retenção, envio e teste mensal
 

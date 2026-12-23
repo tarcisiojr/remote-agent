@@ -34,12 +34,26 @@ Para um SIEM receber cada ação logo que ela acontece, crie um [webhook](../dev
 A auditoria tem regras mais longas, porque um buraco nela importa mais:
 
 - **O destino pode ficar 72 horas fora do ar** sem perder nada. A plataforma tenta de novo nesse prazo, sempre com o mesmo `id`: trate cada um uma vez.
-- **Se registros se perdem, a administração inteira é avisada**, no máximo uma vez por dia por webhook, e a auditoria guarda o motivo (`webhook.lost`).
-- **Se o destino não aceita nada por dois dias e uma entrega vence**, o webhook é desligado, também com aviso.
+- **Se registros se perdem, o webhook mostra o período que falta**, em **Configurações → Webhooks**, e a auditoria guarda o motivo (`webhook.lost`), no máximo uma vez por dia por webhook. Quem administra também é avisado no chat, se ligou os avisos pessoais: a tela não depende disso.
+- **Se o destino não aceita nada por dois dias e uma entrega vence**, o webhook é desligado, com o mesmo aviso. O que já estava na fila espera, até completar 72 horas: religue a tempo, e ele sai.
 
 Para preencher o buraco, exporte o período em JSON Lines: os `id` são os mesmos da entrega, e o que já chegou se reconhece.
 
-**Não ficam na fila** as ações de quando o webhook está pausado, a organização desligou os webhooks ou o destino saiu da lista. Pausar também descarta o que esperava. Quem criou o webhook precisa continuar na administração: antes de tirar essa pessoa, crie outro.
+### Quando alguém para a cópia
+
+Pausar ou apagar o webhook, tirar dele a auditoria, trocar o endereço, desligar os webhooks da organização ou tirar o destino da lista **não passa calado**:
+
+- O registro da mudança, com quem a fez, ainda vai ao destino, junto do que já estava na fila. Numa troca de endereço, o antigo recebe uma cópia da fila, e o novo segue sem buraco.
+- Quem administra é avisado, e o webhook mostra desde quando o destino está sem a auditoria.
+- Quando a cópia volta, o destino recebe um registro `webhook.resume` com o período que faltou.
+
+As ações de enquanto ela está parada não ficam na fila: complete com o arquivo. Um webhook apagado e criado de novo não sabe do buraco do anterior.
+
+> **Alerte por silêncio no seu sistema.** Quem controla a plataforma ou a rede pode impedir até o último registro de sair. Uma instalação em uso registra ações todo dia: ficar sem nenhuma por mais tempo que o normal é o sinal que ninguém daqui consegue apagar.
+
+**Quem criou o webhook precisa continuar na administração.** Antes de tirar essa pessoa, crie outro: sem ela, nada sai, nem o que já esperava, e a perda é contada como acima.
+
+**Quanto cabe:** cada destino recebe umas 2 entregas por segundo, somados os webhooks que apontam para ele, ou cerca de 170 mil por dia. Um pico maior espera na fila. Se o volume passa disso todo dia, os registros vencem em 72 horas: use a exportação periódica.
 
 Se o seu sistema não recebe um `POST` assinado, ponha no meio um dos [programas de exemplo](../../examples/webhooks), que conferem a assinatura.
 
@@ -88,13 +102,15 @@ Em **Configurações → Retenção de dados**. Enquanto ninguém mexe, vale o p
 | Registro | Padrão | Mínimo | O que é |
 |---|---|---|---|
 | Auditoria | Para sempre | 180 dias | O que cada pessoa e cada agente fez, e os pedidos de [rede](rede.md) já respondidos |
-| Tarefas e revisões encerradas | Para sempre | 7 dias | As tarefas e as [revisões de código](revisor-de-codigo.md), a contar do último movimento. O que está em andamento, ou ainda tem sandbox, fica. Um push num MR cuja revisão já saiu recebe um resumo novo, em vez de atualizar o anterior |
-| Registros de execução | 400 dias | 91 dias | Quando cada sandbox ficou ligada, e as sessões e tarefas que abriram. O [painel de uso](uso.md) e o [custo](orcamento.md) saem daqui |
+| Tarefas e revisões encerradas | Para sempre | 7 dias | As tarefas e as [revisões de código](revisor-de-codigo.md), a contar do último movimento. O que está em andamento ou ainda tem sandbox fica. Um push num MR cuja revisão já saiu recebe um resumo novo, em vez de atualizar o anterior |
+| Registros de execução | 400 dias | 93 dias | Quando cada sandbox ficou ligada, e as sessões e tarefas que abriram. O [painel de uso](uso.md) e o [custo](orcamento.md) saem daqui |
 
 **Conversas, anexos, [prints](navegador.md) e quem [conduziu uma sessão](compartilhar-sessao.md#dar-o-controle) não estão aqui**: somem com a sandbox, no prazo de **Configurações → Tempos e limites**, onde os prints têm também o deles. O registro de quem conduziu e quando fica na auditoria.
 
 Diminuir um prazo **apaga registros sem volta**. A tela mostra antes quantos sairiam e pede confirmação. Se outra pessoa mudou os prazos nesse meio-tempo, nada é salvo, e a tela mostra os de agora.
 
+- **Uma tarefa apagada não é mais reconhecida.** Se o MR dela ainda estiver aberto, um comentário nele não chega ao agente, e o merge não a conclui. Acionar a issue de novo abre uma tarefa nova, que continua do branch que já existe. Num gatilho com quadro, a plataforma sabe que o MR está aberto e guarda a tarefa até ele fechar; nos outros, escolha um prazo maior que a vida dos seus MRs.
+- **Um pedido de rede respondido** sai da tela em 30 dias e fica guardado pelo prazo da auditoria.
 - **O mínimo da auditoria não se muda pela tela**, porque quem quisesse apagar o próprio rastro também poderia administrar. Quem opera a instalação o define em `CP_AUDIT_MIN_DAYS` (no chart, `audit.minDays`). Se ele sobe, os prazos menores já salvos sobem junto.
 - **A limpeza** começa em até 10 minutos e segue em lotes pequenos, sem parar a plataforma. Um acúmulo de milhões de registros leva horas.
 - **Cada lote fica na auditoria** (`retention.purge`), com o tipo, quantos saíram e de antes de quando, sem o conteúdo. Se esse registro não puder ser gravado, o lote não é apagado.

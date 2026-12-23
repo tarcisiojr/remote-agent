@@ -93,10 +93,11 @@ O formato de cada um está na seção `webhooks` de [`docs/api/openapi.json`](..
 
 - Qualquer resposta fora de 2xx, também um redirecionamento, é uma falha. A plataforma tenta de novo com intervalos crescentes, de segundos a horas, **por até 24 horas**; as de `audit.recorded`, por até 72.
 - **410** desliga o webhook na hora: é o jeito de o destino dizer que não quer mais eventos.
-- Um destino que só falha, há três dias ou mais, é desligado, e quem o criou recebe um aviso. Se ele leva a auditoria, são dois dias, e toda a administração é avisada. Depois de corrigi-lo, ligue de novo na mesma tela; os eventos desse intervalo não são reenviados.
+- Um destino que só falha, há três dias ou mais, é desligado, e quem o criou recebe um aviso. Se ele leva a auditoria, são dois dias, e toda a administração é avisada. Depois de corrigi-lo, ligue de novo na mesma tela; os eventos desse intervalo não são reenviados, menos os da auditoria que ainda estão no prazo.
 - O histórico guarda 7 dias, com horário, status, o corpo enviado e, se o destino respondeu, a duração. **Reenviar** repete o evento com o mesmo `id`. A resposta do destino não é guardada.
 - O que passa 24 horas (72, na auditoria) sem nenhuma tentativa, como um evento que coincidiu com a pausa do webhook, é descartado.
-- Cada destino recebe no máximo 4 entregas ao mesmo tempo, e as de uma pessoa, 8. A fila se reveza entre as pessoas.
+- Pausar, apagar ou desligar descarta a fila, menos a da auditoria: [o que acontece com ela](../operations/auditoria.md#quando-alguém-para-a-cópia).
+- Cada destino recebe no máximo 4 entregas ao mesmo tempo, e as de uma pessoa, 8. Com a fila lida a cada 2 segundos, são umas 2 por segundo por destino. A fila se reveza entre as pessoas.
 
 O motivo da falha é sempre um destes:
 
