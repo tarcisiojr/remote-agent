@@ -1,12 +1,12 @@
 #!/bin/sh
 # Sai com 0 se mudou, desde BASE, algo que pede uma verificação demorada:
 #   deps   as dependências, a varredura ou as exceções dela
-#   chart  o que o make kube-check e o kube-upgrade-check instalam e testam
+#   chart  o que o make kube-check, o kube-upgrade-check e o kube-standby-check testam
 # Na dúvida (base vazia ou desconhecida), também. Uso: changed.sh deps|chart BASE
 set -eu
 case "$1" in
   deps) paths='(^|/)(go\.mod|go\.sum|package\.json|pnpm-lock\.yaml|\.trivyignore\.yaml)$|^scripts/release/(scan|tool)\.sh$|^scripts/release/tools\.Dockerfile$' ;;
-  chart) paths='^deploy/(helm|k8s|images)/|^deploy/compose/docker-compose\.yml$|^cmd/|^internal/(controlplane/(provider|pgstore/migrations)|egress|metrics|relay|tlsconf)/|^go\.(mod|sum)$|^\.dockerignore$|^\.github/workflows/kubernetes\.yml$' ;;
+  chart) paths='^deploy/(helm|k8s|images)/|^deploy/compose/docker-compose\.yml$|^cmd/|^internal/(controlplane/(provider/|pgstore/(migrations/|turns))|egress/|metrics/|relay/|standby/|tlsconf/)|^go\.(mod|sum)$|^\.dockerignore$|^\.github/workflows/kubernetes\.yml$' ;;
   *) echo "uso: changed.sh deps|chart BASE" >&2; exit 2 ;;
 esac
 [ -n "$2" ] || exit 0

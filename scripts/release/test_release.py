@@ -309,7 +309,7 @@ class ChangedTest(Folder):
         for name, expected in (("web/src/app.ts", False), ("docs/operations/backup.md", False), ("internal/controlplane/api/server.go", False),
                                ("deploy/helm/remote-agents/values.yaml", True), ("deploy/k8s/test.sh", True), ("deploy/images/go.Dockerfile", True),
                                ("cmd/relay/main.go", True), ("internal/controlplane/provider/kubernetes.go", True), ("go.sum", True),
-                               ("internal/controlplane/pgstore/migrations/0099_x.sql", True), ("internal/controlplane/pgstore/store.go", False),
+                               ("internal/controlplane/pgstore/migrations/0099_x.sql", True), ("internal/controlplane/pgstore/store.go", False), ("internal/standby/guard.go", True),
                                (".github/workflows/kubernetes.yml", True), (".github/workflows/ci.yml", False), ("scripts/release/changed.sh", True)):
             with self.subTest(name):
                 head = self.commit(name)

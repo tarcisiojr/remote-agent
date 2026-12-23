@@ -20,16 +20,24 @@ create_cluster() {
   if kind get clusters 2>/dev/null | grep -qx "$CLUSTER"; then
     kind export kubeconfig --name "$CLUSTER"
   else
-    kind create cluster --name "$CLUSTER" --wait 180s
+    kind create cluster --name "$CLUSTER" ${KIND_CONFIG:+--config "$KIND_CONFIG"} --wait 180s
   fi
+}
+
+# Leva imagens ao cluster, baixando a que falta. Uma pública tem várias arquiteturas, e o
+# kind só carrega a local.
+load_images() {
+  for image in "$@"; do
+    docker image inspect "$image" >/dev/null 2>&1 || docker pull -q "$image"
+  done
+  docker save --platform "linux/$(docker version -f '{{.Server.Arch}}')" "$@" -o "$DIR/images.tar"
+  kind load image-archive --name "$CLUSTER" "$DIR/images.tar"
+  rm "$DIR/images.tar"
 }
 
 # Banco descartável e os Secrets que o chart espera.
 prepare_platform() {
-  docker image inspect postgres:17-alpine >/dev/null 2>&1 || docker pull -q postgres:17-alpine
-  # A imagem do Postgres tem várias arquiteturas; o kind só carrega a local.
-  docker save --platform "linux/$(docker version -f '{{.Server.Arch}}')" postgres:17-alpine -o "$DIR/postgres.tar"
-  kind load image-archive --name "$CLUSTER" "$DIR/postgres.tar"
+  load_images postgres:17-alpine
   kubectl create namespace ra-control --dry-run=client -o yaml | kubectl apply -f -
   kubectl apply -f deploy/k8s/test-postgres.yaml
   kubectl -n ra-test rollout status deploy/postgres --timeout 120s

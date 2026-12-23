@@ -1,0 +1,8 @@
+# Valores do ensaio da reserva (make kube-standby-check). Nunca use em produção.
+publicURL: http://localhost:18080
+existingSecret: remote-agents
+auth: { mode: local, adminEmail: dona@example.com, secureCookies: false }
+openbaoURL: http://openbao.ra-test:8200
+relay: { tlsSecret: relay-tls }
+images: { scanner: "" }
+sandboxes: { workspaceSize: 1Gi, homeSize: 1Gi }

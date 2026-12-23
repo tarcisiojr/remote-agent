@@ -23,6 +23,7 @@ JOBS = {
     "Dependências e workflows", "O que mudou", "Go", "Web",
     "E2E (geral)", "E2E (plataforma)", "E2E (backup)",
     "Kubernetes / Chart", "Kubernetes / Atualização", "Kubernetes / Assinatura",
+    "Kubernetes / Reserva",
 }
 # Uma resposta fora do formato também é "não deu para conferir".
 UNREADABLE = (OSError, ValueError, KeyError, TypeError, AttributeError)
