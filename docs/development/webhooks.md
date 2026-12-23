@@ -49,7 +49,7 @@ Há programas prontos em Go, Node, Python e shell em [`examples/webhooks`](../..
 | Evento | Quando |
 |---|---|
 | `task.started` | Uma tarefa autônoma começou, ou voltou a trabalhar |
-| `task.waiting` | Uma tarefa espera a pessoa, com o mesmo `reason` de `session.waiting`, ou uma vaga entre as sandboxes ligadas dela (`limit`) |
+| `task.waiting` | Uma tarefa espera a pessoa, com o mesmo `reason` de `session.waiting`, ou um lugar na fila: `limit`, uma vaga entre as sandboxes dela; `team_limit`, uma entre as ligadas do time; ou `team_budget`, o orçamento do time. Sai um evento por espera, com o motivo do começo dela, mesmo que ele mude depois |
 | `task.completed` | Uma tarefa terminou |
 | `task.failed` | Uma tarefa falhou |
 | `sandbox.created` | Uma sandbox foi criada |

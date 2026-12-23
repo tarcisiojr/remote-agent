@@ -183,7 +183,7 @@ pode mudar. `details` aparece quando se sabe qual campo foi recusado.
 | 409 | `trial_running` | Uma versão do blueprint ainda está sendo testada; `version` diz qual. Espere o resultado ou cancele a rodada |
 | 422 | `upkeep_not_supported` | O blueprint usa uma imagem pronta: não há o que atualizar |
 | 409 | `running_limit` | A pessoa já tem o máximo de sandboxes ligadas; `sandboxes` traz o `id` e o `title` delas, para suspender uma |
-| 409 | `team_running_limit` | O time já tem o máximo de sandboxes ligadas; `sandboxes` traz as que a pessoa pode suspender, e pode vir ausente |
+| 409 | `team_running_limit` | O time já tem o máximo de sandboxes ligadas; `sandboxes` traz as que a pessoa pode suspender, as próprias antes e as de outra pessoa com `ownerName`, e pode vir ausente |
 | 409 | `team_budget_reached` | O time atingiu o orçamento do mês e impede novas sandboxes. Retomar continua possível |
 | 409 | `connection_ambiguous`, `identity_change`, `personal_account` | Falta a pessoa escolher a conta de código, ou confirmar que ela passa a ser outra ou que é a pessoal de alguém |
 | 412 | `gitlab_not_connected`, `github_not_connected`, `scm_not_connected` | Falta conectar uma conta |

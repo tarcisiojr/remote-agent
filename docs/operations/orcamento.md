@@ -44,7 +44,7 @@ No mesmo bloco, cada time tem uma linha com o gasto do mês e a verba. Só a adm
 | 80% da verba | Os maintainers do time; se não há nenhum, a administração |
 | 100% da verba | Os maintainers e a administração |
 
-Cada nível avisa uma vez por mês, pelo canal que a pessoa configurou em **Configurações → Avisos**. Quem não tem canal vê o estado na tela. A conferência é a cada 5 minutos, e quem passa direto de menos de 80% para mais de 100% recebe só o segundo. Mudar o valor do orçamento permite avisar de novo no mesmo mês.
+Cada nível avisa uma vez por mês, pelo canal que a pessoa configurou em **Configurações → Avisos**. Quem não tem canal vê o estado na tela. A conferência é a cada 5 minutos, e quem passa direto de menos de 80% para mais de 100% recebe só o segundo. Mudar o valor do orçamento permite avisar de novo no mesmo mês. Se o time [impede novas sandboxes](#impedir-novas-sandboxes), os dois avisos dizem até quando elas esperam.
 
 **Corrigir o preço pode repetir o aviso.** Mudar o preço ou a moeda, ou remover o preço e defini-lo de novo, recomeça os avisos do mês em todos os times: um preço digitado errado não cala o mês. Mudar só o fuso não os repete.
 
@@ -62,21 +62,24 @@ Ao mudar o orçamento de um time, marque **Impedir novas sandboxes ao atingir o 
 | Tarefa de issue, comentário ou quadro | Espera na fila e começa sozinha. O motivo aparece em **Configurações → Automação**, e a issue recebe um comentário só, sem o motivo |
 | Alerta de uma ferramenta | Ignorado, com o motivo no gatilho |
 | Agendamento | Pulado, com o motivo no gatilho. Se a sandbox dele já está ligada, roda |
-| Reserva de gatilho e teste de blueprint | Não abrem |
+| Reserva de gatilho | Não abre |
+| Teste de blueprint | Espera, sem reprovar a versão. A [atualização automática](manutencao-dos-blueprints.md#atualizar-automaticamente) é pulada, com o motivo |
 | Construção de imagem | Continua |
 
 O time volta a criar no dia 1, ou na hora em que a administração aumentar o valor, desmarcar a opção ou tirar o preço ou o orçamento. Aumentar é a saída para quem não pode esperar.
 
 O gasto ainda pode passar da verba, pelo que já estava ligado.
 
+**Marcar a opção com o orçamento já atingido** avisa de novo os maintainers e a administração, uma vez, porque o time para de criar naquela hora.
+
 ## Limitar quantas ficam ligadas
 
 **Limite de sandboxes ligadas**, na mesma linha do time, vale para todas as pessoas nele somadas e não precisa de preço. Vazio, não há limite.
 
-- Vale ao criar e ao retomar. Quem tem uma ligada no time pode suspendê-la ali mesmo e seguir; quem não tem espera uma vaga.
+- Vale ao criar e ao retomar. Quem tem uma ligada no time pode suspendê-la ali mesmo e seguir; quem não tem espera uma vaga. O maintainer e a administração veem também as das outras pessoas, com o nome do dono, e confirmam antes de suspender uma delas.
 - Diminuir o limite não desliga nenhuma.
 - As tarefas da automação esperam na fila do time, sem segurar as da mesma pessoa em outros times.
-- Reservas e testes de blueprint só usam vaga que sobra, e cedem quando uma pessoa precisa.
+- Reservas e testes de blueprint só usam vaga que sobra, e cedem quando uma pessoa precisa. **Com o limite de 1, nenhum deles abre.**
 - O limite de cada pessoa, em **Configurações → Tempos e limites**, continua valendo junto.
 
 ## Quem vê o quê
@@ -105,7 +108,7 @@ Os valores são inteiros em **milionésimos da moeda**: `1500000` é 1,50. As ro
 | O total do time no painel é diferente do gasto do orçamento | O período ou o fuso é outro. O painel usa o fuso do navegador; o orçamento, o do preço |
 | O gasto do primeiro mês parece baixo | Só conta o que foi medido desde a [instalação do painel de uso](uso.md#quando-os-números-surpreendem) |
 | "O custo real é maior" ou "O gasto real é maior" | De parte do tempo não se sabe quanto foi reservado, e ela conta como zero |
-| O time recebeu o mesmo aviso duas vezes no mês | O preço, a moeda ou o valor do orçamento mudou |
+| O time recebeu o mesmo aviso duas vezes no mês | O preço, a moeda ou o valor do orçamento mudou, ou o time passou a impedir novas sandboxes |
 | O custo de uma sandbox é "nos últimos 400 dias" | O uso mais antigo que isso é apagado |
 
 O porquê do desenho está nos ADRs [0028](../adr/0028-custo-do-recurso-reservado.md) e [0033](../adr/0033-quota-e-bloqueio-por-time.md).

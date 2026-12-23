@@ -48,5 +48,5 @@ Atualizar sozinho sem testar trocaria um problema por outro. O teste vem primeir
 - O teste pode passar e a sandbox de alguém falhar, por uma variável, um login ou um tamanho que ele não tem. A tela diz o que ele não cobre.
 - Uma equipe em que várias pessoas editam o mesmo blueprint precisa que a responsável confirme depois das edições dos outros. É o preço de não rodar código novo com a conta de quem não sabe dele.
 - Uma atualização pode trazer um pacote novo que quebra algo que os `checks` não cobrem. As versões anteriores ficam no histórico para voltar.
-- Quem não tem folga entre as sandboxes ligadas espera; depois de 24 horas sem vaga, o teste falha com esse motivo.
+- Quem não tem folga entre as sandboxes ligadas espera o tempo que for, porque a falta de vaga não é uma falha da versão. As pessoas são avisadas uma vez, depois de 24 horas.
 - A imagem da sandbox precisa trazer um `agentd` que conheça o teste. Num blueprint com Dockerfile de uma base antiga, ele falha e diz isso; construir de novo resolve.

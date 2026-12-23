@@ -29,7 +29,9 @@ São até 10 comandos, de até 500 caracteres cada, com 10 minutos ao todo. Eles
 
 ### A conta e a vaga
 
-- **Quem salva empresta uma vaga** entre as próprias sandboxes. O teste só roda se sobrar uma, e sai se a pessoa precisar dela. Depois de 24 horas de espera, ele falha.
+- **Quem salva empresta uma vaga** entre as próprias sandboxes. O teste só roda se sobrar uma, e sai se a pessoa precisar dela.
+- **Sem lugar, o teste espera, e a versão não é reprovada.** Falta uma vaga da pessoa ou do [time](orcamento.md#limitar-quantas-ficam-ligadas), ou o time atingiu o [orçamento](orcamento.md#impedir-novas-sandboxes) que impede novas sandboxes. A tela diz o que ele espera. Depois de 24 horas, quem fez o blueprint e quem empresta a conta são avisados, uma vez. Ele começa sozinho, e dá para cancelar.
+- **Com o limite de uma sandbox ligada, por pessoa ou no time, o teste nunca abre:** ele só usa uma vaga além da que deixa livre. O bloco **Manutenção** avisa. Aumente o limite para 2 ou mais, ou desligue o teste.
 - **O repositório é lido com uma conta de código pessoal**, de quem o escolheu. A de um time não serve. Se outra pessoa salva uma versão, o teste usa a conta dela, e falha se ela não alcança o repositório. A tela mostra antes qual repositório será lido, e o teste lê só ele, mesmo que alguém o troque depois.
 - **Assumir com a minha conta** troca quem empresta. Quem edita o blueprint pode assumir, sempre com uma conta própria.
 - O teste só lê aquele repositório: o envio é recusado.
@@ -61,6 +63,7 @@ Cada atualização cria uma versão assinada por **Plataforma**, que só vale de
 
 - **O que está fixado não muda.** `FROM imagem@sha256:…` e `pacote=1.2.3` continuam iguais. Se uma falha continua depois de refazer, a plataforma avisa uma vez, e o Dockerfile precisa mudar.
 - **Desligar vale na hora:** desligar, assumir ou trocar o repositório ou a conta cancela a atualização em curso.
+- **Sem lugar para o teste, ela é pulada,** com o motivo em **Últimas rodadas**: o time atingiu o orçamento que impede novas sandboxes, ou o limite é de uma ligada. Não conta como falha, nem para a manutenção. Uma correção de segurança pulada assim é feita quando houver lugar.
 - **Uma edição passa na frente:** salvar cancela a atualização em curso. Enquanto a última versão de alguém não vale, por falha ou por estar impedida, nada é refeito: corrija-a, ou salve de novo os arquivos da que vale.
 
 ### Quando ela para
@@ -84,7 +87,6 @@ Quem fez o blueprint e quem empresta a conta recebem um aviso, uma vez por rodad
 | "a preparação da sandbox não terminou" | O `postStartCommand` ou o clone falhou. Costuma ser um domínio que a [lista de saída](../architecture/04-seguranca.md) não libera |
 | "passou do prazo dos comandos" | Deixe em `checks` só o que prova que o ambiente funciona, e não a suíte inteira |
 | "a conta ou as regras não deixaram abrir a sandbox de teste" | O motivo está em **Ver a saída**, para quem edita. Costuma ser uma conta que não alcança o repositório |
-| "não sobrou uma vaga entre as sandboxes em 24 horas" | Desligue uma sandbox e teste de novo |
 | "a sandbox de teste caiu antes de responder" | Foi tentado duas vezes. Costuma ser falta de memória: veja `hostRequirements` |
 | "a imagem da sandbox desta instalação é anterior a este recurso" | Num blueprint com Dockerfile, use **Construir de novo**. Nos outros, atualize a imagem da plataforma |
 
