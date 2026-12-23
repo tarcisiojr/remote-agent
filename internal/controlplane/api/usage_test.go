@@ -177,7 +177,7 @@ func TestOUsoNaoDizDeQuemEh(t *testing.T) {
 	keys := map[string]bool{}
 	keysOf(raw, keys)
 	want := []string{
-		"active", "activePeople", "agent", "assisted", "autonomous", "byAgent", "byKind", "count", "cpuSeconds", "date", "days", "done", "failed", "from",
+		"active", "activePeople", "agent", "assisted", "autonomous", "byAgent", "byKind", "canceled", "count", "cpuSeconds", "date", "days", "done", "failed", "from",
 		"kind", "measuredSince", "memoryMbSeconds", "name", "person", "reserve", "runSeconds", "scope", "sessions", "stopped", "task", "tasks", "teamId",
 		"teams", "timeZone", "to", "total", "totals", "unknownResources",
 	}

@@ -57,7 +57,7 @@ func TestCustoNoUso(t *testing.T) {
 	}
 	keys := map[string]bool{}
 	keysOf(raw, keys)
-	if !keys["cost"] || !keys["currency"] || len(keys) != 35 { // os 33 de sempre
+	if !keys["cost"] || !keys["currency"] || len(keys) != 36 { // os 34 de sempre
 		t.Errorf("campos: %v", slices.Sorted(maps.Keys(keys)))
 	}
 	_, body = h.get(t, h.login(t, ana), "?scope=me")
