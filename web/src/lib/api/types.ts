@@ -1005,6 +1005,47 @@ export interface LoginGroups extends LoginGroupsInput {
   problemAt?: string
 }
 
+/** Por que uma pessoa do SCIM pede a atenção de quem administra. */
+export type DirectoryProblem = "waiting" | "conflict" | "restored" | "unmanaged" | "other_account"
+
+/** Token com que o provedor de login manda pessoas. */
+export interface DirectoryToken {
+  id: string
+  hint: string
+  createdAt: string
+  /** Ausente, não vence. */
+  expiresAt?: string
+  lastUsedAt?: string
+}
+
+export interface DirectoryInput {
+  enabled: boolean
+  /** O campo do ID token que traz o mesmo valor do `externalId`. */
+  claim: string
+  /** Quantas pessoas o provedor desliga por hora; 0 não limita. */
+  maxBlocksPerHour: number
+}
+
+/** O SCIM de um provedor de login: quem ele manda, e com que token. */
+export interface Directory extends DirectoryInput {
+  provider: string
+  /** O endereço que se cola no provedor. */
+  url: string
+  /** O SCIM não vale agora: a instalação não tem mais o login, ou o provedor passou a ser outro. */
+  stopped?: "absent" | "moved"
+  lastChangeAt?: string
+  /** A última recusa. */
+  problem?: string
+  problemAt?: string
+  tokens: DirectoryToken[]
+  /** Quantas pessoas ele mandou, e quantas desligou. */
+  total: number
+  off: number
+  /** Até 50 de cada situação; `pending` diz quantas são. */
+  attention: { problem: DirectoryProblem; name: string; email: string; userId?: string }[]
+  pending: Partial<Record<DirectoryProblem, number>>
+}
+
 export interface Person {
   id: string
   name: string
@@ -1017,6 +1058,10 @@ export interface Person {
   disabled: boolean
   /** Entra com senha e código. */
   secondFactor: boolean
+  /** Quem bloqueou foi o provedor de login, por SCIM. */
+  blockedByProvider?: boolean
+  /** O provedor a mandou por SCIM: só ele desfaz o próprio bloqueio. */
+  managed?: boolean
   createdAt: string
 }
 
@@ -2721,6 +2766,12 @@ export interface PlatformApi {
   /** `provider` é o ID do provedor ou `SSO_PROVIDER`. */
   getLoginGroups(provider: string): Promise<LoginGroups>
   setLoginGroups(provider: string, groups: LoginGroupsInput): Promise<LoginGroups>
+  /** `provider` é o ID do provedor ou `SSO_PROVIDER`. */
+  getDirectory(provider: string): Promise<Directory>
+  setDirectory(provider: string, req: DirectoryInput): Promise<Directory>
+  /** O valor só aparece nesta resposta. Zero dias não vence. */
+  createDirectoryToken(provider: string, expiresInDays: number): Promise<DirectoryToken & { secret: string }>
+  revokeDirectoryToken(provider: string, id: string): Promise<void>
   /** A senha inicial só aparece nesta resposta. */
   createPerson(req: { email: string; name: string; role: Role }): Promise<{ person: Person; password: string }>
   setPersonAccess(id: string, access: { role: Role; disabled: boolean }): Promise<void>

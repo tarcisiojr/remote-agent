@@ -26,6 +26,7 @@ const { api, toast } = vi.hoisted(() => ({
 }))
 vi.mock("@/lib/api", () => ({ api }))
 vi.mock("./login-groups-block", () => ({ LoginGroupsBlock: () => null }))
+vi.mock("./directory-block", () => ({ DirectoryBlock: () => null }))
 vi.mock("./api-tokens-block", () => ({ ApiTokensBlock: () => null }))
 vi.mock("sonner", () => ({ toast }))
 vi.mock("@/features/auth/auth-gate", () => ({ useMe: () => ({ id: "u-admin" }) }))
@@ -124,6 +125,25 @@ it("avisa quando o login com senha é obrigatório ou está desligado", async ()
   renderWithQuery(<AccessSection />)
   expect(await screen.findByText("ana@empresa.com · senha (login desligado)")).toBeTruthy()
   expect(screen.queryByRole("button", { name: "Nova conta" })).toBeNull()
+})
+
+it("quem o provedor bloqueou só é liberado por ele, enquanto o SCIM a gere", async () => {
+  const blocked = { origin: "sso", disabled: true, blockedByProvider: true }
+  api.getAccess.mockResolvedValue(
+    access({
+      people: [
+        person({ id: "u-eva", name: "Eva", email: "eva@empresa.com", managed: true, ...blocked }),
+        person({ id: "u-ivo", name: "Ivo", email: "ivo@empresa.com", ...blocked }),
+      ],
+    })
+  )
+  renderWithQuery(<AccessSection />)
+  expect(await screen.findByText("eva@empresa.com · SSO, bloqueada por SCIM")).toBeInTheDocument()
+  expect(screen.getByText("ivo@empresa.com · SSO, bloqueada por SCIM")).toBeInTheDocument()
+  expect(screen.getByText("Reative no provedor")).toBeInTheDocument()
+  // O SCIM saiu, e a administração desfaz o que ele deixou.
+  await userEvent.click(screen.getByRole("button", { name: "Liberar" }))
+  await waitFor(() => expect(api.setPersonAccess).toHaveBeenCalledWith("u-ivo", { role: "dev", disabled: false }))
 })
 
 it("bloqueia, libera e gera senha nova", async () => {

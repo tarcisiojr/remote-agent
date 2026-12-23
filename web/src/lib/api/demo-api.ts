@@ -3,6 +3,7 @@ import {
   type Access,
   type ApiToken,
   type ApiTokenPolicy,
+  type Directory,
   type LoginGroups,
   type LoginPlace,
   type LoginTime,
@@ -1208,6 +1209,20 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
         roleFixed: false,
         disabled: false,
         secondFactor: false,
+        managed: true,
+        createdAt: new Date(t0 - 432_000_000).toISOString(),
+      },
+      {
+        id: "caio",
+        name: "Caio Prado",
+        email: "caio@example.com",
+        role: "dev",
+        origin: "sso",
+        roleFixed: false,
+        disabled: true,
+        secondFactor: false,
+        blockedByProvider: true,
+        managed: true,
         createdAt: new Date(t0 - 432_000_000).toISOString(),
       },
       {
@@ -1238,6 +1253,47 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
     secret: "JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP",
     uri: "otpauth://totp/Remote%20Agents:demo%40localhost?secret=JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP&issuer=Remote%20Agents",
   })
+  const newDirectory = (provider: string): Directory => ({
+    provider,
+    url: "https://agentes.exemplo.com/api/scim/v2",
+    enabled: false,
+    claim: "sub",
+    maxBlocksPerHour: 10,
+    tokens: [],
+    total: 0,
+    off: 0,
+    attention: [],
+    pending: {},
+  })
+  const directories = new Map<string, Directory>([
+    [
+      SSO_PROVIDER,
+      {
+        ...newDirectory(SSO_PROVIDER),
+        enabled: true,
+        total: 24,
+        off: 1,
+        lastChangeAt: new Date(t0 - 7_200_000).toISOString(),
+        problem:
+          "o freio segurou o desligamento de davi@example.com: já foram muitos na última hora. Se estiver certo, aumente o limite",
+        problemAt: new Date(t0 - 7_200_000).toISOString(),
+        tokens: [
+          {
+            id: "sct-demo",
+            hint: "9f3a",
+            createdAt: new Date(t0 - 432_000_000).toISOString(),
+            lastUsedAt: new Date(t0 - 7_200_000).toISOString(),
+          },
+        ],
+        attention: [
+          { problem: "waiting", name: "Elisa Nunes", email: "elisa@example.com" },
+          { problem: "other_account", name: "Caio Prado", email: "caio@example.com", userId: "caio-senha" },
+        ],
+        pending: { waiting: 1, other_account: 1 },
+      },
+    ],
+  ])
+  const directoryOf = (provider: string) => directories.get(provider) ?? newDirectory(provider)
   const loginGroups = new Map<string, LoginGroups>([
     [
       SSO_PROVIDER,
@@ -1857,6 +1913,7 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
     async deleteLoginProvider(id) {
       access.providers = access.providers.filter((p) => p.id !== id)
       loginGroups.delete(id)
+      directories.delete(id)
     },
     async getLoginGroups(provider) {
       return structuredClone(groupsOf(provider))
@@ -1869,6 +1926,36 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
         for (const m of members) if (m.fromGroup) m.fixed = linked
       }
       return structuredClone(saved)
+    },
+    async getDirectory(provider) {
+      return structuredClone(directoryOf(provider))
+    },
+    async setDirectory(provider, req) {
+      const saved = { ...directoryOf(provider), ...req, problem: undefined, problemAt: undefined }
+      directories.set(provider, saved)
+      return structuredClone(saved)
+    },
+    async createDirectoryToken(provider, expiresInDays) {
+      const directory = directoryOf(provider)
+      if (directory.tokens.length >= 2) {
+        throw new ApiError(409, "conflict", "Já há 2 tokens valendo; revogue o que o provedor não usa mais.")
+      }
+      counter += 1
+      const secret = `rsc_${String(counter).padStart(64, "0")}`
+      const until = new Date(now() + 604_800_000).toISOString()
+      const token = {
+        id: `sct-demo${counter}`,
+        hint: secret.slice(-4),
+        createdAt: new Date(now()).toISOString(),
+        ...(expiresInDays > 0 && { expiresAt: new Date(now() + expiresInDays * 86_400_000).toISOString() }),
+      }
+      const tokens = [token, ...directory.tokens.map((t) => ({ ...t, expiresAt: until }))]
+      directories.set(provider, { ...directory, tokens })
+      return { ...token, secret }
+    },
+    async revokeDirectoryToken(provider, id) {
+      const directory = directoryOf(provider)
+      directories.set(provider, { ...directory, tokens: directory.tokens.filter((t) => t.id !== id) })
     },
     async createPerson(req) {
       counter += 1

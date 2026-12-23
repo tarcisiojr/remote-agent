@@ -1035,6 +1035,24 @@ it("um time usa o App instalado, e a conta dele passa do token para o App", asyn
   })
 })
 
+it("SCIM: troca o token sem parar, com dois valendo no máximo", async () => {
+  const api = createDemoApi()
+  expect((await api.getDirectory("idp-x")).enabled).toBe(false)
+  await api.setDirectory("idp-x", { enabled: true, claim: "oid", maxBlocksPerHour: 0 })
+  const first = await api.createDirectoryToken("idp-x", 0)
+  expect(first.expiresAt).toBeUndefined()
+  const second = await api.createDirectoryToken("idp-x", 90)
+  const { claim, tokens } = await api.getDirectory("idp-x")
+  expect(claim).toBe("oid")
+  expect(tokens.map((t) => [t.id, !!t.expiresAt])).toEqual([
+    [second.id, true],
+    [first.id, true],
+  ])
+  await expect(api.createDirectoryToken("idp-x", 0)).rejects.toMatchObject({ code: "conflict" })
+  await api.revokeDirectoryToken("idp-x", first.id)
+  expect((await api.getDirectory("idp-x")).tokens).toHaveLength(1)
+})
+
 it("grupos do login: guarda as ligações, que respondem por quem veio delas", async () => {
   const api = createDemoApi()
   const fixed = async () => (await api.listTeamMembers("team-pagamentos")).find((m) => m.userId === "bia")?.fixed

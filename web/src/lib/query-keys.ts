@@ -4,6 +4,7 @@
  */
 export const queryKeys = {
   access: ["access"],
+  directory: (provider: string) => ["access", "scim", provider],
   loginGroups: (provider: string) => ["access", "groups", provider],
   agents: ["agents"],
   /** Alcança as regras e as duas listas. */

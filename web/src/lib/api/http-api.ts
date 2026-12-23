@@ -241,6 +241,17 @@ export function createHttpApi(fetcher: typeof fetch = fetch): PlatformApi {
     getLoginGroups: (provider) => request(`/v1/access/groups/${encodeURIComponent(provider)}`, undefined, fetcher),
     setLoginGroups: (provider, groups) =>
       mutate(`/v1/access/groups/${encodeURIComponent(provider)}`, "PUT", groups, fetcher),
+    getDirectory: (provider) => request(`/v1/access/scim/${encodeURIComponent(provider)}`, undefined, fetcher),
+    setDirectory: (provider, req) => mutate(`/v1/access/scim/${encodeURIComponent(provider)}`, "PUT", req, fetcher),
+    createDirectoryToken: (provider, expiresInDays) =>
+      mutate(`/v1/access/scim/${encodeURIComponent(provider)}/tokens`, "POST", { expiresInDays }, fetcher),
+    revokeDirectoryToken: (provider, id) =>
+      mutate(
+        `/v1/access/scim/${encodeURIComponent(provider)}/tokens/${encodeURIComponent(id)}`,
+        "DELETE",
+        undefined,
+        fetcher
+      ),
     createPerson: (req) => mutate("/v1/access/people", "POST", req, fetcher),
     setPersonAccess: (id, access) => mutate(`/v1/access/people/${encodeURIComponent(id)}`, "PUT", access, fetcher),
     resetPersonPassword: (id) =>

@@ -178,6 +178,7 @@ function PersonRow({
         <span className="text-xs wrap-anywhere text-muted-foreground">
           {person.email} · {origin}
           {person.secondFactor && " e segundo fator"}
+          {person.blockedByProvider ? ", bloqueada por SCIM" : person.managed && ", por SCIM"}
         </span>
       </div>
       <div className="flex shrink-0 flex-wrap items-center gap-1 max-sm:gap-0">
@@ -249,7 +250,10 @@ function PersonRow({
             onConfirm={() => change.mutate({ disabled: true })}
           />
         )}
-        {person.disabled && (
+        {person.blockedByProvider && person.managed && (
+          <span className="px-2 text-xs text-muted-foreground">Reative no provedor</span>
+        )}
+        {person.disabled && !(person.blockedByProvider && person.managed) && (
           <Button
             variant="outline"
             size="sm"
