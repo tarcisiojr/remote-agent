@@ -294,7 +294,7 @@ class EstadoAntigo(Caso):
 
     def setUp(self):
         super().setUp()
-        self.addCleanup(sql, "origem", "DELETE FROM web_sessions; DELETE FROM second_factors; DELETE FROM recovery_codes; DELETE FROM login_steps; DELETE FROM blueprint_runs; DELETE FROM blueprint_upkeep; DELETE FROM blueprint_versions; DELETE FROM image_leftovers; DELETE FROM workspace_leftovers; DELETE FROM image_cleanup; INSERT INTO image_cleanup DEFAULT VALUES; DELETE FROM triggers; DELETE FROM repo_bases; DELETE FROM git_connections; DELETE FROM code_apps; DELETE FROM api_tokens; DELETE FROM webhooks; DELETE FROM webhook_policy; DELETE FROM data_retention; DELETE FROM network_lists; DELETE FROM network_grants; DELETE FROM network_requests; DELETE FROM network_identity; DELETE FROM variables; DELETE FROM mcp_servers; DELETE FROM login_groups; DELETE FROM teams; DELETE FROM sandboxes WHERE id <> 'sbx1'; DELETE FROM users WHERE subject = 'bia'")
+        self.addCleanup(sql, "origem", "DELETE FROM web_sessions; DELETE FROM second_factors; DELETE FROM recovery_codes; DELETE FROM login_steps; DELETE FROM blueprint_runs; DELETE FROM blueprint_upkeep; DELETE FROM blueprint_versions; DELETE FROM image_leftovers; DELETE FROM workspace_leftovers; DELETE FROM image_cleanup; INSERT INTO image_cleanup DEFAULT VALUES; DELETE FROM triggers; DELETE FROM repo_bases; DELETE FROM git_connections; DELETE FROM code_apps; DELETE FROM api_tokens; DELETE FROM webhooks; DELETE FROM webhook_policy; DELETE FROM data_retention; DELETE FROM network_lists; DELETE FROM network_grants; DELETE FROM network_requests; DELETE FROM network_identity; DELETE FROM variables; DELETE FROM mcp_servers; DELETE FROM login_groups; DELETE FROM directories; DELETE FROM directory_users; DELETE FROM teams; DELETE FROM sandboxes WHERE id <> 'sbx1'; DELETE FROM users WHERE subject = 'bia'")
         sql("origem", f"""
             INSERT INTO triggers (id, owner_id, repo_url, label, blueprint, permission_mode, secret_hash, provider, warm, next_run_at) VALUES
               ('trg-issue', '{ANA}', 'https://git.example.com/acme/api', 'agent', 'linux', 'plan', 'h', 'github', 1, NULL),
@@ -348,6 +348,11 @@ class EstadoAntigo(Caso):
             INSERT INTO recovery_codes (user_id, code_hash) VALUES ('{ANA}', 'h1');
             INSERT INTO login_steps (token_hash, user_id, setup, expires_at) VALUES ('p', '{ANA}', false, now() + interval '5 minutes');
             INSERT INTO users (id, subject, email, name, role) VALUES ('{BIA}', 'bia', 'bia@example.com', 'Bia', 'dev');
+            INSERT INTO directories (provider, enabled, issuer) VALUES ('idp-a', true, 'https://login.example.com'), ('idp-off', false, 'https://outro.example.com');
+            INSERT INTO directory_tokens (id, provider, token_hash, hint, created_at) VALUES ('sct-1', 'idp-a', 'h', 'abcd', {VELHO});
+            INSERT INTO directory_users (id, provider, external_id, user_name, active, account_id, created_at, updated_at) VALUES
+              ('scu-bia', 'idp-a', 'bia', 'bia', true, '{BIA}', {VELHO}, {VELHO}), ('scu-espera', 'idp-a', 'caio', 'caio', true, NULL, {VELHO}, {VELHO}),
+              ('scu-fora', 'idp-a', 'eva', 'eva', false, NULL, {VELHO}, {VELHO}), ('scu-parado', 'idp-off', 'ana', 'ana', true, '{ANA}', {VELHO}, {VELHO});
             INSERT INTO session_shares (id, sandbox_id, session, owner_id, user_id, level, created_at, expires_at, session_created_at, by_name, changes_team, attachments_team, preview_team, preview_port)
               VALUES ('shr-1', 'ligada', 's', '{ANA}', '{BIA}', 'watch', {VELHO}, now() + interval '1 day', {VELHO}, true, '', '', '', 3000);
             INSERT INTO sandbox_prints (id, sandbox_id, session, url, title, media_type, width, height, image, created_at)
@@ -437,6 +442,12 @@ class EstadoAntigo(Caso):
         self.assertEqual(sql("destino", "SELECT id, last_step, (SELECT count(*) FROM recovery_codes), (SELECT count(*) FROM login_steps) FROM second_factors"), ["fac-1|59000000|0|0"])
         # Nem os grupos do login: a ligação fica para conferir, mas ninguém entra num time nem vira administrador por ela.
         self.assertEqual(sql("destino", "SELECT claim, admin_group, problem, problem_at IS NULL, (SELECT count(*) FROM login_group_links) FROM login_groups"), ["|||t|1"])
+        # Nem o token do SCIM, nem quem o provedor pode ter desligado depois da cópia: todas esperam ele as mandar de novo.
+        self.assertEqual([sql(b, "SELECT count(*) FROM directory_tokens") for b in ("origem", "destino")], [["1"], ["0"]])
+        self.assertEqual(sql("destino", "SELECT id, active, restored FROM directory_users ORDER BY id"), ["scu-bia|f|t", "scu-espera|f|t", "scu-fora|f|f", "scu-parado|t|f"])
+        self.assertEqual([sql(b, "SELECT name, disabled, blocked_by_admin, blocked_by_provider FROM users ORDER BY name") for b in ("origem", "destino")],
+                         [["Ana|f|f|f", "Bia|f|f|f"], ["Ana|f|f|f", "Bia|t|f|t"]])
+        self.assertEqual(sql("destino", "SELECT provider, problem <> '', problem_at IS NOT NULL FROM directories ORDER BY provider"), ["idp-a|t|t", "idp-off|f|f"])
         # Nem o convite para uma sessão, que existia na origem, e com ele as mudanças e os anexos.
         self.assertEqual([sql(b, "SELECT count(*) FROM session_shares") for b in ("origem", "destino")], [["1"], ["0"]])
         # Nem o controle dela; que ela digitou na sandbox, o banco continua dizendo.

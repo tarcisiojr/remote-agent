@@ -85,6 +85,16 @@ SEMPRE = [
     # E a ligação de um grupo do provedor de login a um time, ou ao papel de administrador, que
     # pode ter sido desfeita depois. Ficam para conferir, e nada vale até alguém dar o nome do campo.
     ("login_groups", "claim", "UPDATE public.login_groups SET claim = '', admin_group = '', problem = '', problem_at = NULL, notified_at = NULL"),
+    # E o token com que o provedor de login manda pessoas (SCIM), que pode ter sido revogado.
+    ("directory_tokens", "token_hash", "DELETE FROM public.directory_tokens"),
+    # E quem ele desligou depois da cópia, que voltaria a entrar. Todas as que ele mandou ficam
+    # bloqueadas até ele as mandar de novo ou elas entrarem por ele, o que prova que ainda podem.
+    # A que quem administra bloqueou depois volta como as outras contas: o guia manda conferir.
+    ("directory_users", "restored", """WITH mandadas AS (UPDATE public.directory_users SET active = false, restored = true
+          WHERE active AND deleted_at IS NULL AND provider IN (SELECT provider FROM public.directories WHERE enabled) RETURNING account_id)
+        UPDATE public.users SET blocked_by_provider = true, disabled = true WHERE id IN (SELECT account_id FROM mandadas)"""),
+    ("directories", "problem", """UPDATE public.directories SET problem = 'a plataforma foi restaurada de um backup; crie outro token e faça o provedor mandar todas as pessoas de novo',
+        problem_at = now(), notified_at = NULL WHERE enabled"""),
     # Pela mesma razão, um convite para acompanhar uma sessão, que pode ter sido
     # revogado. E a sessão de agora pode não ser a que o dono compartilhou.
     ("session_shares", "session", "DELETE FROM public.session_shares"),
