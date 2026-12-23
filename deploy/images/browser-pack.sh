@@ -20,12 +20,26 @@ while read -r lib; do
 done < /tmp/libs
 
 # A verificação de imagens acha as falhas conhecidas por esta lista.
-printf '%s\n' chromium-headless-shell chromium-common fonts-liberation fonts-noto-color-emoji >> /tmp/packages
-sort -u /tmp/packages | while read -r package; do
+# As fontes vêm todas de /usr/share/fonts, também as que outro pacote trouxe.
+{ echo chromium-headless-shell; find "$from" /usr/share/fonts -type f -exec dpkg -S {} + | cut -d: -f1; } >> /tmp/packages
+sort -u /tmp/packages > /tmp/shipped
+while read -r package; do
   dpkg-query -s "$package"
   echo
-  cp -L "/usr/share/doc/$package/copyright" "$out/licenses/$package"
-done > "$out/var/lib/dpkg/status"
+done < /tmp/shipped > "$out/var/lib/dpkg/status"
+
+# Os avisos de cada pacote que vai na imagem, e os textos comuns que eles citam. Sem o
+# aviso de um deles, a imagem não é construída.
+cp -rL /usr/share/common-licenses "$out/licenses/common-licenses"
+{
+  echo "O que vai nesta imagem, com o aviso de cada pacote em licenses/<pacote>. O código-fonte"
+  echo "é o do pacote-fonte indicado, na mesma versão, em https://snapshot.debian.org."
+  echo
+  while read -r package; do
+    cp -L "/usr/share/doc/$package/copyright" "$out/licenses/$package"
+    dpkg-query -W -f '${Package} ${Version} (fonte: ${source:Package} ${source:Version})\n' "$package"
+  done < /tmp/shipped
+} > "$out/licenses/LEIAME.txt"
 cp -L /etc/os-release "$out/etc/os-release"
 
 cp -rL /usr/share/fonts "$out/fonts"

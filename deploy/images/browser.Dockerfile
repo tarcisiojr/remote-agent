@@ -12,6 +12,7 @@ RUN sh /tmp/browser-pack.sh
 # sandbox.
 FROM debian:bookworm-slim@sha256:8fc23199a66929a35c183c2592c022cd5a99f07fd512fc0e1b9cee4b7329fe2c AS check
 COPY --from=install /opt/browser /opt/browser
+RUN test -s /opt/browser/licenses/LEIAME.txt && test -s /opt/browser/licenses/chromium-headless-shell && test -s /opt/browser/licenses/common-licenses/Apache-2.0
 RUN LD_LIBRARY_PATH=/opt/browser/lib /opt/browser/chromium/chromium-headless-shell --version
 
 FROM scratch
