@@ -327,3 +327,30 @@ it("na correção do CI, o time desliga e diminui", async () => {
   await choose("Trecho do log do CI", "8 KB")
   await waitFor(() => expect(team.policy.fix).toEqual({ logKB: 8 }))
 })
+
+it("a organização escolhe os prazos do login, e só o que os aumenta avisa do risco", async () => {
+  open(admin)
+  await choose("Validade do login", "8 horas")
+  await waitFor(() =>
+    expect(api.setOrganization).toHaveBeenLastCalledWith(
+      expect.objectContaining({ policy: { maintainersEdit: false, login: { maxSeconds: 28_800 } } })
+    )
+  )
+  await choose("Tempo sem uso", "Até 30 minutos")
+  await waitFor(() =>
+    expect(api.setOrganization).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        policy: { maintainersEdit: false, login: { maxSeconds: 28_800, idleSeconds: 1800 } },
+      })
+    )
+  )
+  // Voltar a "sem limite" aumenta, embora o número diminua.
+  await choose("Tempo sem uso", "Padrão (sem limite)")
+  expect(await screen.findByText(/Um navegador que ninguém está usando/)).toBeTruthy()
+})
+
+it("os prazos do login não são regra de time", async () => {
+  open({ teams: [{ ...TEAM_WEB, can: ["team:edit", "team:view"] }] })
+  await screen.findByLabelText(BRANCH)
+  expect(screen.queryByText("Validade do login")).toBeNull()
+})

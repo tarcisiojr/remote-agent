@@ -16,6 +16,7 @@ const { api, toast } = vi.hoisted(() => ({
     deleteLoginProvider: vi.fn(),
     setPersonAccess: vi.fn(),
     resetPersonPassword: vi.fn(),
+    endPersonLogins: vi.fn(),
     createPerson: vi.fn(),
   },
   toast: { success: vi.fn(), error: vi.fn() },
@@ -241,4 +242,21 @@ it("duplica um provedor sem o client secret, desligado", async () => {
     )
   )
   expect(await screen.findByRole("button", { name: "Mais ações de Google" })).toHaveFocus()
+})
+
+it.each([
+  [0, "Ana não estava em nenhum navegador"],
+  [1, "Ana saiu de 1 navegador"],
+  [3, "Ana saiu de 3 navegadores"],
+])("encerra os logins de alguém e diz de quantos (%s)", async (ended, text) => {
+  api.endPersonLogins.mockResolvedValue({ ended })
+  renderWithQuery(<AccessSection />)
+  await userEvent.click(await screen.findByRole("button", { name: "Encerrar os logins de Ana" }))
+  expect(api.endPersonLogins).not.toHaveBeenCalled()
+  await userEvent.click(await screen.findByRole("button", { name: "Encerrar logins" }))
+  await waitFor(() => expect(toast.success).toHaveBeenCalledWith(text))
+  expect(api.endPersonLogins).toHaveBeenCalledWith("u-ana")
+  // Nem os próprios, que têm a tela deles, nem os de quem já não entra.
+  expect(screen.queryByRole("button", { name: "Encerrar os logins de Admin" })).toBeNull()
+  expect(screen.queryByRole("button", { name: "Encerrar os logins de Bia" })).toBeNull()
 })

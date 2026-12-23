@@ -926,3 +926,24 @@ it("liga o que um convite mostra e lê mudanças e anexos por ele", async () => 
   fetcher.mockResolvedValueOnce(broken)
   await expect(api.downloadSharedAttachment("shr1", "x", signal)).rejects.toMatchObject({ code: "interrupted" })
 })
+
+it("consulta, renova e encerra logins", async () => {
+  const fetcher = vi.fn<typeof fetch>(async () => Response.json({ results: [], meta: { page: {} }, ended: 2 }))
+  const api = createHttpApi(fetcher)
+  await api.getLoginTime()
+  await api.touchLogin()
+  await api.listLoginPlaces()
+  await api.endLoginPlace("lgn/1")
+  await api.endLoginPlaces(true)
+  await api.endLoginPlaces(false)
+  await expect(api.endPersonLogins("u/1")).resolves.toMatchObject({ ended: 2 })
+  expect(fetcher.mock.calls.map(([url, init]) => `${init?.method ?? "GET"} ${url}`)).toEqual([
+    "GET /api/v1/me/login",
+    "POST /api/v1/me/login/activity",
+    "GET /api/v1/me/logins?_limit=200",
+    "DELETE /api/v1/me/logins/lgn%2F1",
+    "DELETE /api/v1/me/logins?others=true",
+    "DELETE /api/v1/me/logins",
+    "DELETE /api/v1/access/people/u%2F1/logins",
+  ])
+})

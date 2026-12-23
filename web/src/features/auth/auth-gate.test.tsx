@@ -1,12 +1,22 @@
 import { render, screen, waitFor } from "@testing-library/react"
+import { useQuery } from "@tanstack/react-query"
 import userEvent from "@testing-library/user-event"
+import { Toaster } from "sonner"
 import { beforeEach, expect, it, vi } from "vitest"
 
 import { renderWithQuery } from "@/test/render"
+import { rememberedSettings, noteSettings, takeLink } from "@/lib/session-link"
 import { AuthGate, useMe } from "./auth-gate"
 
 const { api } = vi.hoisted(() => ({
-  api: { me: vi.fn(), getLoginOptions: vi.fn(), getProductName: vi.fn(), loginWithPassword: vi.fn() },
+  api: {
+    me: vi.fn(),
+    getLoginOptions: vi.fn(),
+    getProductName: vi.fn(),
+    loginWithPassword: vi.fn(),
+    getLoginTime: vi.fn(),
+    touchLogin: vi.fn(),
+  },
 }))
 vi.mock("@/lib/api", async (importOriginal) => ({ ...(await importOriginal<object>()), api }))
 
@@ -19,7 +29,10 @@ function Hello() {
 beforeEach(() => {
   vi.clearAllMocks()
   window.history.replaceState(null, "", "/")
+  sessionStorage.clear()
   api.getProductName.mockResolvedValue("")
+  api.getLoginTime.mockResolvedValue({ endsIn: 43_200, idleSeconds: 0 })
+  api.touchLogin.mockResolvedValue({ endsIn: 43_200, idleSeconds: 0 })
   api.getLoginOptions.mockResolvedValue({ local: true, sso: true, providers: [{ id: "lp-1", name: "Google" }] })
 })
 
@@ -103,4 +116,77 @@ it("avisa quando não consegue ler as formas de entrar", async () => {
   expect(await screen.findByText("fora do ar")).toBeTruthy()
   await userEvent.click(screen.getByRole("button", { name: "Tentar de novo" }))
   await waitFor(() => expect(screen.queryByText("fora do ar")).toBeNull())
+})
+
+const ended = () => new ApiError(401, "unauthenticated", "entre")
+
+/** Uma tela que consulta sozinha, como a lista de sandboxes. */
+function Polling({ read }: { read: () => Promise<string> }) {
+  const { data, refetch } = useQuery({ queryKey: ["dados"], queryFn: read })
+  return (
+    <>
+      <p>{data}</p>
+      <button onClick={() => void refetch()}>Consultar</button>
+    </>
+  )
+}
+
+it("quando o login acaba, pede para entrar de novo, volta ao lugar e esquece o que foi lido", async () => {
+  window.history.replaceState(null, "", "/#/sandbox/sbx-1/main")
+  noteSettings("secrets")
+  api.me.mockResolvedValue({ id: "u", name: "Ana" })
+  api.getLoginOptions.mockResolvedValue({ local: true, sso: false, providers: [] })
+  api.loginWithPassword.mockResolvedValue(undefined)
+  const read = vi.fn().mockResolvedValue("de Ana")
+  renderWithQuery(
+    <AuthGate>
+      <Polling read={read} />
+    </AuthGate>
+  )
+  expect(await screen.findByText("de Ana")).toBeTruthy()
+
+  read.mockRejectedValue(ended())
+  api.me.mockRejectedValue(ended())
+  await userEvent.click(screen.getByRole("button", { name: "Consultar" }))
+  expect(await screen.findByText("Seu login acabou")).toBeTruthy()
+  expect(rememberedSettings()).toBe("secrets")
+  expect(takeLink()).toEqual({ sandboxId: "sbx-1", name: "main" })
+
+  api.me.mockResolvedValue({ id: "v", name: "Bia" })
+  read.mockReturnValue(new Promise(() => {}))
+  await userEvent.type(await screen.findByLabelText("E-mail"), "bia@example.com")
+  await userEvent.type(screen.getByLabelText("Senha"), "uma-senha{Enter}")
+  expect(await screen.findByRole("button", { name: "Consultar" })).toBeTruthy()
+  expect(screen.queryByText("de Ana")).toBeNull()
+  noteSettings(null)
+})
+
+it("um erro que não é do login não tira a pessoa da tela", async () => {
+  api.me.mockResolvedValue({ id: "u", name: "Ana" })
+  renderWithQuery(
+    <AuthGate>
+      <Polling read={() => Promise.reject(new ApiError(500, "internal", "falhou"))} />
+      <Hello />
+    </AuthGate>
+  )
+  expect(await screen.findByText("Olá, Ana")).toBeTruthy()
+  await userEvent.click(screen.getByRole("button", { name: "Consultar" }))
+  expect(api.me).toHaveBeenCalledTimes(1)
+})
+
+it("do aviso, entra de novo antes do fim ou volta sem entrar", async () => {
+  api.me.mockResolvedValue({ id: "u", name: "Ana" })
+  api.getLoginTime.mockResolvedValue({ endsIn: 200, idleSeconds: 0 })
+  renderWithQuery(
+    <>
+      <AuthGate>
+        <Hello />
+      </AuthGate>
+      <Toaster />
+    </>
+  )
+  await userEvent.click(await screen.findByRole("button", { name: "Entrar de novo" }))
+  expect(await screen.findByText("Entre de novo para renovar o login")).toBeTruthy()
+  await userEvent.click(screen.getByRole("button", { name: "Agora não" }))
+  expect(await screen.findByText("Olá, Ana")).toBeTruthy()
 })

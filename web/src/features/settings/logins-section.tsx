@@ -82,7 +82,7 @@ export function LoginsSection() {
             confirmLabel="Sair de todos"
             icon={<LogOutIcon data-icon="inline-start" />}
             text="Sair de todos"
-            className="-ml-2.5 self-start"
+            className="-ml-2 self-start"
             disabled={busy}
             onConfirm={() => endAll.mutate()}
           />

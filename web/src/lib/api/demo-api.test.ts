@@ -875,3 +875,31 @@ it("exporta a auditoria e pede confirmação para guardar por menos tempo", asyn
   await expect(api.setRetention(next, true)).rejects.toThrow("outra pessoa")
   expect((await api.getRetention()).retention).toEqual({ ...next, revision: 1 })
 })
+
+it("mostra e encerra logins, com o prazo da organização", async () => {
+  const api = createDemoApi()
+  await expect(api.getLoginTime()).resolves.toEqual({ endsIn: 43_200, idleSeconds: 0 })
+  const organization = await api.getOrganization()
+  await api.setOrganization({
+    ...organization,
+    policy: { ...organization.policy, login: { maxSeconds: 3600, idleSeconds: 900 } },
+  })
+  await expect(api.touchLogin()).resolves.toEqual({ endsIn: 3600, idleSeconds: 900, idleIn: 900 })
+  await api.endLoginPlace("lgn-2")
+  expect(await api.listLoginPlaces()).toHaveLength(2)
+  await api.endLoginPlaces(true)
+  expect(await api.listLoginPlaces()).toMatchObject([{ current: true }])
+  await api.endLoginPlaces(false)
+  expect(await api.listLoginPlaces()).toEqual([])
+  await expect(api.endPersonLogins("bia")).resolves.toEqual({ ended: 2 })
+  await expect(api.endPersonLogins("nada")).rejects.toMatchObject({ status: 404 })
+})
+
+it("o perfil Restrito não abre o que já é mais fechado", async () => {
+  const api = createDemoApi()
+  const organization = await api.getOrganization()
+  await api.setOrganization({ ...organization, policy: { ...organization.policy, login: { idleSeconds: 900 } } })
+  const { changes, kept } = await api.comparePolicy({ profile: "restricted" })
+  expect(kept).toContainEqual({ rule: "login.idleSeconds", value: 900 })
+  expect(changes.filter((c) => c.direction === "loosened")).toEqual([])
+})

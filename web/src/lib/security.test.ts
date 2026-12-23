@@ -12,6 +12,9 @@ describe("o que vale", () => {
     })
     expect(rules.sandbox.docker).toEqual({ value: true, origin: "installation" })
     expect(looserThanFactory(rules)).toEqual([])
+    expect(looserThanFactory(effectiveRules({ login: { maxSeconds: 604_800 } }))).toEqual([
+      expect.stringMatching(/^Um login no navegador vale por 7 dias/),
+    ])
   })
 
   it("o time fecha mais, e o que abriria não conta", () => {

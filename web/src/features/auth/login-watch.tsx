@@ -139,6 +139,9 @@ function warn(idle: boolean, end: number, onClick: () => void) {
   toast.warning(idle ? `Sem uso, seu login acaba às ${at}` : `Seu login acaba às ${at}`, {
     id: TOAST,
     duration: Infinity,
+    // Fica até a pessoa agir, e pode estar sobre o terminal.
+    closeButton: true,
+    classNames: { actionButton: "pointer-coarse:h-11! pointer-coarse:px-4!", closeButton: "pointer-coarse:size-8!" },
     description: idle
       ? "Os agentes continuam nas sandboxes."
       : "Salve o que estiver escrevendo aqui. Os agentes continuam nas sandboxes, e você volta para esta tela.",
