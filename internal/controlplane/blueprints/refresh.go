@@ -76,7 +76,8 @@ func sourceOf(v cp.BlueprintVersion) string { return cp.ImageSource(v.Devcontain
 // refreshDue começa a atualização mais atrasada, se nenhuma outra está em curso na
 // instalação: elas constroem sem cache, e uma por vez não disputa a máquina.
 func (s *Service) refreshDue(ctx context.Context, active []cp.BlueprintRun) error {
-	if slices.ContainsFunc(active, func(r cp.BlueprintRun) bool { return r.Kind == cp.RunImage }) {
+	// A que espera uma vaga já construiu, e pode esperar um dia inteiro: não segura as outras.
+	if slices.ContainsFunc(active, func(r cp.BlueprintRun) bool { return r.Kind == cp.RunImage && r.State != cp.RunWaiting }) {
 		return nil
 	}
 	list, err := s.store.ListUpkeep(ctx) // a mais atrasada vem antes
@@ -157,7 +158,9 @@ func (s *Service) refresh(ctx context.Context, u cp.Upkeep, reason, digest strin
 	if editedAfter(versions, current.Version) {
 		return false, s.skip(ctx, u, b, reason, digest, "há uma versão que ainda não vale")
 	}
-	run, err := s.rebuild(ctx, b, current, edition{by: user, reason: reason, fixDigest: digest})
+	run, err := s.rebuild(ctx, b, current, edition{
+		by: user, reason: reason, fixDigest: digest, repo: trialRepo{u.RepoURL, u.RepoBranch, u.ConnectionID}, after: versions[0].Version,
+	})
 	switch {
 	case errors.Is(err, cp.ErrConflict): // alguém salvou neste instante
 		return false, s.skip(ctx, u, b, reason, digest, "há uma versão que ainda não vale")
@@ -217,6 +220,26 @@ func (s *Service) lender(ctx context.Context, u cp.Upkeep, b cp.Blueprint, sourc
 		return user, PausedFailures, err
 	}
 	return user, "", err
+}
+
+// lent diz se a pessoa ainda empresta o que a rodada automática usa: a conta dela, para
+// aqueles arquivos, naquele repositório.
+func lent(u cp.Upkeep, run cp.BlueprintRun, v cp.BlueprintVersion) bool {
+	return u.Refresh && u.ResponsibleID == run.ResponsibleID && u.Approved == sourceOf(v) &&
+		u.RepoURL == run.RepoURL && u.RepoBranch == run.RepoBranch && u.ConnectionID == run.ConnectionID
+}
+
+// cancelUnlent encerra a rodada automática cuja conta deixou de ser emprestada, em qualquer
+// ponto dela, e diz se encerrou.
+func (s *Service) cancelUnlent(ctx context.Context, run cp.BlueprintRun, v cp.BlueprintVersion) (bool, error) {
+	if !automatic(run) {
+		return false, nil
+	}
+	u, err := s.store.Upkeep(ctx, run.BlueprintID)
+	if err != nil || lent(u, run, v) {
+		return false, err
+	}
+	return true, s.cancel(ctx, run, "cancelada: a conta deixou de ser emprestada")
 }
 
 // failing diz se as últimas atualizações automáticas falharam. As canceladas e as adiadas

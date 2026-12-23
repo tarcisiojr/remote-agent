@@ -32,6 +32,10 @@ CREATE TABLE blueprint_runs (
     state_at       timestamptz NOT NULL,      -- desde quando está nele
     version        int NOT NULL DEFAULT 0,
     responsible_id text NOT NULL,
+    -- O que o teste lê e com que conta, como eram quando a rodada nasceu.
+    repo_url       text NOT NULL DEFAULT '',
+    repo_branch    text NOT NULL DEFAULT '',
+    connection_id  text NOT NULL DEFAULT '',
     sandbox_id     text NOT NULL DEFAULT '',
     attempts       int NOT NULL DEFAULT 0,    -- sandboxes de teste que caíram
     commit_sha     text NOT NULL DEFAULT '',

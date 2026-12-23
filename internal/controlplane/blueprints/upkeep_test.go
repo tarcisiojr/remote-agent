@@ -24,6 +24,7 @@ import (
 
 const (
 	upkeepRepo = "https://gitlab.example.com/acme/api"
+	commit     = "0123456789abcdef0123456789abcdef01234567"
 	onlyFiles  = `{"name": "Com teste", "customizations": {"remote-agents": {"checks": ["npm test"]}}}`
 )
 
@@ -107,6 +108,7 @@ func (e *upkeepEnv) restart(vault cp.UserSecrets) {
 
 func (e *upkeepEnv) set(t *testing.T, user cp.User, req blueprints.UpkeepRequest) blueprints.Upkeep {
 	t.Helper()
+	req.FilesDigest = e.digest(t)
 	u, err := e.Blueprints.SetUpkeep(t.Context(), user, e.id, req)
 	if err != nil {
 		t.Fatal(err)
@@ -114,9 +116,22 @@ func (e *upkeepEnv) set(t *testing.T, user cp.User, req blueprints.UpkeepRequest
 	return u
 }
 
+// digest é o resumo dos arquivos em vigor, como a tela os mostra a quem empresta a conta.
+func (e *upkeepEnv) digest(t *testing.T) string {
+	t.Helper()
+	u, err := e.Blueprints.Upkeep(t.Context(), e.Ana, e.id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if u.InForce == nil {
+		return ""
+	}
+	return u.InForce.Digest
+}
+
 func (e *upkeepEnv) save(t *testing.T, user cp.User, base int, file, dockerfile string) cp.BlueprintVersion {
 	t.Helper()
-	v, _, err := e.Blueprints.Update(t.Context(), user, e.id, blueprints.UpdateRequest{Devcontainer: file, Dockerfile: dockerfile, BaseVersion: base})
+	v, _, err := e.Blueprints.Update(t.Context(), user, e.id, blueprints.UpdateRequest{Devcontainer: file, Dockerfile: dockerfile, BaseVersion: base, TestRepo: upkeepRepo})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -206,10 +221,10 @@ func TestAVersaoSoValeDepoisDoTeste(t *testing.T) {
 	if env := e.Prov.Specs[0].Env; env["AGENTD_CHECKS"] != `["npm test"]` {
 		t.Fatalf("o teste é o da versão nova: %v", env)
 	}
-	e.answer(protocol.Trial{Passed: true, Commit: "abc123", Output: "\x1b[32mok\x1b[0m\n"})
+	e.answer(protocol.Trial{Passed: true, Commit: commit, Output: "\x1b[32mok\x1b[0m\n"})
 	e.pass(t, 1)
 	run, d := e.last(t), e.detail(t)
-	if d.Version != 1 || d.Versions[0].Status != cp.VersionReady || run.State != cp.RunDone || run.Commit != "abc123" || run.Log != "ok\n" || run.FinishedAt == nil || run.StartedAt == nil {
+	if d.Version != 1 || d.Versions[0].Status != cp.VersionReady || run.State != cp.RunDone || run.Commit != commit || run.Log != "ok\n" || run.FinishedAt == nil || run.StartedAt == nil {
 		t.Fatalf("passou: versão %d %+v", d.Version, run)
 	}
 	if e.pass(t, 1); len(e.trials(t)) != 0 {
@@ -604,7 +619,7 @@ func TestEventosDaManutencao(t *testing.T) {
 }
 
 func TestRodadasComOBancoForaDoAr(t *testing.T) {
-	for _, method := range []string{"UntestedVersions", "ActiveRuns", "ListSandboxes", "ListBlueprints", "ListBlueprintVersions", "Upkeep", "GetUser", "FinishRun", "MoveRun"} {
+	for _, method := range []string{"UntestedVersions", "ActiveRuns", "ListSandboxes", "ListBlueprints", "ListBlueprintVersions", "GetUser", "FinishRun", "MoveRun"} {
 		t.Run(method, func(t *testing.T) {
 			e := upkeepSetup(t, nil)
 			e.answer(protocol.Trial{Passed: true})
@@ -727,6 +742,7 @@ func TestManutencaoComOBancoForaDoAr(t *testing.T) {
 		{"Upkeep", set},
 		{"SaveUpkeep", set},
 		{"ListBlueprints", start},
+		{"Upkeep", start},
 		{"ListBlueprintVersions", start},
 		{"ListBlueprints", list},
 		{"ListRuns", list},
@@ -805,7 +821,7 @@ func TestAListaDizOQuePedeAtencao(t *testing.T) {
 	e.answer(protocol.Trial{Step: protocol.TrialChecks, Command: "npm test", ExitCode: 1})
 	e.save(t, e.Ana, 0, onlyFiles, "")
 	e.pass(t, 3)
-	if attention(e.Ana) != blueprints.AttentionTest || attention(e.Bia) != "" {
+	if attention(e.Ana) != blueprints.AttentionRejected || attention(e.Bia) != "" {
 		t.Fatalf("só quem edita vê: %q %q", attention(e.Ana), attention(e.Bia))
 	}
 	u, _ := e.Store.Upkeep(ctx, e.id)

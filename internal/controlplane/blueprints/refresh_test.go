@@ -344,7 +344,7 @@ func TestAtualizarAgora(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		ctx, e := t.Context(), refreshSetup(t, nil)
 		now := func(user cp.User) (cp.BlueprintRun, error) {
-			return e.Blueprints.StartRun(ctx, user, e.id, blueprints.RunRequest{Kind: cp.RunImage})
+			return e.Blueprints.StartRun(ctx, user, e.id, blueprints.RunRequest{Kind: cp.RunImage, TestRepo: upkeepRepo})
 		}
 		if _, err := now(e.Bia); !errors.Is(err, cp.ErrNotFound) {
 			t.Fatalf("quem só vê: %v", err)
@@ -396,6 +396,7 @@ func TestEscolherAAtualizacao(t *testing.T) {
 		ctx, e := t.Context(), refreshSetup(t, nil)
 		try := func(user cp.User, change func(*blueprints.UpkeepRequest)) (blueprints.Upkeep, error) {
 			req := weekly
+			req.FilesDigest = e.digest(t)
 			change(&req)
 			return e.Blueprints.SetUpkeep(ctx, user, e.id, req)
 		}

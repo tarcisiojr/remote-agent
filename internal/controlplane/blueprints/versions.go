@@ -16,6 +16,7 @@ import (
 	"remote-agents/internal/controlplane/devcontainer"
 	"remote-agents/internal/controlplane/provider"
 	"remote-agents/internal/ids"
+	"remote-agents/internal/logging"
 )
 
 const (
@@ -41,6 +42,8 @@ type UpdateRequest struct {
 	// BaseVersion é a versão aberta no editor: se outra pessoa salvou antes,
 	// a edição é recusada em vez de passar por cima.
 	BaseVersion int `json:"baseVersion"`
+	// TestRepo é o repositório do teste que a pessoa viu; exigido se outra o escolheu.
+	TestRepo string `json:"testRepo"`
 }
 
 // Detail é um blueprint com os arquivos que o definem.
@@ -104,10 +107,10 @@ func (s *Service) Detail(ctx context.Context, user cp.User, id string) (Detail, 
 		Editable: editable(b, user), CanBuild: canBuild, BaseImage: s.cfg.SandboxImage,
 	}
 	if len(versions) > 0 {
-		d.Devcontainer, d.Dockerfile, d.LatestVersion = versions[0].Devcontainer, versions[0].Dockerfile, versions[0].Version
-		for i := 1; i < len(d.Versions); i++ {
-			d.Versions[i].Log = "" // só o da última interessa
+		if d.Versions[0].Log, err = s.store.BlueprintVersionLog(ctx, id, versions[0].Version); err != nil { // só o da última interessa
+			return Detail{}, err
 		}
+		d.Devcontainer, d.Dockerfile, d.LatestVersion = versions[0].Devcontainer, versions[0].Dockerfile, versions[0].Version
 	}
 	return d, s.addChecks(ctx, &d)
 }
@@ -309,12 +312,19 @@ func (s *Service) Update(ctx context.Context, user cp.User, id string, req Updat
 	if err != nil {
 		return cp.BlueprintVersion{}, nil, err
 	}
+	e := edition{by: user, kind: cp.RunTest, reason: cp.RunByEdit, devcontainer: req.Devcontainer, dockerfile: req.Dockerfile, test: upkeep.Test}
+	if e.test {
+		if e.repo, err = s.repoOf(ctx, user, b, upkeep, req.TestRepo); err != nil {
+			return cp.BlueprintVersion{}, nil, err
+		}
+	}
 	if err := s.makeWay(ctx, id); err != nil {
 		return cp.BlueprintVersion{}, nil, err
 	}
-	v, _, blocked, err := s.publish(ctx, b, f, edition{
-		by: user, kind: cp.RunTest, reason: cp.RunByEdit, devcontainer: req.Devcontainer, dockerfile: req.Dockerfile, test: upkeep.Test,
-	})
+	if len(versions) > 0 {
+		e.after = versions[0].Version
+	}
+	v, _, blocked, err := s.publish(ctx, b, f, e)
 	if err != nil {
 		return cp.BlueprintVersion{}, nil, err
 	}
@@ -337,22 +347,25 @@ type edition struct {
 	devcontainer, dockerfile string
 	test                     bool
 	automatic                bool // com os mesmos arquivos da que vale
+	repo                     trialRepo
+	after                    int // a última versão que quem chama conferiu; se não é mais, há conflito
 }
 
 // publish grava a versão seguinte e a leva a valer: sem Dockerfile, na hora ou depois do
 // teste; com um, depois de construída também. Quem chama já conferiu quem pode. blocked é
 // por que as regras impedem a imagem escolhida.
 func (s *Service) publish(ctx context.Context, b cp.Blueprint, f devcontainer.File, e edition) (v cp.BlueprintVersion, run cp.BlueprintRun, blocked string, err error) {
-	latest, err := s.latestVersion(ctx, b.ID)
-	if err != nil {
+	if latest, err := s.latestVersion(ctx, b.ID); err != nil {
 		return v, run, "", err
+	} else if latest != e.after {
+		return v, run, "", fmt.Errorf("%w: o blueprint mudou neste instante; recarregue antes de salvar", cp.ErrConflict)
 	}
 	author := e.by.Name
 	if e.automatic {
 		author = platform.Name
 	}
 	next := cp.BlueprintVersion{
-		BlueprintID: b.ID, Version: latest + 1, Devcontainer: e.devcontainer, Image: f.Image,
+		BlueprintID: b.ID, Version: e.after + 1, Devcontainer: e.devcontainer, Image: f.Image,
 		Status: published(e.test), Author: author, NeedsTest: e.test, Automatic: e.automatic, CreatedAt: s.now().UTC(),
 	}
 	if !f.Build {
@@ -403,7 +416,7 @@ func (s *Service) createVersion(ctx context.Context, e edition, v cp.BlueprintVe
 	}
 	run := cp.BlueprintRun{
 		ID: ids.New("run-"), BlueprintID: v.BlueprintID, Kind: e.kind, Reason: e.reason, FixDigest: e.fixDigest, State: cp.RunQueued, Version: v.Version,
-		ResponsibleID: e.by.ID, CreatedAt: v.CreatedAt,
+		ResponsibleID: e.by.ID, RepoURL: e.repo.url, RepoBranch: e.repo.branch, ConnectionID: e.repo.connectionID, CreatedAt: v.CreatedAt,
 	}
 	return run, s.startRun(ctx, run, &v)
 }
@@ -702,15 +715,16 @@ func (l *buildLog) text() string {
 
 var ansiPattern = regexp.MustCompile(`\x1b\[[0-9;?]*[ -/]*[@-~]`)
 
-// cleanLog tira cores e caracteres de controle, que o banco e a tela não aceitam.
+// cleanLog tira cores e caracteres de controle, que o banco e a tela não aceitam, e esconde
+// as credenciais de formato conhecido.
 func cleanLog(data []byte) string {
 	text := ansiPattern.ReplaceAllString(strings.ToValidUTF8(string(data), ""), "")
-	return strings.Map(func(r rune) rune {
+	return logging.Redact(strings.Map(func(r rune) rune {
 		if cp.HiddenRune(r) || r == utf8.RuneError {
 			return -1
 		}
 		return r
-	}, text)
+	}, text))
 }
 
 // Restore descarta as edições e volta ao blueprint original.

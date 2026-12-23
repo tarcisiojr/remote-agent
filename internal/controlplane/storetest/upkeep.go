@@ -89,7 +89,7 @@ func testRuns(t *testing.T, s cp.Store) {
 	}
 	at := time.Date(2026, 12, 20, 6, 0, 0, 0, time.UTC)
 	run := func(id string, version int) cp.BlueprintRun {
-		return cp.BlueprintRun{ID: id, BlueprintID: "bp-1", Kind: cp.RunTest, Reason: cp.RunByEdit, State: cp.RunQueued, Version: version, ResponsibleID: ana.ID, CreatedAt: at}
+		return cp.BlueprintRun{ID: id, BlueprintID: "bp-1", Kind: cp.RunTest, Reason: cp.RunByEdit, State: cp.RunQueued, Version: version, ResponsibleID: ana.ID, CreatedAt: at, RepoURL: "https://git/x", RepoBranch: "dev", ConnectionID: "con-1"}
 	}
 	version := func(n int, status string) *cp.BlueprintVersion {
 		return &cp.BlueprintVersion{BlueprintID: "bp-1", Version: n, Status: status, NeedsTest: true, Automatic: n == 2, Log: "ok"}
@@ -113,7 +113,8 @@ func testRuns(t *testing.T, s cp.Store) {
 		}
 	}
 	active, err := s.ActiveRuns(ctx)
-	if err != nil || len(active) != 1 || active[0].State != cp.RunTesting || !active[0].StateAt.Equal(started) || active[0].SandboxID != "sbx-1" || active[0].Attempts != 1 {
+	if err != nil || len(active) != 1 || active[0].State != cp.RunTesting || !active[0].StateAt.Equal(started) || active[0].SandboxID != "sbx-1" || active[0].Attempts != 1 ||
+		active[0].RepoURL != "https://git/x" || active[0].RepoBranch != "dev" || active[0].ConnectionID != "con-1" {
 		t.Fatalf("em curso: %+v %v", active, err)
 	}
 
@@ -127,8 +128,13 @@ func testRuns(t *testing.T, s cp.Store) {
 	if ok, err := s.MoveRun(ctx, moved, cp.RunCanceled); err != nil || ok {
 		t.Fatalf("a encerrada não anda: %v %v", ok, err)
 	}
-	if list, _ := s.ListBlueprintVersions(ctx, "bp-1"); list[0].Status != cp.VersionFailed || list[0].Log != "ok\nCancelada" {
-		t.Fatalf("a versão acompanha: %+v", list[0])
+	if list, _ := s.ListBlueprintVersions(ctx, "bp-1"); list[0].Status != cp.VersionFailed || list[0].Log != "" {
+		t.Fatalf("a versão acompanha, e a lista vem sem o log: %+v", list[0])
+	}
+	for n, want := range map[int]string{1: "ok\nCancelada", 9: ""} {
+		if log, err := s.BlueprintVersionLog(ctx, "bp-1", n); err != nil || log != want {
+			t.Fatalf("o log da versão %d: %q %v", n, log, err)
+		}
 	}
 	got, err := s.GetRun(ctx, "bp-1", "run-1")
 	if err != nil || got.Log != "saída" || got.Commit != "abc" || got.Error != "Cancelada" || !got.FinishedAt.Equal(end) {

@@ -393,7 +393,7 @@ type blueprintView struct {
 	Can []cp.Action `json:"can"`
 	// Blocked é por que as regras impedem abrir sandboxes dele.
 	Blocked string `json:"blocked,omitempty"`
-	// Attention é o que a manutenção espera de quem edita: test_failed ou paused.
+	// Attention é o que a manutenção espera de quem edita: rejected ou paused.
 	Attention string `json:"attention,omitempty"`
 }
 

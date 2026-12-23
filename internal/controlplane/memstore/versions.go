@@ -39,10 +39,22 @@ func (s *Store) ListBlueprintVersions(_ context.Context, blueprintID string) ([]
 	out := []cp.BlueprintVersion{}
 	for _, v := range slices.Backward(s.versions) {
 		if v.BlueprintID == blueprintID {
+			v.Log = ""
 			out = append(out, v)
 		}
 	}
 	return out, nil
+}
+
+func (s *Store) BlueprintVersionLog(_ context.Context, blueprintID string, version int) (string, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, v := range s.versions {
+		if v.BlueprintID == blueprintID && v.Version == version {
+			return v.Log, nil
+		}
+	}
+	return "", nil
 }
 
 func (s *Store) ReadyBlueprintVersions(_ context.Context) ([]cp.BlueprintVersion, error) {

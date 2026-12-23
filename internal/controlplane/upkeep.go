@@ -78,7 +78,11 @@ type BlueprintRun struct {
 	Version int       `json:"version"`
 	// ResponsibleID é quem empresta a vaga e a conta à sandbox de teste.
 	ResponsibleID string `json:"-"`
-	SandboxID     string `json:"-"`
+	// RepoURL, RepoBranch e ConnectionID são o que o teste lê e com que conta. Ficam como
+	// estavam quando a rodada nasceu: mudar a manutenção depois não muda o que ela lê.
+	RepoURL, RepoBranch, ConnectionID string `json:"-"`
+
+	SandboxID string `json:"-"`
 	// Attempts são as sandboxes de teste que caíram antes de responder.
 	Attempts int    `json:"-"`
 	Commit   string `json:"commit,omitempty"`
@@ -138,6 +142,6 @@ type UpkeepStore interface {
 	GetRun(ctx context.Context, blueprintID, id string) (BlueprintRun, error)
 	// UntestedVersions são as que esperam um teste sem nenhuma rodada em curso.
 	UntestedVersions(ctx context.Context) ([]BlueprintVersion, error)
-	// RejectedBlueprints são os ids daqueles cuja versão mais nova não passou no teste.
+	// RejectedBlueprints são os ids daqueles cuja versão mais nova foi recusada: o teste falhou ou foi cancelado.
 	RejectedBlueprints(ctx context.Context) ([]string, error)
 }

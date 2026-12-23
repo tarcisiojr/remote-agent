@@ -105,6 +105,9 @@ func (e *env) version(t *testing.T, id string) cp.BlueprintVersion {
 	if err != nil || len(list) == 0 {
 		t.Fatalf("versões: %v %v", list, err)
 	}
+	if list[0].Log, err = e.Store.BlueprintVersionLog(t.Context(), id, list[0].Version); err != nil {
+		t.Fatal(err)
+	}
 	return list[0]
 }
 

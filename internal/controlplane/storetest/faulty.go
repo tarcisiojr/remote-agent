@@ -285,6 +285,10 @@ func (f *Faulty) ListBlueprintVersions(ctx context.Context, id string) ([]cp.Blu
 	return query(f, "ListBlueprintVersions", func() ([]cp.BlueprintVersion, error) { return f.Store.ListBlueprintVersions(ctx, id) })
 }
 
+func (f *Faulty) BlueprintVersionLog(ctx context.Context, id string, version int) (string, error) {
+	return query(f, "BlueprintVersionLog", func() (string, error) { return f.Store.BlueprintVersionLog(ctx, id, version) })
+}
+
 func (f *Faulty) ReadyBlueprintVersions(ctx context.Context) ([]cp.BlueprintVersion, error) {
 	return query(f, "ReadyBlueprintVersions", func() ([]cp.BlueprintVersion, error) { return f.Store.ReadyBlueprintVersions(ctx) })
 }

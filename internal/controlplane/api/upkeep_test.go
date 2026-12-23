@@ -51,7 +51,7 @@ func TestManutencaoPelaAPI(t *testing.T) {
 		}
 	}
 	_ = h.store.CreateBlueprintVersion(t.Context(), cp.BlueprintVersion{BlueprintID: "linux-claude", Version: 1, Devcontainer: "{}", Status: cp.VersionRejected})
-	if status, body := do(t, c, http.MethodGet, h.ts.URL+"/api/v1/blueprints", "", nil); status != http.StatusOK || !strings.Contains(body, `"attention":"test_failed"`) {
+	if status, body := do(t, c, http.MethodGet, h.ts.URL+"/api/v1/blueprints", "", nil); status != http.StatusOK || !strings.Contains(body, `"attention":"rejected"`) {
 		t.Fatalf("a lista marca o que falhou: %d %s", status, body)
 	}
 }

@@ -28,7 +28,12 @@ func versionCols(log string) string {
 }
 
 func (s *Store) ListBlueprintVersions(ctx context.Context, blueprintID string) ([]cp.BlueprintVersion, error) {
-	return s.versions(ctx, "SELECT "+versionCols("log")+" FROM blueprint_versions WHERE blueprint_id = $1 ORDER BY version DESC", blueprintID)
+	return s.versions(ctx, "SELECT "+versionCols("''")+" FROM blueprint_versions WHERE blueprint_id = $1 ORDER BY version DESC", blueprintID)
+}
+
+func (s *Store) BlueprintVersionLog(ctx context.Context, blueprintID string, version int) (log string, err error) {
+	err = s.pool.QueryRow(ctx, "SELECT coalesce((SELECT log FROM blueprint_versions WHERE blueprint_id = $1 AND version = $2), '')", blueprintID, version).Scan(&log)
+	return log, err
 }
 
 func (s *Store) ReadyBlueprintVersions(ctx context.Context) ([]cp.BlueprintVersion, error) {

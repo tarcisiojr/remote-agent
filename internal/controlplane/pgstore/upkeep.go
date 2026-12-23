@@ -65,9 +65,9 @@ func (s *Store) StartRun(ctx context.Context, r cp.BlueprintRun, v *cp.Blueprint
 				return err
 			}
 		}
-		_, err := tx.Exec(ctx, `INSERT INTO blueprint_runs (id, blueprint_id, kind, reason, fix_digest, state, state_at, version, responsible_id, created_at)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $7)`,
-			r.ID, r.BlueprintID, r.Kind, r.Reason, r.FixDigest, r.State, r.CreatedAt, r.Version, r.ResponsibleID)
+		_, err := tx.Exec(ctx, `INSERT INTO blueprint_runs (id, blueprint_id, kind, reason, fix_digest, state, state_at, version, responsible_id, created_at, repo_url, repo_branch, connection_id)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $7, $10, $11, $12)`,
+			r.ID, r.BlueprintID, r.Kind, r.Reason, r.FixDigest, r.State, r.CreatedAt, r.Version, r.ResponsibleID, r.RepoURL, r.RepoBranch, r.ConnectionID)
 		return mapErr(err)
 	})
 }
@@ -111,13 +111,13 @@ func (s *Store) FinishRun(ctx context.Context, r cp.BlueprintRun, end cp.RunEnd)
 }
 
 func (s *Store) runs(ctx context.Context, log, rest string, args ...any) ([]cp.BlueprintRun, error) {
-	rows, err := s.pool.Query(ctx, `SELECT id, blueprint_id, kind, reason, fix_digest, state, state_at, version, responsible_id, sandbox_id, attempts,
+	rows, err := s.pool.Query(ctx, `SELECT id, blueprint_id, kind, reason, fix_digest, state, state_at, version, responsible_id, repo_url, repo_branch, connection_id, sandbox_id, attempts,
 		commit_sha, error, `+log+`, created_at, started_at, finished_at FROM blueprint_runs WHERE `+rest, args...)
 	if err != nil {
 		return nil, err
 	}
 	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (r cp.BlueprintRun, err error) {
-		return r, row.Scan(&r.ID, &r.BlueprintID, &r.Kind, &r.Reason, &r.FixDigest, &r.State, &r.StateAt, &r.Version, &r.ResponsibleID, &r.SandboxID, &r.Attempts,
+		return r, row.Scan(&r.ID, &r.BlueprintID, &r.Kind, &r.Reason, &r.FixDigest, &r.State, &r.StateAt, &r.Version, &r.ResponsibleID, &r.RepoURL, &r.RepoBranch, &r.ConnectionID, &r.SandboxID, &r.Attempts,
 			&r.Commit, &r.Error, &r.Log, &r.CreatedAt, &r.StartedAt, &r.FinishedAt)
 	})
 }

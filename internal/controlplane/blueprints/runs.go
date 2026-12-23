@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"regexp"
 	"slices"
 	"strconv"
 	"sync"
@@ -22,7 +23,7 @@ const (
 	trialLimit    = 40 * time.Minute // desde a criação da sandbox de teste
 	slotLimit     = 24 * time.Hour   // à espera de uma vaga
 	maxAttempts   = 2                // sandboxes que caem antes de responder
-	activeEvery   = 5 * time.Second  // entre as passadas, com uma rodada em curso
+	activeEvery   = 5 * time.Second  // entre as passadas, com uma rodada andando
 	canceledNote  = "\nCancelada antes de valer.\n"
 	overriddenRun = "cancelada por uma edição"
 )
@@ -93,11 +94,11 @@ func (e *TrialRunningError) Error() string {
 
 func (e *TrialRunningError) Unwrap() error { return cp.ErrConflict }
 
-// Watch leva as rodadas adiante a cada interval, e mais vezes enquanto há alguma, até ctx
+// Watch leva as rodadas adiante a cada interval, e mais vezes enquanto alguma anda, até ctx
 // terminar.
 func (s *Service) Watch(ctx context.Context, interval time.Duration) {
 	for {
-		active, err := s.Round(ctx)
+		moving, err := s.Round(ctx)
 		if ctx.Err() != nil { // o desligamento não é falha
 			return
 		}
@@ -106,7 +107,7 @@ func (s *Service) Watch(ctx context.Context, interval time.Duration) {
 			s.log.WarnContext(ctx, "manutenção dos blueprints falhou", "erro", err)
 		}
 		next := interval
-		if active > 0 {
+		if moving > 0 {
 			next = min(interval, activeEvery)
 		}
 		timer := time.NewTimer(next)
@@ -129,7 +130,7 @@ func (s *Service) wake() {
 	}
 }
 
-// Round dá um passo em cada rodada e diz quantas continuam em curso.
+// Round dá um passo em cada rodada e diz quantas andam: a que espera uma vaga, não.
 func (s *Service) Round(ctx context.Context) (int, error) {
 	untested := s.testUntested(ctx)
 	runs, err := s.store.ActiveRuns(ctx)
@@ -162,20 +163,21 @@ func (s *Service) Round(ctx context.Context) (int, error) {
 			errs = append(errs, s.sandboxes.DropTrial(ctx, sb))
 		}
 	}
-	return len(active), errors.Join(append(errs, s.measure(ctx, active))...)
-}
-
-func (s *Service) measure(ctx context.Context, active []cp.BlueprintRun) error {
-	list, err := s.store.ListUpkeep(ctx)
-	if err != nil {
-		return err
-	}
-	waiting, paused := 0, 0
+	waiting := 0
 	for _, r := range active {
 		if r.State == cp.RunWaiting {
 			waiting++
 		}
 	}
+	return len(active) - waiting, errors.Join(append(errs, s.measure(ctx, waiting))...)
+}
+
+func (s *Service) measure(ctx context.Context, waiting int) error {
+	list, err := s.store.ListUpkeep(ctx)
+	if err != nil {
+		return err
+	}
+	paused := 0
 	for _, u := range list {
 		if u.PausedReason != "" {
 			paused++
@@ -199,14 +201,14 @@ func (s *Service) testUntested(ctx context.Context) error {
 			errs = append(errs, err)
 			continue
 		}
-		if !ok { // ninguém a empresta mais, ou já há uma mais nova
+		if !ok { // não se sabe de quem é a conta, ou já há uma mais nova
 			_, err = s.store.SetVersionStatus(ctx, v.BlueprintID, v.Version, cp.VersionTesting, cp.VersionRejected)
 			errs = append(errs, err)
 			continue
 		}
 		again := cp.BlueprintRun{
 			ID: ids.New("run-"), BlueprintID: v.BlueprintID, Kind: run.Kind, Reason: run.Reason, FixDigest: run.FixDigest, State: cp.RunWaiting, Version: v.Version,
-			ResponsibleID: run.ResponsibleID, CreatedAt: s.now().UTC(),
+			ResponsibleID: run.ResponsibleID, RepoURL: run.RepoURL, RepoBranch: run.RepoBranch, ConnectionID: run.ConnectionID, CreatedAt: s.now().UTC(),
 		}
 		if err := s.store.StartRun(ctx, again, nil); !errors.Is(err, cp.ErrConflict) {
 			errs = append(errs, err)
@@ -277,6 +279,9 @@ func (s *Service) advance(ctx context.Context, run cp.BlueprintRun, trial *cp.Sa
 	if !found {
 		return s.finish(ctx, run, about, outcome{state: cp.RunCanceled, reason: "a versão não existe mais"})
 	}
+	if canceled, err := s.cancelUnlent(ctx, run, about.version); err != nil || canceled {
+		return err
+	}
 	switch about.version.Status {
 	case cp.VersionBuilding:
 		return s.move(ctx, run, cp.RunBuilding, "")
@@ -345,7 +350,14 @@ func (s *Service) try(ctx context.Context, run cp.BlueprintRun, about subject, t
 	case !ready || !result.Done:
 		return nil
 	}
-	done := outcome{state: cp.RunDone, commit: result.Commit, log: cleanLog([]byte(result.Output))}
+	// Quem responde é a imagem de quem edita o blueprint: só passa o que se reconhece.
+	done := outcome{state: cp.RunDone, log: result.Output[max(0, len(result.Output)-protocol.MaxTrialOutput):]}
+	if commitPattern.MatchString(result.Commit) {
+		done.commit = result.Commit
+	}
+	if !slices.Contains(about.blueprint.Checks, result.Command) {
+		result.Command = ""
+	}
 	if !result.Passed {
 		done.state, done.step, done.reason = cp.RunFailed, cp.StepTest, failure(result)
 		if result.Error != "" {
@@ -355,18 +367,19 @@ func (s *Service) try(ctx context.Context, run cp.BlueprintRun, about subject, t
 	return s.finish(ctx, run, about, done)
 }
 
+var commitPattern = regexp.MustCompile(`^([0-9a-f]{40}|[0-9a-f]{64})$`)
+
 // failure diz por que o teste não passou. A saída fica à parte, para quem edita.
 func failure(r protocol.Trial) string {
-	command := cleanLog([]byte(r.Command))
 	switch {
 	case r.Step == protocol.TrialPrepare:
 		return "a preparação da sandbox não terminou"
 	case r.TimedOut:
-		return fmt.Sprintf("`%s` passou do prazo dos comandos", command)
+		return fmt.Sprintf("`%s` passou do prazo dos comandos", r.Command)
 	case r.Command == "" || r.ExitCode < 0:
 		return "os comandos do teste não puderam rodar"
 	}
-	return fmt.Sprintf("`%s` terminou com o código %d", command, r.ExitCode)
+	return fmt.Sprintf("`%s` terminou com o código %d", r.Command, r.ExitCode)
 }
 
 func (s *Service) openTrial(ctx context.Context, run cp.BlueprintRun, about subject, fail func(reason, log string) error) error {
@@ -379,10 +392,6 @@ func (s *Service) openTrial(ctx context.Context, run cp.BlueprintRun, about subj
 	if s.now().Sub(run.StateAt) > slotLimit {
 		return fail("não sobrou uma vaga entre as sandboxes em 24 horas", "")
 	}
-	upkeep, err := s.store.Upkeep(ctx, run.BlueprintID)
-	if err != nil {
-		return err
-	}
 	user, err := s.store.GetUser(ctx, run.ResponsibleID)
 	if errors.Is(err, cp.ErrNotFound) {
 		return fail("quem emprestaria a conta não está mais na plataforma", "")
@@ -390,16 +399,13 @@ func (s *Service) openTrial(ctx context.Context, run cp.BlueprintRun, about subj
 	if err != nil {
 		return err
 	}
-	req := cp.Trial{RunID: run.ID, User: user, Blueprint: about.blueprint, RepoURL: upkeep.RepoURL, Branch: upkeep.RepoBranch}
-	if user.ID == upkeep.ResponsibleID {
-		req.ConnectionID = upkeep.ConnectionID
-	}
+	req := cp.Trial{RunID: run.ID, User: user, Blueprint: about.blueprint, RepoURL: run.RepoURL, Branch: run.RepoBranch, ConnectionID: run.ConnectionID}
 	sb, err := s.sandboxes.StartTrial(ctx, req)
 	switch {
 	case cp.NoSlot(err):
 		return nil // tenta de novo na próxima passada
-	case refused(err):
-		return fail(err.Error(), "")
+	case refused(err): // o motivo pode citar o repositório, que só quem edita vê
+		return fail("a conta ou as regras não deixaram abrir a sandbox de teste", err.Error())
 	case err != nil:
 		return err
 	}
@@ -429,6 +435,7 @@ type outcome struct {
 // finish encerra a rodada: a versão que passou no teste vale, e a que falhou fica de fora.
 func (s *Service) finish(ctx context.Context, run cp.BlueprintRun, about subject, done outcome) error {
 	now := s.now().UTC()
+	done.reason, done.log = cleanLog([]byte(done.reason)), cleanLog([]byte(done.log))
 	end := cp.RunEnd{Version: done.version, Note: done.note}
 	if done.version == "" && about.version.Status == cp.VersionTesting {
 		if end.Version = cp.VersionRejected; done.state == cp.RunDone {

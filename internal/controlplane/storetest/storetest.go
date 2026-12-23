@@ -578,10 +578,13 @@ func testVersions(t *testing.T, s cp.Store) {
 		t.Fatal(err)
 	}
 	list, err := s.ListBlueprintVersions(ctx, "a")
-	if err != nil || len(list) != 3 || list[0].Version != 3 || list[0].Status != cp.VersionFailed || list[0].Log != "passo 1\ninterrompido" ||
+	if err != nil || len(list) != 3 || list[0].Version != 3 || list[0].Status != cp.VersionFailed || list[0].Log != "" ||
 		!reflect.DeepEqual(list[0].Proof, sealed("d")) ||
 		list[1].Status != cp.VersionReady || list[2].Author != "Ana" || list[2].CreatedAt.IsZero() {
 		t.Fatalf("versões: %+v %v", list, err)
+	}
+	if log, err := s.BlueprintVersionLog(ctx, "a", 3); err != nil || log != "passo 1\ninterrompido" {
+		t.Fatalf("o log da última: %q %v", log, err)
 	}
 	if err := s.DeleteBlueprintVersions(ctx, "a"); err != nil {
 		t.Fatal(err)

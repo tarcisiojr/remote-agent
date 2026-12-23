@@ -195,8 +195,10 @@ type BlueprintStore interface {
 	SetRepoBlueprint(ctx context.Context, ownerID, repo, blueprintID string) error
 	// CreateBlueprintVersion devolve ErrConflict se o número já existir.
 	CreateBlueprintVersion(ctx context.Context, v BlueprintVersion) error
-	// ListBlueprintVersions traz as mais recentes primeiro.
+	// ListBlueprintVersions traz as mais recentes primeiro, sem o log.
 	ListBlueprintVersions(ctx context.Context, blueprintID string) ([]BlueprintVersion, error)
+	// BlueprintVersionLog é a saída da construção de uma versão; vazio, se ela não existe.
+	BlueprintVersionLog(ctx context.Context, blueprintID string, version int) (string, error)
 	// ReadyBlueprintVersions devolve a versão em vigor de cada blueprint
 	// editado, sem o log.
 	ReadyBlueprintVersions(ctx context.Context) ([]BlueprintVersion, error)

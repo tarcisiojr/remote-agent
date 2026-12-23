@@ -1369,6 +1369,29 @@
           "can"
         ]
       },
+      "BlueprintsInForce": {
+        "type": "object",
+        "properties": {
+          "version": {
+            "type": "integer"
+          },
+          "devcontainer": {
+            "type": "string"
+          },
+          "dockerfile": {
+            "type": "string"
+          },
+          "digest": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "version",
+          "devcontainer",
+          "dockerfile",
+          "digest"
+        ]
+      },
       "BlueprintsPaused": {
         "type": "object",
         "properties": {
@@ -1404,6 +1427,9 @@
         "properties": {
           "kind": {
             "type": "string"
+          },
+          "testRepo": {
+            "type": "string"
           }
         },
         "additionalProperties": false
@@ -1434,6 +1460,9 @@
           },
           "baseVersion": {
             "type": "integer"
+          },
+          "testRepo": {
+            "type": "string"
           }
         },
         "additionalProperties": false
@@ -1465,6 +1494,16 @@
           },
           "refreshable": {
             "type": "boolean"
+          },
+          "inForce": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BlueprintsInForce"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "paused": {
             "anyOf": [
@@ -1543,6 +1582,9 @@
           },
           "assume": {
             "type": "boolean"
+          },
+          "filesDigest": {
+            "type": "string"
           }
         },
         "additionalProperties": false
