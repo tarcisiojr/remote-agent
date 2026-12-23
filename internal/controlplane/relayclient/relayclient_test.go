@@ -246,6 +246,32 @@ func TestVariaveisDaSandbox(t *testing.T) {
 	}
 }
 
+func TestBuscaDasVariaveis(t *testing.T) {
+	got, refuse := "", ""
+	relay := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		got = r.Method + " " + r.URL.Path
+		if refuse == "" {
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+		w.WriteHeader(http.StatusConflict)
+		_, _ = w.Write([]byte(`{"error":{"code":"` + refuse + `","message":"x"}}`))
+	}))
+	defer relay.Close()
+	c, _ := New(relay.URL, "tok", "")
+	if err := c.RefreshEnv(context.Background(), "sbx-1"); err != nil || got != "POST /v1/sandboxes/sbx-1/variables" {
+		t.Fatalf("%q %v", got, err)
+	}
+	refuse = "sandbox_outdated"
+	if err := c.RefreshEnv(context.Background(), "sbx-1"); !errors.Is(err, cp.ErrVariablesOutdated) {
+		t.Errorf("antiga: %v", err)
+	}
+	refuse = "outro"
+	if err := c.RefreshEnv(context.Background(), "sbx-1"); err == nil || errors.Is(err, cp.ErrVariablesOutdated) {
+		t.Errorf("outra recusa: %v", err)
+	}
+}
+
 func TestMudancasDoWorkspace(t *testing.T) {
 	relay := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Query().Get("path") == "nada" {

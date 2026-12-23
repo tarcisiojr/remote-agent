@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"sort"
 	"strings"
 	"unicode/utf8"
 
@@ -54,15 +53,8 @@ func (s *Service) AgentEnvironment(ctx context.Context, sandboxID string) (Envir
 	if env.Network, err = s.sandboxes.Network().SandboxHosts(ctx, sb); err != nil {
 		return Environment{}, err
 	}
-	if s.secrets != nil {
-		vars, err := s.secrets.Env(ctx, owner.ID)
-		if err != nil {
-			return Environment{}, fmt.Errorf("lendo as variáveis do usuário: %w", err)
-		}
-		for name := range vars {
-			env.Variables = append(env.Variables, name)
-		}
-		sort.Strings(env.Variables)
+	if env.Variables, err = s.sandboxes.AgentVariables(ctx, sb, owner); err != nil {
+		return Environment{}, err
 	}
 	proposals, err := s.store.ListProposals(ctx, owner.ID)
 	if err != nil {
@@ -92,7 +84,20 @@ func (s *Service) Propose(ctx context.Context, sandboxID string, req ProposeRequ
 	if err != nil {
 		return cp.BlueprintProposal{}, err
 	}
+	if err := s.refuseSavedValues(ctx, owner, p.Name, p.Description, p.Context, p.Setup); err != nil {
+		return cp.BlueprintProposal{}, err
+	}
 	return s.putProposal(ctx, owner, p)
+}
+
+// refuseSavedValues impede que o valor de uma variável vá para um blueprint, que mais
+// gente lê e usa.
+func (s *Service) refuseSavedValues(ctx context.Context, owner cp.User, texts ...string) error {
+	name, err := s.sandboxes.SavedValueIn(ctx, owner.ID, strings.Join(texts, "\n"))
+	if err == nil && name != "" {
+		err = fmt.Errorf("%w: a proposta tem o valor da variável %s; use só o nome dela", cp.ErrInvalidInput, name)
+	}
+	return err
 }
 
 // ProposeChange registra uma mudança sugerida pelo agente nos arquivos
@@ -108,6 +113,9 @@ func (s *Service) ProposeChange(ctx context.Context, sandboxID, id string, req U
 	}
 	if !editable(b, owner) {
 		return cp.BlueprintProposal{}, nil, fmt.Errorf("%w: a pessoa não pode editar %q; ela pode duplicá-lo em Configurações > Blueprints", cp.ErrInvalidInput, b.Name)
+	}
+	if err := s.refuseSavedValues(ctx, owner, req.Devcontainer, req.Dockerfile); err != nil {
+		return cp.BlueprintProposal{}, nil, err
 	}
 	_, warnings, err := s.checkVersion(ctx, owner, req)
 	if err != nil {

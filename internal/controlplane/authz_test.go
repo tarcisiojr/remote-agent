@@ -89,6 +89,8 @@ var matrix = map[Action]struct{ team, personal string }{
 	// Nem quem mais vê a sandbox: o custo dela é o uso da dona.
 	ViewSandboxCost:    {owner, owner},
 	ViewSandboxNetwork: {owner, owner},
+	// Nem o maintainer: os nomes das variáveis pessoais são da pessoa.
+	ViewSandboxVariables: {owner, owner},
 
 	// Nem o administrador: o perfil pessoal é só da pessoa.
 	ViewProfile:   {join(owner, former), join(owner, former)},
@@ -119,8 +121,12 @@ var teamMatrix = map[Action]string{
 	RequestTeamNetwork: join(owner, members),
 	UseTeamAccount:     join(owner, members),
 	ManageTeamAccounts: join(maintainers, "admin"),
-	ViewTeamProfile:    join(owner, members, "admin"),
-	EditTeamProfile:    join(editors, "admin"),
+
+	ViewTeamVariables:   join(owner, members, "admin"),
+	UseTeamVariables:    join(owner, members),
+	ManageTeamVariables: join(maintainers, "admin"),
+	ViewTeamProfile:     join(owner, members, "admin"),
+	EditTeamProfile:     join(editors, "admin"),
 }
 
 var orgMatrix = map[Action]string{

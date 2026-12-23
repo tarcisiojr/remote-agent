@@ -181,6 +181,15 @@ func (c *Client) UnsetEnv(ctx context.Context, sandboxID, name string) error {
 	return c.call(ctx, http.MethodDelete, envPath(sandboxID, name), nil, nil)
 }
 
+// RefreshEnv pede à sandbox que busque as variáveis de agora.
+func (c *Client) RefreshEnv(ctx context.Context, sandboxID string) error {
+	err := c.call(ctx, http.MethodPost, "/v1/sandboxes/"+url.PathEscape(sandboxID)+"/variables", nil, nil)
+	if refused, ok := errors.AsType[*StatusError](err); ok && refused.Code == "sandbox_outdated" {
+		return cp.ErrVariablesOutdated
+	}
+	return err
+}
+
 // NoteSession anota na sessão uma pergunta do agente ou a variável que ela espera.
 func (c *Client) NoteSession(ctx context.Context, sandboxID, session, text, want string) error {
 	path := "/v1/sandboxes/" + url.PathEscape(sandboxID) + "/sessions/" + url.PathEscape(session) + "/notes"

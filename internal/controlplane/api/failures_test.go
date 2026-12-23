@@ -27,6 +27,7 @@ import (
 	"remote-agents/internal/controlplane/secrets"
 	"remote-agents/internal/controlplane/storetest"
 	"remote-agents/internal/controlplane/teams"
+	"remote-agents/internal/controlplane/variables"
 	"remote-agents/internal/protocol"
 )
 
@@ -99,7 +100,8 @@ func newFaultyHarness(t *testing.T) faultyHarness {
 	services := testServices(cp.Config{AgentKeys: agenttoken.Keys{Current: testKey}, MaxPerUser: 50, SCM: registry}, db, liveStore{store: store}, sec)
 	svc := services.Sandboxes
 	accounts := connections.New(db, sec, registry, svc, log)
-	services.Teams = teams.New(db, svc, accounts)
+	vars := variables.New(db, sec, svc)
+	services.Teams = teams.New(db, svc, accounts, vars)
 	relay := &brokenSessions{}
 	auto := automation.New(automation.Deps{
 		Keys: agenttoken.Keys{Current: testKey}, Sandboxes: svc, Blueprints: services.Blueprints.Library, Store: db, Sessions: relay, Accounts: svc.Accounts(), SCM: registry, Log: log,
@@ -107,7 +109,7 @@ func newFaultyHarness(t *testing.T) faultyHarness {
 	auto.PollInterval, auto.ReadyTimeout = time.Millisecond, time.Second
 	authn := auth.NewDev("/api/auth/callback")
 	srv := New(Config{PublicURL: "/"}, services, authn, relay, log, Themes{}, AgentTools{Token: relayToken},
-		&Integrations{Secrets: sec, Connections: accounts}, &AutomationRoutes{Automation: auto},
+		&Integrations{Secrets: sec, Connections: accounts}, &VariableRoutes{Variables: vars}, &AutomationRoutes{Automation: auto},
 		&LoginRoutes{Logins: access.New(svc, db, sec), Secret: sec.LoginSecret},
 		&NetworkRoutes{Network: testNetwork(db, svc, services.Blueprints.Library, log), Token: relayToken}, &ImageRoutes{Images: svc.Images().(*images.Service)})
 	ts := httptest.NewServer(handler(t, srv))

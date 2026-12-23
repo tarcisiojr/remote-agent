@@ -474,6 +474,7 @@ type Store interface {
 	AuditStore
 	ThemeStore
 	ConnectionStore
+	VariableStore
 	LimitStore
 	RetentionStore
 	AgentStore

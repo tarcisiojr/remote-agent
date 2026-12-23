@@ -19,6 +19,8 @@ type SandboxRules struct {
 	Preview *bool `json:"preview,omitempty"`
 	// Browser deixa o agente usar o navegador da sandbox, nos blueprints que o ligam.
 	Browser *bool `json:"browser,omitempty"`
+	// TeamVariables deixa as sandboxes do time receberem as variáveis dele.
+	TeamVariables *bool `json:"teamVariables,omitempty"`
 }
 
 // SandboxPolicy é o que as sandboxes podem ter, com a origem de cada valor.
@@ -26,6 +28,8 @@ type SandboxPolicy struct {
 	Docker  Toggle `json:"docker"`
 	Preview Toggle `json:"preview"`
 	Browser Toggle `json:"browser"`
+
+	TeamVariables Toggle `json:"teamVariables"`
 }
 
 // EffectiveSandbox junta a organização e o time. team nil é um recurso pessoal.
@@ -37,7 +41,10 @@ func EffectiveSandbox(org SandboxRules, team *SandboxRules) SandboxPolicy {
 		value, origin := effective(true, org, nil)
 		return onlyOff(Toggle{value, origin}, team)
 	}
-	return SandboxPolicy{Docker: rule(org.Docker, team.Docker), Preview: rule(org.Preview, team.Preview), Browser: rule(org.Browser, team.Browser)}
+	return SandboxPolicy{
+		Docker: rule(org.Docker, team.Docker), Preview: rule(org.Preview, team.Preview), Browser: rule(org.Browser, team.Browser),
+		TeamVariables: rule(org.TeamVariables, team.TeamVariables),
+	}
 }
 
 // CheckBlueprint recusa uma sandbox nova de um blueprint com o que as regras não

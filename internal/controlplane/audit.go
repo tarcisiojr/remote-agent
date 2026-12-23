@@ -27,6 +27,7 @@ var openDetails = []string{
 	"task.start", "task.issue", "task.done", "task.rejected", "task.move_sandbox", "task.wait",
 	"person.create", "person.access", "person.last_admin", "person.password_reset", "login.password_change", "login.provider_create", "login.provider_update", "login.provider_delete",
 	"organization.update", "organization.policy_apply", "organization.repositories", "team.repositories", "team.create", "team.update", "team.delete", "team.member_add", "team.member_role", "team.member_remove",
+	"team.variable_put", "team.variable_delete",
 	"platform.key_changed", "images.cleanup", "images.cleanup_mode", "images.compact", "limits.update", "agents.update", "agents.save", "network.allow", "network.block", "network.remove", "network.identity",
 	"network.request", "network.withdraw", "network.approve", "network.reject", "network.grant_revoke", "network.grant_expire",
 	"notifications.google_chat", "theme.install",

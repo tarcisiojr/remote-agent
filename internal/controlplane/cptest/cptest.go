@@ -98,7 +98,7 @@ func (e *Env) Build(cfg cp.Config, db cp.Store, prov provider.Provider, live cp.
 	})
 	e.Svc.UseImages(e.Images)
 	e.Blueprints = blueprints.New(cfg, library, db, prov, e.Svc, userSecrets, QuietLog())
-	e.Memories = memory.New(db, e.Svc, userSecrets)
+	e.Memories = memory.New(db, e.Svc)
 }
 
 // Team cria o time com estes membros, que passam a conhecê-lo.

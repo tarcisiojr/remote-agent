@@ -19,6 +19,8 @@ type envRelay struct {
 	got  []string
 	fail string // sandbox que não recebe
 	hang string // sandbox que não responde, como um agentd antigo
+	// fetches diz que as sandboxes buscam as próprias variáveis.
+	fetches bool
 }
 
 func (r *envRelay) SetEnv(ctx context.Context, sandboxID, name, value string) error {
@@ -33,6 +35,18 @@ func (r *envRelay) SetEnv(ctx context.Context, sandboxID, name, value string) er
 
 func (r *envRelay) UnsetEnv(_ context.Context, sandboxID, name string) error {
 	return r.record(sandboxID, "unset "+name)
+}
+
+// RefreshEnv é a de uma sandbox antiga, a não ser que fetches diga o contrário.
+func (r *envRelay) RefreshEnv(ctx context.Context, sandboxID string) error {
+	if !r.fetches {
+		return cp.ErrVariablesOutdated
+	}
+	if sandboxID == r.hang {
+		<-ctx.Done()
+		return ctx.Err()
+	}
+	return r.record(sandboxID, "refresh")
 }
 
 func (r *envRelay) NoteSession(_ context.Context, sandboxID, session, text, want string) error {

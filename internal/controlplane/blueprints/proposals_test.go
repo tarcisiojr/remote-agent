@@ -124,6 +124,27 @@ func TestPropostaRecusadaENaoPermitida(t *testing.T) {
 	}
 }
 
+// O blueprint vai para mais gente do que a sandbox em que ele nasceu.
+func TestPropostaNaoLevaOValorDeUmaVariavel(t *testing.T) {
+	const value = "valor-que-nao-pode-vazar"
+	e := cptest.Setup(t, nil, cptest.Secrets{Vars: map[string]string{"NPM_TOKEN": value}})
+	ctx := context.Background()
+	sb := cptest.RunningSandbox(t, e)
+	refused := func(err error) bool {
+		return errors.Is(err, cp.ErrInvalidInput) && strings.Contains(err.Error(), "NPM_TOKEN") && !strings.Contains(err.Error(), value)
+	}
+	for name, req := range map[string]blueprints.ProposeRequest{
+		"preparo": {Name: "a", Setup: "npm config set token " + value}, "instruções": {Name: "a", Context: "use " + value}, "descrição": {Name: "a", Description: value},
+	} {
+		if _, err := e.Blueprints.Propose(ctx, sb.ID, req); !refused(err) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	if _, err := e.Blueprints.Propose(ctx, sb.ID, blueprints.ProposeRequest{Name: "a", Setup: "npm config set token $NPM_TOKEN"}); err != nil {
+		t.Errorf("o nome da variável pode: %v", err)
+	}
+}
+
 func TestLimiteDeSessoesAbertasPeloAgente(t *testing.T) {
 	ctx := context.Background()
 	e := cptest.Setup(t, nil, nil)

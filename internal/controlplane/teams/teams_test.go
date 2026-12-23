@@ -314,3 +314,83 @@ func TestSaidaDoTimeAvisaDepoisDeValer(t *testing.T) {
 		t.Errorf("avisos: %v", log)
 	}
 }
+
+// held anota os pedidos de aviso e quando cada um foi cumprido.
+type held struct {
+	teams.Sandboxes
+	got []string
+}
+
+func (h *held) TeamVariablesHeld(_ context.Context, teamID, userID string) func() {
+	what := strings.TrimSpace(teamID + " " + userID)
+	h.got = append(h.got, "antes "+what)
+	return func() { h.got = append(h.got, "depois "+what) }
+}
+
+// dropper é um dono de segredos; fail o faz falhar antes de apagar o time.
+type dropper struct {
+	name string
+	log  *[]string
+	fail error
+}
+
+func (d dropper) DropTeam(_ context.Context, _ string, then func() error) error {
+	*d.log = append(*d.log, d.name)
+	if d.fail != nil {
+		return d.fail
+	}
+	return then()
+}
+
+func TestQuemPerdeAsVariaveisDoTimeFicaSabendo(t *testing.T) {
+	e := cptest.Setup(t, nil, nil)
+	h := &held{Sandboxes: e.Svc}
+	var dropped []string
+	accounts, vars := dropper{name: "contas", log: &dropped}, dropper{name: "variáveis", log: &dropped, fail: cp.ErrSecretsUnavailable}
+	s := teams.New(e.Store, h, accounts, vars)
+	e.Team(t, "web", map[*cp.User]cp.TeamRole{&e.Ana: cp.TeamMember, &e.Bia: cp.TeamMember})
+	told := func(do func() error) string {
+		t.Helper()
+		h.got = nil
+		if err := do(); err != nil {
+			t.Fatal(err)
+		}
+		return strings.Join(h.got, ", ")
+	}
+	off := func(v bool) teams.PolicyChange {
+		return teams.PolicyChange{Sandbox: &cp.SandboxRules{TeamVariables: &v}}
+	}
+	for name, c := range map[string]struct {
+		do   func() error
+		want string
+	}{
+		"nome": {func() error { _, err := s.Update(ctx, e.Admin, "web", "Web", teams.PolicyChange{}, ""); return err }, ""},
+		"sair": {func() error { return s.Remove(ctx, e.Admin, "web", e.Bia.ID) }, "antes web " + e.Bia.ID + ", depois web " + e.Bia.ID},
+	} {
+		if got := told(c.do); got != c.want {
+			t.Errorf("%s: %q", name, got)
+		}
+	}
+	for _, v := range []bool{false, true} { // desligar e religar
+		if got := told(func() error { _, err := s.Update(ctx, e.Admin, "web", "Web", off(v), ""); return err }); got != "antes web, depois web" {
+			t.Errorf("regra do time em %v: %q", v, got)
+		}
+		if got := told(func() error { _, err := s.SetOrganization(ctx, e.Admin, "Acme", off(v), ""); return err }); got != "antes , depois " {
+			t.Errorf("regra da organização em %v: %q", v, got)
+		}
+	}
+
+	// Sem apagar os segredos, o time fica, e ninguém é avisado de um fim que não houve.
+	h.got = nil
+	if err := s.Delete(ctx, e.Admin, "web"); !errors.Is(err, cp.ErrSecretsUnavailable) || strings.Join(h.got, ", ") != "antes web" {
+		t.Errorf("%v %q", err, h.got)
+	}
+	if _, err := e.Store.GetTeam(ctx, "web"); err != nil {
+		t.Errorf("o time: %v", err)
+	}
+	vars.fail, dropped = nil, nil
+	s = teams.New(e.Store, h, accounts, vars)
+	if got := told(func() error { return s.Delete(ctx, e.Admin, "web") }); got != "antes web, depois web" || len(dropped) != 2 {
+		t.Errorf("apagar: %q %v", got, dropped)
+	}
+}

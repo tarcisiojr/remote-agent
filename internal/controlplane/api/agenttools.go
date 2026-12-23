@@ -67,6 +67,7 @@ func (a AgentTools) Register(mux *http.ServeMux, s *Server) {
 	mux.HandleFunc("GET "+protocol.PlatformBootPath, a.relayOnly(http.HandlerFunc(s.handleAgentBoot)))
 	mux.HandleFunc("POST "+protocol.PlatformRenewPath, a.relayOnly(http.HandlerFunc(s.handleAgentRenew)))
 	mux.HandleFunc("GET "+protocol.PlatformProfilePath, a.relayOnly(http.HandlerFunc(s.handleAgentProfile)))
+	mux.HandleFunc("GET "+protocol.PlatformVariablesPath, a.relayOnly(http.HandlerFunc(s.handleAgentVariables)))
 	mux.HandleFunc("POST "+protocol.PlatformProfilePath, a.relayOnly(http.HandlerFunc(s.handleProfileApplied)))
 }
 

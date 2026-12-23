@@ -2,7 +2,9 @@ package controlplane
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -15,9 +17,16 @@ import (
 type EnvCommands interface {
 	SetEnv(ctx context.Context, sandboxID, name, value string) error
 	UnsetEnv(ctx context.Context, sandboxID, name string) error
+	// RefreshEnv pede à sandbox que busque de novo as variáveis dela
+	// (StartingVariables); ErrVariablesOutdated se ela é de antes disso.
+	RefreshEnv(ctx context.Context, sandboxID string) error
 	// NoteSession anota na sessão o que o agente pediu à pessoa.
 	NoteSession(ctx context.Context, sandboxID, session, text, want string) error
 }
+
+// ErrVariablesOutdated é a recusa de uma sandbox criada antes das variáveis de time e de
+// repositório: ela só recebe as da pessoa que valem em todos.
+var ErrVariablesOutdated = fmt.Errorf("%w: esta sandbox é de antes das variáveis de time e de repositório; crie outra para recebê-las", ErrConflict)
 
 // AuditSecretRequest registra o pedido de uma variável pelo agente.
 const AuditSecretRequest = "agent.secret_request"
@@ -38,9 +47,11 @@ func (s *Service) PushEnvLater(user User, name string, value *string) {
 	s.Go(envPushLimit+5*time.Second, func(ctx context.Context) { s.PushEnv(ctx, user, name, value) })
 }
 
-// PushEnv entrega às sandboxes ligadas da pessoa a variável que ela salvou;
-// value nil a apaga. Devolve em quantas chegou: as desligadas a recebem quando
-// partirem, e uma falha numa não impede as outras.
+// PushEnv avisa as sandboxes ligadas da pessoa de que ela salvou a variável, que vale em
+// todos os repositórios; value nil diz que a apagou. Cada uma busca o que recebe agora,
+// porque outra variável pode vencer esta; as antigas recebem o valor direto. Devolve em
+// quantas chegou: as desligadas a recebem quando partirem, e uma falha numa não impede as
+// outras.
 func (s *Service) PushEnv(ctx context.Context, user User, name string, value *string) int {
 	if s.env == nil || !ValidEnvName(name) {
 		return 0
@@ -50,44 +61,118 @@ func (s *Service) PushEnv(ctx context.Context, user User, name string, value *st
 		s.log.WarnContext(ctx, "variável não entregue às sandboxes ligadas", "variavel", name, "erro", err)
 		return 0
 	}
-	var delivered atomic.Int32
+	return s.refreshVariables(ctx, sbs, func(ctx context.Context, sandboxID string) error {
+		if value == nil {
+			return s.env.UnsetEnv(ctx, sandboxID, name)
+		}
+		return s.env.SetEnv(ctx, sandboxID, name, *value)
+	})
+}
+
+// refreshVariables pede às sandboxes ligadas que busquem as variáveis delas e devolve
+// quantas confirmaram. Cada uma tem o próprio prazo. old atende as antigas; nil, elas
+// ficam como estão.
+func (s *Service) refreshVariables(ctx context.Context, sbs []Sandbox, old func(ctx context.Context, sandboxID string) error) int {
+	if s.env == nil {
+		return 0
+	}
+	var done atomic.Int32
 	var wg sync.WaitGroup
+	turns := make(chan struct{}, maxRefreshes)
 	for _, sb := range sbs {
 		if sb.State != StateRunning || sb.Locked() {
 			continue
 		}
 		wg.Go(func() {
-			if s.pushEnvTo(ctx, sb.ID, name, value) {
-				delivered.Add(1)
+			turns <- struct{}{}
+			defer func() { <-turns }()
+			ctx, cancel := context.WithTimeout(ctx, envPushLimit)
+			defer cancel()
+			err := s.env.RefreshEnv(ctx, sb.ID)
+			if errors.Is(err, ErrVariablesOutdated) {
+				if old == nil {
+					return
+				}
+				err = old(ctx, sb.ID)
 			}
+			if err != nil {
+				// Ela busca de novo quando voltar a falar com o Relay ou partir.
+				s.log.WarnContext(ctx, "variáveis não atualizadas na sandbox", "sandbox", sb.ID, "erro", err)
+				return
+			}
+			done.Add(1)
 		})
 	}
 	wg.Wait()
-	return int(delivered.Load())
+	return int(done.Load())
 }
 
-// pushEnvTo entrega a variável a uma sandbox, dentro do prazo de cada uma.
-func (s *Service) pushEnvTo(ctx context.Context, sandboxID, name string, value *string) bool {
-	ctx, cancel := context.WithTimeout(ctx, envPushLimit)
-	defer cancel()
-	var err error
-	if value == nil {
-		err = s.env.UnsetEnv(ctx, sandboxID, name)
-	} else {
-		err = s.env.SetEnv(ctx, sandboxID, name, *value)
+// maxRefreshes é quantas sandboxes são avisadas ao mesmo tempo.
+const maxRefreshes = 32
+
+// refreshLimit é o prazo de uma rodada de avisos.
+const refreshLimit = 2 * time.Minute
+
+// RefreshOwnVariables avisa, em segundo plano, as sandboxes ligadas da pessoa de que uma
+// variável dela num repositório mudou, ou de que elas trocaram de time.
+func (s *Service) RefreshOwnVariables(ownerID string) { s.refreshLater(OwnedBy(ownerID)) }
+
+// RefreshTeamVariables faz o mesmo com as do time.
+func (s *Service) RefreshTeamVariables(teamID string) { s.refreshLater(sharedWith(teamID)) }
+
+func (s *Service) refreshLater(reach Reach) {
+	if s.env == nil {
+		return
 	}
+	s.Go(refreshLimit, func(ctx context.Context) {
+		sbs, err := s.store.ListSandboxes(ctx, reach)
+		if err != nil {
+			s.log.WarnContext(ctx, "variáveis não atualizadas nas sandboxes ligadas", "erro", err)
+			return
+		}
+		s.refreshVariables(ctx, sbs, nil)
+	})
+}
+
+// TeamVariablesHeld anota as sandboxes ligadas que têm variáveis do time, antes de algo
+// mudar quem as recebe: a saída de userID, o fim do time (userID vazio) ou uma regra. Sem
+// teamID, são as de todos os times. changed, chamado depois da mudança, as avisa.
+func (s *Service) TeamVariablesHeld(ctx context.Context, teamID, userID string) (changed func()) {
+	if s.env == nil {
+		return func() {}
+	}
+	reach := Everything
+	if teamID != "" {
+		reach = sharedWith(teamID)
+	}
+	sbs, err := s.store.ListSandboxes(ctx, reach)
 	if err != nil {
-		s.log.WarnContext(ctx, "variável não entregue à sandbox", "sandbox", sandboxID, "variavel", name, "erro", err)
-		return false
+		s.log.WarnContext(ctx, "as sandboxes ligadas podem ficar com variáveis do time até partirem de novo", "time", teamID, "erro", err)
+		return func() {}
 	}
-	return true
+	has := map[string]bool{}
+	sbs = slices.DeleteFunc(slices.Clone(sbs), func(sb Sandbox) bool {
+		if sb.TeamID == "" || sb.State != StateRunning || userID != "" && sb.OwnerID != userID {
+			return true
+		}
+		if _, known := has[sb.TeamID]; !known {
+			vars, err := s.store.TeamVariables(ctx, sb.TeamID)
+			has[sb.TeamID] = err != nil || len(vars) > 0 // na dúvida, avisa
+		}
+		return !has[sb.TeamID]
+	})
+	return func() {
+		if len(sbs) > 0 {
+			s.Go(refreshLimit, func(ctx context.Context) { s.refreshVariables(ctx, sbs, nil) })
+		}
+	}
 }
 
 // SecretRequest é o pedido de uma variável feito pelo agente.
 type SecretRequest struct {
 	Name   string
 	Reason string
-	// Delivered diz que a pessoa já tinha a variável, e ela foi entregue agora.
+	// Delivered diz que a sandbox já recebe a variável, e ela foi entregue agora.
 	Delivered bool
 }
 
@@ -105,7 +190,7 @@ func (s *Service) AgentRequestSecret(ctx context.Context, sandboxID, name, reaso
 	if err := checkNote(req.Reason, maxSecretReason, "o motivo"); err != nil {
 		return SecretRequest{}, err
 	}
-	if req.Delivered, err = s.deliverSaved(ctx, owner, sb.ID, name); err != nil {
+	if req.Delivered, err = s.deliver(ctx, owner, sb, name); err != nil {
 		return SecretRequest{}, err
 	}
 	detail := name + ": " + req.Reason
@@ -116,7 +201,36 @@ func (s *Service) AgentRequestSecret(ctx context.Context, sandboxID, name, reaso
 	return req, nil
 }
 
-// deliverSaved entrega a variável se a pessoa já a tiver salvo.
+// deliver entrega à sandbox a variável com este nome que ela recebe, se há uma. De quem
+// ela é, quem decide é a precedência: o agente só diz o nome.
+func (s *Service) deliver(ctx context.Context, owner User, sb Sandbox, name string) (bool, error) {
+	if s.secrets == nil || s.env == nil {
+		return false, nil
+	}
+	vars, err := s.resolveVariables(ctx, sb, owner)
+	if err != nil {
+		return false, err
+	}
+	item, ok := vars.find(name)
+	if !ok {
+		return false, nil
+	}
+	// Buscando antes, a sandbox sabe tirar a variável quando ela deixar de valer.
+	err = s.env.RefreshEnv(ctx, sb.ID)
+	if errors.Is(err, ErrVariablesOutdated) && item.From.Scope == VariableOwn {
+		err = nil
+	}
+	if err == nil {
+		err = s.env.SetEnv(ctx, sb.ID, name, item.value)
+	}
+	if err != nil {
+		return false, fmt.Errorf("%w: a variável existe, mas não chegou à sandbox: %s", ErrConflict, err)
+	}
+	return true, nil
+}
+
+// deliverSaved entrega ao revisor a variável, se a pessoa já a tiver salvo para todos os
+// repositórios.
 func (s *Service) deliverSaved(ctx context.Context, owner User, sandboxID, name string) (bool, error) {
 	if s.secrets == nil || s.env == nil {
 		return false, nil

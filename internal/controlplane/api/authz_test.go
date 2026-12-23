@@ -88,6 +88,10 @@ func (s *team) fresh(t *testing.T) map[string]string {
 			Version: 1, Files: map[string]string{"SKILL.md": skillText},
 		}, cp.DefaultProfilePolicy),
 	)
+	for _, v := range []cp.Variable{{ID: id("own"), OwnerID: owner, Repo: "gitlab.com/g/p", Name: strings.ToUpper(strings.ReplaceAll(id("own"), "-", "_"))}, {ID: id("var"), TeamID: id("team"), Name: "TOKEN"}} {
+		_, _, err := store.PutVariable(ctx, v, 1000)
+		steps = append(steps, err)
+	}
 	for _, err := range steps {
 		if err != nil {
 			t.Fatal(err)
@@ -96,7 +100,7 @@ func (s *team) fresh(t *testing.T) map[string]string {
 	return map[string]string{
 		"/sandboxes/": id("sbx"), "/triggers/": id("trg"), "/schedules/": id("sch"), "/memories/": id("mem"),
 		"/blueprints/": id("snap"), "/blueprint-proposals/": id("prp"), "/teams/": id("team"), "/connections/": id("con"),
-		"/tokens/": id("tok"), "/webhooks/": id("whk"), "/profiles/": id("team"), "/profile-items/": id("prf"),
+		"/variables/": id("own"), "/tokens/": id("tok"), "/webhooks/": id("whk"), "/profiles/": id("team"), "/profile-items/": id("prf"),
 		"/shared-sessions/": id("shr"), "/handoffs/": id("hof"), "{shareId}": id("shr"), "{suggestionId}": id("sug"), "{bot}": id("bot"), "{run}": id("run"), "{print}": id("prt"),
 	}
 }
@@ -241,6 +245,11 @@ var routeAccess = map[string]struct {
 	// Os destinos do time: quem é dele vê; quem administra a rede encerra.
 	"GET /teams/{id}/network": {"", []string{"dona", "membro", "maintainer", "admin"}},
 	// As contas de código do time: os membros veem e procuram, sem mudar nada.
+	"DELETE /variables/{id}":                                          {"", []string{"dona"}},
+	"GET /sandboxes/{id}/variables":                                   {"", []string{"dona"}},
+	"GET /teams/{id}/variables":                                       {"", []string{"dona", "membro", "maintainer", "admin"}},
+	"PUT /teams/{id}/variables":                                       {`{"name":"NOVA","value":"v"}`, []string{"maintainer", "admin"}},
+	"DELETE /teams/{id}/variables/{variableId}":                       {"", []string{"maintainer", "admin"}},
 	"GET /teams/{id}/connections":                                     {"", []string{"dona", "membro", "maintainer", "admin"}},
 	"POST /teams/{id}/connections":                                    {`{"provider":"gitlab","token":"t","repositories":{"all":false,"only":["g/p"]}}`, []string{"maintainer", "admin"}},
 	"PATCH /teams/{id}/connections/{connectionId}":                    {`{"name":"x"}`, []string{"maintainer", "admin"}},
@@ -371,6 +380,8 @@ var openRoutes = map[string]string{
 	"GET /memory-settings":              "a escolha da própria pessoa",
 	"PUT /memory-settings":              "a escolha da própria pessoa",
 	"GET /profile-preview":              "o perfil da própria pessoa",
+	"GET /variables":                    "só os nomes das variáveis da pessoa",
+	"PUT /variables":                    "guarda uma variável da própria pessoa",
 	"GET /secrets":                      "só os nomes das variáveis da pessoa",
 	"GET /connections":                  "só as contas da pessoa",
 	"POST /connections":                 "conecta uma conta à própria pessoa",
@@ -452,7 +463,7 @@ func checkRoutes(t *testing.T, edit bool) {
 					path = strings.NewReplacer("{id}", id, "{level}", id).Replace(path)
 				}
 			}
-			path = strings.NewReplacer("{name}", "s1", "{run}", ids["{run}"], "{print}", ids["{print}"], "{n}", "0", "{deliveryId}", "whd-1", "{connectionId}", fmt.Sprintf("bot-%d", s.n), "{shareId}", ids["{shareId}"], "{suggestionId}", ids["{suggestionId}"], "{userId}", s.users["membro"].ID).Replace(path)
+			path = strings.NewReplacer("{name}", "s1", "{run}", ids["{run}"], "{print}", ids["{print}"], "{n}", "0", "{deliveryId}", "whd-1", "{connectionId}", fmt.Sprintf("bot-%d", s.n), "{variableId}", fmt.Sprintf("var-%d", s.n), "{shareId}", ids["{shareId}"], "{suggestionId}", ids["{suggestionId}"], "{userId}", s.users["membro"].ID).Replace(path)
 			status, body := call(name, path, strings.ReplaceAll(rule.body, "{team}", ids["/teams/"]), who)
 			// A convidada é de fora do time: a política recusa o controle, e a rota, não.
 			byPolicy := strings.Contains(body, `"code":"drive_not_allowed"`)
@@ -543,7 +554,7 @@ func TestListasPorPessoa(t *testing.T) {
 		t.Errorf("auditor lê a auditoria: %d", status)
 	}
 	_, me := do(t, s.clients["maintainer"], http.MethodGet, s.h.ts.URL+"/api/v1/me", "", nil)
-	if !strings.Contains(me, `"teams":[{"id":"team-1","name":"team-1","role":"maintainer","can":["team:accounts","team:accounts_manage","team:accounts_use","team:members","team:network","team:network_request","team:profile","team:share","team:usage","team:view","team:webhooks"]}]`) ||
+	if !strings.Contains(me, `"teams":[{"id":"team-1","name":"team-1","role":"maintainer","can":["team:accounts","team:accounts_manage","team:accounts_use","team:members","team:network","team:network_request","team:profile","team:share","team:usage","team:variables","team:variables_manage","team:variables_use","team:view","team:webhooks"]}]`) ||
 		!strings.Contains(me, `"can":["agents:use","organization:profile"]`) {
 		t.Errorf("/me: %s", me)
 	}

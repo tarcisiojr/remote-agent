@@ -45,7 +45,7 @@ func fullServer(t *testing.T) (*Server, *memstore.Store) {
 	store := memstore.New()
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	srv := New(Config{PublicURL: "/"}, testServices(cp.Config{AgentKeys: agenttoken.Keys{Current: testKey}}, store, nil, nil), auth.NewDev("/"), &fakeRelay{}, log,
-		Themes{}, AgentTools{}, &Integrations{}, &AutomationRoutes{}, &LoginRoutes{}, &NetworkRoutes{}, &ImageRoutes{}, &NotificationRoutes{},
+		Themes{}, AgentTools{}, &Integrations{}, &AutomationRoutes{}, &LoginRoutes{}, &NetworkRoutes{}, &ImageRoutes{}, &NotificationRoutes{}, &VariableRoutes{},
 		HealthRoutes{Checker: &health.Checker{}})
 	return srv, store
 }

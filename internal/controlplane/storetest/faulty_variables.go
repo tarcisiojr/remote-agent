@@ -1,0 +1,31 @@
+package storetest
+
+import (
+	"context"
+
+	cp "remote-agents/internal/controlplane"
+)
+
+func (f *Faulty) OwnVariables(ctx context.Context, ownerID string) ([]cp.Variable, error) {
+	return query(f, "OwnVariables", func() ([]cp.Variable, error) { return f.Store.OwnVariables(ctx, ownerID) })
+}
+
+func (f *Faulty) TeamVariables(ctx context.Context, teamID string) ([]cp.Variable, error) {
+	return query(f, "TeamVariables", func() ([]cp.Variable, error) { return f.Store.TeamVariables(ctx, teamID) })
+}
+
+func (f *Faulty) GetVariable(ctx context.Context, id string) (cp.Variable, error) {
+	return query(f, "GetVariable", func() (cp.Variable, error) { return f.Store.GetVariable(ctx, id) })
+}
+
+func (f *Faulty) PutVariable(ctx context.Context, v cp.Variable, limit int) (saved cp.Variable, created bool, err error) {
+	err = run(f, "PutVariable", func() (err error) {
+		saved, created, err = f.Store.PutVariable(ctx, v, limit)
+		return err
+	})
+	return saved, created, err
+}
+
+func (f *Faulty) DeleteVariable(ctx context.Context, id string) error {
+	return run(f, "DeleteVariable", func() error { return f.Store.DeleteVariable(ctx, id) })
+}

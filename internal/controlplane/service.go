@@ -36,6 +36,8 @@ type LiveSandbox struct {
 	// Relay viu acabar, por sessão.
 	Drives    bool                         `json:"drives,omitempty"`
 	DriveEnds map[string]protocol.DriveEnd `json:"driveEnds,omitempty"`
+	// Variables diz se a sandbox busca as variáveis dela, de time e de repositório.
+	Variables bool `json:"variables,omitempty"`
 }
 
 // LiveSource consulta o Relay.
@@ -55,6 +57,7 @@ type SessionCommands interface {
 type UserSecrets interface {
 	// Env devolve as variáveis de ambiente definidas pelo usuário.
 	Env(ctx context.Context, userID string) (map[string]string, error)
+	VariableValues
 	ConnectionTokens
 }
 
@@ -166,6 +169,7 @@ type ServiceStore interface {
 	AuditStore
 	RetentionStore
 	AccountStore
+	VariableStore
 	UsageStore
 	BudgetStore
 	GetUser(ctx context.Context, id string) (User, error)

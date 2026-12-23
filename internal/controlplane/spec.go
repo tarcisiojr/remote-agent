@@ -9,6 +9,7 @@ import (
 	"maps"
 	"net/url"
 	"regexp"
+	"slices"
 	"strings"
 
 	"remote-agents/internal/adapter"
@@ -57,6 +58,7 @@ func (s *Service) buildSpec(ctx context.Context, user User, sb Sandbox, bp Bluep
 	if err != nil {
 		return provider.Spec{}, err
 	}
+	saved := maps.Clone(env)
 	agents, err := s.Agents(ctx)
 	if err != nil {
 		return provider.Spec{}, err
@@ -92,8 +94,16 @@ func (s *Service) buildSpec(ctx context.Context, user User, sb Sandbox, bp Bluep
 		for k, v := range vars {
 			if v != "" {
 				env[k] = v
+				delete(saved, k)
 			}
 		}
+	}
+	// O agentd busca a lista de agora a cada partida: com os nomes, ele tira daqui o que a
+	// pessoa apagou depois. As de time e de repositório nunca vêm neste ambiente, que dura
+	// tanto quanto o container.
+	delete(saved, gitHostEnv)
+	if len(saved) > 0 {
+		env["AGENTD_USER_ENV"] = strings.Join(slices.Sorted(maps.Keys(saved)), ",")
 	}
 	spec := provider.Spec{
 		SandboxID: sb.ID, OwnerID: user.ID, Env: env,
@@ -113,7 +123,10 @@ func (s *Service) buildSpec(ctx context.Context, user User, sb Sandbox, bp Bluep
 	return spec, nil
 }
 
-// userEnv são as variáveis que a pessoa salvou e o servidor da conta dela.
+const gitHostEnv = "AGENTD_GIT_HOST"
+
+// userEnv são as variáveis que a pessoa salvou para todos os repositórios e o servidor da
+// conta dela. As outras o agentd busca (StartingVariables).
 func (s *Service) userEnv(ctx context.Context, user User, sb Sandbox) (map[string]string, error) {
 	env := map[string]string{}
 	if s.secrets == nil {
@@ -141,7 +154,7 @@ func (s *Service) userEnv(ctx context.Context, user User, sb Sandbox) (map[strin
 		return nil, err
 	}
 	if !NoAccount(err) {
-		env["AGENTD_GIT_HOST"] = scm.Host(sb.RepoURL)
+		env[gitHostEnv] = scm.Host(sb.RepoURL)
 	}
 	return env, nil
 }

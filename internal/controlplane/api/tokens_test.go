@@ -107,6 +107,8 @@ var browserRoutes = []string{
 	"POST /sandboxes/{id}/previews", "GET /sandboxes/{id}/previews/{port}",
 	// Credenciais: segredos, contas de código, senha, tokens e o webhook.
 	"GET /secrets", "PUT /secrets/{name}", "DELETE /secrets/{name}",
+	"GET /variables", "PUT /variables", "DELETE /variables/{id}", "GET /sandboxes/{id}/variables",
+	"GET /teams/{id}/variables", "PUT /teams/{id}/variables", "DELETE /teams/{id}/variables/{variableId}",
 	"GET /connections", "POST /connections", "GET /connections/match", "GET /connections/servers",
 	"PATCH /connections/{id}", "DELETE /connections/{id}", "GET /connections/{id}/permissions", "GET /connections/{id}/usage",
 	// A segurança das imagens: aceitar uma falha e trocar a chave são decisões de gente.

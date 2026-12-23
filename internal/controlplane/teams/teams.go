@@ -30,19 +30,22 @@ type Store interface {
 type Sandboxes interface {
 	cp.Auditor
 	FollowPolicies(ctx context.Context)
+	// TeamVariablesHeld anota quais sandboxes têm variáveis do time antes de uma mudança
+	// em quem as recebe; changed as avisa depois.
+	TeamVariablesHeld(ctx context.Context, teamID, userID string) (changed func())
 }
 
-// Accounts são as contas de código dos times.
-type Accounts interface {
-	// DropTeam apaga os tokens delas e chama then, que apaga o time.
+// Secrets é o que um time tem no cofre: as contas de código e as variáveis.
+type Secrets interface {
+	// DropTeam apaga os segredos e chama then, que apaga o time.
 	DropTeam(ctx context.Context, teamID string, then func() error) error
 }
 
 // Service cria os times e muda quem faz parte deles. Tudo vai para a auditoria.
 type Service struct {
-	store    Store
-	audit    Sandboxes
-	accounts Accounts
+	store   Store
+	audit   Sandboxes
+	secrets []Secrets
 	// AccessChanged avisa que alguém saiu de um time ou que uma regra mudou, para
 	// o que dependia disso acabar na hora; nil não avisa ninguém.
 	AccessChanged func(ctx context.Context)
@@ -68,9 +71,9 @@ func (s *Service) accessChanged(ctx context.Context) {
 	}
 }
 
-// New cria o serviço.
-func New(store Store, audit Sandboxes, accounts Accounts) *Service {
-	return &Service{store: store, audit: audit, accounts: accounts}
+// New cria o serviço. O que secrets guarda dos times vai junto com cada um.
+func New(store Store, audit Sandboxes, secrets ...Secrets) *Service {
+	return &Service{store: store, audit: audit, secrets: secrets}
 }
 
 func cleanName(name string) (string, error) {
@@ -224,11 +227,13 @@ func (s *Service) SetOrganization(ctx context.Context, user cp.User, name string
 	if o.Policy, err = policy.apply(o.Policy); err != nil {
 		return cp.Organization{}, err
 	}
+	variables := s.followVariables(ctx, "", old.Policy, o.Policy)
 	if err := s.store.SetOrganization(ctx, o); err != nil {
 		return cp.Organization{}, err
 	}
 	// Antes do resto, que demora, e mesmo que a pessoa feche a aba.
 	s.audit.Audit(context.WithoutCancel(ctx), user, "organization.update", "", describe(old.Name, o.Name, cp.OrganizationChanges(old.Policy, o.Policy)))
+	variables()
 	s.accessChanged(ctx)
 	return s.store.Organization(ctx)
 }
@@ -297,26 +302,43 @@ func (s *Service) Update(ctx context.Context, user cp.User, id, name string, pol
 	if t.Policy, err = policy.apply(t.Policy); err != nil {
 		return cp.Team{}, err
 	}
+	variables := s.followVariables(ctx, id, old.Policy, t.Policy)
 	if err := s.store.UpdateTeam(ctx, t); err != nil {
 		return cp.Team{}, nameTaken(err)
 	}
 	s.audit.Audit(context.WithoutCancel(ctx), user, "team.update", id, describe(old.Name, t.Name, cp.TeamChanges(old.Policy, t.Policy)))
+	variables()
 	s.audit.FollowPolicies(ctx)
 	s.accessChanged(ctx)
 	return s.store.GetTeam(ctx, id)
 }
 
-// Delete apaga o time e as contas de código dele. Os recursos dele voltam a ser pessoais de cada dono.
+// followVariables é TeamVariablesHeld se a troca de regras muda quem as recebe.
+func (s *Service) followVariables(ctx context.Context, teamID string, from, to cp.TeamPolicy) (changed func()) {
+	allows := func(p cp.TeamPolicy) bool { return cp.EffectiveSandbox(p.Sandbox, nil).TeamVariables.Value }
+	if allows(from) == allows(to) {
+		return func() {}
+	}
+	return s.audit.TeamVariablesHeld(ctx, teamID, "")
+}
+
+// Delete apaga o time, as contas de código e as variáveis dele. Os recursos dele voltam a ser pessoais de cada dono.
 func (s *Service) Delete(ctx context.Context, user cp.User, id string) error {
 	t, err := s.Get(ctx, user, cp.EditTeam, id)
 	if err != nil {
 		return err
 	}
-	left := s.leaving(ctx, id, "")
-	if err := s.accounts.DropTeam(ctx, id, func() error { return s.store.DeleteTeam(ctx, id) }); err != nil {
+	left, variables := s.leaving(ctx, id, ""), s.audit.TeamVariablesHeld(ctx, id, "")
+	drop := func() error { return s.store.DeleteTeam(ctx, id) }
+	for _, held := range s.secrets {
+		then := drop
+		drop = func() error { return held.DropTeam(ctx, id, then) }
+	}
+	if err := drop(); err != nil {
 		return err
 	}
 	left(ctx)
+	variables()
 	s.audit.FollowPolicies(ctx)
 	s.accessChanged(ctx)
 	s.audit.Audit(ctx, user, "team.delete", id, t.Name)
@@ -417,11 +439,12 @@ func (s *Service) Remove(ctx context.Context, user cp.User, teamID, userID strin
 	if err != nil {
 		return err
 	}
-	left := s.leaving(ctx, teamID, userID)
+	left, variables := s.leaving(ctx, teamID, userID), s.audit.TeamVariablesHeld(ctx, teamID, userID)
 	if err := s.store.RemoveMember(ctx, teamID, userID); err != nil {
 		return err
 	}
 	left(ctx)
+	variables()
 	s.accessChanged(ctx)
 	s.audit.Audit(ctx, user, "team.member_remove", teamID, m.Email)
 	return nil

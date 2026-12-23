@@ -326,6 +326,13 @@ Endereços relativos a `/api/v1`.
 | `GET /secrets` | Nomes dos segredos, nunca os valores |
 | `PUT /secrets/{name}` | Grava |
 | `DELETE /secrets/{name}` | Apaga |
+| `GET /variables` | [Variáveis da pessoa num repositório](../operations/variaveis.md): `{items: [{id, name, repo, createdAt, updatedAt}], limit}`. O valor nunca volta |
+| `PUT /variables` | Guarda `{name, value, repo}`; se já existe uma com o nome no mesmo repositório, troca o valor. `repo` é a URL ou `servidor/caminho` de um repositório, e não de um grupo |
+| `DELETE /variables/{id}` | Apaga |
+| `GET /teams/{id}/variables` | Nomes das variáveis do time, para quem é dele e para a administração. `enabled` diz se as sandboxes as recebem e quem decidiu; `savedBy` só vem para quem cuida delas |
+| `PUT /teams/{id}/variables` | Guarda uma, como em `PUT /variables`; sem `repo`, vale em todos (maintainer do time ou administrador). Responde 409 se as variáveis de time estão desligadas |
+| `DELETE /teams/{id}/variables/{variableId}` | Apaga, mesmo com elas desligadas (maintainer do time ou administrador) |
+| `GET /sandboxes/{id}/variables` | De onde vem cada variável da sandbox, para a dona: `items` com `name`, `from` e `over` (as de mesmo nome que cederam), cada origem com `scope` (`own_repo`, `own`, `team_repo` ou `team`) e `repo`. `teamOff` diz que as do time estão desligadas, e `outdated`, que a sandbox é antiga e só recebe as da pessoa que valem em todos os repositórios |
 | `GET /notifications` | Onde a pessoa recebe os avisos (`{googleChat: bool}`); o webhook não volta |
 | `PUT /notifications/google-chat` | Liga os avisos num espaço do Google Chat (`{url}`, só `https://chat.googleapis.com/v1/spaces/.../messages`). Manda uma mensagem de boas-vindas e só guarda o webhook, no cofre, se o espaço aceitar (422 se recusar) |
 | `DELETE /notifications/google-chat` | Desliga os avisos |

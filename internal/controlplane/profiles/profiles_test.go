@@ -60,7 +60,7 @@ func setup(t *testing.T, secrets cp.UserSecrets) env {
 }
 
 func (e *env) on(db profiles.Store, secrets cp.UserSecrets) {
-	e.Service = profiles.New(db, e.Svc, e.Blueprints.Library, e.relay, secrets, cptest.QuietLog())
+	e.Service = profiles.New(db, e.Svc, e.Blueprints.Library, e.relay, cptest.QuietLog())
 	e.relay.service = e.Service
 }
 
@@ -597,7 +597,7 @@ func TestEntregaRecusada(t *testing.T) {
 	if _, err := e.ForSandbox(ctx, other.ID); !errors.Is(err, cp.ErrForbidden) {
 		t.Errorf("dona bloqueada: %v", err)
 	}
-	service := profiles.New(e.Store, e.Svc, e.Blueprints.Library, nil, nil, cptest.QuietLog())
+	service := profiles.New(e.Store, e.Svc, e.Blueprints.Library, nil, cptest.QuietLog())
 	service.Refresh(ctx, other.ID)
 }
 
@@ -644,7 +644,7 @@ func TestFalhasNaAuditoria(t *testing.T) {
 func TestRegistroSemOTextoDaSandbox(t *testing.T) {
 	e := setup(t, nil)
 	var out bytes.Buffer
-	service := profiles.New(e.Store, e.Svc, e.Blueprints.Library, e.relay, nil, slog.New(slog.NewTextHandler(&out, nil)))
+	service := profiles.New(e.Store, e.Svc, e.Blueprints.Library, e.relay, slog.New(slog.NewTextHandler(&out, nil)))
 	e.relay.err = &relayclient.StatusError{Status: 502, Message: "skill da-ana: sem espaço"}
 	service.Refresh(ctx, "sbx-1")
 	if got := out.String(); !strings.Contains(got, "status=502") || strings.Contains(got, "da-ana") {

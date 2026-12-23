@@ -6352,12 +6352,16 @@
           },
           "browser": {
             "$ref": "#/components/schemas/Toggle"
+          },
+          "teamVariables": {
+            "$ref": "#/components/schemas/Toggle"
           }
         },
         "required": [
           "docker",
           "preview",
-          "browser"
+          "browser",
+          "teamVariables"
         ]
       },
       "SandboxRules": {
@@ -6376,6 +6380,12 @@
             ]
           },
           "browser": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
+          "teamVariables": {
             "type": [
               "null",
               "boolean"
@@ -6403,9 +6413,59 @@
               "null",
               "boolean"
             ]
+          },
+          "teamVariables": {
+            "type": [
+              "null",
+              "boolean"
+            ]
           }
         },
         "additionalProperties": false
+      },
+      "SandboxVariable": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "from": {
+            "$ref": "#/components/schemas/VariableOrigin"
+          },
+          "over": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/VariableOrigin"
+            }
+          }
+        },
+        "required": [
+          "name",
+          "from",
+          "over"
+        ]
+      },
+      "SandboxVariables": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SandboxVariable"
+            }
+          },
+          "teamOff": {
+            "type": "boolean"
+          },
+          "outdated": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "items",
+          "teamOff",
+          "outdated"
+        ]
       },
       "SandboxView": {
         "type": "object",
@@ -8784,6 +8844,107 @@
           "measuredSince",
           "unknownResources",
           "totals"
+        ]
+      },
+      "VariableOrigin": {
+        "type": "object",
+        "properties": {
+          "scope": {
+            "type": "string"
+          },
+          "repo": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "scope"
+        ]
+      },
+      "VariablesItem": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "repo": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "savedBy": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "repo",
+          "name",
+          "createdAt",
+          "updatedAt"
+        ]
+      },
+      "VariablesList": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/VariablesItem"
+            }
+          },
+          "limit": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "limit"
+        ]
+      },
+      "VariablesRequestInput": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "value": {
+            "type": "string"
+          },
+          "repo": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
+      "VariablesTeamList": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/VariablesItem"
+            }
+          },
+          "limit": {
+            "type": "integer"
+          },
+          "enabled": {
+            "$ref": "#/components/schemas/Toggle"
+          }
+        },
+        "required": [
+          "items",
+          "limit",
+          "enabled"
         ]
       },
       "WebhookEvent": {
@@ -20710,6 +20871,49 @@
         ]
       }
     },
+    "/api/v1/sandboxes/{id}/variables": {
+      "get": {
+        "description": "Só a dona da sandbox vê, e nunca os valores. `over` são as de mesmo nome que cederam.\n\nSó pelo navegador: não aceita token de API.",
+        "operationId": "getSandboxesByIdVariables",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SandboxVariables"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Mostra de onde vem cada variável da sandbox",
+        "tags": [
+          "sandboxes"
+        ]
+      }
+    },
     "/api/v1/schedules": {
       "get": {
         "description": "Token de API com `schedules:read`.",
@@ -23826,6 +24030,154 @@
         ]
       }
     },
+    "/api/v1/teams/{id}/variables": {
+      "get": {
+        "description": "`enabled` diz se as sandboxes do time as recebem, e quem decidiu. Só quem cuida delas recebe `savedBy`.\n\nSó pelo navegador: não aceita token de API.",
+        "operationId": "getTeamsByIdVariables",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VariablesTeamList"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Lista os nomes das variáveis do time",
+        "tags": [
+          "teams"
+        ]
+      },
+      "put": {
+        "description": "Se já existe uma com o nome no mesmo repositório, troca o valor dela. `repo` é a URL ou `servidor/caminho` de um repositório; um grupo não vale. Sem `repo`, vale em todos.\n\nSó pelo navegador: não aceita token de API.",
+        "operationId": "putTeamsByIdVariables",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "allOf": [
+                  {
+                    "$ref": "#/components/schemas/VariablesRequestInput"
+                  },
+                  {
+                    "required": [
+                      "name",
+                      "value"
+                    ]
+                  }
+                ]
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VariablesItem"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Guarda uma variável do time",
+        "tags": [
+          "teams"
+        ]
+      }
+    },
+    "/api/v1/teams/{id}/variables/{variableId}": {
+      "delete": {
+        "description": "Só pelo navegador: não aceita token de API.",
+        "operationId": "deleteTeamsByIdVariablesByVariableId",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "variableId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Apaga uma variável do time",
+        "tags": [
+          "teams"
+        ]
+      }
+    },
     "/api/v1/themes": {
       "get": {
         "description": "Só pelo navegador: não aceita token de API.",
@@ -25839,6 +26191,127 @@
         "summary": "Baixa o uso num período em CSV",
         "tags": [
           "usage"
+        ]
+      }
+    },
+    "/api/v1/variables": {
+      "get": {
+        "description": "As que valem em todos os repositórios ficam em `/secrets`.\n\nSó pelo navegador: não aceita token de API.",
+        "operationId": "getVariables",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VariablesList"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Lista as variáveis da pessoa que valem num repositório",
+        "tags": [
+          "variables"
+        ]
+      },
+      "put": {
+        "description": "Se já existe uma com o nome no mesmo repositório, troca o valor dela. `repo` é a URL ou `servidor/caminho` de um repositório; um grupo não vale.\n\nSó pelo navegador: não aceita token de API.",
+        "operationId": "putVariables",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "allOf": [
+                  {
+                    "$ref": "#/components/schemas/VariablesRequestInput"
+                  },
+                  {
+                    "required": [
+                      "name",
+                      "value",
+                      "repo"
+                    ]
+                  }
+                ]
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VariablesItem"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Guarda uma variável da pessoa num repositório",
+        "tags": [
+          "variables"
+        ]
+      }
+    },
+    "/api/v1/variables/{id}": {
+      "delete": {
+        "description": "Só pelo navegador: não aceita token de API.",
+        "operationId": "deleteVariablesById",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Apaga uma variável da pessoa num repositório",
+        "tags": [
+          "variables"
         ]
       }
     },

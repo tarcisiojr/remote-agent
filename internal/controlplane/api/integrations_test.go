@@ -29,6 +29,7 @@ import (
 	"remote-agents/internal/controlplane/memstore"
 	"remote-agents/internal/controlplane/scm"
 	"remote-agents/internal/controlplane/secrets"
+	"remote-agents/internal/controlplane/variables"
 )
 
 // fakeGitLabUsers são as pessoas de cada token que o GitLab simulado aceita.
@@ -219,7 +220,7 @@ func newFullHarness(t *testing.T) fullHarness {
 	srv := New(Config{PublicURL: "/", AllowedOrigins: []string{"http://localhost:5173"}}, services, authn, relay, log,
 		&Integrations{Secrets: sec, Connections: connections.New(store, sec, registry, svc, log)},
 		&AutomationRoutes{Automation: auto, HookBaseURL: "https://agents.empresa"},
-		AgentTools{Token: relayToken},
+		AgentTools{Token: relayToken}, &VariableRoutes{Variables: variables.New(store, sec, svc)},
 	)
 	ts := httptest.NewServer(handler(t, srv))
 	t.Cleanup(ts.Close)
@@ -598,6 +599,7 @@ func TestWebhookDoGitHubDePontaAPonta(t *testing.T) {
 type envSink struct{}
 
 func (envSink) SetEnv(context.Context, string, string, string) error { return nil }
+func (envSink) RefreshEnv(context.Context, string) error             { return cp.ErrVariablesOutdated }
 func (envSink) UnsetEnv(context.Context, string, string) error       { return nil }
 func (envSink) NoteSession(context.Context, string, string, string, string) error {
 	return nil

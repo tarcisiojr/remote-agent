@@ -75,6 +75,12 @@ const (
 	ViewTeamAccounts   Action = "team:accounts"
 	UseTeamAccount     Action = "team:accounts_use"
 	ManageTeamAccounts Action = "team:accounts_manage"
+	// ViewTeamVariables lista os nomes das variáveis do time, e nunca um valor;
+	// UseTeamVariables as recebe na sandbox do time, e ManageTeamVariables as guarda,
+	// troca e apaga.
+	ViewTeamVariables   Action = "team:variables"
+	UseTeamVariables    Action = "team:variables_use"
+	ManageTeamVariables Action = "team:variables_manage"
 	// ViewTeamUsage vê o total do uso do time, sem dizer de quem é.
 	ViewTeamUsage Action = "team:usage"
 	// ViewTeamNetwork vê os destinos da internet liberados ao time, e
@@ -115,6 +121,8 @@ const (
 	ViewSandboxCost Action = "sandbox:cost"
 	// ViewSandboxNetwork mostra o que a rede recusou à sandbox.
 	ViewSandboxNetwork Action = "sandbox:network"
+	// ViewSandboxVariables mostra de onde vem cada variável da sandbox, sem o valor.
+	ViewSandboxVariables Action = "sandbox:variables"
 	// RequestNetworkHost pede um destino de fora da organização para um blueprint.
 	RequestNetworkHost Action = "network:request"
 	// HandOffSandbox oferece o trabalho da sandbox a outra pessoa, e cancela a oferta.
@@ -242,6 +250,11 @@ var rules = map[Action][]Relation{
 	UseTeamAccount:     {IsMember},
 	ManageTeamAccounts: {IsOrgAdmin, IsMaintainer},
 
+	// O administrador cuida das de qualquer time, mas só recebe as dos dele.
+	ViewTeamVariables:   {IsOrgAdmin, IsMember},
+	UseTeamVariables:    {IsMember},
+	ManageTeamVariables: {IsOrgAdmin, IsMaintainer},
+
 	ViewTeamNetwork:    {IsOrgAdmin, IsMember},
 	RequestTeamNetwork: {IsMember},
 
@@ -296,6 +309,8 @@ var rules = map[Action][]Relation{
 	ViewSandboxCost: {IsOwner},
 	// Os destinos recusados contam o que a pessoa fez: nem quem administra os vê.
 	ViewSandboxNetwork: {IsOwner},
+	// Os nomes das variáveis pessoais são só da pessoa.
+	ViewSandboxVariables: {IsOwner},
 
 	ViewProfile:   {IsOwner, IsFormerOwner},
 	EditProfile:   {IsOwner},

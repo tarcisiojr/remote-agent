@@ -34,6 +34,9 @@ type vault struct{}
 func (vault) Env(_ context.Context, id string) (map[string]string, error) {
 	return map[string]string{"SEGREDO": "variavel-de-" + id}, nil
 }
+func (vault) VariableValue(context.Context, cp.Variable) (string, bool, error) {
+	return "", false, nil
+}
 func (vault) ConnectionToken(_ context.Context, c cp.Connection) (string, error) {
 	return "token-de-" + c.OwnerID, nil
 }

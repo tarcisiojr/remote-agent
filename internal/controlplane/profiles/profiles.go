@@ -37,6 +37,7 @@ type Sandboxes interface {
 	PolicyFor(ctx context.Context, teamID string) (cp.Policy, error)
 	AgentContext(bp cp.Blueprint, res cp.Resources, allowed cp.SandboxPolicy) string
 	OrgContext() string
+	SavedValueIn(ctx context.Context, userID, text string) (string, error)
 }
 
 // Applier pede a uma sandbox ligada que aplique o perfil de agora (o Relay).
@@ -50,7 +51,6 @@ type Service struct {
 	sandboxes  Sandboxes
 	blueprints cp.BlueprintSource
 	applier    Applier
-	secrets    cp.UserSecrets
 	log        *slog.Logger
 	now        func() time.Time
 	// deliveries guarda a leitura e a gravação do que cada sandbox buscou e
@@ -58,10 +58,9 @@ type Service struct {
 	deliveries sync.Mutex
 }
 
-// New cria o serviço. secrets pode ser nil: o conteúdo não é comparado com as
-// variáveis de quem salva. Sem applier, o perfil só chega na partida.
-func New(store Store, sandboxes Sandboxes, blueprints cp.BlueprintSource, applier Applier, secrets cp.UserSecrets, log *slog.Logger) *Service {
-	return &Service{store: store, sandboxes: sandboxes, blueprints: blueprints, applier: applier, secrets: secrets, log: log, now: time.Now}
+// New cria o serviço. Sem applier, o perfil só chega na partida.
+func New(store Store, sandboxes Sandboxes, blueprints cp.BlueprintSource, applier Applier, log *slog.Logger) *Service {
+	return &Service{store: store, sandboxes: sandboxes, blueprints: blueprints, applier: applier, log: log, now: time.Now}
 }
 
 // Mine é como a API chama o perfil de quem pede.
@@ -279,12 +278,12 @@ func (s *Service) put(ctx context.Context, user cp.User, item cp.ProfileItem, po
 	return s.Item(ctx, user, item.ID, 0)
 }
 
-// refuseSavedValues impede que o valor de uma variável de quem salva vá para um
+// refuseSavedValues impede que o valor de uma variável de quem salva, ou de um time dela, vá para um
 // perfil.
 func (s *Service) refuseSavedValues(ctx context.Context, user cp.User, files map[string]string) error {
-	name, err := cp.SavedValueIn(ctx, s.secrets, user.ID, strings.Join(slices.Collect(maps.Values(files)), "\n"))
+	name, err := s.sandboxes.SavedValueIn(ctx, user.ID, strings.Join(slices.Collect(maps.Values(files)), "\n"))
 	if err == nil && name != "" {
-		err = invalid("o conteúdo tem o valor da sua variável %s; cite só o nome dela", name)
+		err = invalid("o conteúdo tem o valor da variável %s; cite só o nome dela", name)
 	}
 	return err
 }

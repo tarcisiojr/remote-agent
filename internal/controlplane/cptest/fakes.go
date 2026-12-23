@@ -443,7 +443,9 @@ func (l LiveAll) List(ctx context.Context) ([]cp.LiveSandbox, error) {
 
 // Secrets é um cofre com as variáveis e as contas de todas as pessoas.
 type Secrets struct {
-	Vars   map[string]string
+	Vars map[string]string
+	// Scoped são os valores das cp.Variable, por id.
+	Scoped map[string]string
 	GitLab *Credential
 	GitHub *Credential
 	Err    error
@@ -471,6 +473,12 @@ func (f Secrets) connect(t *testing.T, db cp.ConnectionStore, ownerID string) {
 }
 
 func (f Secrets) Env(context.Context, string) (map[string]string, error) { return f.Vars, f.Err }
+
+// VariableValue devolve o valor de Scoped com o id.
+func (f Secrets) VariableValue(_ context.Context, v cp.Variable) (string, bool, error) {
+	value, ok := f.Scoped[v.ID]
+	return value, ok, f.Err
+}
 
 // ConnectionToken devolve o token do servidor da conta.
 func (f Secrets) ConnectionToken(_ context.Context, c cp.Connection) (string, error) {

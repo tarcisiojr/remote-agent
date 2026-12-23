@@ -163,9 +163,10 @@ var ruleLoosens = map[string]loosens{
 	"git.protected": func(from, to TeamPolicy, _ bool) bool {
 		return !contains(to.Git.Protected, from.Git.Protected)
 	},
-	"sandbox.docker":  switchesOn(func(p TeamPolicy) bool { return EffectiveSandbox(p.Sandbox, nil).Docker.Value }),
-	"sandbox.preview": switchesOn(func(p TeamPolicy) bool { return EffectiveSandbox(p.Sandbox, nil).Preview.Value }),
-	"sandbox.browser": switchesOn(func(p TeamPolicy) bool { return EffectiveSandbox(p.Sandbox, nil).Browser.Value }),
+	"sandbox.docker":        switchesOn(func(p TeamPolicy) bool { return EffectiveSandbox(p.Sandbox, nil).Docker.Value }),
+	"sandbox.preview":       switchesOn(func(p TeamPolicy) bool { return EffectiveSandbox(p.Sandbox, nil).Preview.Value }),
+	"sandbox.browser":       switchesOn(func(p TeamPolicy) bool { return EffectiveSandbox(p.Sandbox, nil).Browser.Value }),
+	"sandbox.teamVariables": switchesOn(func(p TeamPolicy) bool { return EffectiveSandbox(p.Sandbox, nil).TeamVariables.Value }),
 	// Guardar por mais tempo o que a tela mostrou abre.
 	"limits.printKeep": lasts(func(l TeamLimits) *int64 { return l.PrintKeep }, false),
 	// No time, não escolher é o mais aberto.

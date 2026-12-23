@@ -1,7 +1,6 @@
 package controlplane
 
 import (
-	"context"
 	"fmt"
 	"net/url"
 	"regexp"
@@ -68,21 +67,3 @@ func LooksLikeSecret(text string) bool { return secretPattern.MatchString(text) 
 
 // minSecretLength evita recusar textos por valores curtos e comuns ("true", "8080").
 const minSecretLength = 8
-
-// SavedValueIn devolve o nome de uma variável da pessoa cujo valor aparece no
-// texto; vazio se nenhuma. secrets pode ser nil.
-func SavedValueIn(ctx context.Context, secrets UserSecrets, userID, text string) (string, error) {
-	if secrets == nil {
-		return "", nil
-	}
-	vars, err := secrets.Env(ctx, userID)
-	if err != nil {
-		return "", fmt.Errorf("lendo as variáveis da pessoa: %w", err)
-	}
-	for name, value := range vars {
-		if len(value) >= minSecretLength && strings.Contains(text, value) {
-			return name, nil
-		}
-	}
-	return "", nil
-}

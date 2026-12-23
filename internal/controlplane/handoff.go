@@ -116,12 +116,12 @@ func (s *Service) CheckHandoffTitle(ctx context.Context, ownerID, title string) 
 }
 
 // checkNoSecret recusa o texto que tem algo no formato de uma credencial ou o valor de
-// uma variável da pessoa.
+// uma variável da pessoa ou de um time dela.
 func (s *Service) checkNoSecret(ctx context.Context, ownerID, what, text string) error {
 	if LooksLikeSecret(text) {
 		return fmt.Errorf("%w: %s parece ter uma credencial; retire-a para continuar", ErrInvalidInput, what)
 	}
-	name, err := SavedValueIn(ctx, s.secrets, ownerID, text)
+	name, err := s.SavedValueIn(ctx, ownerID, text)
 	if err != nil {
 		return err
 	}

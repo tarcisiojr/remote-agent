@@ -28,13 +28,11 @@ const (
 type Service struct {
 	store     cp.MemoryStore
 	sandboxes *cp.Service
-	secrets   cp.UserSecrets
 }
 
-// New cria o serviço. secrets pode ser nil: as notas não são
-// comparadas com as variáveis da pessoa.
-func New(store cp.MemoryStore, sandboxes *cp.Service, secrets cp.UserSecrets) *Service {
-	return &Service{store: store, sandboxes: sandboxes, secrets: secrets}
+// New cria o serviço.
+func New(store cp.MemoryStore, sandboxes *cp.Service) *Service {
+	return &Service{store: store, sandboxes: sandboxes}
 }
 
 // SaveRequest cria uma nota ou, com ID, troca o conteúdo dela.
@@ -277,9 +275,9 @@ func (s *Service) AgentSave(ctx context.Context, sandboxID string, general bool,
 	return s.put(ctx, mem.owner, m)
 }
 
-// refuseSecrets impede que o valor de uma variável da pessoa vá para uma nota.
+// refuseSecrets impede que o valor de uma variável da pessoa ou do time vá para uma nota.
 func (s *Service) refuseSecrets(ctx context.Context, owner cp.User, req SaveRequest) error {
-	name, err := cp.SavedValueIn(ctx, s.secrets, owner.ID, req.Title+"\n"+req.Summary+"\n"+req.Content)
+	name, err := s.sandboxes.SavedValueIn(ctx, owner.ID, req.Title+"\n"+req.Summary+"\n"+req.Content)
 	if err == nil && name != "" {
 		err = fmt.Errorf("%w: a nota contém o valor de %s; cite só o nome da variável", cp.ErrInvalidInput, name)
 	}

@@ -47,5 +47,9 @@ func (s *Service) ClaimWarm(ctx context.Context, owner User, pool, blueprint, co
 		}
 		return resumed, nil
 	}
+	if sb.TeamID != "" {
+		// Só agora as variáveis do time chegam a ela; a sessão da tarefa abre depois.
+		s.refreshVariables(ctx, []Sandbox{sb}, nil)
+	}
 	return sb, nil
 }

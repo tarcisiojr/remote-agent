@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"sort"
 	"strings"
@@ -255,6 +256,9 @@ func (s *Store) SetEnv(ctx context.Context, userID, name, value string) error {
 	if err != nil {
 		return err
 	}
+	if _, has := env[name]; !has && len(env) >= cp.MaxOwnVariables {
+		return fmt.Errorf("%w: são até %d variáveis por pessoa; apague uma que não se usa", ErrInvalid, cp.MaxOwnVariables)
+	}
 	env[name] = value
 	return s.kv.Write(ctx, envPath(userID), env)
 }
@@ -270,6 +274,33 @@ func (s *Store) DeleteEnv(ctx context.Context, userID, name string) error {
 	}
 	delete(env, name)
 	return s.kv.Write(ctx, envPath(userID), env)
+}
+
+func variablePath(id string) string { return "variables/" + id }
+
+// variableData é o valor com a variável a que pertence.
+func variableData(v cp.Variable, value string) map[string]string {
+	return map[string]string{"value": value, "holder": v.Holder(), "repo": v.Repo, "name": v.Name}
+}
+
+// VariableValue devolve o valor da variável. Ele é gravado com o titular, o repositório e
+// o nome: se não são os dela, é como se não houvesse um.
+func (s *Store) VariableValue(ctx context.Context, v cp.Variable) (string, bool, error) {
+	data, err := s.kv.Read(ctx, variablePath(v.ID))
+	if err != nil || !maps.Equal(data, variableData(v, data["value"])) {
+		return "", false, err
+	}
+	return data["value"], true, nil
+}
+
+// SetVariableValue grava o valor da variável.
+func (s *Store) SetVariableValue(ctx context.Context, v cp.Variable, value string) error {
+	return s.kv.Write(ctx, variablePath(v.ID), variableData(v, value))
+}
+
+// DeleteVariableValue apaga o valor e todas as versões dele.
+func (s *Store) DeleteVariableValue(ctx context.Context, id string) error {
+	return s.kv.Delete(ctx, variablePath(id))
 }
 
 func notifyPath(userID string) string { return "users/" + userID + "/notify" }

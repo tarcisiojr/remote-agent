@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -277,5 +278,56 @@ func TestRenovacaoDoTokenContinuaDepoisDeFalhar(t *testing.T) {
 	NewVault(ts.URL, "tok").KeepRenewed(ctx, time.Millisecond, func(err error) { failures = append(failures, err) })
 	if calls < 3 || len(failures) != 1 || !strings.Contains(failures[0].Error(), "503") {
 		t.Fatalf("chamadas = %d, falhas = %v", calls, failures)
+	}
+}
+
+func TestValorDeUmaVariavel(t *testing.T) {
+	for name, kv := range stores(t) {
+		t.Run(name, func(t *testing.T) {
+			s, ctx := NewStore(kv), context.Background()
+			v := cp.Variable{ID: "var-1", TeamID: "web", Repo: "gitlab.example.com/acme/api", Name: "TOKEN"}
+			if _, ok, err := s.VariableValue(ctx, v); ok || err != nil {
+				t.Fatalf("sem valor: %v %v", ok, err)
+			}
+			for _, value := range []string{"um", "dois"} {
+				if err := s.SetVariableValue(ctx, v, value); err != nil {
+					t.Fatal(err)
+				}
+				if got, ok, err := s.VariableValue(ctx, v); got != value || !ok || err != nil {
+					t.Fatalf("%q %v %v", got, ok, err)
+				}
+			}
+			for what, other := range map[string]func(*cp.Variable){
+				"outro time": func(v *cp.Variable) { v.TeamID = "dados" }, "de uma pessoa": func(v *cp.Variable) { v.TeamID, v.OwnerID = "", "u1" },
+				"outro repositório": func(v *cp.Variable) { v.Repo = "" }, "outro nome": func(v *cp.Variable) { v.Name = "OUTRO" },
+			} {
+				changed := v
+				other(&changed)
+				if got, ok, err := s.VariableValue(ctx, changed); got != "" || ok || err != nil {
+					t.Errorf("%s: %q %v %v", what, got, ok, err)
+				}
+			}
+			if err := s.DeleteVariableValue(ctx, v.ID); err != nil {
+				t.Fatal(err)
+			}
+			if _, ok, _ := s.VariableValue(ctx, v); ok {
+				t.Error("apagada")
+			}
+		})
+	}
+}
+
+func TestLimiteDeVariaveisDaPessoa(t *testing.T) {
+	s, ctx := NewStore(NewMemory()), context.Background()
+	for i := range cp.MaxOwnVariables {
+		if err := s.SetEnv(ctx, "u1", fmt.Sprintf("V%d", i), "x"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := s.SetEnv(ctx, "u1", "MAIS", "x"); !errors.Is(err, ErrInvalid) {
+		t.Errorf("no limite: %v", err)
+	}
+	if err := s.SetEnv(ctx, "u1", "V0", "y"); err != nil {
+		t.Errorf("trocar uma no limite: %v", err)
 	}
 }

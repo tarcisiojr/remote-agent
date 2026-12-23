@@ -93,6 +93,7 @@ import (
 	"remote-agents/internal/controlplane/telemetry"
 	"remote-agents/internal/controlplane/themes"
 	"remote-agents/internal/controlplane/tokens"
+	"remote-agents/internal/controlplane/variables"
 	"remote-agents/internal/controlplane/webhooks"
 	"remote-agents/internal/logging"
 	"remote-agents/internal/metrics"
@@ -295,9 +296,10 @@ func run(log *slog.Logger) error {
 	}
 	accounts := connections.New(store, userSecrets, cfg.SCM, svc, log)
 	importAccounts(ctx, accounts, log)
-	people := teams.New(store, svc, accounts)
+	vars := variables.New(store, userSecrets, svc)
+	people := teams.New(store, svc, accounts, vars)
 	people.AccessChanged, people.Leaving, people.WouldBlock = shares.Recheck, shares.Leaving, imageService.WouldBlock
-	profiles := profiles.New(store, svc, library, relay, userSecrets, log)
+	profiles := profiles.New(store, svc, library, relay, log)
 	automation := automation.New(automation.Deps{
 		Keys: cfg.AgentKeys, Sandboxes: svc, Blueprints: library, Store: measures.AutomationStore(store), Sessions: relay, Accounts: svc.Accounts(),
 		SCM: cfg.SCM, Log: log, PublicURL: publicURL, Profiles: profiles,
@@ -320,9 +322,10 @@ func run(log *slog.Logger) error {
 			Keys:     cfg.AgentKeys,
 			Platform: publicURL,
 		}, relay, svc.CheckPreview),
-	}, api.Services{Sandboxes: svc, Blueprints: blueprints, Memories: memory.New(store, svc, userSecrets), Profiles: profiles, Sessions: sessions, Themes: themes.New(store, svc, log), Teams: people, Sharing: shares, Tokens: tokens.New(store, svc, log), Webhooks: hooks}, authn, relay, log,
+	}, api.Services{Sandboxes: svc, Blueprints: blueprints, Memories: memory.New(store, svc), Profiles: profiles, Sessions: sessions, Themes: themes.New(store, svc, log), Teams: people, Sharing: shares, Tokens: tokens.New(store, svc, log), Webhooks: hooks}, authn, relay, log,
 		api.HealthRoutes{Checker: sources.Health},
 		&api.Integrations{Secrets: userSecrets, Connections: accounts},
+		&api.VariableRoutes{Variables: vars},
 		&api.NotificationRoutes{Secrets: userSecrets, Chat: chat},
 		api.Themes{},
 		&api.LoginRoutes{Logins: logins, Secret: userSecrets.LoginSecret},

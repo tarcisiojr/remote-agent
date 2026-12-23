@@ -17,6 +17,8 @@ var never = []Action{
 	ManageWebhooks, ManageTeamWebhooks, ViewWebhook, EditWebhook, DeleteWebhook,
 	ViewOrgProfile, EditOrgProfile, ViewTeamProfile, EditTeamProfile,
 	ViewTeamAccounts, UseTeamAccount, ManageTeamAccounts,
+	// As variáveis são credenciais, e os nomes delas dizem o que a pessoa tem.
+	ViewTeamVariables, UseTeamVariables, ManageTeamVariables, ViewSandboxVariables,
 	// Um token não muda o próprio limite de gasto.
 	ManageBudgets,
 	// Abrir a tela a outra pessoa, vê-la, sugerir, conduzir e deixar conduzir é de quem
