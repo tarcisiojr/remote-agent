@@ -12,7 +12,9 @@ rm -f "$out"/chromium/libVkLayer_* "$out"/chromium/libVkICD_* "$out"/chromium/*.
 { ldd "$from/chromium-headless-shell" | awk '$2 == "=>" { print $3 }'; dpkg -L libnss3 | grep '\.so$'; } | sort -u > /tmp/libs
 : > /tmp/packages
 while read -r lib; do
+  # Um dos dois caminhos costuma não ter dono; sem nenhum, a lista e os avisos sairiam sem ele.
   package="$(dpkg -S "$(realpath "$lib")" "$lib" 2>/dev/null | head -n1 | cut -d: -f1)"
+  [ -n "$package" ] || { echo "nenhum pacote é dono de $lib" >&2; exit 1; }
   # A glibc precisa ser a da sandbox, a mesma do programa que carrega estas.
   [ "$package" != libc6 ] || continue
   cp -L "$lib" "$out/lib/"
@@ -21,7 +23,9 @@ done < /tmp/libs
 
 # A verificação de imagens acha as falhas conhecidas por esta lista.
 # As fontes vêm todas de /usr/share/fonts, também as que outro pacote trouxe.
-{ echo chromium-headless-shell; find "$from" /usr/share/fonts -type f -exec dpkg -S {} + | cut -d: -f1; } >> /tmp/packages
+# Num arquivo à parte: dentro de um pipe, o erro do dpkg se perderia.
+find "$from" /usr/share/fonts -type f -exec dpkg -S {} + > /tmp/owners
+{ echo chromium-headless-shell; cut -d: -f1 /tmp/owners; } >> /tmp/packages
 sort -u /tmp/packages > /tmp/shipped
 while read -r package; do
   dpkg-query -s "$package"
