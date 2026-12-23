@@ -1150,6 +1150,8 @@ export interface Agent extends AgentInput {
   custom: boolean
   updatedBy?: string
   updatedAt?: string
+  /** Por que as regras o deixam fora das sandboxes novas; ausente se não deixam. */
+  blocked?: string
   /** Homologado pelo administrador: aparece na Nova sessão. */
   enabled: boolean
   /** O das sessões abertas sem escolha, quando o blueprint não define um homologado. */

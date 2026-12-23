@@ -10,6 +10,7 @@ import { Spinner } from "@/components/ui/spinner"
 import { BriefField } from "@/features/handoff/brief-field"
 import { useSandboxBrief } from "@/features/handoff/use-handoffs"
 import { api, type Agent } from "@/lib/api"
+import { agentLabel } from "@/lib/agent-label"
 import { queryKeys } from "@/lib/query-keys"
 import { toastError } from "@/lib/toast-error"
 
@@ -130,9 +131,10 @@ function AgentField({
   onChange: (agent: string) => void
 }) {
   const fallback = agents.find((a) => a.default)?.name
+  const blocked = agents.find((a) => a.id === value)?.blocked
   const items = [
     { value: ENVIRONMENT_AGENT, label: "O do ambiente" },
-    ...agents.map((a) => ({ value: a.id, label: a.name })),
+    ...agents.map((a) => ({ value: a.id, label: agentLabel(a) })),
   ]
   return (
     <Field>
@@ -151,6 +153,7 @@ function AgentField({
           </SelectGroup>
         </SelectContent>
       </Select>
+      {blocked && <FieldDescription>{blocked} Ele só abre nas sandboxes criadas antes disso.</FieldDescription>}
       {value === ENVIRONMENT_AGENT && (
         <FieldDescription>O do blueprint{fallback ? `; sem ele, ${fallback}` : ""}.</FieldDescription>
       )}

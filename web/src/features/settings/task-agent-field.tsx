@@ -3,6 +3,7 @@ import { useQuery } from "@tanstack/react-query"
 import { OptionSelect } from "@/components/option-select"
 import { Field, FieldDescription, FieldLabel } from "@/components/ui/field"
 import { api, type Agent } from "@/lib/api"
+import { agentLabel } from "@/lib/agent-label"
 import { queryKeys } from "@/lib/query-keys"
 
 /** Sem escolha: o agente do blueprint, se homologado, ou o padrão da empresa. */
@@ -60,14 +61,16 @@ export function TaskAgentField({
     ? `O do blueprint${fallback ? `; sem ele, ${fallback}` : ""}.`
     : !chosen
       ? "As próximas tarefas falham até você escolher um agente homologado."
-      : !comments
-        ? null
-        : claudeFamily(chosen)
-          ? "Retoma a conversa da tarefa a cada comentário novo."
-          : "Não retoma a conversa: a cada comentário novo, recomeça com o contexto da tarefa e o branch dela."
+      : chosen.blocked
+        ? `${chosen.blocked} Até lá, as próximas tarefas falham.`
+        : !comments
+          ? null
+          : claudeFamily(chosen)
+            ? "Retoma a conversa da tarefa a cada comentário novo."
+            : "Não retoma a conversa: a cada comentário novo, recomeça com o contexto da tarefa e o branch dela."
   const options = [
     { value: ENVIRONMENT_AGENT, label: "O do ambiente" },
-    ...agents.map((a) => ({ value: a.id, label: a.name })),
+    ...agents.map((a) => ({ value: a.id, label: agentLabel(a) })),
     // Um agente que saiu da homologação continua visível até a troca.
     ...(value && !chosen ? [{ value, label: `${value} (fora da homologação)` }] : []),
   ]

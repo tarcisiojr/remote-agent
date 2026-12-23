@@ -119,6 +119,15 @@ it("homologa, desliga e troca o padrão", async () => {
   )
 })
 
+it("diz por que um agente fica fora das sandboxes novas", async () => {
+  const blocked = "A imagem do agente acme foi impedida: 1 falha crítica (CVE-2099-0002 em lodash)."
+  api.listAgents.mockResolvedValue([claude, { ...acme, enabled: true, blocked }])
+  renderWithQuery(<AgentsSection />)
+  const row = within((await screen.findByText("Acme")).closest("li")!)
+  expect(row.getByText("impedido")).toBeTruthy()
+  expect(row.getByText(`Fora das sandboxes novas. ${blocked}`)).toBeTruthy()
+})
+
 it("avisa quando não salva e quando não carrega", async () => {
   api.setAgents.mockRejectedValue(new Error("fora do ar"))
   renderWithQuery(<AgentsSection />)

@@ -167,12 +167,18 @@ function AgentRow({
           {agent.default && <Badge variant="secondary">padrão</Badge>}
           {agent.custom && <Badge variant="outline">cadastrado</Badge>}
           <InstallBadge build={agent.build} />
+          {agent.blocked && <Badge variant="destructive">impedido</Badge>}
         </span>
         <span className="text-xs text-pretty break-words text-muted-foreground">
           <span className="font-mono">{agent.command}</span>
           {agent.hosts.length > 0 && ` · ${agent.hosts.join(", ")}`}
           {agent.env.length > 0 && ` · precisa de ${agent.env.join(", ")}`}
         </span>
+        {agent.blocked && (
+          <span className="max-w-[65ch] text-xs text-pretty break-words">
+            Fora das sandboxes novas. {agent.blocked}
+          </span>
+        )}
       </div>
       <div className="ml-auto flex shrink-0 items-center gap-1">
         {agent.enabled && !agent.default && (

@@ -78,6 +78,7 @@ const ACTIONS: Record<string, string> = {
   "blueprint.duplicate": "duplicou um blueprint em",
   "blueprint.delete": "apagou o blueprint",
   "blueprint.scan": "pediu para verificar a imagem do blueprint",
+  "image.new_flaw": "achou uma falha nova na imagem de",
   "blueprint.blocked": "impediu, pelas falhas da imagem, uma versão do blueprint",
   "blueprint.unblocked": "liberou uma versão impedida do blueprint",
   "image.signature_failed": "recusou, pela assinatura, a imagem de",
