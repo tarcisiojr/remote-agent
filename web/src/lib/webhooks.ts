@@ -30,6 +30,13 @@ export const EVENT_GROUPS = [
       { type: "change.opened", label: "Um MR ou PR foi aberto" },
     ],
   },
+  {
+    label: "Blueprints",
+    events: [
+      { type: "blueprint.updated", label: "Uma versão testada passou a valer" },
+      { type: "blueprint.update_failed", label: "Uma versão não passou na manutenção" },
+    ],
+  },
 ]
 const EVENTS = EVENT_GROUPS.flatMap((g) => g.events)
 

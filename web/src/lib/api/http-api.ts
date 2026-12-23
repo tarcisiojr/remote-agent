@@ -6,6 +6,7 @@ import {
   type AuditEntry,
   type Blueprint,
   type BlueprintProposal,
+  type BlueprintRun,
   type ImageException,
   type ImageFinding,
   type Connection,
@@ -128,6 +129,7 @@ const connections = (teamId?: string) => (teamId ? `${team(teamId)}/connections`
 const connection = (id: string, teamId?: string) => `${connections(teamId)}/${encodeURIComponent(id)}`
 const profile = (level: string) => `/v1/profiles/${encodeURIComponent(level)}`
 const profileItem = (id: string) => `/v1/profile-items/${encodeURIComponent(id)}`
+const blueprint = (id: string) => `/v1/blueprints/${encodeURIComponent(id)}`
 const sbx = (id: string) => `/v1/sandboxes/${encodeURIComponent(id)}`
 
 const usage = (query: UsageQuery) => new URLSearchParams(Object.entries(query).filter(([, value]) => value))
@@ -269,6 +271,12 @@ export function createHttpApi(fetcher: typeof fetch = fetch): PlatformApi {
     duplicateBlueprint: (id) =>
       mutate(`/v1/blueprints/${encodeURIComponent(id)}/duplicate`, "POST", undefined, fetcher),
     restoreBlueprint: (id) => mutate(`/v1/blueprints/${encodeURIComponent(id)}/versions`, "DELETE", undefined, fetcher),
+    getUpkeep: (id) => request(`${blueprint(id)}/upkeep`, undefined, fetcher),
+    setUpkeep: (id, req) => mutate(`${blueprint(id)}/upkeep`, "PUT", req, fetcher),
+    listRuns: (id) => listAll<BlueprintRun>(`${blueprint(id)}/runs`, fetcher),
+    getRun: (id, run) => request(`${blueprint(id)}/runs/${encodeURIComponent(run)}`, undefined, fetcher),
+    startRun: (id, kind) => mutate(`${blueprint(id)}/runs`, "POST", { kind }, fetcher),
+    cancelRun: (id, run) => mutate(`${blueprint(id)}/runs/${encodeURIComponent(run)}`, "DELETE", undefined, fetcher),
     listImageFindings: (id, version) =>
       listAll<ImageFinding>(`/v1/blueprints/${encodeURIComponent(id)}/versions/${version}/findings`, fetcher),
     scanBlueprint: (id, version) =>

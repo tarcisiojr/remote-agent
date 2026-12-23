@@ -6,6 +6,8 @@ import {
   type BoardChoice,
   type Blueprint,
   type BlueprintProposal,
+  type BlueprintRun,
+  type BlueprintUpkeep,
   type Connection,
   type ConnectionMatch,
   type BlueprintVersion,
@@ -162,6 +164,27 @@ const SCRIPTS: Record<string, string[]> = {
     "TypeScript: no errors",
   ],
   migracao: ["$ make migrate", "applying 0042_add_invoice_status.sql", "done in 1.3s", "$ git log -1"],
+}
+
+/** Quanto um teste simulado dura, para dar tempo de vê-lo e de cancelar. */
+export const DEMO_TEST_MS = 6000
+const DEMO_FAILURE = {
+  error: "`npm test` terminou com o código 1",
+  log: "$ npm test\n\nError: Cannot find module 'vite'",
+}
+const demoSite = (check: string) => ({
+  devcontainer:
+    JSON.stringify({ name: "Site com testes", customizations: { "remote-agents": { checks: [check] } } }, null, 2) +
+    "\n",
+  dockerfile: "",
+})
+function checksOf(devcontainer = "{}"): string[] {
+  try {
+    const file = JSON.parse(devcontainer) as { customizations?: Record<string, { checks?: string[] }> }
+    return file.customizations?.["remote-agents"]?.checks ?? []
+  } catch {
+    return [] // com comentários, que a demonstração não lê
+  }
 }
 
 export const DEMO_BLUEPRINTS: Blueprint[] = [
@@ -657,6 +680,15 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
       repo: "gitlab.com/empresa/api",
       can: verbs("blueprint", "delete edit view"),
     },
+    {
+      id: "bp-demosite",
+      name: "Site com testes",
+      description: "Cada versão é testada antes de valer.",
+      sessionInit: "claude",
+      memoryMb: 4096,
+      source: "snapshot",
+      can: verbs("blueprint", "delete edit view"),
+    },
   ]
   const demoVersion = (version: number, lodash: string, daysAgo: number): BlueprintVersion => ({
     version,
@@ -668,7 +700,85 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
   })
   const versions = new Map<string, BlueprintVersion[]>([
     ["snap-demoapi", [demoVersion(2, "4.17.4", 1), demoVersion(1, "4.17.21", 9)]],
+    [
+      "bp-demosite",
+      [
+        { ...demoVersion(2, "", 1), ...demoSite("npm test"), status: "rejected" },
+        { ...demoVersion(1, "", 9), ...demoSite("npm test") },
+      ],
+    ],
   ])
+  const me = { name: "Dev Demonstração", me: true }
+  const upkeep = new Map<string, BlueprintUpkeep>([
+    ["bp-demosite", { test: true, checks: [], responsible: me, editable: true }],
+  ])
+  const demoRun = (id: string, version: number, daysAgo: number, end: Partial<BlueprintRun>): BlueprintRun => {
+    const at = new Date(t0 - daysAgo * 86_400_000).toISOString()
+    return {
+      id,
+      kind: "test",
+      reason: "edit",
+      state: "done",
+      version,
+      createdAt: at,
+      startedAt: at,
+      finishedAt: at,
+      ...end,
+    }
+  }
+  const runs = new Map<string, BlueprintRun[]>([
+    [
+      "bp-demosite",
+      [
+        demoRun("run-demo-b", 2, 1, { state: "failed", ...DEMO_FAILURE }),
+        demoRun("run-demo-a", 1, 9, { log: "$ npm test\n\n42 testes passaram" }),
+      ],
+    ],
+  ])
+  const replaceRun = (id: string, run: BlueprintRun, status: BlueprintVersion["status"]) => {
+    runs.set(
+      id,
+      runs.get(id)!.map((r) => (r.id === run.id ? run : r))
+    )
+    versions.set(
+      id,
+      (versions.get(id) ?? []).map((v) => (v.version === run.version && v.status === "testing" ? { ...v, status } : v))
+    )
+  }
+  /** Termina o teste que já durou o bastante: um comando "false" ou "exit 1" falha. */
+  const settleRun = (id: string) => {
+    const active = runs.get(id)?.find((r) => !r.finishedAt)
+    if (!active || now() - Date.parse(active.createdAt) < DEMO_TEST_MS) return
+    const tested = versions.get(id)?.find((v) => v.version === active.version)
+    const failed = checksOf(tested?.devcontainer).some((c) => /^false$|exit 1/.test(c))
+    replaceRun(
+      id,
+      {
+        ...active,
+        state: failed ? "failed" : "done",
+        ...(failed ? DEMO_FAILURE : { log: "A preparação terminou." }),
+        finishedAt: new Date(now()).toISOString(),
+      },
+      failed ? "rejected" : "ready"
+    )
+  }
+  const upkeepOf = (id: string): BlueprintUpkeep =>
+    upkeep.get(id) ?? { test: false, checks: [], editable: findBlueprint(id).can.includes("blueprint:edit") }
+  const openRun = (id: string, version: number, reason: BlueprintRun["reason"]) => {
+    counter += 1
+    const at = new Date(now()).toISOString()
+    const run: BlueprintRun = {
+      id: `run-demo${counter}`,
+      kind: "test",
+      reason,
+      state: "testing",
+      version,
+      createdAt: at,
+      startedAt: at,
+    }
+    runs.set(id, [run, ...(runs.get(id) ?? [])])
+    return run
+  }
   let exceptions: ImageException[] = []
   let cleanup: ImageCleanup = {
     supported: true,
@@ -701,6 +811,7 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
   const judged = (id: string): BlueprintVersion[] =>
     (versions.get(id) ?? []).map((v) => {
       const imageCheck = demoCheck(findingsOf(id, v.dockerfile), v.dockerfile === "", now())
+      if (v.status === "testing" || v.status === "rejected") return { ...v, imageCheck }
       return { ...v, imageCheck, status: imageCheck.blockedReason ? "blocked" : "ready" }
     })
   const findBlueprint = (id: string) => {
@@ -1403,7 +1514,10 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
       t.members = t.members.filter((m) => m.userId !== userId)
     },
     async listBlueprints() {
-      return [...blueprints]
+      return blueprints.map((b) => {
+        settleRun(b.id)
+        return judged(b.id)[0]?.status === "rejected" ? { ...b, attention: "test_failed" } : b
+      })
     },
     async getProductName() {
       return themes.find((t) => t.active)?.productName ?? ""
@@ -1486,6 +1600,7 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
     },
     async getBlueprint(id) {
       const b = findBlueprint(id)
+      settleRun(id)
       const list = judged(id)
       const current = list.find((v) => v.status === "ready")
       return {
@@ -1511,11 +1626,12 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
         version: req.baseVersion + 1,
         devcontainer: req.devcontainer,
         dockerfile: req.dockerfile,
-        status: "ready",
+        status: upkeepOf(id).test ? "testing" : "ready",
         author: "Demonstração",
         createdAt: new Date(now()).toISOString(),
       }
       versions.set(id, [version, ...list])
+      if (version.status === "testing") openRun(id, version.version, "edit")
       return { version: judged(id)[0], warnings: [] }
     },
     async duplicateBlueprint(id) {
@@ -1534,6 +1650,43 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
     async restoreBlueprint(id) {
       findBlueprint(id)
       versions.delete(id)
+    },
+    async getUpkeep(id) {
+      return { ...upkeepOf(id), checks: checksOf(judged(id).find((v) => v.status === "ready")?.devcontainer) }
+    },
+    async setUpkeep(id, { test, repoUrl, branch, connectionId, assume }) {
+      const before = upkeepOf(id)
+      const lends = assume || before.responsible?.me || repoUrl !== ""
+      const saved: BlueprintUpkeep = {
+        ...before,
+        test,
+        ...(lends && { repoUrl, branch, connectionId, responsible: me }),
+      }
+      upkeep.set(id, saved)
+      return saved
+    },
+    async listRuns(id) {
+      findBlueprint(id)
+      settleRun(id)
+      return (runs.get(id) ?? []).map((r) => ({ ...r, log: undefined }))
+    },
+    async getRun(id, runId) {
+      const run = runs.get(id)?.find((r) => r.id === runId)
+      if (!run) throw new ApiError(404, "not_found", "Rodada não encontrada.")
+      return run
+    },
+    async startRun(id) {
+      return openRun(
+        id,
+        findBlueprint(id).version ?? judged(id).find((v) => v.status === "ready")?.version ?? 0,
+        "manual"
+      )
+    },
+    async cancelRun(id, runId) {
+      const run = await this.getRun(id, runId)
+      if (run.finishedAt) throw new ApiError(409, "conflict", "Esta rodada já terminou.")
+      const finishedAt = new Date(now()).toISOString()
+      replaceRun(id, { ...run, state: "canceled", error: `cancelada por ${me.name}`, finishedAt }, "rejected")
     },
     async listImageFindings(id, version) {
       const found = versions.get(id)?.find((v) => v.version === version)

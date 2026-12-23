@@ -245,6 +245,29 @@ describe("edição de blueprints", () => {
     ])
     expect(JSON.parse(fetcher.mock.calls[1][1]?.body as string)).toEqual(req)
   })
+
+  it("lê, muda e roda a manutenção", async () => {
+    const list = { results: [], meta: { page: {} } }
+    const fetcher = vi.fn<(url: string, init?: RequestInit) => Promise<Response>>(async (url) =>
+      jsonResponse(200, url.includes("/runs?") ? list : {})
+    )
+    const api = createHttpApi(fetcher as unknown as typeof fetch)
+    await api.getUpkeep("a")
+    await api.setUpkeep("a", { test: true, repoUrl: "", branch: "" })
+    await api.listRuns("a")
+    await api.getRun("a", "run/1")
+    await api.startRun("a", "test")
+    await api.cancelRun("a", "run/1")
+    expect(fetcher.mock.calls.map((c) => `${c[1]?.method ?? "GET"} ${String(c[0]).split("?")[0]}`)).toEqual([
+      "GET /api/v1/blueprints/a/upkeep",
+      "PUT /api/v1/blueprints/a/upkeep",
+      "GET /api/v1/blueprints/a/runs",
+      "GET /api/v1/blueprints/a/runs/run%2F1",
+      "POST /api/v1/blueprints/a/runs",
+      "DELETE /api/v1/blueprints/a/runs/run%2F1",
+    ])
+    expect(JSON.parse(fetcher.mock.calls[4][1]?.body as string)).toEqual({ kind: "test" })
+  })
 })
 
 describe("segurança das imagens", () => {

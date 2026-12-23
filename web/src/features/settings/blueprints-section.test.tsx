@@ -20,6 +20,9 @@ const { api, toast } = vi.hoisted(() => ({
     listImageFindings: vi.fn(),
     approveProposal: vi.fn(),
     rejectProposal: vi.fn(),
+    getUpkeep: vi.fn(),
+    listRuns: vi.fn(),
+    listConnections: vi.fn(),
   },
   toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn(), info: vi.fn() },
 }))
@@ -77,6 +80,8 @@ beforeEach(() => {
     bp({ id: "bp-agente", name: "Do agente", source: "snapshot", private: true, repo: "github.com/dono/api" }),
   ])
   api.listProposals.mockResolvedValue([])
+  api.getUpkeep.mockResolvedValue({ test: false, checks: [], editable: true })
+  api.listRuns.mockResolvedValue([])
   api.getBlueprint.mockResolvedValue(detail())
   api.deleteBlueprint.mockResolvedValue(undefined)
   api.restoreBlueprint.mockResolvedValue(undefined)
@@ -99,6 +104,17 @@ it("separa os blueprints por origem e apaga um", async () => {
   await rowAction("blueprint API", "Apagar")
   await userEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Apagar" }))
   await waitFor(() => expect(api.deleteBlueprint).toHaveBeenCalledWith("bp-api"))
+})
+
+it("marca na lista só o que pede ação", async () => {
+  api.listBlueprints.mockResolvedValue([
+    bp({ id: "bp-a", name: "A", source: "snapshot", attention: "test_failed" }),
+    bp({ id: "bp-b", name: "B", source: "snapshot", attention: "paused" }),
+    bp({ id: "bp-c", name: "C", source: "snapshot" }),
+  ])
+  renderWithQuery(<BlueprintsSection />)
+  expect((await screen.findByText("Falhou no teste")).closest("li")).toHaveTextContent("A")
+  expect(screen.getAllByText("Manutenção pausada")).toHaveLength(1)
 })
 
 it("orienta quando ainda não há blueprints salvos", async () => {

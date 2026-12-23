@@ -326,6 +326,8 @@ export interface Blueprint extends Permitted {
   version?: number
   /** Por que as regras impedem abrir sandboxes dele; só vem na lista. */
   blocked?: string
+  /** O que a manutenção espera de quem edita; só vem na lista. */
+  attention?: "test_failed" | "paused"
 }
 
 /** Edição de um blueprint. Vale a mais recente que estiver pronta. */
@@ -333,7 +335,7 @@ export interface BlueprintVersion {
   version: number
   devcontainer: string
   dockerfile: string
-  status: "building" | "scanning" | "ready" | "blocked" | "failed"
+  status: "building" | "scanning" | "testing" | "ready" | "blocked" | "rejected" | "failed"
   /** Ausente enquanto não há imagem. */
   imageCheck?: ImageCheck
   /** Saída da construção; só vem na versão mais recente. */
@@ -355,6 +357,50 @@ export interface BlueprintDetail extends Blueprint {
   baseImage: string
   /** O que se sabe da imagem em vigor. */
   imageCheck?: ImageCheck
+}
+
+/** Como um blueprint é mantido. */
+export interface BlueprintUpkeep {
+  /** Cada versão nova só vale depois de passar num teste. */
+  test: boolean
+  /** Os comandos do teste, do devcontainer.json em vigor. */
+  checks: string[]
+  /** O que o teste clona; só para quem edita. */
+  repoUrl?: string
+  branch?: string
+  /** Só para a pessoa responsável. */
+  connectionId?: string
+  /** Quem empresta a conta de código; ausente, ninguém ainda. */
+  responsible?: { name: string; me: boolean }
+  editable: boolean
+}
+
+export interface BlueprintUpkeepRequest {
+  test: boolean
+  repoUrl: string
+  branch: string
+  /** Uma conta de quem pede; vazio, a plataforma escolhe entre as dela. */
+  connectionId?: string
+  /** Põe quem pede como responsável, no lugar de outra pessoa. */
+  assume?: boolean
+}
+
+/** Uma rodada da manutenção; há no máximo uma em curso por blueprint. */
+export interface BlueprintRun {
+  id: string
+  kind: "test" | "image"
+  reason: "edit" | "schedule" | "fix" | "manual"
+  /** Os quatro últimos são finais. */
+  state: "queued" | "building" | "scanning" | "waiting" | "testing" | "done" | "failed" | "canceled" | "skipped"
+  /** 0 é o blueprint original. */
+  version: number
+  commit?: string
+  error?: string
+  /** O fim da saída; só vem no detalhe, para quem edita. */
+  log?: string
+  createdAt: string
+  startedAt?: string
+  finishedAt?: string
 }
 
 /** Pedido de edição; `baseVersion` é a versão aberta no editor. */
@@ -1707,6 +1753,13 @@ export interface PlatformApi {
   duplicateBlueprint(id: string): Promise<Blueprint>
   /** Apaga as versões editadas e volta ao original. */
   restoreBlueprint(id: string): Promise<void>
+  getUpkeep(blueprintId: string): Promise<BlueprintUpkeep>
+  setUpkeep(blueprintId: string, req: BlueprintUpkeepRequest): Promise<BlueprintUpkeep>
+  /** As últimas rodadas, da mais nova para a mais antiga, sem a saída. */
+  listRuns(blueprintId: string): Promise<BlueprintRun[]>
+  getRun(blueprintId: string, runId: string): Promise<BlueprintRun>
+  startRun(blueprintId: string, kind: BlueprintRun["kind"]): Promise<BlueprintRun>
+  cancelRun(blueprintId: string, runId: string): Promise<void>
   /** As falhas da imagem de uma versão, das mais graves para as menos. */
   listImageFindings(blueprintId: string, version: number): Promise<ImageFinding[]>
   /** Pede para verificar de novo a imagem de uma versão. */

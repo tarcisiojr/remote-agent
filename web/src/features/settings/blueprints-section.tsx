@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
-import { OctagonXIcon } from "lucide-react"
+import { CircleAlertIcon, OctagonXIcon } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
@@ -146,6 +146,11 @@ export function BlueprintsSection() {
   )
 }
 
+const ATTENTION: Record<NonNullable<Blueprint["attention"]>, string> = {
+  test_failed: "Falhou no teste",
+  paused: "Manutenção pausada",
+}
+
 function BlueprintList({
   items,
   note,
@@ -174,6 +179,12 @@ function BlueprintList({
               <span className="flex gap-1.5 text-xs text-destructive">
                 <OctagonXIcon aria-hidden className="mt-px size-3.5 shrink-0" />
                 {b.blocked}
+              </span>
+            )}
+            {b.attention && (
+              <span className="flex gap-1.5 text-xs">
+                <CircleAlertIcon aria-hidden className="mt-px size-3.5 shrink-0 text-warning" />
+                {ATTENTION[b.attention]}
               </span>
             )}
           </div>

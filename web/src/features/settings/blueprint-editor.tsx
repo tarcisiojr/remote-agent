@@ -22,6 +22,8 @@ import { Spinner } from "@/components/ui/spinner"
 import { Textarea } from "@/components/ui/textarea"
 import { api, type BlueprintDetail, type BlueprintVersion, type ImageCheck } from "@/lib/api"
 import { dockerfileTemplate, toggleBuild } from "@/lib/blueprint-files"
+import { RunOutput, TrialStatus } from "./blueprint-runs"
+import { BlueprintUpkeepBlock } from "./blueprint-upkeep"
 import { CheckLine } from "./images/check-line"
 import { ImageFindings } from "./images/image-findings"
 import { LoadError } from "./load-error"
@@ -33,7 +35,8 @@ const BUILD_REFRESH_MS = 2000
 /** A verificação espera a vez, e nada depende dela. */
 const SCAN_REFRESH_MS = 15_000
 
-const running = (v?: BlueprintVersion) => v?.status === "building" || v?.status === "scanning"
+const running = (v?: BlueprintVersion) =>
+  v?.status === "building" || v?.status === "scanning" || v?.status === "testing"
 
 function refreshEvery({ versions, imageCheck }: BlueprintDetail): number | false {
   if (running(versions[0])) return BUILD_REFRESH_MS
@@ -98,6 +101,10 @@ function EditorForm({
   /** A versão com as falhas abertas; 0 é o original. */
   const [inspecting, setInspecting] = useState<number>()
   const outdated = detail.latestVersion !== saved.version
+  const latest = detail.versions[0]
+  /** O que está no editor é a versão que não passou: salvar de novo refaz o teste. */
+  const retry =
+    latest?.status === "rejected" && latest.devcontainer === devcontainer && latest.dockerfile === dockerfile
 
   const load = (next: { devcontainer: string; dockerfile: string }, version: number) => {
     setSaved({ ...next, version })
@@ -196,6 +203,7 @@ function EditorForm({
         current={detail.version}
         onInspect={inspecting === detail.versions[0]?.version ? undefined : setInspecting}
       />
+      <TrialStatus detail={detail} />
       {detail.imageCheck?.blockedReason && (
         <BlockedAlert
           title="A imagem em vigor foi impedida: ela não abre sandboxes novas, e as abertas continuam."
@@ -259,11 +267,11 @@ function EditorForm({
           <Button
             size="sm"
             className="pointer-coarse:h-11"
-            disabled={busy || building || outdated || (!dirty && dockerfile === "")}
+            disabled={busy || building || outdated || (!dirty && dockerfile === "" && !retry)}
             onClick={() => save.mutate()}
           >
             {save.isPending && <Spinner data-icon="inline-start" />}
-            {!dirty && dockerfile !== "" ? "Construir de novo" : "Salvar versão"}
+            {retry ? "Testar de novo" : !dirty && dockerfile !== "" ? "Construir de novo" : "Salvar versão"}
           </Button>
           {dirty && (
             <Button
@@ -344,6 +352,7 @@ function EditorForm({
           </ul>
         </SettingsGroupBlock>
       )}
+      <BlueprintUpkeepBlock detail={detail} />
     </>
   )
 }
@@ -405,6 +414,12 @@ function versionStatus(v: BlueprintVersion, current: number | undefined): string
   if (v.status === "blocked") {
     return "impedida"
   }
+  if (v.status === "testing") {
+    return "em teste"
+  }
+  if (v.status === "rejected") {
+    return "não passou no teste"
+  }
   return v.version === current ? "em vigor" : ""
 }
 
@@ -438,7 +453,8 @@ function LatestBuild({
   /** Abre as falhas; ausente, se já estão abertas. */
   onInspect?: (version: number) => void
 }) {
-  if (!version || version.status === "ready") {
+  // O teste tem as próprias linhas, em TrialStatus.
+  if (!version || ["ready", "testing", "rejected"].includes(version.status)) {
     return null
   }
   if (version.status === "blocked") {
@@ -462,16 +478,7 @@ function LatestBuild({
             : `${scanning ? "Verificando" : "Construindo"} a imagem da versão ${version.version}…`}
         </span>
       </p>
-      {version.log && (
-        <pre
-          tabIndex={0}
-          aria-label="Saída da construção"
-          // Novas linhas entram embaixo: com a ordem invertida, a vista fica no fim.
-          className="flex max-h-64 flex-col-reverse overflow-auto rounded-md bg-terminal px-3 py-2 font-mono text-xs text-terminal-foreground"
-        >
-          <code className="break-words whitespace-pre-wrap">{version.log}</code>
-        </pre>
-      )}
+      {version.log && <RunOutput label="Saída da construção">{version.log}</RunOutput>}
     </div>
   )
 }

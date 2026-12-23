@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest"
 
 import { ALL_REPOS } from "../repo-rule"
-import { createDemoApi } from "./demo-api"
+import { createDemoApi, DEMO_TEST_MS } from "./demo-api"
 import { ApiError } from "./types"
 
 const fixedNow = () => Date.parse("2026-12-19T12:00:00Z")
@@ -56,7 +56,7 @@ describe("ciclo de vida na demonstração", () => {
     const api = createDemoApi({ now: fixedNow, activityRate: 0 })
     await expect(api.me()).resolves.toMatchObject({ role: "admin" })
     await expect(api.logout()).resolves.toEqual({ logoutUrl: "" })
-    expect((await api.listBlueprints()).length).toBe(2)
+    expect((await api.listBlueprints()).length).toBe(3)
     await expect(api.createSandbox({ blueprint: "nao-existe" })).rejects.toMatchObject({ status: 400 })
 
     const created = await api.createSandbox({ blueprint: "linux-claude", repoUrl: "https://gitlab.com/a/b" })
@@ -115,6 +115,42 @@ describe("edição de blueprints na demonstração", () => {
     await api.restoreBlueprint(copy.id)
     await expect(api.getBlueprint(copy.id)).resolves.toMatchObject({ latestVersion: 0, versions: [] })
     await expect(api.getBlueprint("nada")).rejects.toMatchObject({ status: 404 })
+  })
+
+  it("testa cada versão, e a que falha não vale", async () => {
+    let at = fixedNow()
+    const api = createDemoApi({ now: () => at })
+    const { id } = await api.duplicateBlueprint("linux-claude")
+    await expect(api.getUpkeep(id)).resolves.toMatchObject({ test: false, checks: [], editable: true })
+    expect((await api.setUpkeep(id, { test: true, repoUrl: "", branch: "" })).responsible).toBeUndefined()
+    const repoUrl = "https://gitlab.com/empresa/api"
+    const kept = await api.setUpkeep(id, { test: true, repoUrl, branch: "" })
+    expect(kept).toMatchObject({ repoUrl, responsible: { me: true } })
+
+    const save = async (check: string, baseVersion: number) => {
+      const devcontainer = JSON.stringify({ customizations: { "remote-agents": { checks: [check] } } })
+      const { version } = await api.updateBlueprint(id, { devcontainer, dockerfile: "", baseVersion })
+      expect(version.status).toBe("testing")
+      return (await api.listRuns(id))[0]
+    }
+    await save("npm test", 0)
+    at += DEMO_TEST_MS
+    await expect(api.getBlueprint(id)).resolves.toMatchObject({ version: 1 })
+    await expect(api.getUpkeep(id)).resolves.toMatchObject({ checks: ["npm test"] })
+
+    const failed = await save("false", 1)
+    at += DEMO_TEST_MS
+    expect((await api.listBlueprints()).find((b) => b.id === id)).toMatchObject({ attention: "test_failed" })
+    await expect(api.getBlueprint(id)).resolves.toMatchObject({ version: 1, latestVersion: 2 })
+    expect((await api.listRuns(id))[0]).toMatchObject({ id: failed.id, state: "failed", log: undefined })
+    await expect(api.getRun(id, failed.id)).resolves.toMatchObject({ log: expect.any(String) })
+    await expect(api.cancelRun(id, failed.id)).rejects.toMatchObject({ status: 409 })
+
+    const canceled = await save("npm test", 2)
+    await api.cancelRun(id, canceled.id)
+    expect((await api.getBlueprint(id)).versions[0].status).toBe("rejected")
+    await expect(api.startRun(id, "test")).resolves.toMatchObject({ version: 1, reason: "manual" })
+    await expect(api.getRun(id, "nada")).rejects.toMatchObject({ status: 404 })
   })
 })
 
@@ -660,7 +696,7 @@ describe("segurança das imagens na demonstração", () => {
     const { signingKey } = await api.getImageSecurity()
     const { key, refused } = await api.rotateSigningKey(true)
     expect(key).not.toBe(signingKey)
-    expect(refused).toBe(2)
+    expect(refused).toBe(4)
     expect((await api.rotateSigningKey(false)).refused).toBe(0)
     await expect(api.scanBlueprint("snap-demoapi", 2)).rejects.toMatchObject({ status: 409 })
   })

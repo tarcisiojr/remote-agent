@@ -13,6 +13,10 @@ export const queryKeys = {
   blueprints: ["blueprints"],
   blueprint: (id: string) => ["blueprints", id],
   imageFindings: (id: string, version: number) => ["blueprints", id, "findings", version],
+  upkeep: (id: string) => ["blueprints", id, "upkeep"],
+  /** Alcança a saída de cada uma. */
+  blueprintRuns: (id: string) => ["blueprints", id, "runs"],
+  blueprintRun: (id: string, run: string) => ["blueprints", id, "runs", run],
   /** Alcança as exceções, a situação da verificação e da chave e a limpeza. */
   images: ["images"],
   imageExceptions: ["images", "exceptions"],
