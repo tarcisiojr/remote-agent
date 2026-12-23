@@ -131,7 +131,7 @@ func samples() []cp.SecurityRules {
 		NoWebhooks: true,
 		Sharing:    cp.Sharing{Watch: new(false), Suggest: new(false), Handoff: new(false), MaxSeconds: new(int64(cp.MinShareSeconds)), DriveSeconds: new(int64(cp.MinDriveSeconds))},
 		Git:        cp.GitRules{ProtectDefault: new(cp.LevelAll), PushOptions: new(cp.LevelAll), Protected: []string{"release/*"}},
-		Sandbox:    cp.SandboxRules{Docker: new(false), Preview: new(false), Browser: new(false)},
+		Sandbox:    cp.SandboxRules{Docker: new(false), Preview: new(false), Browser: new(false), TeamVariables: new(false)},
 		Blueprints: cp.BlueprintRules{BlockFrom: new(cp.SeverityMedium), Unfixed: new(true), Unverified: new(true)},
 		Review:     cp.ReviewRules{Enabled: new(false), MaxDiffKB: new(int64(1)), MaxMinutes: new(int64(1)), MaxComments: new(int64(1))},
 	}

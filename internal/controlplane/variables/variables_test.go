@@ -417,3 +417,30 @@ func TestFalhasDoBancoNasVariaveis(t *testing.T) {
 		}
 	}
 }
+
+// auditSeen anota se quem pediu ainda estava lá quando a auditoria foi gravada.
+type auditSeen struct {
+	variables.Sandboxes
+	alive []bool
+}
+
+func (a *auditSeen) Audit(ctx context.Context, user cp.User, action, target, detail string) {
+	a.alive = append(a.alive, ctx.Err() == nil)
+	a.Sandboxes.Audit(ctx, user, action, target, detail)
+}
+
+// Quem fecha a aba logo depois de salvar ou remover não apaga o rastro.
+func TestFecharAAbaNaoPerdeAAuditoria(t *testing.T) {
+	e := setup(t)
+	audit := &auditSeen{Sandboxes: e.Svc}
+	vars := variables.New(e.db, e.vault, audit)
+	closed, leave := context.WithCancel(ctx)
+	leave()
+	saved, err := vars.PutTeam(closed, e.Bia, "web", req("NPM_TOKEN", ""))
+	if err == nil {
+		err = vars.Delete(closed, e.Bia, "web", saved.ID)
+	}
+	if err != nil || !slices.Equal(audit.alive, []bool{true, true}) {
+		t.Errorf("%v %v", err, audit.alive)
+	}
+}

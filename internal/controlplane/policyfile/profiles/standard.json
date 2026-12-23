@@ -47,7 +47,8 @@
     "sandbox": {
       "browser": true,
       "docker": true,
-      "preview": true
+      "preview": true,
+      "teamVariables": true
     },
     "sharing": {
       "drive": false,

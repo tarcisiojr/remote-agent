@@ -91,6 +91,14 @@ export const POLICY_RULES: Record<string, PolicyRule> = {
       "Para na hora, também nas sandboxes abertas. As novas de blueprints que o ligam são recusadas, também por gatilho e agendamento.",
     opening: "Nos blueprints que o ligam, o agente poderá abrir páginas num navegador dentro da sandbox.",
   },
+  "sandbox.teamVariables": {
+    label: "Variáveis de time",
+    value: allowed,
+    closing:
+      "As sessões novas abrem sem elas; as já abertas continuam com os valores até terminar. Ninguém guarda outra, e as que existem podem ser removidas.",
+    opening:
+      "As sandboxes de cada time voltam a receber as variáveis guardadas nele. O agente e quem conduz a sessão conseguem ler os valores.",
+  },
   "review.enabled": {
     label: "Revisor de código",
     value: allowed,

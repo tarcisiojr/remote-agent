@@ -98,9 +98,11 @@ func (s *Service) ApplyPolicy(ctx context.Context, user cp.User, from PolicySour
 		parts = append(parts, change.String())
 	}
 	entry := cp.NewAudit(user, "organization.policy_apply", "", what+": "+strings.Join(parts, "; "))
+	variables := s.followVariables(ctx, "", now.TeamPolicy, next.TeamPolicy)
 	if err := s.store.SetSecurityRules(ctx, next, now.Revision(), entry); err != nil {
 		return policyfile.Comparison{}, err
 	}
+	variables()
 	s.accessChanged(ctx)
 	return out, nil
 }

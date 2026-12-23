@@ -250,8 +250,10 @@ func (s *Service) Delete(ctx context.Context, user cp.User, teamID, id string) e
 	return nil
 }
 
-// changed registra o nome, nunca o valor, e avisa as sandboxes ligadas.
+// changed registra o nome, nunca o valor, e avisa as sandboxes ligadas. A mudança já foi
+// feita: o registro fica mesmo que a pessoa feche a aba.
 func (s *Service) changed(ctx context.Context, user cp.User, verb string, v cp.Variable) {
+	ctx = context.WithoutCancel(ctx)
 	detail := v.Name
 	if v.Repo != "" {
 		detail += " em " + v.Repo

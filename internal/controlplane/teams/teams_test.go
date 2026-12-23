@@ -10,6 +10,7 @@ import (
 
 	cp "remote-agents/internal/controlplane"
 	"remote-agents/internal/controlplane/cptest"
+	"remote-agents/internal/controlplane/policyfile"
 	"remote-agents/internal/controlplane/storetest"
 	"remote-agents/internal/controlplane/teams"
 )
@@ -377,6 +378,22 @@ func TestQuemPerdeAsVariaveisDoTimeFicaSabendo(t *testing.T) {
 		}
 		if got := told(func() error { _, err := s.SetOrganization(ctx, e.Admin, "Acme", off(v), ""); return err }); got != "antes , depois " {
 			t.Errorf("regra da organização em %v: %q", v, got)
+		}
+	}
+
+	// Um perfil ou arquivo aplicado troca a regra pelo mesmo caminho.
+	for _, profile := range []string{policyfile.Restricted, policyfile.Standard, policyfile.Standard} {
+		from := teams.PolicySource{Profile: profile}
+		seen, err := s.ComparePolicy(ctx, e.Admin, from)
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := "antes , depois "
+		if len(seen.Changes) == 0 {
+			want = ""
+		}
+		if got := told(func() error { _, err := s.ApplyPolicy(ctx, e.Admin, from, seen.Revision); return err }); got != want {
+			t.Errorf("perfil %s: %q, esperado %q", profile, got, want)
 		}
 	}
 

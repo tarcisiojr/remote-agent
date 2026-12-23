@@ -62,7 +62,7 @@ Remover a variável daqui apaga o valor do cofre, mas não o que alguém copiou.
 
 Em **Configurações → Segurança**, **Variáveis de time** vem permitida. Quem administra pode proibi-la para todos ou para um time, e um time proibido pela organização não a reabre. Pela API, é `sandbox.teamVariables` ([políticas de segurança](politicas-de-seguranca.md)).
 
-Proibida, nenhuma sandbox recebe as do time e ninguém guarda outra. As que existem continuam no cofre, e dá para removê-las.
+Proibida, nenhuma sandbox recebe as do time e ninguém guarda outra. As que existem continuam no cofre, e dá para removê-las. O perfil **Restrito** a proíbe.
 
 ## Limites e nomes
 
