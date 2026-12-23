@@ -15,8 +15,13 @@ O que os agentes podem fazer é decidido pela organização. Cada time pode fech
 | Impedir imagens com falhas de segurança | `blueprints.blockFrom` | `never`, `critical`, `high`, `medium` | `critical` | `never` |
 | Contar também as falhas sem correção | `blueprints.unfixed` | `true`, `false` | `false` | `false` |
 | Impedir imagens não verificadas | `blueprints.unverified` | `true`, `false` | `false` | `false` |
+| Permitir o revisor de código | `review.enabled` | `true`, `false` | `true` | `true` |
+| Levar o login do agente à revisão de um fork | `review.forkLogin` | `true`, `false` | `false` | `false` |
+| Maior mudança revisada, em KB de diff | `review.maxDiffKB` | 1 a 2048 | 256 | 256 |
+| Tempo de cada revisão, em minutos | `review.maxMinutes` | 1 a 120 | 20 | 20 |
+| Comentários por revisão | `review.maxComments` | 1 a 100 | 20 | 20 |
 
-As três últimas valem para as imagens dos blueprints e dos agentes cadastrados: [segurança dos blueprints](seguranca-blueprints.md).
+As cinco de `review` são do [revisor de código](revisor-de-codigo.md), que cada gatilho liga; as três de `blueprints` valem para as imagens dos blueprints e dos agentes cadastrados: [segurança dos blueprints](seguranca-blueprints.md).
 
 `tasks` são as sandboxes abertas por gatilho ou agendamento; `all`, todas, inclusive as que a pessoa abre.
 
@@ -108,6 +113,7 @@ Os pushes, recusados ou não, estão em `git.push`.
 | O token do servidor de código não entra na sandbox | O agente poderia levá-lo para fora |
 | O push só vai ao repositório da sandbox | A conta da pessoa alcança muitos outros |
 | A plataforma não aceita MRs, nem oferece isso ao agente | É a revisão de uma pessoa que separa o trabalho do agente da produção |
+| O revisor de código não publica, não aprova e não mescla | O que ele lê pode tentar comandá-lo |
 | O texto do agente não é executado como ação rápida do GitLab | Um `/approve` escrito por ele valeria como o da pessoa |
 | Com a conta do time, as opções do `git push` são recusadas | O MR sairia sem dizer quem o pediu |
 | Só o dono abre o terminal, e só ele convida | Ali estão o login e os segredos dele, inclusive para quem administra |

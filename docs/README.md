@@ -32,6 +32,7 @@ Plataforma para provisionar ambientes remotos (VMs e pods) e operar **clients de
 | [Políticas de segurança](operations/politicas-de-seguranca.md) | Branches protegidos, opções de push, Docker, preview e navegador, por organização e time, e o que o token precisa |
 | [Rede](operations/rede.md) | A que destinos da internet as sandboxes chegam: a lista da organização, a de cada blueprint, os destinos de cada time, os pedidos e o que o cluster precisa garantir |
 | [Navegador da sandbox](operations/navegador.md) | O agente abre a aplicação, testa e tira prints: oferecer a imagem, ligar no blueprint, quem vê e o que fica de fora |
+| [Revisor de código](operations/revisor-de-codigo.md) | Pôr um agente para comentar MRs e PRs: ligar, pedir uma revisão, forks, limites e o que ele não garante |
 | [Identificação do agente no git](operations/autoria-no-git.md) | O que aparece em commits, MRs e comentários, como ligar e desligar, e até onde confiar |
 | [Painel de uso](operations/uso.md) | Pessoas, sessões, tarefas, tempo e recursos por período: quem vê o quê, o que cada número conta e como exportar |
 | [Compartilhar uma sessão](operations/compartilhar-sessao.md) | Deixar alguém ver uma sessão ao vivo, sugerir textos ao agente, digitar por alguns minutos ou continuar o trabalho numa sandbox própria: convidar, aceitar, parar, o que a pessoa vê e as regras |
@@ -86,6 +87,7 @@ Plataforma para provisionar ambientes remotos (VMs e pods) e operar **clients de
 | [0032](adr/0032-endereco-dos-destinos-liberados.md) | O proxy de saída confere o endereço do destino, e o nome exato vale mais que o curinga | Aceito |
 | [0033](adr/0033-quota-e-bloqueio-por-time.md) | Limite de ligadas por time e orçamento que impede novas sandboxes, opcionais; nada ligado é desligado | Aceito |
 | [0034](adr/0034-conduzir-a-sessao.md) | Conduzir a sessão de outra pessoa: desligado de fábrica, por pouco tempo, uma pessoa por vez e com o dono presente | Aceito |
+| [0035](adr/0035-revisor-de-codigo.md) | O revisor de código lê numa sandbox sem poder publicar, e a plataforma comenta por ele | Aceito |
 | [0036](adr/0036-navegador-da-sandbox.md) | Navegador sem tela na sandbox, conduzido pelo agente: opcional, só pelo proxy, com prints só do dono | Aceito |
 | [0037](adr/0037-rede-por-time.md) | Rede por time: o destino segue a sandbox, e o nome completo se pede pela recusa | Aceito |
 
