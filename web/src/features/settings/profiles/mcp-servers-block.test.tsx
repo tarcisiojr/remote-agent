@@ -1,3 +1,4 @@
+import { useQuery } from "@tanstack/react-query"
 import { screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { beforeEach, expect, it, vi } from "vitest"
@@ -49,9 +50,20 @@ beforeEach(() => {
   list([server()])
 })
 
+/** A prévia da página, que recarrega junto com a lista e demora mais. */
+function SlowPreview() {
+  useQuery({ queryKey: ["profiles", "preview"], queryFn: () => new Promise((done) => setTimeout(done, 80, "prévia")) })
+  return null
+}
+
 it("cadastra com a credencial num campo escondido e abre o servidor novo", async () => {
   list([])
-  renderWithQuery(<McpServersBlock level="team-web" />)
+  renderWithQuery(
+    <>
+      <McpServersBlock level="team-web" />
+      <SlowPreview />
+    </>
+  )
   expect(await screen.findByText("Nenhum servidor neste perfil.")).toBeTruthy()
   await userEvent.click(button("Novo servidor"))
   await userEvent.type(field("Nome"), "docs")

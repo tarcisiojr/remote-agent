@@ -108,7 +108,9 @@ interface ServerRowProps {
 
 function ServerRow({ initiallyOpen, ...row }: ServerRowProps & { initiallyOpen: boolean }) {
   const { server } = row
-  const [open, setOpen] = useState(initiallyOpen)
+  // A linha pode aparecer antes de se saber que é a recém-criada: vale até a pessoa escolher.
+  const [chosen, setOpen] = useState<boolean>()
+  const open = chosen ?? initiallyOpen
   const changed = server.changed.length
   return (
     <li>
