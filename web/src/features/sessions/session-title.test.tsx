@@ -27,7 +27,7 @@ const link = (p: object) => ({
   ...p,
 })
 
-const noProfile = { applied: false, hash: "", layers: [], outdated: false, error: "" }
+const noProfile = { applied: false, hash: "", layers: [], outdated: false, noMcp: false, error: "" }
 const layer = (p: object) => ({
   level: "team",
   kind: "skill",
@@ -196,4 +196,13 @@ it("diz se a pessoa ou uma automação abriu a sessão", async () => {
   )
   await userEvent.click(screen.getByRole("button", { name: /vínculos e atividade/ }))
   expect(await screen.findByText("Autônoma: uma automação abriu esta sessão.")).toBeTruthy()
+})
+
+it("diz que os servidores MCP não chegam a uma sandbox de antes deles", async () => {
+  api.getWork.mockResolvedValue({ links: [], activity: [] })
+  api.getSandboxProfile.mockResolvedValue({ ...noProfile, applied: true, noMcp: true })
+  renderWithQuery(<SessionTitle session={makeSession({})} requested={requested} others={[]} now={now} />)
+  await userEvent.click(await screen.findByRole("button", { name: /vínculos e atividade/ }))
+  expect(await screen.findByText(/esta sandbox é de antes deles/)).toBeTruthy()
+  expect(screen.queryByRole("button", { name: "Aplicar perfil novo" })).toBeNull()
 })

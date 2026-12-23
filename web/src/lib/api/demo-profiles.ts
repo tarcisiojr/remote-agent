@@ -275,6 +275,7 @@ export function demoProfiles(now: () => number): ProfileApi & { countPlaybook: (
       hash: known ? "demo" : "",
       layers,
       outdated: !!known && JSON.stringify(layers) !== JSON.stringify(layersOf(TEAM_ID)),
+      noMcp: false,
       error: "",
     }
   }
@@ -423,7 +424,10 @@ export function demoProfiles(now: () => number): ProfileApi & { countPlaybook: (
       const lists = await Promise.all(
         ["organization", ...(teamId ? [teamId] : []), "me"].map((l) => servers.listMcpServers(l))
       )
-      const mcpServers = lists.flatMap((l) => (l.allowed ? l.items.filter((s) => s.enabled) : []))
+      const mcpServers = lists
+        .flatMap((l) => (l.allowed ? l.items.filter((s) => s.enabled) : []))
+        .filter((s, i, all) => all.findIndex((o) => o.name === s.name) === i)
+        .map(({ id, level, name, description, blocked }) => ({ id, level, name, description, blocked }))
       return {
         instructions,
         skills,

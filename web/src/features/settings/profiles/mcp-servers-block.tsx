@@ -26,7 +26,7 @@ export function McpServersBlock({ level }: { level: string }) {
   /** O que acabou de ser criado abre sozinho: o próximo passo é testar. */
   const [created, setCreated] = useState("")
   const add = useRef<HTMLButtonElement>(null)
-  const { items = [], canEdit = false, allowed = true, limit = 0 } = list.data ?? {}
+  const { items = [], canEdit = false, canDelete = false, allowed = true, limit = 0 } = list.data ?? {}
   const full = items.length >= limit
   const outside = withoutMcp(agents.data ?? [])
   const close = () => {
@@ -55,8 +55,8 @@ export function McpServersBlock({ level }: { level: string }) {
     >
       <p className="max-w-[65ch] text-sm text-pretty text-muted-foreground">
         Dão ao agente ferramentas de fora, como a busca numa documentação. O pedido sai pela plataforma, que acrescenta
-        a credencial: ela nunca entra na sandbox. Servem os que atendem por HTTPS com uma credencial fixa; os que pedem
-        o login de cada pessoa (OAuth), rodam por comando ou dependem de uma sessão contínua ainda não.
+        a credencial sem entregá-la à sandbox. Servem os que atendem por HTTPS com uma credencial fixa; os que pedem o
+        login de cada pessoa (OAuth), rodam por comando ou dependem de uma sessão contínua ainda não.
       </p>
       {outside.length > 0 && (
         <p className="flex max-w-[65ch] items-start gap-2 text-sm">
@@ -92,7 +92,14 @@ export function McpServersBlock({ level }: { level: string }) {
       {items.length > 0 && (
         <ul aria-label="Servidores MCP" className="flex flex-col divide-y divide-border border-y border-border">
           {items.map((s) => (
-            <ServerRow key={s.id} level={level} server={s} canEdit={canEdit} initiallyOpen={s.id === created} />
+            <ServerRow
+              key={s.id}
+              level={level}
+              server={s}
+              canEdit={canEdit}
+              canDelete={canDelete}
+              initiallyOpen={s.id === created}
+            />
           ))}
         </ul>
       )}
@@ -104,6 +111,7 @@ interface ServerRowProps {
   level: string
   server: McpServer
   canEdit: boolean
+  canDelete: boolean
 }
 
 function ServerRow({ initiallyOpen, ...row }: ServerRowProps & { initiallyOpen: boolean }) {
@@ -124,7 +132,11 @@ function ServerRow({ initiallyOpen, ...row }: ServerRowProps & { initiallyOpen: 
             <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
               <span className="font-mono text-sm font-medium break-all">{server.name}</span>
               {!server.enabled && <Badge variant="secondary">desligado</Badge>}
-              {server.enabled && server.blocked && <Badge variant="secondary">não chega aos agentes</Badge>}
+              {server.enabled && server.blocked && (
+                <Badge variant="secondary">
+                  {server.blocked === "team" ? "não chega a todas as sandboxes" : "não chega aos agentes"}
+                </Badge>
+              )}
               {changed > 0 && (
                 <Badge variant="outline">
                   {changed === 1 ? "1 ferramenta mudou" : `${changed} ferramentas mudaram`}
@@ -142,7 +154,7 @@ function ServerRow({ initiallyOpen, ...row }: ServerRowProps & { initiallyOpen: 
   )
 }
 
-function ServerDetail({ level, server, canEdit }: ServerRowProps) {
+function ServerDetail({ level, server, canEdit, canDelete }: ServerRowProps) {
   const refresh = useRefreshProfiles()
   const [editing, setEditing] = useState(false)
   const [returned, setReturned] = useState(false)
@@ -182,6 +194,16 @@ function ServerDetail({ level, server, canEdit }: ServerRowProps) {
       </div>
     )
   }
+  const erase = (
+    <ConfirmDeleteButton
+      label={`Apagar o servidor ${server.name}`}
+      title={`Apagar o servidor ${server.name}?`}
+      description={`A credencial vai junto, e os agentes deixam de alcançá-lo na hora.${canEdit ? " Para parar de usá-lo sem perder nada, desligue." : ""}`}
+      confirmLabel="Apagar"
+      disabled={remove.isPending}
+      onConfirm={() => remove.mutate()}
+    />
+  )
   return (
     <div className="flex flex-col gap-3 pb-4 pl-6">
       <dl className="grid gap-x-4 gap-y-1 text-sm sm:grid-cols-[max-content_1fr]">
@@ -221,6 +243,7 @@ function ServerDetail({ level, server, canEdit }: ServerRowProps) {
           </span>
         </p>
       )}
+      {!canEdit && canDelete && <div className="-ml-2">{erase}</div>}
       {canEdit && (
         <>
           <HelpSwitch
@@ -259,14 +282,7 @@ function ServerDetail({ level, server, canEdit }: ServerRowProps) {
             >
               Editar
             </Button>
-            <ConfirmDeleteButton
-              label={`Apagar o servidor ${server.name}`}
-              title={`Apagar o servidor ${server.name}?`}
-              description="A credencial vai junto, e os agentes deixam de alcançá-lo na hora. Para parar de usá-lo sem perder nada, desligue."
-              confirmLabel="Apagar"
-              disabled={remove.isPending}
-              onConfirm={() => remove.mutate()}
-            />
+            {erase}
           </div>
           <div aria-live="polite">{test.data && !test.isPending && <Report report={test.data} />}</div>
         </>

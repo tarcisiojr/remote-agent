@@ -1,4 +1,5 @@
 import { useMutation, useQueryClient, type UseQueryResult } from "@tanstack/react-query"
+import { CircleAlertIcon } from "lucide-react"
 import { toast } from "sonner"
 
 import { Button } from "@/components/ui/button"
@@ -39,7 +40,7 @@ export function SandboxProfileSummary({
   }
   const data = profile.data
   // Quem não usa perfis não vê nada novo aqui.
-  if (!data || (data.layers.length === 0 && !data.outdated && !data.error)) {
+  if (!data || (data.layers.length === 0 && !data.outdated && !data.error && !data.noMcp)) {
     return null
   }
   return (
@@ -62,6 +63,12 @@ export function SandboxProfileSummary({
         </ul>
       ) : (
         <p className="text-sm text-muted-foreground">Esta sandbox está sem nada dos perfis.</p>
+      )}
+      {data.noMcp && (
+        <p className="flex items-start gap-2 text-sm">
+          <CircleAlertIcon aria-hidden className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
+          Os servidores MCP não chegam aqui: esta sandbox é de antes deles. Crie outra para usá-los.
+        </p>
       )}
       {data.appliedAt && (
         <p className="text-xs text-muted-foreground">Aplicado {formatRelative(new Date(data.appliedAt), now)}.</p>

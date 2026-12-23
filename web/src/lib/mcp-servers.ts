@@ -1,9 +1,10 @@
-import type { Agent, McpBlocked, McpReason, McpServer, McpServerRequest } from "./api"
+import type { Agent, McpBlocked, McpReason, McpServer, McpServerChange } from "./api"
 
 /** O servidor como um pedido que não troca nenhum cabeçalho. */
-export function mcpRequest(s: McpServer): McpServerRequest {
-  const { name, description, url, tools, enabled, unattended } = s
-  return { name, description, url, tools, enabled, unattended, headers: s.headers.map((h) => ({ name: h })) }
+export function mcpRequest(s: McpServer): McpServerChange {
+  const { name, description, url, tools, enabled, unattended, version } = s
+  const headers = s.headers.map((h) => ({ name: h }))
+  return { name, description, url, tools, enabled, unattended, version, headers }
 }
 
 /** Se os dois endereços são do mesmo servidor: a credencial guardada só vale ali. */
@@ -21,6 +22,8 @@ const BLOCKED: Record<McpBlocked, string> = {
   policy: "As regras não aceitam servidores pessoais.",
   network: "O destino não está liberado na rede. Quem administra a plataforma o libera em Configurações → Rede.",
   secret: "A credencial não está guardada. Edite o servidor e informe os cabeçalhos de novo.",
+  name: "A organização tem um servidor ligado com este nome, e é ele que chega. Mude o nome deste para usar os dois.",
+  team: "Um time seu tem um servidor ligado com este nome: nas sandboxes dele, vale o do time. Mude o nome deste para usar os dois.",
 }
 
 /** Por que um servidor não chega aos agentes. */

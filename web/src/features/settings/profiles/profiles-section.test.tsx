@@ -92,7 +92,7 @@ beforeEach(() => {
   api.previewProfile.mockResolvedValue({ instructions: [], skills: [], mcpServers: [], context: "texto da plataforma" })
   api.getProfileItem.mockResolvedValue(item({ files: { "SKILL.md": SKILL_MD, "ref/api.md": "rotas" } }))
   api.getProfilePolicy.mockResolvedValue(POLICY)
-  api.listMcpServers.mockResolvedValue({ items: [], canEdit: false, limit: 10, allowed: true })
+  api.listMcpServers.mockResolvedValue({ items: [], canEdit: false, canDelete: false, limit: 10, allowed: true })
   api.listAgents.mockResolvedValue([])
   api.getTeamProfilePolicy.mockResolvedValue({
     personalSkills: true,
@@ -282,7 +282,10 @@ it("no perfil do time, o membro lê e dispensa, sem editar", async () => {
       composed({ level: "organization", id: "o1" }),
       composed({ level: "team", state: "hidden", hiddenBy: "o1" }),
     ],
-    mcpServers: [{ id: "m1", level: "team", name: "docs", description: "Busca" }],
+    mcpServers: [
+      { id: "m1", level: "team", name: "docs", description: "Busca" },
+      { id: "m2", level: "organization", name: "fora", description: "Busca", blocked: "network" },
+    ],
     context: "tudo",
   })
   renderWithQuery(<ProfilesSection />, { teams: [team] })
@@ -299,6 +302,7 @@ it("no perfil do time, o membro lê e dispensa, sem editar", async () => {
   const parts = screen.getByRole("list", { name: "Partes do perfil" })
   expect(within(parts).getAllByText("Time Web")).toHaveLength(2)
   expect(within(parts).getByText("servidor MCP")).toBeTruthy()
+  expect(within(parts).getByText("servidor MCP com o destino bloqueado pela rede")).toBeTruthy()
   expect(within(parts).getAllByText("vai para o agente")).toHaveLength(2)
   await pick("Blueprint", "Linux")
   await waitFor(() => expect(api.previewProfile).toHaveBeenCalledWith("team-web", "linux"))
@@ -433,4 +437,32 @@ it("duplica uma skill com outro nome no SKILL.md", async () => {
     })
   )
   expect(api.updateSkill).not.toHaveBeenCalled()
+})
+
+it("quem deixou de operar agentes acha o próprio perfil enquanto houver uma credencial lá", async () => {
+  const left = {
+    id: "m1",
+    level: "person",
+    name: "meu",
+    description: "Busca",
+    url: "https://mcp.example.com/mcp",
+    headers: ["Authorization"],
+    tools: [],
+    enabled: true,
+    unattended: false,
+    ready: true,
+    changed: [],
+    version: 2,
+  }
+  const of = (items: unknown[]) => ({ items, canEdit: false, canDelete: true, limit: 10, allowed: true })
+  api.listMcpServers.mockImplementation(async (level: string) => of(level === "me" ? [left] : []))
+  api.getProfile.mockResolvedValue(profile({ canEdit: false }))
+  api.deleteMcpServer = vi.fn().mockResolvedValue(undefined)
+  renderWithQuery(<ProfilesSection />, { can: ["audit:read"] })
+  await pick("Perfil", "Seu perfil")
+  expect(screen.getByText(/Ficou de quando você usava agentes/)).toBeTruthy()
+  await userEvent.click(await screen.findByRole("button", { name: /^meu/ }))
+  await userEvent.click(screen.getByRole("button", { name: "Apagar o servidor meu" }))
+  await userEvent.click(await screen.findByRole("button", { name: "Apagar" }))
+  await waitFor(() => expect(api.deleteMcpServer).toHaveBeenCalledWith("m1"))
 })

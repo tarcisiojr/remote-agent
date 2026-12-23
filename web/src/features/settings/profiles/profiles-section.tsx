@@ -28,6 +28,8 @@ const HELP: Record<string, string> = {
   [MINE]: "Só você vê. Vai para todas as suas sandboxes, inclusive as dos seus gatilhos e agendamentos.",
   [ORGANIZATION]: "Vai para as sandboxes de todas as pessoas.",
 }
+/** Quem deixou de operar agentes só apaga o que deixou. */
+const LEFT_HELP = "Ficou de quando você usava agentes. Os servidores MCP ainda podem ser apagados, com a credencial."
 const TEAM_HELP = "Vai para as sandboxes criadas neste time, de qualquer pessoa dele."
 
 /** Instruções e skills que os agentes recebem, de quem as escreveu até o texto pronto. */
@@ -41,6 +43,12 @@ export function ProfilesSection() {
   const playbookCopying = useDuplicate<PlaybookDraft>()
   const [returned, setReturned] = useState(false)
   const teams = useQuery({ queryKey: queryKeys.teams, queryFn: () => api.listTeams() })
+  const left = useQuery({
+    queryKey: queryKeys.mcpServers(MINE),
+    queryFn: () => api.listMcpServers(MINE),
+    enabled: !uses,
+  })
+  const mine = uses || level === MINE || (left.data?.items.length ?? 0) > 0
   const readable = (teams.data ?? []).filter((t) => allows(t, "team:profile"))
   const team = readable.find((t) => t.id === level)
   const profile = useQuery({ queryKey: queryKeys.profile(level), queryFn: () => api.getProfile(level) })
@@ -73,7 +81,7 @@ export function ProfilesSection() {
     )
   }
   const options = [
-    ...(uses ? [{ value: MINE, label: "Seu perfil" }] : []),
+    ...(mine ? [{ value: MINE, label: "Seu perfil" }] : []),
     ...readable.map((t) => ({ value: t.id, label: `Time ${t.name}` })),
     { value: ORGANIZATION, label: "Organização" },
   ]
@@ -106,7 +114,7 @@ export function ProfilesSection() {
             <FieldLabel htmlFor="profile-level">Perfil</FieldLabel>
             {/* O botão que fechou o editor saiu da tela: o foco vem para cá junto com o campo. */}
             <OptionSelect id="profile-level" options={options} value={level} onChange={setLevel} autoFocus={returned} />
-            <FieldDescription>{HELP[level] ?? TEAM_HELP}</FieldDescription>
+            <FieldDescription>{level === MINE && !uses ? LEFT_HELP : (HELP[level] ?? TEAM_HELP)}</FieldDescription>
           </Field>
           {teams.isError && <LoadError what="os times" error={teams.error} onRetry={() => void teams.refetch()} />}
           {profile.isPending && <Skeleton className="h-40 w-full" />}

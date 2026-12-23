@@ -5,6 +5,7 @@ import { mcpBlocked, mcpReason, mcpRequest, sameServer, withoutMcp } from "./mcp
 
 it("a credencial guardada só vale para o mesmo servidor", () => {
   expect(sameServer("https://mcp.example.com/a", "https://MCP.example.com/b")).toBe(true)
+  expect(sameServer("https://mcp.example.com", "https://mcp.example.com:443/b")).toBe(true)
   expect(sameServer("https://mcp.example.com", "https://mcp.example.com:8443")).toBe(false)
   expect(sameServer("https://mcp.example.com", "http://mcp.example.com")).toBe(false)
   expect(sameServer("", "")).toBe(false)
@@ -20,6 +21,7 @@ it("mudar uma opção não manda valor de cabeçalho", () => {
     tools: ["t"],
     enabled: true,
     unattended: false,
+    version: 3,
   }
   expect(mcpRequest(server as unknown as McpServer)).toEqual({
     name: "docs",
@@ -29,6 +31,7 @@ it("mudar uma opção não manda valor de cabeçalho", () => {
     tools: ["t"],
     enabled: true,
     unattended: false,
+    version: 3,
   })
 })
 
@@ -45,7 +48,7 @@ it("diz quais agentes homologados ficam sem os servidores", () => {
 })
 
 it("explica cada motivo com o que fazer", () => {
-  for (const r of ["policy", "network", "secret"] as const) expect(mcpBlocked(r)).toBeTruthy()
+  for (const r of ["policy", "network", "secret", "name", "team"] as const) expect(mcpBlocked(r)).toBeTruthy()
   expect(mcpReason("network")).toContain("Rede")
   expect(mcpReason("denied")).toContain("credencial")
 })

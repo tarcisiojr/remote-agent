@@ -2343,7 +2343,7 @@ export interface ProfilePolicy extends TeamProfilePolicy {
 }
 
 /** Por que um servidor ligado não chega às sandboxes. */
-export type McpBlocked = "policy" | "network" | "secret"
+export type McpBlocked = "policy" | "network" | "secret" | "name" | "team"
 
 /** Por que um servidor não respondeu ao teste; o que ele disse nunca vem. */
 export type McpReason = "network" | "address" | "no_answer" | "tls" | "denied" | "rejected" | "protocol" | "too_big"
@@ -2367,6 +2367,8 @@ export interface McpServer {
   ready: boolean
   /** Ferramentas novas ou diferentes desde o último teste. */
   changed: string[]
+  /** Sobe a cada mudança salva. */
+  version: number
   /** Só para quem cuida dele. */
   savedBy?: string
   blocked?: McpBlocked
@@ -2382,9 +2384,16 @@ export interface McpServerRequest extends Pick<
   headers: { name: string; value?: string }[]
 }
 
+/** A mudança a partir da versão que a pessoa leu: se já há outra, a resposta é 409. */
+export interface McpServerChange extends McpServerRequest {
+  version: number
+}
+
 export interface McpServerList {
   items: McpServer[]
   canEdit: boolean
+  /** Vale também para quem deixou de operar agentes, nos próprios. */
+  canDelete: boolean
   limit: number
   /** Falso no perfil pessoal se as regras não aceitam servidores pessoais. */
   allowed: boolean
@@ -2429,7 +2438,7 @@ export interface ComposedSkill extends Omit<ProfileItem, "authorName"> {
 export interface ProfilePreview {
   instructions: Omit<ProfileItem, "authorName">[]
   skills: ComposedSkill[]
-  mcpServers: Pick<McpServer, "id" | "level" | "name" | "description">[]
+  mcpServers: Pick<McpServer, "id" | "level" | "name" | "description" | "blocked">[]
   /** O texto inteiro, como o agente o lê. */
   context: string
 }
@@ -2451,6 +2460,8 @@ export interface SandboxProfile {
   layers: ProfileLayer[]
   /** O perfil mudou desde que a sandbox o recebeu. */
   outdated: boolean
+  /** Há servidores MCP para ela, mas o programa dela é de antes deles. */
+  noMcp: boolean
   error: string
 }
 
@@ -2752,7 +2763,7 @@ export interface PlatformApi {
   setTeamProfilePolicy(teamId: string, policy: TeamProfilePolicy): Promise<void>
   listMcpServers(level: string): Promise<McpServerList>
   createMcpServer(level: string, req: McpServerRequest): Promise<McpServer>
-  updateMcpServer(id: string, req: McpServerRequest): Promise<McpServer>
+  updateMcpServer(id: string, req: McpServerChange): Promise<McpServer>
   deleteMcpServer(id: string): Promise<void>
   /** Pergunta ao servidor que ferramentas ele tem. */
   testMcpServer(id: string): Promise<McpReport>

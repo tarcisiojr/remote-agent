@@ -89,7 +89,14 @@ function Composed({ preview, team }: { preview: ProfilePreview; team?: string })
             />
           ))}
           {mcpServers.map((s) => (
-            <Part key={s.id} name={s.name} skill note="servidor MCP" origin={levelLabel(s.level, team)} />
+            <Part
+              key={s.id}
+              name={s.name}
+              skill
+              note="servidor MCP"
+              reason={s.blocked && "servidor MCP com o destino bloqueado pela rede"}
+              origin={levelLabel(s.level, team)}
+            />
           ))}
         </ul>
       )}

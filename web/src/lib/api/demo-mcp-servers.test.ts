@@ -19,7 +19,11 @@ it("cadastra, muda, testa e apaga, sem guardar o valor", async () => {
   expect(JSON.stringify(await api.listMcpServers("me"))).not.toContain("Bearer")
   await expect(api.createMcpServer("me", req)).rejects.toThrow("já tem um servidor")
   expect((await api.testMcpServer(made.id)).tools.map((t) => t.allowed)).toEqual([true, false, false])
-  expect(await api.updateMcpServer(made.id, { ...req, enabled: false })).toMatchObject({ enabled: false })
+  expect(await api.updateMcpServer(made.id, { ...req, enabled: false, version: 1 })).toMatchObject({
+    enabled: false,
+    version: 2,
+  })
+  await expect(api.updateMcpServer(made.id, { ...req, version: 1 })).rejects.toMatchObject({ status: 409 })
   await api.deleteMcpServer(made.id)
   await expect(api.testMcpServer(made.id)).rejects.toThrow("não existe")
 })
@@ -37,5 +41,17 @@ it("mostra o que mudou até alguém testar, e o destino fora da rede", async () 
   expect((await api.previewProfile("team-pagamentos", "")).mcpServers.map((s) => s.name)).toEqual([
     "documentacao",
     "erros",
+  ])
+})
+
+it("o nome repetido diz de quem é o que chega", async () => {
+  const api = demoProfiles(() => 0)
+  await api.createMcpServer("me", { ...req, name: "documentacao" })
+  await api.createMcpServer("me", { ...req, name: "erros" })
+  expect((await api.listMcpServers("me")).items.map((s) => s.blocked)).toEqual(["name", "team"])
+  const servers = (await api.previewProfile("team-pagamentos", "")).mcpServers
+  expect(servers.map((s) => [s.name, s.level, s.blocked])).toEqual([
+    ["documentacao", "organization", undefined],
+    ["erros", "team", "network"],
   ])
 })

@@ -3,7 +3,7 @@ import { screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { beforeEach, expect, it, vi } from "vitest"
 
-import type { McpServer } from "@/lib/api"
+import { ApiError, type McpServer } from "@/lib/api"
 import { renderWithQuery } from "@/test/render"
 import { McpServersBlock } from "./mcp-servers-block"
 
@@ -18,7 +18,7 @@ const { api, toast } = vi.hoisted(() => ({
   },
   toast: { success: vi.fn(), error: vi.fn() },
 }))
-vi.mock("@/lib/api", () => ({ api }))
+vi.mock("@/lib/api", async (original) => ({ ...(await original<typeof import("@/lib/api")>()), api }))
 vi.mock("sonner", () => ({ toast }))
 
 const server = (p: Partial<McpServer> = {}): McpServer => ({
@@ -33,13 +33,14 @@ const server = (p: Partial<McpServer> = {}): McpServer => ({
   unattended: false,
   ready: true,
   changed: [],
+  version: 4,
   savedBy: "Ana",
   createdAt: "2026-12-20T12:00:00Z",
   updatedAt: "2026-12-20T12:00:00Z",
   ...p,
 })
 const list = (items: McpServer[], p = {}) =>
-  api.listMcpServers.mockResolvedValue({ items, canEdit: true, limit: 10, allowed: true, ...p })
+  api.listMcpServers.mockResolvedValue({ items, canEdit: true, canDelete: true, limit: 10, allowed: true, ...p })
 const open = async () => userEvent.click(await screen.findByRole("button", { name: /^docs/ }))
 const button = (name: string) => screen.getByRole("button", { name })
 const field = (name: string) => screen.getByLabelText(name) as HTMLInputElement
@@ -162,7 +163,7 @@ it("liga, libera para as tarefas e apaga", async () => {
   renderWithQuery(<McpServersBlock level="team-web" />)
   await open()
   await userEvent.click(screen.getByRole("switch", { name: "Ligado" }))
-  expect(api.updateMcpServer).toHaveBeenLastCalledWith("m1", expect.objectContaining({ enabled: false }))
+  expect(api.updateMcpServer).toHaveBeenLastCalledWith("m1", expect.objectContaining({ enabled: false, version: 4 }))
   await waitFor(() => expect(screen.getByRole("switch", { name: "Ligado" })).not.toHaveProperty("ariaDisabled", "true"))
   await userEvent.click(screen.getByRole("switch", { name: "Usar sem ninguém por perto" }))
   await waitFor(() =>
@@ -180,7 +181,7 @@ it("quem só lê vê o servidor, sem mudar nada, e o agente que não o recebe", 
       server({ savedBy: undefined, tools: ["buscar"], headers: [], blocked: "network", changed: ["a", "b"] }),
       server({ id: "m2", name: "parado", enabled: false, blocked: "network" }),
     ],
-    { canEdit: false }
+    { canEdit: false, canDelete: false }
   )
   renderWithQuery(<McpServersBlock level="organization" />)
   expect(await screen.findByText(/Não chegam a Codex/)).toBeTruthy()
@@ -189,7 +190,8 @@ it("quem só lê vê o servidor, sem mudar nada, e o agente que não o recebe", 
   expect(screen.getByText("desligado")).toBeTruthy()
   expect(screen.getByText("2 ferramentas mudaram")).toBeTruthy()
   expect(screen.getByText(/não está liberado na rede/)).toBeTruthy()
-  for (const name of ["Novo servidor", "Editar", "Testar"]) expect(screen.queryByRole("button", { name })).toBeNull()
+  for (const name of ["Novo servidor", "Editar", "Testar", "Apagar o servidor docs"])
+    expect(screen.queryByRole("button", { name })).toBeNull()
   expect(screen.queryByText("Salvo por")).toBeNull()
 })
 
@@ -207,4 +209,34 @@ it("explica as regras fechadas, o limite e a falha ao carregar", async () => {
   api.listMcpServers.mockRejectedValue(new Error("fora do ar"))
   renderWithQuery(<McpServersBlock level="team-web" />)
   expect(await screen.findByText(/Não foi possível carregar os servidores MCP/)).toBeTruthy()
+})
+
+it("não salva por cima do que outra pessoa mudou enquanto isso", async () => {
+  api.updateMcpServer.mockRejectedValue(new ApiError(409, "conflict", "alguém mudou"))
+  renderWithQuery(<McpServersBlock level="team-web" />)
+  await open()
+  await userEvent.click(button("Editar"))
+  await userEvent.type(field("Descrição"), " interna")
+  list([server({ version: 5, unattended: false, description: "Outra" })])
+  await userEvent.click(button("Salvar"))
+  expect(await screen.findByRole("alert")).toBeTruthy()
+  expect(api.updateMcpServer).toHaveBeenCalledWith("m1", expect.objectContaining({ version: 4 }))
+  // O que a pessoa escreveu continua ali para copiar.
+  expect(field("Descrição").value).toBe("Busca na documentação interna")
+  expect(button("Salvar")).toHaveProperty("disabled", true)
+  await userEvent.click(button("Descartar a minha e ver a nova"))
+  await userEvent.click(button("Editar"))
+  expect(field("Descrição").value).toBe("Outra")
+})
+
+it("quem deixou de operar agentes ainda apaga a credencial que deixou", async () => {
+  list([server({ level: "person", blocked: "team" })], { canEdit: false })
+  api.deleteMcpServer.mockResolvedValue(undefined)
+  renderWithQuery(<McpServersBlock level="me" />)
+  await open()
+  expect(screen.getByText("não chega a todas as sandboxes")).toBeTruthy()
+  expect(screen.queryByRole("button", { name: "Editar" })).toBeNull()
+  await userEvent.click(button("Apagar o servidor docs"))
+  await userEvent.click(await screen.findByRole("button", { name: "Apagar" }))
+  await waitFor(() => expect(api.deleteMcpServer).toHaveBeenCalledWith("m1"))
 })

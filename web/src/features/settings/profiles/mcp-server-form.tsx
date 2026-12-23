@@ -8,9 +8,10 @@ import { Field, FieldDescription, FieldGroup, FieldLabel, FieldLegend, FieldSet 
 import { Input } from "@/components/ui/input"
 import { Spinner } from "@/components/ui/spinner"
 import { Textarea } from "@/components/ui/textarea"
-import { api, type McpServer } from "@/lib/api"
+import { api, ApiError, type McpServer } from "@/lib/api"
 import { sameServer } from "@/lib/mcp-servers"
 import { toastError } from "@/lib/toast-error"
+import { NewerVersion } from "./newer-version"
 import { useRefreshProfiles } from "./use-refresh-profiles"
 
 interface McpServerFormProps {
@@ -37,6 +38,9 @@ export function McpServerForm({ level, server, offered, onCancel, onSaved }: Mcp
   const id = server?.id ?? "mcp-new"
   const [name, setName] = useState(server?.name ?? "")
   const [description, setDescription] = useState(server?.description ?? "")
+  /** A versão que a pessoa começou a editar: a lista recarrega por baixo. */
+  const [version] = useState(server?.version ?? 0)
+  const outdated = !!server && server.version !== version
   const [url, setUrl] = useState(server?.url ?? "")
   const [tools, setTools] = useState(server?.tools.join("\n") ?? "")
   const [headers, setHeaders] = useState<HeaderDraft[]>(
@@ -58,7 +62,7 @@ export function McpServerForm({ level, server, offered, onCancel, onSaved }: Mcp
         enabled: server?.enabled ?? true,
         unattended: server?.unattended ?? false,
       }
-      return server ? api.updateMcpServer(server.id, req) : api.createMcpServer(level, req)
+      return server ? api.updateMcpServer(server.id, { ...req, version }) : api.createMcpServer(level, req)
     },
     onSuccess: async (saved) => {
       await refresh()
@@ -67,7 +71,11 @@ export function McpServerForm({ level, server, offered, onCancel, onSaved }: Mcp
       })
       onSaved(saved)
     },
-    onError: toastError("Não foi possível salvar o servidor"),
+    onError: async (err) => {
+      toastError("Não foi possível salvar o servidor")(err)
+      // Se outra pessoa salvou antes, a lista nova diz isso no formulário.
+      if (err instanceof ApiError && err.status === 409) await refresh()
+    },
   })
   return (
     <form
@@ -75,7 +83,7 @@ export function McpServerForm({ level, server, offered, onCancel, onSaved }: Mcp
       className="max-w-xl"
       onSubmit={(e) => {
         e.preventDefault()
-        if (!save.isPending) save.mutate()
+        if (!save.isPending && !outdated) save.mutate()
       }}
     >
       <FieldGroup>
@@ -225,8 +233,9 @@ export function McpServerForm({ level, server, offered, onCancel, onSaved }: Mcp
             </div>
           )}
         </Field>
+        {outdated && <NewerVersion onLoad={onCancel} />}
         <div className="flex gap-2">
-          <Button type="submit" size="sm" className="pointer-coarse:h-11" disabled={save.isPending}>
+          <Button type="submit" size="sm" className="pointer-coarse:h-11" disabled={save.isPending || outdated}>
             {save.isPending && <Spinner data-icon="inline-start" />}
             {server ? "Salvar" : "Cadastrar servidor"}
           </Button>

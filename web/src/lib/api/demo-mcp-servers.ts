@@ -12,6 +12,8 @@ type McpApi = Pick<
   "listMcpServers" | "createMcpServer" | "updateMcpServer" | "deleteMcpServer" | "testMcpServer"
 >
 
+const RANK = { organization: 0, team: 1, person: 2 }
+
 const TOOLS: Record<string, string> = {
   buscar: "Busca páginas da documentação por palavras.",
   ler_pagina: "Lê uma página inteira, em Markdown.",
@@ -31,6 +33,7 @@ export function demoMcpServers(now: () => number, policy: () => Promise<ProfileP
       ...structuredClone(req),
       headers: req.headers.map((h) => h.name),
       ready: true,
+      version: (old?.version ?? 0) + 1,
       changed: old?.url === req.url ? old.changed : [],
       savedBy: "Dev Demonstração",
       createdAt: old?.createdAt ?? at,
@@ -73,9 +76,18 @@ export function demoMcpServers(now: () => number, policy: () => Promise<ProfileP
     async listMcpServers(level) {
       const { maxMcpServers, personalMcp } = await policy()
       const items = [...servers.values()].filter((s) => s.level === level).map((s) => structuredClone(s.server))
+      const above = (s: McpServer) =>
+        [...servers.values()].find(
+          (o) => o.server.enabled && o.server.name === s.name && RANK[o.server.level] < RANK[s.level]
+        )
+      for (const s of items) {
+        const over = above(s)
+        if (over) s.blocked ??= over.level === "organization" ? "name" : "team"
+      }
       return {
         items: items.sort((a, b) => a.name.localeCompare(b.name)),
         canEdit: true,
+        canDelete: true,
         limit: maxMcpServers,
         allowed: level !== "me" || personalMcp,
       }
@@ -87,6 +99,12 @@ export function demoMcpServers(now: () => number, policy: () => Promise<ProfileP
     },
     async updateMcpServer(id, req) {
       const { level, server } = find(id)
+      if (req.version !== server.version)
+        throw new ApiError(
+          409,
+          "conflict",
+          "Alguém mudou este servidor enquanto isso; veja como ele está e mude de novo."
+        )
       unique(level, req.name, id)
       return structuredClone(put(level, id, req, server))
     },
