@@ -2,7 +2,8 @@
 os repositórios git de REPOS, servidos por HTTPS. Em github.example.com, responde
 como um GitHub Enterprise. Os quadros e as issues dos dois estão em quadros.py, os
 MRs e PRs que o revisor lê, em revisoes.py, o CI, em pipelines.py, as
-autorizações, em oauth.py, e o GitHub App instalado, em instalacoes.py.
+autorizações, em oauth.py, o provedor de login, em identidades.py, e o GitHub App
+instalado, em instalacoes.py.
 
 Cada token é uma conta: "token-ana" entra como "ana". O que a plataforma escreve
 fica guardado em /recebido, as imagens, em /imagens, e a conta de cada leitura do git,
@@ -22,6 +23,7 @@ import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, unquote, urlsplit
 
+import identidades
 import instalacoes
 import mcp
 import oauth
@@ -210,6 +212,10 @@ class Handler(BaseHTTPRequestHandler):
             self.reply(200, oauth.act(url.path.removeprefix("/autorizacoes/"), json.loads(body)))
         elif self.command == "POST" and url.path.startswith("/instalacoes/"):
             self.reply(200, instalacoes.act(url.path.removeprefix("/instalacoes/"), json.loads(body)))
+        elif self.command == "POST" and url.path.startswith("/identidades/"):
+            self.reply(200, identidades.act(url.path.removeprefix("/identidades/"), json.loads(body)))
+        elif answer := identidades.server(self.command, url.path, self.headers, body):
+            self.reply(*answer)
         elif answer := instalacoes.server(self.command, self.headers.get("Host", ""), url.path, self.headers, body):
             self.reply(*answer)
         elif answer := oauth.server(self.command, self.headers.get("Host", ""), url.path, self.headers, body):
