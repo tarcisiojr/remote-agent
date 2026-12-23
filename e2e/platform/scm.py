@@ -1,7 +1,7 @@
 """Servidor de código simulado: a parte da API do GitLab que os cenários usam e
 os repositórios git de REPOS, servidos por HTTPS. Em github.example.com, responde
 como um GitHub Enterprise. Os quadros e as issues dos dois estão em quadros.py, e
-os MRs e PRs que o revisor lê, em revisoes.py.
+os MRs e PRs que o revisor lê, em revisoes.py, e o CI, em pipelines.py.
 
 Cada token é uma conta: "token-ana" entra como "ana". O que a plataforma escreve
 fica guardado em /recebido, e a conta de cada leitura do git, em /leituras, para
@@ -19,6 +19,7 @@ import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, unquote, urlsplit
 
+import pipelines
 import quadros
 import revisoes
 
@@ -84,7 +85,7 @@ class Handler(BaseHTTPRequestHandler):
         data = json.loads(body or b"{}")
         with quadros.lock:
             who = token.removeprefix("token-")
-            answer = revisoes.gitlab(method, path, query, data, who) or quadros.gitlab(method, path, query, data, who)
+            answer = pipelines.gitlab(method, path, query, data, who) or revisoes.gitlab(method, path, query, data, who) or quadros.gitlab(method, path, query, data, who)
         if answer:
             return self.reply(*answer)
         if method == "GET" and unquote(path).removeprefix("/projects/") in REPOS:
@@ -95,7 +96,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(201, {"iid": 1, "web_url": "https://git.example.com/acme/api/-/merge_requests/1"})
         return self.reply(404, {"message": "404 Not Found"})
 
-    def github(self, method, path, body):
+    def github(self, method, path, query, body):
         account = self.headers.get("Authorization", "").removeprefix("Bearer ")
         if not account.startswith("token-"):
             return self.reply(401, {"message": "Bad credentials"})
@@ -105,8 +106,9 @@ class Handler(BaseHTTPRequestHandler):
                 answer = revisoes.graphql(data["query"], data.get("variables")) or quadros.graphql(data["query"], data["variables"], account)
                 return self.reply(200, {"data": answer})
             path = path.removeprefix("/api/v3")
-            status, answer = revisoes.github(method, path, data, account) or quadros.github(method, path, data, account)
-        self.reply(status, answer, headers=[("X-OAuth-Scopes", "repo, project, workflow")])
+            found = pipelines.github(method, path, query, data, account) or revisoes.github(method, path, data, account)
+            status, answer, *more = found or quadros.github(method, path, data, account)
+        self.reply(status, answer, headers=[("X-OAuth-Scopes", "repo, project, workflow"), *(more[0] if more else [])])
 
     def git_account(self):
         """A conta do token que veio na senha; vazia se o pedido veio sem credencial."""
@@ -157,11 +159,15 @@ class Handler(BaseHTTPRequestHandler):
             self.reply(200, quadros.act(url.path.removeprefix("/quadros/"), json.loads(body)))
         elif self.command == "POST" and url.path.startswith("/revisoes/"):
             self.reply(200, revisoes.act(url.path.removeprefix("/revisoes/"), json.loads(body)))
+        elif self.command == "POST" and url.path.startswith("/pipelines/"):
+            self.reply(200, pipelines.act(url.path.removeprefix("/pipelines/"), json.loads(body)))
+        elif url.path.startswith("/logs/"):
+            self.reply(*pipelines.stored_log(url.path, self.headers))
         elif url.path.startswith(("/api/v3/", "/api/graphql")):
-            self.github(self.command, url.path, body)
+            self.github(self.command, url.path, url.query, body)
         elif url.path.startswith("/api/v4/"):
             self.api(self.command, url.path.removeprefix("/api/v4"), url.query, body)
-        elif url.path.startswith(tuple(f"/{repo}.git/" for repo in REPOS + BOARD_REPOS + revisoes.REPOS)):
+        elif url.path.startswith(tuple(f"/{repo}.git/" for repo in REPOS + BOARD_REPOS + revisoes.REPOS + pipelines.REPOS)):
             self.git(self.command, url, body)
         else:
             self.reply(404, {"message": "404 Not Found"})
@@ -169,7 +175,7 @@ class Handler(BaseHTTPRequestHandler):
     do_GET = do_POST = do_PUT = do_PATCH = handle_any
 
 
-for repo in REPOS + BOARD_REPOS + revisoes.REPOS:
+for repo in REPOS + BOARD_REPOS + revisoes.REPOS + pipelines.REPOS:
     create_repo(repo)
 server = ThreadingHTTPServer(("", 443), Handler)
 context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)

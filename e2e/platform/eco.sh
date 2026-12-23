@@ -19,6 +19,9 @@
 #   revisar         tenta enviar código, lê a mudança em revisão e comenta cada linha
 #                   nova de total.py que tenha DEFEITO
 #   valor NOME      o que a variável vale nesta sessão
+#   consertar       lê a falha do CI com a ferramenta da plataforma, a guarda em
+#                   falha.json e envia tudo no branch em que está. O aviso da
+#                   plataforma de que o CI falhou faz o mesmo
 #   procurar TEXTO  se TEXTO está no ambiente dos processos ou nos arquivos da pessoa
 #
 # Um comando escrito como [eco: comando] na tarefa ou num comentário também vale:
@@ -55,6 +58,10 @@ revisar() {
   done <<< "$found"
   usar submit_review '{"summary":"Resumo do eco: '"$summary"', ferramentas '"$tools"'.","comments":['"${comments#,}"']}'
 }
+CI_FALHOU="Aviso automático da plataforma: o CI "
+consertar() {
+  usar read_ci_failure '{}' > falha.json && git add -A && git commit -qm "fix: corrigir o CI" && git push -q origin HEAD && echo "correção enviada"
+}
 # atender LINHA: roda o comando que a linha é ou traz.
 atender() {
   local line=$1
@@ -81,6 +88,7 @@ atender() {
     "publicar "*) publicar "${line#publicar }" 2>&1 && printf '\npublicado\n' ;;
     revisar) revisar "$2" ;;
     "valor "*) line=${line#valor } && printf '%s vale [%s]\n' "$line" "${!line}" ;;
+    consertar | *"$CI_FALHOU"*) consertar 2>&1 ;;
     "procurar "*)
       if cat /proc/[0-9]*/environ 2>/dev/null | grep -qaF -- "${line#procurar }" ||
         grep -rqsF -- "${line#procurar }" "$HOME" "$PWD"; then
@@ -99,7 +107,8 @@ atender() {
 echo "eco pronto em $PWD"
 if [ $# -gt 0 ]; then
   printf 'tarefa: %s\n' "$*"
-  [[ $* != *'[eco: '* ]] || atender "$*" "$*"
+  # Ao reabrir a sessão, o aviso do CI chega aqui, e não digitado.
+  [[ $* != *'[eco: '* && $* != *"$CI_FALHOU"* ]] || atender "$*" "$*"
 fi
 while IFS= read -r -p 'eco> ' line; do
   atender "${line%"${line##*[![:space:]]}"}"

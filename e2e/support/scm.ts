@@ -29,6 +29,11 @@ export async function commitMessage(repo: string, branch: string): Promise<strin
   return (await docker("exec", `${platform.run}-scm-1`, ...log)).trim()
 }
 
+/** Um arquivo do branch, como chegou ao servidor. */
+export function fileIn(repo: string, branch: string, path: string): Promise<string> {
+  return docker("exec", `${platform.run}-scm-1`, "git", "-C", `/repos/${repo}.git`, "show", `${branch}:${path}`)
+}
+
 /** A descrição do MR que a plataforma abriu para o branch. */
 export async function mergeRequestText(branch: string) {
   const mr = (await receivedByScm()).find((r) => r.path.endsWith("/merge_requests") && r.body.source_branch === branch)
