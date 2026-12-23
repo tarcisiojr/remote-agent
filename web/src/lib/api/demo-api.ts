@@ -14,6 +14,7 @@ import {
   type ImageCleanup,
   type ImageException,
   type Memory,
+  type BlueprintNetwork,
   type NetworkBlock,
   type NetworkHost,
   type OrgTheme,
@@ -59,6 +60,7 @@ import {
   demoPolicy,
   demoUsage,
 } from "./demo-lifecycle"
+import { reaches } from "../network-hosts"
 import { demoCheck, demoFindings } from "./demo-images"
 import { demoProfiles } from "./demo-profiles"
 import { commandersOf } from "../commanders"
@@ -946,6 +948,36 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
       createdAt: minutesAgo(60 * 26),
     },
   ]
+  const networkLists = new Map<string, { hosts: string[]; revision: number }>()
+  const networkOf = (id: string): BlueprintNetwork => {
+    const list = networkLists.get(id)
+    const available = networkHosts.filter((h) => h.allowed).map((h) => h.host)
+    return {
+      restricted: !!list,
+      hosts: (list?.hosts ?? []).map((host) => ({
+        host,
+        status: reaches(available, host) ? "active" : "outside",
+        acceptsUploads: acceptsUploads(host),
+      })),
+      revision: list?.revision ?? 0,
+      warnings:
+        list && !reaches(list.hosts, "github.com")
+          ? ["Sandboxes sem conta de código não vão clonar de github.com."]
+          : [],
+      editable: true,
+      available,
+    }
+  }
+  /** Outra aba da demonstração pode ter mudado a lista. */
+  const sameList = (id: string, revision: number) => {
+    if ((networkLists.get(id)?.revision ?? 0) !== revision) {
+      throw new ApiError(
+        409,
+        "network_list_changed",
+        "Outra pessoa mudou esta lista. Carregue a atual antes de salvar."
+      )
+    }
+  }
   let networkBlocks: NetworkBlock[] = [
     { host: "download.oracle.com", count: 4, lastAt: minutesAgo(12) },
     { host: "api.openweathermap.org", count: 1, lastAt: minutesAgo(60 * 5) },
@@ -1631,6 +1663,18 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
       }
       blueprints.push(saved)
       return saved
+    },
+    async getBlueprintNetwork(id) {
+      return networkOf(findBlueprint(id).id)
+    },
+    async setBlueprintNetwork(id, { hosts, revision }) {
+      sameList(id, revision)
+      networkLists.set(id, { hosts: [...new Set(hosts.map(demoHost))].sort(), revision: revision + 1 })
+      return networkOf(id)
+    },
+    async clearBlueprintNetwork(id, revision) {
+      sameList(id, revision)
+      networkLists.delete(id)
     },
     async getBlueprint(id) {
       const b = findBlueprint(id)

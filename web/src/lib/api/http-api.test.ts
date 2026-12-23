@@ -514,6 +514,9 @@ it("chama as rotas de acesso e de login", async () => {
   await api.countDockerSandboxes()
   await api.countDockerSandboxes("time/1")
   await api.keepSandbox("sbx-1", { pinned: true })
+  await api.getBlueprintNetwork("bp/1")
+  await api.setBlueprintNetwork("bp-1", { hosts: [], revision: 2 })
+  await api.clearBlueprintNetwork("bp-1", 3)
   await api.listNetworkHosts()
   await api.allowNetworkHost("pypi.org")
   await api.removeNetworkHost(".exemplo.com")
@@ -546,6 +549,9 @@ it("chama as rotas de acesso e de login", async () => {
     "GET /api/v1/policy/docker",
     "GET /api/v1/policy/docker?teamId=time%2F1",
     "PATCH /api/v1/sandboxes/sbx-1",
+    "GET /api/v1/blueprints/bp%2F1/network",
+    "PUT /api/v1/blueprints/bp-1/network",
+    "DELETE /api/v1/blueprints/bp-1/network?revision=3",
     "GET /api/v1/network/hosts?_limit=200",
     "POST /api/v1/network/hosts",
     "DELETE /api/v1/network/hosts/.exemplo.com",

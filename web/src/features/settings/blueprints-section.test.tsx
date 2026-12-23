@@ -13,6 +13,8 @@ const { api, toast } = vi.hoisted(() => ({
     listBlueprints: vi.fn(),
     deleteBlueprint: vi.fn(),
     getBlueprint: vi.fn(),
+    getBlueprintNetwork: vi.fn(),
+    setBlueprintNetwork: vi.fn(),
     updateBlueprint: vi.fn(),
     duplicateBlueprint: vi.fn(),
     restoreBlueprint: vi.fn(),
@@ -83,6 +85,14 @@ beforeEach(() => {
   api.getUpkeep.mockResolvedValue({ test: false, checks: [], editable: true })
   api.listRuns.mockResolvedValue([])
   api.getBlueprint.mockResolvedValue(detail())
+  api.getBlueprintNetwork.mockResolvedValue({
+    restricted: false,
+    hosts: [],
+    revision: 0,
+    warnings: [],
+    editable: true,
+    available: ["pypi.org"],
+  })
   api.deleteBlueprint.mockResolvedValue(undefined)
   api.restoreBlueprint.mockResolvedValue(undefined)
   api.updateBlueprint.mockImplementation(async (_id: string, req: { devcontainer: string; dockerfile: string }) => ({
@@ -414,4 +424,13 @@ it("mostra a verificação do original, impedido depois de estar em uso", async 
   expect(await screen.findByRole("heading", { name: "Verificação da imagem em vigor" })).toBeTruthy()
   // A imagem da plataforma não é deste blueprint: não há o que verificar nem aceitar aqui.
   expect(screen.queryByRole("button", { name: "Verificar de novo" })).toBeNull()
+})
+
+it("pede confirmação ao sair com a rede mudada e não salva", async () => {
+  const user = userEvent.setup()
+  renderWithQuery(<BlueprintsSection />)
+  await user.click(await screen.findByRole("button", { name: "Abrir blueprint API" }))
+  await user.click(await screen.findByRole("radio", { name: "Só estes destinos" }))
+  await user.click(screen.getByRole("button", { name: "Blueprints" }))
+  expect(await screen.findByText("Descartar as alterações?")).toBeTruthy()
 })

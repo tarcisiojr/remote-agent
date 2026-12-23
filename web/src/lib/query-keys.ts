@@ -40,6 +40,8 @@ export const queryKeys = {
   dockerSandboxes: (teamId: string) => ["policy", teamId, "docker"],
   organization: ["organization"],
   organizationRepos: ["organization", "repositories"],
+  /** Fora de "blueprints": salvar os arquivos não relê a rede. */
+  blueprintNetwork: (id: string) => ["blueprint-network", id],
   networkHosts: ["network", "hosts"],
   networkBlocks: ["network", "blocks"],
   loginOptions: ["login-options"],

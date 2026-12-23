@@ -1341,6 +1341,30 @@ export interface NetworkBlock {
   lastAt: string
 }
 
+/** Destino da lista de um blueprint. */
+export interface ListedHost {
+  host: string
+  /** "outside": a organização não o libera; fica guardado, sem efeito. */
+  status: "active" | "outside"
+  acceptsUploads?: boolean
+}
+
+/** Destinos da internet das sandboxes de um blueprint. */
+export interface BlueprintNetwork {
+  /** Tem lista própria; sem ela, valem os destinos da organização e `hosts` vem vazio. */
+  restricted: boolean
+  hosts: ListedHost[]
+  /** Vai de volta ao salvar, para não apagar a mudança de outra pessoa. */
+  revision: number
+  updatedAt?: string
+  updatedBy?: string
+  /** O que pode deixar de funcionar com esta lista. */
+  warnings: string[]
+  editable: boolean
+  /** Os destinos da organização, só para quem edita. */
+  available?: string[]
+}
+
 /** Tema instalado pela empresa. */
 export interface OrgTheme {
   id: string
@@ -1772,6 +1796,10 @@ export interface PlatformApi {
   /** Copia o workspace da sandbox para um blueprint novo; sem time, visível a todos. */
   saveBlueprint(sandboxId: string, req: { name: string; description: string; teamId?: string }): Promise<Blueprint>
   deleteBlueprint(id: string): Promise<void>
+  getBlueprintNetwork(id: string): Promise<BlueprintNetwork>
+  setBlueprintNetwork(id: string, list: { hosts: string[]; revision: number }): Promise<BlueprintNetwork>
+  /** Volta aos destinos da organização. */
+  clearBlueprintNetwork(id: string, revision: number): Promise<void>
   getBlueprint(id: string): Promise<BlueprintDetail>
   /** Salva uma versão; com Dockerfile, a imagem é construída em seguida. */
   updateBlueprint(id: string, req: UpdateBlueprintRequest): Promise<{ version: BlueprintVersion; warnings: string[] }>

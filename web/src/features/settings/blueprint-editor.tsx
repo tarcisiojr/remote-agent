@@ -22,6 +22,7 @@ import { Spinner } from "@/components/ui/spinner"
 import { Textarea } from "@/components/ui/textarea"
 import { api, type BlueprintDetail, type BlueprintVersion, type ImageCheck } from "@/lib/api"
 import { dockerfileTemplate, toggleBuild } from "@/lib/blueprint-files"
+import { BlueprintNetwork } from "./blueprint-network"
 import { RunOutput, TrialStatus } from "./blueprint-runs"
 import { BlueprintUpkeepBlock, TestRepoNote } from "./blueprint-upkeep"
 import { CheckLine } from "./images/check-line"
@@ -97,6 +98,7 @@ function EditorForm({
   const [devcontainer, setDevcontainer] = useState(saved.devcontainer)
   const [dockerfile, setDockerfile] = useState(saved.dockerfile)
   const dirty = devcontainer !== saved.devcontainer || dockerfile !== saved.dockerfile
+  const [networkDirty, setNetworkDirty] = useState(false)
   const latest = detail.versions[0]
   // Uma edição passa na frente da atualização da plataforma, e a cancela.
   const building = running(latest) && !latest.automatic
@@ -174,22 +176,22 @@ function EditorForm({
   return (
     <>
       <div className="flex flex-col gap-3">
-        <BackButton dirty={dirty} onClose={onClose} />
+        <BackButton dirty={dirty || networkDirty} onClose={onClose} />
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex min-w-0 flex-col gap-1">
             <h2 ref={heading} tabIndex={-1} className="text-base font-semibold break-words outline-none">
               {detail.name}
             </h2>
             <p className="text-sm text-muted-foreground">
-              {detail.version ? `Versão ${detail.version} em vigor.` : "Original em vigor."} Mudanças valem para
-              sandboxes novas; as abertas continuam como estão.
+              {detail.version ? `Versão ${detail.version} em vigor.` : "Original em vigor."} Mudanças nos arquivos valem
+              para sandboxes novas; as abertas continuam como estão.
             </p>
           </div>
           <Button
             variant="outline"
             size="sm"
             className="pointer-coarse:h-11"
-            disabled={busy || dirty}
+            disabled={busy || dirty || networkDirty}
             onClick={() => duplicate.mutate()}
           >
             {duplicate.isPending && <Spinner data-icon="inline-start" />}
@@ -263,8 +265,8 @@ function EditorForm({
           </div>
           <CodeArea id={`${ids}-docker`} value={dockerfile} readOnly={!detail.editable} onChange={setDockerfile} />
           <FieldDescription>
-            Comece por <code className="break-all">FROM {detail.baseImage}</code> e termine com <code>USER dev</code>. A
-            rede do build é a mesma das sandboxes.
+            Comece por <code className="break-all">FROM {detail.baseImage}</code> e termine com <code>USER dev</code>. O
+            Dockerfile é construído com os destinos da organização, e não com a lista de rede deste blueprint.
           </FieldDescription>
         </Field>
       )}
@@ -307,6 +309,8 @@ function EditorForm({
           )}
         </div>
       )}
+
+      <BlueprintNetwork id={detail.id} onDirty={setNetworkDirty} />
 
       {detail.versions.length > 0 && (
         <SettingsGroupBlock

@@ -1,0 +1,146 @@
+import { screen, waitFor, within } from "@testing-library/react"
+import userEvent from "@testing-library/user-event"
+import { beforeEach, expect, it, vi } from "vitest"
+
+import { ApiError } from "@/lib/api/types"
+import type { BlueprintNetwork as Network } from "@/lib/api"
+import { renderWithQuery } from "@/test/render"
+import { BlueprintNetwork } from "./blueprint-network"
+
+const { api, toast } = vi.hoisted(() => ({
+  api: { getBlueprintNetwork: vi.fn(), setBlueprintNetwork: vi.fn(), clearBlueprintNetwork: vi.fn() },
+  toast: { success: vi.fn(), error: vi.fn() },
+}))
+vi.mock("@/lib/api", async () => ({ api, ApiError: (await import("@/lib/api/types")).ApiError }))
+vi.mock("sonner", () => ({ toast }))
+
+const open: Network = {
+  restricted: false,
+  hosts: [],
+  revision: 0,
+  warnings: [],
+  editable: true,
+  available: ["pypi.org", ".github.com"],
+}
+const listed: Network = {
+  ...open,
+  restricted: true,
+  revision: 3,
+  hosts: [
+    { host: "pypi.org", status: "active" },
+    { host: "repo.example.com", status: "outside" },
+  ],
+}
+
+const show = () => {
+  const onDirty = vi.fn()
+  renderWithQuery(<BlueprintNetwork id="bp-1" onDirty={onDirty} />)
+  return { user: userEvent.setup(), onDirty }
+}
+const save = () => screen.getByRole("button", { name: "Salvar rede" })
+const include = async (user: ReturnType<typeof userEvent.setup>, host: string) =>
+  user.type(screen.getByLabelText("Incluir destino"), `${host}{Enter}`)
+
+beforeEach(() => {
+  vi.clearAllMocks()
+  api.getBlueprintNetwork.mockResolvedValue(open)
+  api.setBlueprintNetwork.mockResolvedValue({
+    ...listed,
+    warnings: ["Projetos em Go precisam também de sum.golang.org."],
+  })
+  api.clearBlueprintNetwork.mockResolvedValue(undefined)
+})
+
+it("restringe aos destinos incluídos e mostra os avisos ao salvar", async () => {
+  const { user, onDirty } = show()
+  await user.click(await screen.findByRole("radio", { name: "Só estes destinos" }))
+  expect(screen.getByText(/só falam com o agente/)).toBeTruthy()
+  await include(user, "https://pypi.org/simple")
+  await include(user, "repo.example.com")
+  await include(user, "pypi.org") // repetido não entra
+  const rows = within(screen.getByRole("list", { name: "Destinos da lista" })).getAllByRole("listitem")
+  expect(rows.map((r) => r.textContent)).toEqual([
+    "pypi.orgLiberado pela organização",
+    "repo.example.comA organização não libera este destino",
+  ])
+  expect(onDirty).toHaveBeenLastCalledWith(true)
+  await user.click(save())
+  expect(api.setBlueprintNetwork).toHaveBeenCalledWith("bp-1", { hosts: ["pypi.org", "repo.example.com"], revision: 0 })
+  expect(await screen.findByText(/sum.golang.org/)).toBeTruthy()
+  expect(screen.queryByRole("button", { name: "Salvar rede" })).toBeNull()
+  expect(onDirty).toHaveBeenLastCalledWith(false)
+})
+
+it("recusa o que não é um domínio, sem apagar o que foi digitado", async () => {
+  const { user } = show()
+  await user.click(await screen.findByRole("radio", { name: "Só estes destinos" }))
+  await include(user, "10.0.0.1")
+  expect(screen.getByText(/Use um domínio/)).toBeTruthy()
+  expect((screen.getByLabelText("Incluir destino") as HTMLInputElement).value).toBe("10.0.0.1")
+})
+
+it("começa com os da organização, tira um e devolve o foco ao campo", async () => {
+  const { user } = show()
+  await user.click(await screen.findByRole("radio", { name: "Só estes destinos" }))
+  await user.click(screen.getByRole("button", { name: "Começar com os da organização" }))
+  await user.click(screen.getByRole("button", { name: "Tirar pypi.org da lista" }))
+  expect(document.activeElement).toBe(screen.getByLabelText("Incluir destino"))
+  await user.click(save())
+  expect(api.setBlueprintNetwork).toHaveBeenCalledWith("bp-1", { hosts: [".github.com"], revision: 0 })
+})
+
+it("confirma antes de voltar aos destinos da organização", async () => {
+  api.getBlueprintNetwork.mockResolvedValue(listed)
+  const { user } = show()
+  await user.click(await screen.findByRole("radio", { name: "Os destinos da organização" }))
+  await user.click(save())
+  expect(api.clearBlueprintNetwork).not.toHaveBeenCalled()
+  const dialog = await screen.findByRole("alertdialog")
+  expect(within(dialog).getByText(/inclusive as abertas/)).toBeTruthy()
+  api.getBlueprintNetwork.mockResolvedValue(open)
+  await user.click(within(dialog).getByRole("button", { name: "Voltar aos da organização" }))
+  await waitFor(() => expect(api.clearBlueprintNetwork).toHaveBeenCalledWith("bp-1", 3))
+  expect(await screen.findByRole("radio", { name: "Os destinos da organização", checked: true })).toBeTruthy()
+})
+
+it("avisa que outra pessoa mudou a lista e carrega a atual", async () => {
+  api.getBlueprintNetwork.mockResolvedValue(listed)
+  api.setBlueprintNetwork.mockRejectedValue(new ApiError(409, "network_list_changed", "mudou"))
+  const { user } = show()
+  await user.click(await screen.findByRole("button", { name: "Tirar pypi.org da lista" }))
+  api.getBlueprintNetwork.mockResolvedValue({ ...listed, revision: 4, hosts: [{ host: "ghcr.io", status: "active" }] })
+  await user.click(save())
+  expect(await screen.findByText(/Outra pessoa mudou esta lista/)).toBeTruthy()
+  expect(save()).toHaveProperty("disabled", true)
+  await user.click(screen.getByRole("button", { name: "Carregar a atual" }))
+  expect(screen.getByText("ghcr.io")).toBeTruthy()
+  expect(screen.queryByText("repo.example.com")).toBeNull()
+})
+
+it("mostra a recusa do servidor sem perder a mudança, e descarta quando a pessoa pede", async () => {
+  api.setBlueprintNetwork.mockRejectedValue(
+    new ApiError(409, "network_not_identified", "A plataforma ainda não reconhece")
+  )
+  const { user } = show()
+  await user.click(await screen.findByRole("radio", { name: "Só estes destinos" }))
+  await user.click(save())
+  expect((await screen.findByRole("alert")).textContent).toContain("ainda não reconhece")
+  await user.click(screen.getByRole("button", { name: "Descartar alterações" }))
+  expect(screen.getByRole("radio", { name: "Os destinos da organização" })).toHaveProperty("checked", true)
+  expect(screen.queryByRole("alert")).toBeNull()
+})
+
+it("mostra a lista a quem só usa, sem os controles", async () => {
+  api.getBlueprintNetwork.mockResolvedValue({ ...listed, editable: false, available: undefined })
+  show()
+  expect(await screen.findByText("pypi.org")).toBeTruthy()
+  expect(screen.queryByRole("radio")).toBeNull()
+  expect(screen.queryByRole("button")).toBeNull()
+})
+
+it("deixa tentar de novo quando a rede não carrega", async () => {
+  api.getBlueprintNetwork.mockRejectedValueOnce(new Error("fora")).mockResolvedValue({ ...open, editable: false })
+  const { user } = show()
+  await user.click(await screen.findByRole("button", { name: /Tentar/ }))
+  expect(await screen.findByText("Usa os destinos da organização.")).toBeTruthy()
+})

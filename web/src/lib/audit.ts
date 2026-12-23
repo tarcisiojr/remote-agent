@@ -156,6 +156,8 @@ const ACTIONS: Record<string, string> = {
   "sandbox.suspend_done": "suspendeu, com a tarefa concluída, a sandbox",
   "notifications.google_chat": "mudou os avisos no Google Chat",
   "limits.update": "mudou os tempos e limites",
+  "blueprint.network": "mudou a rede do blueprint",
+  "network.identity": "percebeu, no reconhecimento das sandboxes pela rede, a mudança",
   "network.allow": "liberou o destino",
   "network.block": "desligou o destino da instalação",
   "network.remove": "removeu o destino",

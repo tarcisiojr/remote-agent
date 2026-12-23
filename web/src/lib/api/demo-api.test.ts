@@ -721,3 +721,23 @@ describe("segurança das imagens na demonstração", () => {
     await expect(api.scanBlueprint("snap-demoapi", 2)).rejects.toMatchObject({ status: 409 })
   })
 })
+
+it("restringe a rede de um blueprint e recusa a revisão velha", async () => {
+  const api = createDemoApi()
+  const [{ id }] = await api.listBlueprints()
+  expect(await api.getBlueprintNetwork(id)).toMatchObject({ restricted: false, hosts: [], revision: 0 })
+  const saved = await api.setBlueprintNetwork(id, { hosts: ["pypi.org", "fora.example.com"], revision: 0 })
+  expect(saved).toMatchObject({
+    revision: 1,
+    hosts: [
+      { host: "fora.example.com", status: "outside" },
+      { host: "pypi.org", status: "active" },
+    ],
+  })
+  expect(saved.warnings).toHaveLength(1)
+  await expect(api.setBlueprintNetwork(id, { hosts: [], revision: 0 })).rejects.toMatchObject({
+    code: "network_list_changed",
+  })
+  await api.clearBlueprintNetwork(id, 1)
+  expect((await api.getBlueprintNetwork(id)).restricted).toBe(false)
+})
