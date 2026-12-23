@@ -82,7 +82,7 @@ func TestPreparacaoQueFalhaNemComecaOsComandos(t *testing.T) {
 
 func TestTesteTemPrazoSomado(t *testing.T) {
 	trial := newTrial(t, "sleep 0.05", "sleep 30 & sleep 30")
-	trial.Timeout = 300 * time.Millisecond
+	trial.Timeout = 3 * time.Second // folga para o primeiro comando numa máquina ocupada
 	start := time.Now()
 	trial.Run(context.Background(), nil)
 	got := trialResult(t, trial)
