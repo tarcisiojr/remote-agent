@@ -26,7 +26,7 @@ Os comandos do `make` são para o ambiente do Docker Compose, menos o `backup-ve
 | [Variáveis de um time ou de um repositório](variaveis.md) | Só os nomes, sem os valores, e **a restauração os apaga**: um segredo apagado ou trocado depois da cópia voltaria a valer | Quem as guardou salva de novo; anote os nomes antes |
 | [Prints do navegador](navegador.md) | Não: têm prazo curto, e um que o dono apagou voltaria | O agente tira outros |
 | Login do agente (volume por pessoa) | Não | A pessoa entra de novo no agente |
-| Workspace dos blueprints salvos de uma sandbox (volumes `ra-tpl-…`) | Não | O blueprint continua na lista, mas sem os arquivos: salve-o de novo, ou copie o volume |
+| Workspace dos blueprints salvos de uma sandbox (volumes `ra-tpl-…`) | Não | O blueprint continua na lista, mas sem os arquivos: salve-o de novo, ou copie o volume. Um que foi [atualizado](manutencao-dos-blueprints.md#atualizar-o-workspace-salvo) depois da cópia aponta para um volume já apagado, mesmo no servidor de origem: salve-o de novo. A restauração desliga essa atualização |
 | Imagens dos agentes e dos blueprints, e o registry do cluster | Não | São reconstruídas: instale de novo o agente ou salve uma versão nova do blueprint |
 | Usuários do Keycloak do ambiente local | Não | Voltam com o `realm.json`. Um provedor de identidade de verdade tem o próprio backup |
 

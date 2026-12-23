@@ -156,7 +156,7 @@ Camadas de um blueprint:
 - O snapshot **não pode conter credenciais**: secrets entram na sessão pelo Secrets Service, nunca ficam gravados no volume. A sessão de configuração roda com uma checagem que bloqueia o "salvar" se encontrar arquivos de credencial conhecidos (`.env` com tokens, `~/.claude`, chaves SSH).
 - Os PVCs `~/.agent-home` (configuração do client) e `~/.agent-login` (login) nunca entram no snapshot.
 
-> **Implementado hoje (providers Docker e Kubernetes):** "Salvar como blueprint" no menu da sandbox copia o volume do workspace. A cópia é recusada se houver chaves SSH, `.netrc`, `.git-credentials`, credenciais da AWS ou do Claude Code, ou `.env`/`.npmrc` com valores sensíveis. É uma checagem de formatos conhecidos: não detecta segredos escritos em outros arquivos nem no histórico do git. Ainda não há script de setup versionado nem atualização automática.
+> **Implementado hoje (providers Docker e Kubernetes):** "Salvar como blueprint" no menu da sandbox copia o volume do workspace. A cópia é recusada se houver chaves SSH, `.netrc`, `.git-credentials`, credenciais da AWS ou do Claude Code, ou `.env`/`.npmrc` com valores sensíveis. É uma checagem de formatos conhecidos: não detecta segredos escritos em outros arquivos nem no histórico do git. Um token na configuração do git também a recusa. O workspace salvo pode ser [atualizado sozinho](../operations/manutencao-dos-blueprints.md#atualizar-o-workspace-salvo) (ADR 0043). Ainda não há script de setup versionado.
 
 🔬 Spike: tempo de clone de snapshot com o CSI disponível e custo de armazenamento por versão.
 

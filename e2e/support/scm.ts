@@ -62,3 +62,16 @@ async function ask<T>(run: string, path: string, options: string[] = []): Promis
   const curl = ["curl", "-sfk", "--noproxy", "*", ...options, `https://127.0.0.1/${path}`]
   return JSON.parse(await docker("exec", `${run}-scm-1`, ...curl)) as T
 }
+
+/** Envia um commit a um branch do repositório, como outra pessoa faria; um branch novo parte do main. */
+export async function pushFile(repo: string, branch: string, file: string, content: string) {
+  const script = `
+    work=$(mktemp -d) && git clone -q "/repos/$1.git" "$work" && cd "$work"
+    git checkout -q "$2" 2>/dev/null || git checkout -q -b "$2"
+    echo "$4" > "$3" && git add "$3"
+    git -c user.name=Bia -c user.email=bia@example.com commit -qm "feat: mudar $3"
+    git push -q origin "$2"
+    git rev-parse HEAD
+    rm -rf "$work"`
+  return (await docker("exec", `${platform.run}-scm-1`, "sh", "-ec", script, "sh", repo, branch, file, content)).trim()
+}

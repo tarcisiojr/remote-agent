@@ -1,8 +1,9 @@
 import type { Page } from "@playwright/test"
 
 import type { Api } from "../../support/api.ts"
+import { docker, sandboxResources } from "../../support/docker.ts"
 import { REPO_URL } from "../../support/platform.ts"
-import { readsFromScm } from "../../support/scm.ts"
+import { pushFile, readsFromScm } from "../../support/scm.ts"
 import { expect, test, type Person } from "../../support/test.ts"
 import { expectConnected, signIn } from "../../support/ui.ts"
 
@@ -15,6 +16,16 @@ const withChecks = (name: string, ...checks: string[]) =>
 async function save(page: Page, content: string) {
   await page.getByLabel("devcontainer.json", { exact: true }).fill(content)
   await page.getByRole("button", { name: "Salvar versão" }).click()
+}
+
+async function openEditor(page: Page, owner: Person, name: string) {
+  await signIn(page, owner)
+  await page.getByRole("button", { name: "Configurações" }).click()
+  await page
+    .getByRole("navigation", { name: "Seções das configurações" })
+    .getByRole("button", { name: "Blueprints", exact: true })
+    .click()
+  await page.getByRole("button", { name: `Abrir blueprint ${name}`, exact: true }).click()
 }
 
 /** Abre no editor uma cópia do blueprint do catálogo, com um nome que nenhum outro cenário nem tentativa usa. */
@@ -33,13 +44,7 @@ async function openCopy(page: Page, admin: Api, owner: Person) {
     dockerfile,
     baseVersion: latestVersion,
   })
-  await signIn(page, owner)
-  await page.getByRole("button", { name: "Configurações" }).click()
-  await page
-    .getByRole("navigation", { name: "Seções das configurações" })
-    .getByRole("button", { name: "Blueprints", exact: true })
-    .click()
-  await page.getByRole("button", { name: `Abrir blueprint ${name}`, exact: true }).click()
+  await openEditor(page, owner, name)
   return { id: blueprint.id, name, version: latestVersion + 1 }
 }
 
@@ -150,5 +155,85 @@ test("a plataforma refaz a imagem com os mesmos arquivos, e uma edição passa n
     await expect(page.getByText("Cancelada por uma edição")).toBeVisible()
     await expect(page.getByText(`Versão ${first.version + 3} em vigor.`)).toBeVisible({ timeout: TRIAL_MS })
     expect((await versions()).map((v) => v.status).slice(0, 2)).toEqual(["ready", "failed"])
+  })
+})
+
+/** Cria uma sandbox pela API e devolve como rodar um comando no workspace dela. */
+async function openWorkspace(owner: Person, request: object) {
+  const { id } = await owner.api.send<{ id: string }>("POST", "/api/v1/sandboxes", request)
+  await expect
+    .poll(async () => (await owner.api.send<{ state: string }>("GET", `/api/v1/sandboxes/${id}`)).state, { timeout: 60_000 })
+    .toBe("running")
+  const [container] = (await sandboxResources(id)).containers
+  const run = (command: string) => docker("exec", container, "sh", "-c", `cd "$AGENTD_WORKDIR" && ${command}`)
+  return { id, run, remove: () => owner.api.send("DELETE", `/api/v1/sandboxes/${id}`) }
+}
+
+test("um blueprint salvo recebe o código novo, e o que não passa deixa o workspace como estava", async ({ page, admin, newPerson }) => {
+  test.setTimeout(480_000)
+  const owner = await newPerson("Rui")
+  await owner.api.send("POST", "/api/v1/connections", {
+    provider: "gitlab",
+    token: "token-rui",
+    name: "Pessoal",
+    repositories: { all: true, only: [] },
+  })
+  // Um branch só deste cenário: os outros leem o mesmo repositório.
+  const branch = `salvo-${crypto.randomUUID().slice(0, 8)}`
+  await pushFile("acme/api", branch, "versao.txt", "um")
+  const { results } = await admin.send<{ results: { id: string; source: string }[] }>("GET", "/api/v1/blueprints?_limit=200")
+  const builtin = results.find((b) => b.source === "builtin")!
+  const name = `Pronto ${branch}`
+
+  const source = await openWorkspace(owner, { title: name, blueprint: builtin.id, repoUrl: REPO_URL, branch })
+  await expect.poll(() => source.run("cat versao.txt").catch(() => "")).toBe("um\n")
+  await source.run("echo gerado > local.txt")
+  const blueprint = await owner.api.send<{ id: string }>("POST", `/api/v1/sandboxes/${source.id}/blueprints`, { name })
+  await source.remove()
+  const saved = async () =>
+    (await docker("volume", "ls", "-q", "--filter", `name=ra-tpl-${blueprint.id}`)).split("\n").filter(Boolean).sort()
+  const [first] = await saved()
+  await openEditor(page, owner, name)
+
+  await test.step("a pessoa vê o espaço e o que o workspace leva antes de ligar", async () => {
+    await page.getByRole("switch", { name: "Testar antes de publicar" }).click()
+    await expect(page.getByText(/escolha acima o repositório de onde ele veio/)).toBeVisible()
+    await page.getByLabel("Repositório do teste (opcional)").fill(REPO_URL)
+    await page.getByLabel("Branch (opcional)").fill(branch)
+    await expect(page.getByLabel("Conta de código")).toContainText("Pessoal")
+    await page.getByRole("button", { name: "Salvar repositório" }).click()
+    await expect(page.getByText(/O workspace tem \d+/)).toBeVisible()
+    await expect(page.getByText(/com o workspace inteiro/)).toBeVisible()
+    const refresh = page.getByRole("switch", { name: "Atualizar automaticamente" })
+    await refresh.click()
+    await expect(refresh).toBeChecked()
+  })
+
+  await test.step("a atualização traz o commit novo e mantém o arquivo que só o workspace tinha", async () => {
+    const commit = await pushFile("acme/api", branch, "versao.txt", "dois")
+    await page.getByRole("button", { name: "Atualizar agora" }).click()
+    await expect(page.getByText(`Workspace atualizado no commit ${commit.slice(0, 8)}`)).toBeVisible({ timeout: TRIAL_MS })
+    await expect(page.getByText("Versão 1 em vigor.")).toBeVisible()
+    const next = await openWorkspace(owner, { title: "Com o código novo", blueprint: blueprint.id })
+    expect(await next.run("cat versao.txt local.txt")).toBe("dois\ngerado\n")
+    expect(await next.run("git config --get remote.origin.url")).toBe(`${REPO_URL}\n`)
+    await next.remove()
+  })
+  const kept = await saved()
+  expect(kept).toHaveLength(2) // o anterior espera quem ainda o copia
+  expect(kept).toContain(first)
+
+  await test.step("um conflito com o remoto falha, diz por quê e não deixa outra cópia", async () => {
+    await pushFile("acme/api", branch, "local.txt", "do remoto")
+    await page.getByRole("button", { name: "Atualizar agora" }).click()
+    const alert = page.getByRole("alert").filter({ hasText: "não passou no teste" })
+    await expect(alert).toContainText("o workspace salvo não recebeu o código novo", { timeout: TRIAL_MS })
+    await expect(alert).toContainText("A versão 1 continua valendo.")
+    await alert.getByRole("button", { name: /^Ver a saída/ }).click()
+    await expect(page.getByLabel("Saída do teste da versão 2", { exact: true })).toContainText("local.txt")
+    const next = await openWorkspace(owner, { title: "Depois do conflito", blueprint: blueprint.id })
+    expect(await next.run("cat versao.txt local.txt")).toBe("dois\ngerado\n")
+    await next.remove()
+    expect(await saved()).toEqual(kept)
   })
 })

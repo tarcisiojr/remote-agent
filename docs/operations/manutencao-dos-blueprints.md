@@ -1,8 +1,8 @@
 # Manutenção dos blueprints
 
-Testar cada versão antes de ela valer e refazer a imagem de tempos em tempos. As duas vêm desligadas, por blueprint.
+Testar cada versão antes de ela valer, refazer a imagem de tempos em tempos e manter em dia o workspace salvo. Tudo vem desligado, por blueprint.
 
-Em **Configurações → Blueprints**, abra um blueprint e veja o bloco **Manutenção**. O porquê das escolhas está no [ADR 0030](../adr/0030-manutencao-dos-blueprints.md).
+Em **Configurações → Blueprints**, abra um blueprint e veja o bloco **Manutenção**. O porquê das escolhas está nos ADRs [0030](../adr/0030-manutencao-dos-blueprints.md) e [0043](../adr/0043-atualizar-o-workspace-salvo.md).
 
 ## Testar antes de publicar
 
@@ -53,7 +53,7 @@ A saída e o log da construção passam por um filtro de formatos conhecidos de 
 
 ## Atualizar automaticamente
 
-Refaz a imagem com os pacotes e as correções mais recentes, usando os mesmos arquivos. Precisa do teste ligado e de um Dockerfile em vigor: uma imagem pronta não tem o que refazer.
+Refaz a imagem com os pacotes e as correções mais recentes, usando os mesmos arquivos. Precisa do teste ligado e de um Dockerfile em vigor: uma imagem pronta não tem o que refazer. Num blueprint salvo de uma sandbox, dá para atualizar também o [workspace](#atualizar-o-workspace-salvo).
 
 1. Ligue **Atualizar automaticamente**. A atualização passa a usar **a sua** conta de código e uma vaga sua, mesmo quando outra pessoa edita o blueprint.
 2. Escolha **quando**: no máximo uma vez por dia. O padrão é domingo, às 3h, no seu fuso. Uma manutenção roda por vez em toda a plataforma, então ela pode começar depois.
@@ -65,6 +65,34 @@ Cada atualização cria uma versão assinada por **Plataforma**, que só vale de
 - **Desligar vale na hora:** desligar, assumir ou trocar o repositório ou a conta cancela a atualização em curso.
 - **Sem lugar para o teste, ela é pulada,** com o motivo em **Últimas rodadas**: o time atingiu o orçamento que impede novas sandboxes, ou o limite é de uma ligada. Não conta como falha, nem para a manutenção. Uma correção de segurança pulada assim é feita quando houver lugar.
 - **Uma edição passa na frente:** salvar cancela a atualização em curso. Enquanto a última versão de alguém não vale, por falha ou por estar impedida, nada é refeito: corrija-a, ou salve de novo os arquivos da que vale.
+
+### Atualizar o workspace salvo
+
+Um blueprint salvo de uma sandbox guarda o código e as dependências daquele dia. A manutenção pode levá-lo ao código de hoje:
+
+1. Em **Repositório do teste**, escolha o repositório de onde o workspace veio e, se não for o padrão, o branch.
+2. Sem Dockerfile, ligue **Atualizar automaticamente**. Com Dockerfile, ligue também **Atualizar também o workspace salvo**.
+
+Em cada rodada, a sandbox de teste parte do workspace salvo, busca o código novo e roda a preparação e os `checks`. Se tudo passar, o workspace dela é salvo no lugar do anterior. **Até lá, nada muda:** uma falha, a falta de espaço ou uma queda no meio deixa o blueprint como estava. Quem cria uma sandbox durante a troca recebe o workspace antigo ou o novo, sempre inteiro.
+
+**O que acontece com o que só existia no workspace:**
+
+| O que ele tinha | O que acontece |
+|---|---|
+| Arquivos novos, ignorados pelo git ou mudados sem commit | Continuam. **Ver a saída** lista os que o git não ignora |
+| Uma mudança num arquivo que também mudou no repositório | A rodada falha e diz qual. Nada é mesclado |
+| Commits que nunca foram enviados | A rodada falha e diz quais |
+| Outro branch | O workspace passa para o branch escolhido, e a saída diz |
+
+Nos casos em que falha, abra uma sandbox do blueprint, resolva e salve outro.
+
+**O que vai para quem usa o blueprint:** o workspace inteiro, com o que a preparação criou nele. Variáveis de ambiente, logins e histórico do terminal ficam de fora, porque a sandbox de teste não os recebe, e a remota do git fica sem token. A cópia é recusada se tiver credenciais de um formato conhecido, como ao salvar pela tela.
+
+**O espaço:** a tela mostra o tamanho do workspace. Sem cópia instantânea, cada atualização precisa desse espaço livre outra vez, e o anterior é apagado cerca de uma hora depois. Só o último workspace é guardado: restaurar os arquivos originais não traz o antigo de volta. Para ter um ponto fixo, duplique o blueprint.
+
+**Use na preparação comandos que não mudem arquivos do git.** `npm install` pode mudar o `package-lock.json`; a mudança fica no workspace, e a rodada falha quando o repositório mudar o mesmo arquivo. `npm ci` não muda.
+
+A atualização por uma falha de segurança refaz só a imagem.
 
 ### Quando ela para
 
@@ -88,6 +116,9 @@ Quem fez o blueprint e quem empresta a conta recebem um aviso, uma vez por rodad
 | "passou do prazo dos comandos" | Deixe em `checks` só o que prova que o ambiente funciona, e não a suíte inteira |
 | "a conta ou as regras não deixaram abrir a sandbox de teste" | O motivo está em **Ver a saída**, para quem edita. Costuma ser uma conta que não alcança o repositório |
 | "a sandbox de teste caiu antes de responder" | Foi tentado duas vezes. Costuma ser falta de memória: veja `hostRequirements` |
+| "o workspace salvo não recebeu o código novo" | A saída diz por quê: um conflito, um commit não enviado ou outro repositório. Veja [o que acontece com o que só existia no workspace](#atualizar-o-workspace-salvo) |
+| "o workspace ficou com credenciais depois da preparação" | A preparação escreveu um segredo em disco. Mude-a para não deixar o arquivo |
+| "não há espaço em disco para guardar outra cópia do workspace" | Libere espaço no servidor, ou diminua o workspace |
 | "a imagem da sandbox desta instalação é anterior a este recurso" | Num blueprint com Dockerfile, use **Construir de novo**. Nos outros, atualize a imagem da plataforma |
 
 **Testar agora** confere a versão em vigor, sem mudar nada. Serve para saber se ela ainda funciona com o repositório de hoje.
@@ -95,7 +126,7 @@ Quem fez o blueprint e quem empresta a conta recebem um aviso, uma vez por rodad
 ## Para quem administra
 
 - As sandboxes de teste aparecem no uso como reservas, e na auditoria como `sandbox.create`, com o blueprint e a pessoa.
-- Ligar, desligar e trocar a conta ficam em `blueprint.upkeep`; o teste pedido, em `blueprint.test`; o cancelado, em `blueprint.run_cancel`; o que falhou, em `blueprint.test_failed`; a imagem refeita, em `blueprint.refresh`; e a atualização que parou, em `blueprint.upkeep_paused`.
+- Ligar, desligar e trocar a conta ficam em `blueprint.upkeep`; o teste pedido, em `blueprint.test`; o cancelado, em `blueprint.run_cancel`; o que falhou, em `blueprint.test_failed`; a imagem refeita ou o workspace atualizado, em `blueprint.refresh`; e a atualização que parou, em `blueprint.upkeep_paused`.
 - Blueprints parados há mais de 7 dias disparam o alerta `RemoteAgentsManutencaoParada`.
 - As métricas e a rotina `blueprint_upkeep` estão em [observabilidade](observabilidade.md), e os eventos `blueprint.updated` e `blueprint.update_failed`, em [webhooks](../development/webhooks.md).
 - Depois de [restaurar um backup](backup.md), as versões que estavam em teste ficam como "não passou no teste": salve-as de novo.

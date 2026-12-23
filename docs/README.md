@@ -97,5 +97,6 @@ Plataforma para provisionar ambientes remotos (VMs e pods) e operar **clients de
 | [0040](adr/0040-correcao-do-ci.md) | O agente corrige o CI do próprio MR, com tentativas contadas, e o pipeline é conferido por fora | Aceito |
 | [0041](adr/0041-politica-por-arquivo.md) | Perfis de segurança e política por arquivo: comparar antes, aplicar tudo ou nada, e só o que muda | Aceito |
 | [0042](adr/0042-mudancas-e-anexos-no-convite.md) | Mudanças e anexos numa sessão compartilhada: uma permissão para cada, só leitura, e o corte interrompe o que já começou | Aceito |
+| [0043](adr/0043-atualizar-o-workspace-salvo.md) | O workspace de um blueprint salvo é atualizado numa cópia, que só vale depois do teste | Aceito |
 
 Modelo de ADR: [adr/template.md](adr/template.md).

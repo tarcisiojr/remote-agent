@@ -126,7 +126,7 @@ O realm fica em `deploy/compose/keycloak/realm.json` e é recriado quando o cont
 
 - **Login e histórico do Claude Code:** volume `ra-home-<usuário>`, compartilhado por todas as suas sandboxes. O login é feito uma vez.
 - **Workspace:** volume `ra-ws-<sandbox>`, mantido ao suspender e removido ao apagar a sandbox.
-- **Blueprints salvos:** volume `ra-tpl-<blueprint>`.
+- **Blueprints salvos:** volume `ra-tpl-<blueprint>`, com um sufixo depois de cada [atualização](../operations/manutencao-dos-blueprints.md#atualizar-o-workspace-salvo).
 - **Ferramentas do projeto:** a imagem traz só o que serve a qualquer projeto
   (compilador C, Python, `jq`, `rg`) e o `mise`, com que o agente instala, sem
   root, as linguagens que o repositório declara. Elas e os caches ficam em
