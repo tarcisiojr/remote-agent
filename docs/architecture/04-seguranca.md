@@ -263,7 +263,7 @@ Sandbox, gatilho, agendamento, blueprint salvo e nota são pessoais, a não ser 
 | Orçamento do time | — | ver | não | ver e mudar | não |
 | Custo da sandbox | sim | não | não | não | não |
 | Segredo do gatilho e quem o aciona | sim | não | não | não | não |
-| Editar blueprint do time | sim | com a regra | não | sim | não |
+| Editar blueprint do time, ligar o teste dele e ver a saída | sim | com a regra | não | sim | não |
 | Criar webhook do time | — | sim | não | não | não |
 | Ver que o webhook do time existe, e apagá-lo | sim | sim | não | sim | não |
 | Editar, testar e ver o histórico do webhook | sim | não | não | não | não |
@@ -273,6 +273,7 @@ Sandbox, gatilho, agendamento, blueprint salvo e nota são pessoais, a não ser 
 - O que a pessoa não alcança responde 404, como se não existisse.
 - **Regra ajustável**: `maintainersEdit` (desligada) deixa os maintainers alterarem, retomarem e executarem o que é dos colegas de time. A organização a define, e o time pode desligá-la, nunca ligá-la contra a organização. **Quem a liga deixa os maintainers fazerem agentes agir com a conta de outra pessoa**: as instruções que um maintainer escreve num gatilho ou agendamento rodam com o login, os tokens e as variáveis do dono.
 - **Blueprint de time**: quem edita um blueprint do time (quem o criou, um administrador ou, com a regra, um maintainer) executa scripts nas sandboxes de quem o usa. Usar o blueprint de alguém é confiar nessa pessoa.
+- **O teste de um blueprint usa a conta de quem a emprestou, e só para ler.** Quem edita escreve os comandos que rodam na sandbox de teste, então ela não recebe variáveis, login nem perfis, o `push` é recusado e ninguém entra nela. Cada pessoa só empresta a própria conta, e o repositório precisa ser aceito pelas regras do time ([ADR 0030](../adr/0030-manutencao-dos-blueprints.md)).
 - **O workspace que veio de um time não sai dele.** Cada sandbox e cada blueprint salvo guardam de que time veio o conteúdo (`originTeam`), e a marca acompanha a sandbox quando ela é trocada por outra, retomada ou entregue por uma reserva. Salvar, duplicar ou aprovar uma proposta põe a cópia nesse time. Se a pessoa não é mais dele, se o time foi apagado ou se o conteúdo juntou o de mais de um time, a cópia fica só com ela; nunca vira de toda a organização. Se o conteúdo foi lido com a [conta de código do time](../operations/contas-de-time.md) (`accountTeam`), a regra é mais estrita: só quem é do time agora salva ou usa a cópia, inclusive quem a criou, e trocar a conta da sandbox não tira a marca. Nenhuma das duas marcas alcança o que a pessoa copia à mão pelo terminal ou pelo git.
 - **Texto das sessões**: perguntas e andamento do agente, pedidos de variável, instruções e títulos de notas aparecem na auditoria só para o dono e para quem fez a ação. Os outros leitores veem que a ação aconteceu, com `detailHidden`. O título dos vínculos da sandbox, escrito pelo agente ou vindo do evento, também é só do dono (`titleHidden`); a referência, o endereço e o título da própria sandbox, pelo qual o time a reconhece, continuam visíveis. A lista do que é aberto fica em `internal/controlplane/audit.go`; ação nova nasce oculta.
 - **O administrador não vê a atividade** da sandbox de outra pessoa: para saber quem fez o quê, há a auditoria.
