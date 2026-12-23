@@ -132,14 +132,15 @@ var (
 		sort: []string{"createdAt", "name"},
 	}
 
-	// As três abaixo crescem sem limite e são paginadas no banco: um filtro novo
-	// aqui precisa da coluna correspondente em pgstore.
 	queueList = listSpec{
 		filters: map[string]fieldKind{
 			"kind": textField, "reason": textField, "triggerId": textField, "teamId": textField, "ownerId": textField, "since": timeField,
 		},
 		sort: []string{"since"},
 	}
+
+	// As três abaixo crescem sem limite e são paginadas no banco: um filtro novo
+	// aqui precisa da coluna correspondente em pgstore.
 	taskList = listSpec{
 		filters: map[string]fieldKind{
 			"state": textField, "sandboxId": textField, "triggerId": textField, "project": textField, "title": textField, "createdAt": timeField,
