@@ -35,6 +35,9 @@ type SandboxInfo struct {
 	// tirou, por sessão.
 	Drives    bool                         `json:"drives,omitempty"`
 	DriveEnds map[string]protocol.DriveEnd `json:"driveEnds,omitempty"`
+	// RelayDrives é sempre verdadeiro: um Relay de antes deste recurso não o envia, e o
+	// control plane não culpa a sandbox pela falta de Drives.
+	RelayDrives bool `json:"relayDrives"`
 	// Attachments diz se o agentd separa os anexos por sessão e os mostra.
 	Attachments bool `json:"attachments,omitempty"`
 	// Variables diz se o agentd busca as variáveis da sandbox.

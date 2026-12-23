@@ -233,6 +233,7 @@ func (s *Server) readHello(ctx context.Context, conn *websocket.Conn) (*agentSes
 		ConnectedAt: time.Now().UTC(),
 		Sessions:    []protocol.SessionInfo{},
 		Drives:      slices.Contains(msg.Features, protocol.FeatureDrive),
+		RelayDrives: true,
 		Attachments: slices.Contains(msg.Features, protocol.FeatureAttachments),
 		Variables:   slices.Contains(msg.Features, protocol.FeatureVariables),
 	}

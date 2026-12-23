@@ -220,7 +220,7 @@ func (s *driveScene) ends() map[string]protocol.DriveEnd {
 	}
 	defer resp.Body.Close()
 	var body struct{ Items []SandboxInfo }
-	if err := json.NewDecoder(resp.Body).Decode(&body); err != nil || len(body.Items) != 1 || !body.Items[0].Drives {
+	if err := json.NewDecoder(resp.Body).Decode(&body); err != nil || len(body.Items) != 1 || !body.Items[0].Drives || !body.Items[0].RelayDrives {
 		s.Fatalf("%+v %v", body, err)
 	}
 	return body.Items[0].DriveEnds

@@ -36,6 +36,9 @@ type LiveSandbox struct {
 	// Relay viu acabar, por sessão.
 	Drives    bool                         `json:"drives,omitempty"`
 	DriveEnds map[string]protocol.DriveEnd `json:"driveEnds,omitempty"`
+	// RelayDrives diz que o Relay conhece esse recurso. Falso, ele é de uma versão
+	// anterior, e a falta de Drives não quer dizer nada.
+	RelayDrives bool `json:"relayDrives,omitempty"`
 	// Attachments diz se a sandbox separa os anexos por sessão e os mostra.
 	Attachments bool `json:"attachments,omitempty"`
 	// Variables diz se a sandbox busca as variáveis dela, de time e de repositório.
