@@ -112,10 +112,11 @@ export function LoginWatch({ entering, onEnterAgain }: { entering: boolean; onEn
     enterAgain.current = onEnterAgain
   })
 
-  // Abrir a tela de entrar fecha o aviso: quem desiste dela precisa dele de volta.
+  // O clique que abre a tela de entrar já fecha o aviso: quem desiste dela precisa dele de volta.
+  // Fechar de novo aqui, um instante depois, levaria junto o que acabou de voltar.
   useEffect(() => {
-    if (entering) dismiss()
-  }, [entering, dismiss])
+    if (entering) warned.current = 0
+  }, [entering])
 
   useEffect(() => {
     if (!data) return
