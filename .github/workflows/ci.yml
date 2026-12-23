@@ -121,10 +121,21 @@ jobs:
       - if: failure()
         run: test ! -f "$RUNNER_TEMP/testes.log" || sh scripts/ci-failures.sh "Testes da web" "$RUNNER_TEMP/testes.log"
 
+  # Cada parte sobe a própria plataforma. Dentro de uma, a ordem é a do playwright.config.ts.
   e2e:
-    name: E2E
+    name: E2E (${{ matrix.part }})
     runs-on: ubuntu-latest
     timeout-minutes: 25
+    strategy:
+      fail-fast: false # uma falha não esconde as das outras
+      matrix:
+        include:
+          - part: geral
+            run: make e2e ARGS="--project=geral"
+          - part: plataforma
+            run: make e2e ARGS="--project=plataforma --project=chave --no-deps --workers=1"
+          - part: backup
+            run: make backup-check
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -145,13 +156,12 @@ jobs:
       # O Chrome cancela o que está conectando quando a máquina ganha um endereço, e
       # cada contêiner que nasce traz um IPv6 (ERR_NETWORK_CHANGED).
       - run: sudo sysctl -w net.ipv6.conf.default.disable_ipv6=1
-      - run: make e2e
-      - run: make backup-check
+      - run: ${{ matrix.run }}
       # Traces, prints e logs da plataforma descartável, que já não existe.
       - if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: e2e
+          name: e2e-${{ matrix.part }}
           path: e2e/.run/*/report
           include-hidden-files: true
           retention-days: 7
