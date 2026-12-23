@@ -121,10 +121,11 @@ describe("edição de blueprints na demonstração", () => {
     let at = fixedNow()
     const api = createDemoApi({ now: () => at })
     const { id } = await api.duplicateBlueprint("linux-claude")
+    const upkeep = { test: true, refresh: false, cron: "", timeZone: "UTC", onFix: false, branch: "" }
     await expect(api.getUpkeep(id)).resolves.toMatchObject({ test: false, checks: [], editable: true })
-    expect((await api.setUpkeep(id, { test: true, repoUrl: "", branch: "" })).responsible).toBeUndefined()
+    expect((await api.setUpkeep(id, { ...upkeep, repoUrl: "" })).responsible).toBeUndefined()
     const repoUrl = "https://gitlab.com/empresa/api"
-    const kept = await api.setUpkeep(id, { test: true, repoUrl, branch: "" })
+    const kept = await api.setUpkeep(id, { ...upkeep, repoUrl })
     expect(kept).toMatchObject({ repoUrl, responsible: { me: true } })
 
     const save = async (check: string, baseVersion: number) => {
@@ -151,6 +152,25 @@ describe("edição de blueprints na demonstração", () => {
     expect((await api.getBlueprint(id)).versions[0].status).toBe("rejected")
     await expect(api.startRun(id, "test")).resolves.toMatchObject({ version: 1, reason: "manual" })
     await expect(api.getRun(id, "nada")).rejects.toMatchObject({ status: 404 })
+  })
+
+  it("refaz a imagem, e uma edição passa na frente", async () => {
+    const api = createDemoApi({ now: fixedNow })
+    const id = "snap-demoapi"
+    const { cron = "", timeZone = "", ...before } = await api.getUpkeep(id)
+    expect(before).toMatchObject({ refresh: true, refreshable: true })
+    const latest = (await api.getBlueprint(id)).latestVersion
+    await expect(api.startRun(id, "image")).resolves.toMatchObject({ kind: "image", version: latest + 1 })
+    const { versions, dockerfile } = await api.getBlueprint(id)
+    expect(versions[0]).toMatchObject({ automatic: true, author: "Plataforma", status: "testing" })
+    await api.updateBlueprint(id, { devcontainer: "{}", dockerfile, baseVersion: latest + 1 })
+    const [edit, refresh] = await api.listRuns(id)
+    expect([edit.state, refresh.state, refresh.error]).toEqual(["testing", "canceled", "cancelada por uma edição"])
+
+    const request = { test: true, cron, timeZone, onFix: true, repoUrl: "", branch: "" }
+    const off = await api.setUpkeep(id, { ...request, refresh: false })
+    expect(off).toMatchObject({ refresh: false, onFix: false, cron, nextRunAt: undefined })
+    await expect(api.setUpkeep("bp-demosite", { ...request, refresh: true })).rejects.toMatchObject({ status: 422 })
   })
 })
 

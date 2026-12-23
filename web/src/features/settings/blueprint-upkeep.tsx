@@ -1,4 +1,4 @@
-import { useId, useState } from "react"
+import { useEffect, useId, useRef, useState } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
 
@@ -11,19 +11,30 @@ import { Spinner } from "@/components/ui/spinner"
 import { RepoBlocked } from "@/features/connections/account-field"
 import { RepoUrlInput } from "@/features/connections/repo-search"
 import { useAccountChoice } from "@/features/connections/use-connections"
-import { api, type BlueprintDetail, type BlueprintUpkeep, type BlueprintUpkeepRequest } from "@/lib/api"
+import { api, type BlueprintDetail, type BlueprintRun, type BlueprintUpkeep } from "@/lib/api"
 import { queryKeys } from "@/lib/query-keys"
 import { validateRepoUrl } from "@/lib/repo-url"
 import { toastError } from "@/lib/toast-error"
 import { activeRun, RunHistory, useRuns } from "./blueprint-runs"
+import { RefreshOptions } from "./blueprint-refresh"
 import { LoadError } from "./load-error"
 import { SettingsGroupBlock } from "./settings-section"
 import { PolicySwitch } from "./teams/policy-switch"
+import { useSaveUpkeep } from "./use-upkeep"
 
 /** Como o blueprint é mantido: o teste antes de publicar e o que já rodou. */
 export function BlueprintUpkeepBlock({ detail }: { detail: BlueprintDetail }) {
   const upkeep = useQuery({ queryKey: queryKeys.upkeep(detail.id), queryFn: () => api.getUpkeep(detail.id) })
   const runs = useRuns(detail.id)
+  // Outra versão em vigor, ou o fim de uma rodada, muda o que dá para fazer e pode parar as atualizações.
+  const moment = `${detail.version ?? 0} ${activeRun(runs.data)?.id ?? ""}`
+  const read = useRef(moment)
+  const { refetch } = upkeep
+  useEffect(() => {
+    if (read.current === moment) return
+    read.current = moment
+    void refetch()
+  }, [moment, refetch])
   const failed = upkeep.error ?? runs.error
   // Quem só vê não tem o que ligar: sem teste nem histórico, o bloco não diz nada.
   if (upkeep.data && !upkeep.data.editable && !upkeep.data.test && !runs.data?.length) return null
@@ -32,7 +43,13 @@ export function BlueprintUpkeepBlock({ detail }: { detail: BlueprintDetail }) {
       title="Manutenção"
       action={
         upkeep.data?.editable &&
-        upkeep.data.test && <TestNow blueprintId={detail.id} busy={!!activeRun(runs.data) || runs.isPending} />
+        upkeep.data.test && (
+          <RunNow
+            blueprintId={detail.id}
+            refreshable={upkeep.data.refreshable}
+            busy={!!activeRun(runs.data) || runs.isPending}
+          />
+        )
       }
     >
       {upkeep.isPending && <Skeleton className="h-16 w-full" />}
@@ -49,51 +66,51 @@ export function BlueprintUpkeepBlock({ detail }: { detail: BlueprintDetail }) {
   )
 }
 
-function TestNow({ blueprintId, busy }: { blueprintId: string; busy: boolean }) {
+function RunNow({ blueprintId, refreshable, busy }: { blueprintId: string; refreshable: boolean; busy: boolean }) {
   const queryClient = useQueryClient()
   const start = useMutation({
-    mutationFn: () => api.startRun(blueprintId, "test"),
-    onSuccess: () => {
-      toast.success("Teste pedido", { description: "Usa a sua conta e uma vaga entre as suas sandboxes." })
-      return queryClient.invalidateQueries({ queryKey: queryKeys.blueprintRuns(blueprintId) })
+    mutationFn: (kind: BlueprintRun["kind"]) => api.startRun(blueprintId, kind),
+    onSuccess: (_, kind) => {
+      toast.success(kind === "image" ? "Atualização pedida" : "Teste pedido", {
+        description: "Usa a sua conta e uma vaga entre as suas sandboxes.",
+      })
+      return queryClient.invalidateQueries({ queryKey: queryKeys.blueprints })
     },
-    onError: toastError("Não foi possível testar"),
+    onError: (err, kind) =>
+      toastError(kind === "image" ? "Não foi possível atualizar" : "Não foi possível testar")(err),
   })
-  return (
+  const button = (kind: BlueprintRun["kind"], label: string) => (
     <Button
       variant="outline"
       size="sm"
       className="pointer-coarse:h-11"
       disabled={busy || start.isPending}
-      onClick={() => start.mutate()}
+      onClick={() => start.mutate(kind)}
     >
-      Testar agora
+      {label}
     </Button>
+  )
+  return (
+    <div className="flex flex-wrap gap-2">
+      {button("test", "Testar agora")}
+      {refreshable && button("image", "Atualizar agora")}
+    </div>
   )
 }
 
-function useSaveUpkeep(blueprintId: string) {
-  const queryClient = useQueryClient()
-  return useMutation({
-    mutationFn: (req: BlueprintUpkeepRequest) => api.setUpkeep(blueprintId, req),
-    onSuccess: (saved) => queryClient.setQueryData(queryKeys.upkeep(blueprintId), saved),
-    onError: toastError("Não foi possível mudar a manutenção"),
-  })
-}
-
 function UpkeepOptions({ detail, upkeep }: { detail: BlueprintDetail; upkeep: BlueprintUpkeep }) {
-  const save = useSaveUpkeep(detail.id)
+  const save = useSaveUpkeep(detail.id, upkeep)
   const [assuming, setAssuming] = useState(false)
-  const { test, checks, repoUrl = "", branch = "", connectionId, responsible, editable } = upkeep
+  const { test, refresh, checks, repoUrl = "", branch = "", connectionId, responsible, editable } = upkeep
   const lentByOther = !!responsible && !responsible.me
   return (
     <div className="flex flex-col gap-4">
       <PolicySwitch
         label="Testar antes de publicar"
-        help="Cada versão abre uma sandbox de teste. Se algo falhar, a versão atual continua valendo."
-        checked={save.isPending ? save.variables.test : test}
+        help={`Cada versão abre uma sandbox de teste. Se algo falhar, a versão atual continua valendo.${refresh ? " Desligar o teste desliga também a atualização automática." : ""}`}
+        checked={save.isPending ? (save.variables.test ?? test) : test}
         disabled={!editable || save.isPending}
-        onChange={(on) => save.mutate({ test: on, repoUrl, branch, connectionId })}
+        onChange={(on) => save.mutate(on ? { test: on } : { test: on, refresh: false })}
       />
       {test && (
         <>
@@ -131,6 +148,11 @@ function UpkeepOptions({ detail, upkeep }: { detail: BlueprintDetail; upkeep: Bl
               onClose={() => setAssuming(false)}
             />
           )}
+          <RefreshOptions
+            blueprintId={detail.id}
+            upkeep={upkeep}
+            onAssume={assuming ? undefined : () => setAssuming(true)}
+          />
         </>
       )}
     </div>
@@ -173,7 +195,7 @@ function RepoForm({
   onClose: () => void
 }) {
   const ids = useId()
-  const save = useSaveUpkeep(detail.id)
+  const save = useSaveUpkeep(detail.id, upkeep)
   const before = { repoUrl: upkeep.repoUrl ?? "", branch: upkeep.branch ?? "", connectionId: upkeep.connectionId ?? "" }
   const [repo, setRepo] = useState(before.repoUrl)
   const [branch, setBranch] = useState(before.branch)
@@ -201,7 +223,6 @@ function RepoForm({
         if (!valid) return
         save.mutate(
           {
-            test: upkeep.test,
             repoUrl,
             branch: repoUrl ? branch.trim() : "",
             connectionId,
@@ -263,6 +284,12 @@ function RepoForm({
         {repoUrl !== "" && (account.missing || (account.candidates.length > 0 && own.length === 0)) && (
           <FieldDescription>
             Você não tem uma conta de código neste servidor: o teste só consegue ler um repositório público.
+          </FieldDescription>
+        )}
+        {assume && upkeep.refresh && (
+          <FieldDescription>
+            As atualizações automáticas passam a rodar com a sua conta e a contar nos seus limites, mesmo quando outra
+            pessoa edita este blueprint.
           </FieldDescription>
         )}
         {(dirty || assume) && (

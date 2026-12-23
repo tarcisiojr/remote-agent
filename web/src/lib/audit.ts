@@ -81,6 +81,8 @@ const ACTIONS: Record<string, string> = {
   "image.new_flaw": "achou uma falha nova na imagem de",
   "blueprint.blocked": "impediu, pelas falhas da imagem, uma versão do blueprint",
   "blueprint.upkeep": "mudou a manutenção do blueprint",
+  "blueprint.refresh": "refez a imagem do blueprint",
+  "blueprint.upkeep_paused": "parou a atualização automática do blueprint",
   "blueprint.test": "pediu um teste do blueprint",
   "blueprint.run_cancel": "cancelou uma rodada da manutenção do blueprint",
   "blueprint.test_failed": "não publicou, pelo teste, uma versão do blueprint",

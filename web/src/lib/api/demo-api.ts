@@ -172,6 +172,21 @@ const DEMO_FAILURE = {
   error: "`npm test` terminou com o código 1",
   log: "$ npm test\n\nError: Cannot find module 'vite'",
 }
+const NO_UPKEEP: BlueprintUpkeep = {
+  test: false,
+  refresh: false,
+  onFix: false,
+  refreshable: false,
+  checks: [],
+  editable: true,
+}
+/** Domingo, às 3h: a demonstração não calcula outros horários. */
+function nextSunday(from: number): string {
+  const at = new Date(from)
+  at.setDate(at.getDate() + (7 - at.getDay()))
+  at.setHours(3, 0, 0, 0)
+  return at.toISOString()
+}
 const demoSite = (check: string) => ({
   devcontainer:
     JSON.stringify({ name: "Site com testes", customizations: { "remote-agents": { checks: [check] } } }, null, 2) +
@@ -710,7 +725,20 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
   ])
   const me = { name: "Dev Demonstração", me: true }
   const upkeep = new Map<string, BlueprintUpkeep>([
-    ["bp-demosite", { test: true, checks: [], responsible: me, editable: true }],
+    ["bp-demosite", { ...NO_UPKEEP, test: true, responsible: me, editable: true }],
+    [
+      "snap-demoapi",
+      {
+        ...NO_UPKEEP,
+        test: true,
+        refresh: true,
+        cron: "0 3 * * 0",
+        timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+        nextRunAt: nextSunday(t0),
+        responsible: me,
+        editable: true,
+      },
+    ],
   ])
   const demoRun = (id: string, version: number, daysAgo: number, end: Partial<BlueprintRun>): BlueprintRun => {
     const at = new Date(t0 - daysAgo * 86_400_000).toISOString()
@@ -734,6 +762,7 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
         demoRun("run-demo-a", 1, 9, { log: "$ npm test\n\n42 testes passaram" }),
       ],
     ],
+    ["snap-demoapi", [demoRun("run-demo-c", 1, 9, { kind: "image", reason: "schedule" })]],
   ])
   const replaceRun = (id: string, run: BlueprintRun, status: BlueprintVersion["status"]) => {
     runs.set(
@@ -763,13 +792,18 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
     )
   }
   const upkeepOf = (id: string): BlueprintUpkeep =>
-    upkeep.get(id) ?? { test: false, checks: [], editable: findBlueprint(id).can.includes("blueprint:edit") }
-  const openRun = (id: string, version: number, reason: BlueprintRun["reason"]) => {
+    upkeep.get(id) ?? { ...NO_UPKEEP, editable: findBlueprint(id).can.includes("blueprint:edit") }
+  const openRun = (
+    id: string,
+    version: number,
+    reason: BlueprintRun["reason"],
+    kind: BlueprintRun["kind"] = "test"
+  ) => {
     counter += 1
     const at = new Date(now()).toISOString()
     const run: BlueprintRun = {
       id: `run-demo${counter}`,
-      kind: "test",
+      kind,
       reason,
       state: "testing",
       version,
@@ -1631,6 +1665,14 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
         createdAt: new Date(now()).toISOString(),
       }
       versions.set(id, [version, ...list])
+      const active = runs.get(id)?.find((r) => !r.finishedAt)
+      if (active) {
+        replaceRun(
+          id,
+          { ...active, state: "canceled", error: "cancelada por uma edição", finishedAt: version.createdAt },
+          "failed"
+        )
+      }
       if (version.status === "testing") openRun(id, version.version, "edit")
       return { version: judged(id)[0], warnings: [] }
     },
@@ -1652,14 +1694,22 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
       versions.delete(id)
     },
     async getUpkeep(id) {
-      return { ...upkeepOf(id), checks: checksOf(judged(id).find((v) => v.status === "ready")?.devcontainer) }
+      const current = judged(id).find((v) => v.status === "ready")
+      return { ...upkeepOf(id), checks: checksOf(current?.devcontainer), refreshable: !!current?.dockerfile }
     },
-    async setUpkeep(id, { test, repoUrl, branch, connectionId, assume }) {
-      const before = upkeepOf(id)
-      const lends = assume || before.responsible?.me || repoUrl !== ""
+    async setUpkeep(id, { test, refresh, cron, timeZone, onFix, repoUrl, branch, connectionId, assume }) {
+      const before = await this.getUpkeep(id)
+      if (refresh && !before.refreshable) {
+        throw new ApiError(422, "upkeep_not_supported", "Este blueprint usa uma imagem pronta: não há o que refazer.")
+      }
+      const lends = assume || refresh || before.responsible?.me || repoUrl !== ""
       const saved: BlueprintUpkeep = {
         ...before,
         test,
+        refresh,
+        onFix: refresh && onFix,
+        ...(refresh && { cron, timeZone }),
+        nextRunAt: refresh ? nextSunday(now()) : undefined,
         ...(lends && { repoUrl, branch, connectionId, responsible: me }),
       }
       upkeep.set(id, saved)
@@ -1675,12 +1725,21 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
       if (!run) throw new ApiError(404, "not_found", "Rodada não encontrada.")
       return run
     },
-    async startRun(id) {
-      return openRun(
-        id,
-        findBlueprint(id).version ?? judged(id).find((v) => v.status === "ready")?.version ?? 0,
-        "manual"
-      )
+    async startRun(id, kind) {
+      findBlueprint(id)
+      const current = judged(id).find((v) => v.status === "ready")
+      if (kind === "test" || !current) return openRun(id, current?.version ?? 0, "manual")
+      const list = versions.get(id)!
+      const version: BlueprintVersion = {
+        ...current,
+        version: list[0].version + 1,
+        status: "testing",
+        automatic: true,
+        author: "Plataforma",
+        createdAt: new Date(now()).toISOString(),
+      }
+      versions.set(id, [version, ...list])
+      return openRun(id, version.version, "manual", "image")
     },
     async cancelRun(id, runId) {
       const run = await this.getRun(id, runId)

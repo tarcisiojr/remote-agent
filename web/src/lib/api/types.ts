@@ -340,6 +340,8 @@ export interface BlueprintVersion {
   imageCheck?: ImageCheck
   /** Saída da construção; só vem na versão mais recente. */
   log?: string
+  /** Refeita pela plataforma, com os mesmos arquivos. */
+  automatic?: boolean
   author: string
   createdAt: string
 }
@@ -363,6 +365,18 @@ export interface BlueprintDetail extends Blueprint {
 export interface BlueprintUpkeep {
   /** Cada versão nova só vale depois de passar num teste. */
   test: boolean
+  /** Refaz a imagem sozinha, e publica o que passar no teste. */
+  refresh: boolean
+  /** O último horário escolhido fica mesmo com a atualização desligada. */
+  cron?: string
+  timeZone?: string
+  nextRunAt?: string
+  /** Refaz também quando surge a correção de uma falha da imagem. */
+  onFix: boolean
+  /** Há um Dockerfile em vigor; sem ele, não há o que refazer. */
+  refreshable: boolean
+  /** Por que as atualizações pararam; ausente, seguem. */
+  paused?: { reason: "person" | "account" | "failures" | "changed"; message: string }
   /** Os comandos do teste, do devcontainer.json em vigor. */
   checks: string[]
   /** O que o teste clona; só para quem edita. */
@@ -377,11 +391,16 @@ export interface BlueprintUpkeep {
 
 export interface BlueprintUpkeepRequest {
   test: boolean
+  /** Exige `test`; quem liga empresta a própria conta. */
+  refresh: boolean
+  cron: string
+  timeZone: string
+  onFix: boolean
   repoUrl: string
   branch: string
   /** Uma conta de quem pede; vazio, a plataforma escolhe entre as dela. */
   connectionId?: string
-  /** Põe quem pede como responsável, no lugar de outra pessoa. */
+  /** Põe quem pede como responsável, ou confirma e retoma o que parou. */
   assume?: boolean
 }
 

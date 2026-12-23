@@ -97,11 +97,14 @@ function EditorForm({
   const [devcontainer, setDevcontainer] = useState(saved.devcontainer)
   const [dockerfile, setDockerfile] = useState(saved.dockerfile)
   const dirty = devcontainer !== saved.devcontainer || dockerfile !== saved.dockerfile
-  const building = running(detail.versions[0])
+  const latest = detail.versions[0]
+  // Uma edição passa na frente da atualização da plataforma, e a cancela.
+  const building = running(latest) && !latest.automatic
   /** A versão com as falhas abertas; 0 é o original. */
   const [inspecting, setInspecting] = useState<number>()
-  const outdated = detail.latestVersion !== saved.version
-  const latest = detail.versions[0]
+  // A automática tem os mesmos arquivos: não há o que carregar.
+  const outdated =
+    detail.latestVersion < saved.version || detail.versions.some((v) => v.version > saved.version && !v.automatic)
   /** O que está no editor é a versão que não passou: salvar de novo refaz o teste. */
   const retry =
     latest?.status === "rejected" && latest.devcontainer === devcontainer && latest.dockerfile === dockerfile

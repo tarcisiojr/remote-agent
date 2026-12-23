@@ -253,7 +253,8 @@ describe("edição de blueprints", () => {
     )
     const api = createHttpApi(fetcher as unknown as typeof fetch)
     await api.getUpkeep("a")
-    await api.setUpkeep("a", { test: true, repoUrl: "", branch: "" })
+    const req = { test: true, refresh: true, cron: "0 3 * * 0", timeZone: "UTC", onFix: true, repoUrl: "", branch: "" }
+    await api.setUpkeep("a", req)
     await api.listRuns("a")
     await api.getRun("a", "run/1")
     await api.startRun("a", "test")
@@ -266,6 +267,7 @@ describe("edição de blueprints", () => {
       "POST /api/v1/blueprints/a/runs",
       "DELETE /api/v1/blueprints/a/runs/run%2F1",
     ])
+    expect(JSON.parse(fetcher.mock.calls[1][1]?.body as string)).toEqual(req)
     expect(JSON.parse(fetcher.mock.calls[4][1]?.body as string)).toEqual({ kind: "test" })
   })
 })

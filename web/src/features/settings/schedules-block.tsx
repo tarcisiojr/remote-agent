@@ -6,7 +6,6 @@ import { toast } from "sonner"
 import { Button } from "@/components/ui/button"
 import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
-import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Switch } from "@/components/ui/switch"
 import { Textarea } from "@/components/ui/textarea"
@@ -28,7 +27,8 @@ import { RowMenu } from "./duplicate/row-menu"
 import { useCopyContext, useDuplicate } from "./duplicate/use-duplicate"
 import { LoadError } from "./load-error"
 import { PERMISSION_MODES } from "./permission-modes"
-import { describeCron, formatNextRun, FREQUENCIES, fromCron, toCron, WEEK_DAYS, type Frequency } from "./schedule"
+import { Choice, RecurrenceFields } from "./recurrence-fields"
+import { describeCron, formatNextRun, fromCron, toCron } from "./schedule"
 import { SettingsGroupBlock } from "./settings-section"
 import { Stopped } from "./stopped"
 import { TaskAgentField, taskAgentName, usesPermissionMode, useTaskAgents } from "./task-agent-field"
@@ -351,48 +351,7 @@ function ScheduleForm({
           </FieldDescription>
         </Field>
         <div className="grid gap-4 sm:grid-cols-2">
-          <Choice
-            id="schedule-frequency"
-            label="Quando"
-            items={FREQUENCIES}
-            value={frequency}
-            onChange={(v) => setRecurrence((r) => ({ ...r, frequency: v as Frequency, cron: r.cron || cron }))}
-          />
-          {frequency === "weekly" && (
-            <Choice
-              id="schedule-day"
-              label="Dia"
-              items={WEEK_DAYS}
-              value={recurrence.day}
-              onChange={(day) => setRecurrence((r) => ({ ...r, day }))}
-            />
-          )}
-          {frequency === "custom" && (
-            <Field>
-              <FieldLabel htmlFor="schedule-cron">Expressão cron</FieldLabel>
-              <Input
-                id="schedule-cron"
-                className="font-mono"
-                placeholder="0 9 1 * *"
-                autoCapitalize="none"
-                spellCheck={false}
-                value={recurrence.cron}
-                onChange={(e) => setRecurrence((r) => ({ ...r, cron: e.target.value }))}
-              />
-            </Field>
-          )}
-          {["daily", "weekdays", "weekly"].includes(frequency) && (
-            <Field>
-              <FieldLabel htmlFor="schedule-time">Horário</FieldLabel>
-              <Input
-                id="schedule-time"
-                type="time"
-                required
-                value={recurrence.time}
-                onChange={(e) => setRecurrence((r) => ({ ...r, time: e.target.value }))}
-              />
-            </Field>
-          )}
+          <RecurrenceFields id="schedule" value={recurrence} onChange={setRecurrence} />
           <FieldDescription className="sm:col-span-2">
             {frequency === "custom" &&
               "Minuto, hora, dia do mês, mês e dia da semana; no mínimo 15 minutos entre as execuções. "}
@@ -477,39 +436,5 @@ function ScheduleForm({
         </div>
       </FieldGroup>
     </form>
-  )
-}
-
-function Choice({
-  id,
-  label,
-  items,
-  value,
-  onChange,
-}: {
-  id: string
-  label: string
-  items: readonly { value: string; label: string }[]
-  value: string
-  onChange: (value: string) => void
-}) {
-  return (
-    <Field>
-      <FieldLabel htmlFor={id}>{label}</FieldLabel>
-      <Select items={[...items]} value={value} onValueChange={(v) => v && onChange(v)}>
-        <SelectTrigger id={id} className="w-full pointer-coarse:h-11">
-          <SelectValue placeholder="Escolha" />
-        </SelectTrigger>
-        <SelectContent>
-          <SelectGroup>
-            {items.map((i) => (
-              <SelectItem key={i.value} value={i.value}>
-                {i.label}
-              </SelectItem>
-            ))}
-          </SelectGroup>
-        </SelectContent>
-      </Select>
-    </Field>
   )
 }

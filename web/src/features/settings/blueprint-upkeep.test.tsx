@@ -53,7 +53,23 @@ const detail = (p: Partial<BlueprintDetail> = {}): BlueprintDetail => ({
   baseImage: "ra/base",
   ...p,
 })
-const upkeep = (p: Partial<BlueprintUpkeep> = {}): BlueprintUpkeep => ({ test: true, checks: [], editable: true, ...p })
+const upkeep = (p: Partial<BlueprintUpkeep> = {}): BlueprintUpkeep => ({
+  test: true,
+  refresh: false,
+  onFix: false,
+  refreshable: false,
+  checks: [],
+  editable: true,
+  ...p,
+})
+/** O que vai no pedido quando ninguém mexeu na atualização automática. */
+const KEPT = {
+  test: true,
+  refresh: false,
+  onFix: false,
+  cron: "0 3 * * 0",
+  timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+}
 const run = (p: Partial<BlueprintRun> = {}): BlueprintRun => ({
   id: "run-1",
   kind: "test",
@@ -92,7 +108,7 @@ it("liga o teste e diz o que ele confere", async () => {
   expect(test).not.toBeChecked()
   expect(screen.queryByRole("button", { name: "Testar agora" })).toBeNull()
   await userEvent.click(test)
-  expect(api.setUpkeep).toHaveBeenCalledWith("bp-api", { test: true, repoUrl: "", branch: "" })
+  expect(api.setUpkeep).toHaveBeenCalledWith("bp-api", { ...KEPT, repoUrl: "", branch: "" })
   expect(await screen.findByText(/O teste confere se a sandbox abre/)).toBeTruthy()
   expect(test).toBeChecked()
 })
@@ -128,7 +144,7 @@ it("escolhe o repositório com a conta da pessoa, nunca com a do time", async ()
   await userEvent.click(save)
   await waitFor(() =>
     expect(api.setUpkeep).toHaveBeenCalledWith("bp-api", {
-      test: true,
+      ...KEPT,
       repoUrl: REPO,
       branch: "dev",
       connectionId: "con-pessoal",
@@ -169,7 +185,7 @@ it("diz quem empresta a conta e deixa outra pessoa assumir", async () => {
   await userEvent.click(save)
   await waitFor(() =>
     expect(api.setUpkeep).toHaveBeenCalledWith("bp-api", {
-      test: true,
+      ...KEPT,
       repoUrl: REPO,
       branch: "dev",
       connectionId: "con-trabalho",
@@ -254,4 +270,175 @@ it("some para quem só vê um blueprint sem manutenção, e avisa quando não ca
   api.getUpkeep.mockRejectedValue(new Error("fora do ar"))
   mount()
   expect(await screen.findByText("Não foi possível carregar a manutenção: fora do ar")).toBeTruthy()
+})
+
+const withDocker = (p: Partial<BlueprintDetail> = {}) => {
+  const dockerfile = "FROM ra/base"
+  return detail({ dockerfile, versions: [version({ dockerfile })], ...p })
+}
+const refreshing = (p: Partial<BlueprintUpkeep> = {}) =>
+  upkeep({
+    refresh: true,
+    refreshable: true,
+    cron: "0 3 * * 0",
+    timeZone: "UTC",
+    nextRunAt: "2030-01-06T03:00:00Z",
+    responsible: { name: "Ana", me: true },
+    ...p,
+  })
+const AUTO = "Atualizar automaticamente"
+const saved = (change: object) =>
+  waitFor(() =>
+    expect(api.setUpkeep).toHaveBeenLastCalledWith(
+      "bp-api",
+      expect.objectContaining({ test: true, refresh: true, cron: "0 3 * * 0", timeZone: "UTC", ...change })
+    )
+  )
+
+it("só oferece a atualização a quem tem um Dockerfile em vigor", async () => {
+  mount()
+  expect(await screen.findByText("Este blueprint usa uma imagem pronta. Não há o que refazer.")).toBeTruthy()
+  expect(screen.getByRole("switch", { name: AUTO })).toHaveAttribute("aria-disabled", "true")
+  expect(screen.queryByRole("button", { name: "Atualizar agora" })).toBeNull()
+})
+
+it("liga a atualização, com o que ela usa à vista, e escolhe quando", async () => {
+  api.getBlueprint.mockResolvedValue(withDocker())
+  api.getUpkeep.mockResolvedValue(upkeep({ refreshable: true }))
+  api.setUpkeep.mockImplementation(async (_id: string, req: Partial<BlueprintUpkeep>) =>
+    refreshing({ ...req, timeZone: "UTC" })
+  )
+  mount()
+  expect(await screen.findByText(/rodam com a sua conta e contam nos seus limites/)).toBeTruthy()
+  await userEvent.click(screen.getByRole("switch", { name: AUTO }))
+  expect(api.setUpkeep).toHaveBeenLastCalledWith("bp-api", { ...KEPT, refresh: true, repoUrl: "", branch: "" })
+  expect(await screen.findByText(/A partir de:/)).toHaveTextContent("Uma manutenção roda por vez")
+
+  await userEvent.click(screen.getByRole("switch", { name: /Atualizar também quando surgir uma correção/ }))
+  await saved({ onFix: true })
+
+  await userEvent.click(screen.getByLabelText("Quando"))
+  expect(screen.queryByRole("option", { name: "A cada hora" })).toBeNull()
+  await userEvent.click(await screen.findByRole("option", { name: "Todo dia" }))
+  await userEvent.click(screen.getByRole("button", { name: "Salvar horário" }))
+  await saved({ cron: "0 3 * * *" })
+  await waitFor(() => expect(screen.queryByRole("button", { name: "Salvar horário" })).toBeNull())
+})
+
+it("desligar o teste desliga também a atualização, e desistir do horário o devolve", async () => {
+  api.getBlueprint.mockResolvedValue(withDocker())
+  api.getUpkeep.mockResolvedValue(refreshing())
+  mount()
+  const time = await screen.findByLabelText("Horário")
+  await userEvent.clear(time)
+  expect(screen.getByRole("button", { name: "Salvar horário" })).toBeDisabled()
+  await userEvent.click(screen.getByRole("button", { name: "Cancelar" }))
+  expect(time).toHaveValue("03:00")
+  await userEvent.click(screen.getByRole("switch", { name: "Testar antes de publicar" }))
+  await saved({ test: false, refresh: false })
+})
+
+it("diz por que parou, e só segue com um sim de quem empresta a conta", async () => {
+  api.getBlueprint.mockResolvedValue(withDocker())
+  const changed = { reason: "changed" as const, message: "outra pessoa mudou os arquivos" }
+  api.getUpkeep.mockResolvedValue(refreshing({ paused: changed, nextRunAt: undefined }))
+  api.setUpkeep.mockResolvedValue(refreshing())
+  const { unmount } = mount()
+  expect(await screen.findByText("Pausada: outra pessoa mudou os arquivos.")).toBeTruthy()
+  expect(screen.getByText(/eles vão rodar com a sua conta/)).toBeTruthy()
+  await userEvent.click(screen.getByRole("button", { name: "Confirmar e retomar" }))
+  await saved({ assume: true })
+  await waitFor(() => expect(screen.queryByText(/Pausada/)).toBeNull())
+  unmount()
+
+  const account = { reason: "account" as const, message: "a conta de código do teste foi removida" }
+  api.getUpkeep.mockResolvedValue(refreshing({ paused: account, nextRunAt: undefined }))
+  const second = mount()
+  expect(await screen.findByText(/Escolha outra conta de código/)).toBeTruthy()
+  expect(screen.queryByRole("button", { name: /etomar/ })).toBeNull()
+  second.unmount()
+
+  const failures = { reason: "failures" as const, message: "3 atualizações seguidas falharam" }
+  api.getUpkeep.mockResolvedValue(refreshing({ paused: failures, nextRunAt: undefined }))
+  mount()
+  expect(await screen.findByRole("button", { name: "Retomar com a minha conta" })).toBeTruthy()
+  expect(screen.getByText(/Confira as últimas rodadas/)).toBeTruthy()
+})
+
+it("quem assume uma atualização parada lê o que ela usa antes de aceitar", async () => {
+  api.getBlueprint.mockResolvedValue(withDocker())
+  const paused = { reason: "person" as const, message: "a pessoa não pode mais manter este blueprint" }
+  api.getUpkeep.mockResolvedValue(refreshing({ paused, nextRunAt: undefined, responsible: { name: "Bia", me: false } }))
+  mount()
+  const alert = (await screen.findByText(/^Pausada/)).closest<HTMLElement>("[role=alert]")!
+  await userEvent.click(within(alert).getByRole("button", { name: "Assumir com a minha conta" }))
+  expect(screen.getByText(/passam a rodar com a sua conta/)).toBeTruthy()
+  expect(screen.queryByRole("button", { name: "Assumir com a minha conta" })).toBeNull()
+  await userEvent.click(screen.getByRole("button", { name: "Assumir a manutenção" }))
+  await saved({ assume: true })
+})
+
+it("não liga com a conta de outra pessoa", async () => {
+  api.getBlueprint.mockResolvedValue(withDocker())
+  api.getUpkeep.mockResolvedValue(upkeep({ refreshable: true, responsible: { name: "Bia", me: false } }))
+  const { unmount } = mount()
+  expect(await screen.findByText(/Para ligar, assuma a manutenção com a sua conta/)).toBeTruthy()
+  expect(screen.getByRole("switch", { name: AUTO })).toHaveAttribute("aria-disabled", "true")
+  unmount()
+
+  api.getUpkeep.mockResolvedValue(refreshing({ editable: false, responsible: { name: "Bia", me: false } }))
+  mount()
+  expect(await screen.findByText("Toda semana, domingo às 03:00 (UTC).")).toBeTruthy()
+  expect(screen.queryByLabelText("Quando")).toBeNull()
+  expect(screen.queryByText(/com a sua conta/)).toBeNull()
+})
+
+it("a atualização em curso não impede uma edição nem pede para recarregar", async () => {
+  api.getUpkeep.mockResolvedValue(refreshing())
+  api.getBlueprint.mockResolvedValue(withDocker())
+  api.startRun.mockResolvedValueOnce(run({ kind: "image" })).mockRejectedValueOnce(new Error("há uma em curso"))
+  mount()
+  const now = await screen.findByRole("button", { name: "Atualizar agora" })
+  await waitFor(() => expect(now).toBeEnabled())
+  const dockerfile = "FROM ra/base"
+  const refreshed = version({ dockerfile, version: 8, status: "building", automatic: true, author: "Plataforma" })
+  api.getBlueprint.mockResolvedValue(withDocker({ latestVersion: 8, versions: [refreshed, version({ dockerfile })] }))
+  api.listRuns.mockResolvedValue([run({ kind: "image", state: "building", error: undefined, finishedAt: undefined })])
+  await userEvent.click(now)
+  expect(api.startRun).toHaveBeenCalledWith("bp-api", "image")
+  const progress = await screen.findByText(/Atualização com os mesmos arquivos/)
+  expect(progress).toHaveTextContent("A versão 7 continua valendo. Salvar uma edição a cancela.")
+  expect(screen.getByRole("button", { name: "Cancelar a rodada da versão 8" })).toBeTruthy()
+  expect(screen.queryByText(/Há uma versão mais nova/)).toBeNull()
+  expect(screen.getByRole("button", { name: "Construir de novo" })).toBeEnabled()
+})
+
+it("conta no histórico o que cada atualização fez", async () => {
+  const image = (p: Partial<BlueprintRun>) => run({ kind: "image", error: undefined, ...p })
+  api.listRuns.mockResolvedValue([
+    image({ id: "a", state: "done", reason: "schedule" }),
+    image({ id: "b", state: "done", reason: "fix" }),
+    image({ id: "c", state: "skipped", error: "há uma versão que ainda não vale" }),
+    image({ id: "d", state: "canceled", error: "cancelada por uma edição" }),
+  ])
+  mount()
+  expect(await screen.findByText("Atualizado")).toBeTruthy()
+  expect(screen.getByText("Atualizado por uma correção de segurança")).toBeTruthy()
+  expect(screen.getByText("Não atualizado: há uma versão que ainda não vale")).toBeTruthy()
+  expect(screen.getByText("Cancelada por uma edição")).toBeTruthy()
+})
+
+it("relê a manutenção quando outra versão passa a valer", async () => {
+  api.getUpkeep.mockResolvedValue(upkeep())
+  api.updateBlueprint.mockResolvedValue({ version: version({ version: 8 }), warnings: [] })
+  mount()
+  expect(await screen.findByText(/usa uma imagem pronta/)).toBeTruthy()
+  const dockerfile = "FROM ra/base"
+  api.getBlueprint.mockResolvedValue(
+    withDocker({ version: 8, latestVersion: 8, versions: [version({ version: 8, dockerfile }), version()] })
+  )
+  api.getUpkeep.mockResolvedValue(upkeep({ refreshable: true }))
+  await userEvent.type(screen.getByLabelText("devcontainer.json"), " ")
+  await userEvent.click(screen.getByRole("button", { name: "Salvar versão" }))
+  await waitFor(() => expect(screen.getByRole("switch", { name: AUTO })).not.toHaveAttribute("aria-disabled", "true"))
 })

@@ -25,6 +25,9 @@ export function useRuns(blueprintId: string) {
   })
 }
 
+/** Começou sozinha, na data ou por uma correção. */
+const isAutomatic = (run: BlueprintRun) => run.reason === "schedule" || run.reason === "fix"
+
 const versionName = (version: number) => (version ? `versão ${version}` : "versão original")
 const stillValid = (current?: number) => `A ${versionName(current ?? 0)} continua valendo.`
 
@@ -138,12 +141,23 @@ export function TrialStatus({ detail }: { detail: BlueprintDetail }) {
           )}
           <span>
             {active?.state === "waiting"
-              ? `O teste da ${versionName(version)} aguarda uma vaga entre as sandboxes de quem o pediu.`
+              ? `O teste da ${versionName(version)} aguarda uma vaga entre as sandboxes de quem ${isAutomatic(active) ? "empresta a conta" : "o pediu"}.`
               : `Testando a ${versionName(version)}.`}{" "}
             {version !== (detail.version ?? 0) && stillValid(detail.version)}
           </span>
         </p>
         {active && detail.editable && <CancelRun blueprintId={detail.id} run={active} />}
+      </div>
+    )
+  }
+  if (active?.kind === "image") {
+    return (
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+        <p className="min-w-0 text-sm text-muted-foreground">
+          Atualização com os mesmos arquivos. {stillValid(detail.version)}
+          {detail.editable && " Salvar uma edição a cancela."}
+        </p>
+        {detail.editable && <CancelRun blueprintId={detail.id} run={active} />}
       </div>
     )
   }
@@ -196,8 +210,12 @@ const RUN_ICON: Partial<Record<BlueprintRun["state"], LucideIcon>> = {
 }
 
 function runText(run: BlueprintRun): string {
-  if (run.state === "done") return "Passou no teste"
+  if (run.state === "done") {
+    if (run.kind === "test") return "Passou no teste"
+    return run.reason === "fix" ? "Atualizado por uma correção de segurança" : "Atualizado"
+  }
   const reason = run.error ?? ""
+  if (run.state === "skipped") return `Não atualizado: ${reason}`
   if (run.state === "failed") return reason ? `Falhou: ${reason}` : "Falhou"
   return reason ? reason[0].toUpperCase() + reason.slice(1) : "Cancelada"
 }
