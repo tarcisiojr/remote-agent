@@ -42,9 +42,44 @@ jobs:
           BRANCH: ${{ github.event.repository.default_branch }}
         run: python3 scripts/release/release.py check --tag "$TAG" --branch "$BRANCH" | tee -a "$GITHUB_OUTPUT"
 
+  # O CI completo que já aprovou este mesmo commit dispensa repetir os testes (ADR 0056).
+  approval:
+    name: Aprovação do CI
+    needs: validate
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read # as execuções do CI
+    outputs:
+      run: ${{ steps.check.outputs.run }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/release/approval.py | tee -a "$GITHUB_OUTPUT"
+
+  # Sempre: a base de falhas muda todo dia, e o CI pula esta varredura sem deixar marca.
+  dependencies:
+    name: Vulnerabilidades nas dependências
+    needs: validate
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: make deps-check
+
+  # Daqui em diante, cada job diz a condição por extenso: com os testes pulados, o GitHub
+  # pularia todos os seguintes. O test_approval.py percorre as combinações.
   tests:
     name: Testes
-    needs: validate
+    needs: [validate, approval]
+    if: ${{ !cancelled() && needs.validate.result == 'success' && needs.approval.outputs.run == '' }}
     # Nesta posição, ./ já é o mesmo commit; o actionlint ainda não conhece o $/.
     uses: ./.github/workflows/ci.yml # zizmor: ignore[self-repository]
     with:
@@ -52,7 +87,8 @@ jobs:
 
   build:
     name: Construir (${{ matrix.arch }})
-    needs: [validate, tests]
+    needs: [validate, approval, dependencies, tests]
+    if: ${{ !cancelled() && needs.validate.result == 'success' && needs.dependencies.result == 'success' && (needs.tests.result == 'success' || (needs.tests.result == 'skipped' && needs.approval.result == 'success' && needs.approval.outputs.run != '')) }}
     strategy:
       matrix:
         include:
@@ -81,6 +117,7 @@ jobs:
   verify:
     name: Verificar
     needs: [validate, build]
+    if: ${{ !cancelled() && needs.validate.result == 'success' && needs.build.result == 'success' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     env:
@@ -117,8 +154,8 @@ jobs:
   # Só copia, assina e marca o que os jobs anteriores construíram e conferiram.
   publish:
     name: Publicar
-    if: github.event_name == 'push'
     needs: [validate, verify]
+    if: ${{ !cancelled() && github.event_name == 'push' && needs.validate.result == 'success' && needs.verify.result == 'success' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     # Em Settings > Environments dá para exigir a aprovação de uma pessoa aqui.
@@ -160,6 +197,7 @@ jobs:
   announce:
     name: Criar a versão no GitHub
     needs: [validate, publish]
+    if: ${{ !cancelled() && needs.validate.result == 'success' && needs.publish.result == 'success' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
