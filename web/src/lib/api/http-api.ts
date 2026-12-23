@@ -13,7 +13,6 @@ import {
   type ImageException,
   type ImageFinding,
   type Connection,
-  type ConnectionServer,
   type LoginPlace,
   type LoginProvider,
   type Memory,
@@ -134,6 +133,7 @@ async function listAll<T>(path: string, fetcher: typeof fetch): Promise<T[]> {
 const team = (id: string) => `/v1/teams/${encodeURIComponent(id)}`
 const webhook = (id: string) => `/v1/webhooks/${encodeURIComponent(id)}`
 const connections = (teamId?: string) => (teamId ? `${team(teamId)}/connections` : "/v1/connections")
+const authorization = (id: string) => `/v1/connection-authorizations/${encodeURIComponent(id)}`
 const connection = (id: string, teamId?: string) => `${connections(teamId)}/${encodeURIComponent(id)}`
 const profile = (level: string) => `/v1/profiles/${encodeURIComponent(level)}`
 const profileItem = (id: string) => `/v1/profile-items/${encodeURIComponent(id)}`
@@ -368,8 +368,15 @@ export function createHttpApi(fetcher: typeof fetch = fetch): PlatformApi {
     killSession: (sandboxId, name) =>
       mutate(`${sbx(sandboxId)}/sessions/${encodeURIComponent(name)}`, "DELETE", undefined, fetcher),
     listConnections: () => listAll<Connection>("/v1/connections", fetcher),
-    listConnectionServers: async () =>
-      (await request<{ items: ConnectionServer[] }>("/v1/connections/servers", undefined, fetcher)).items,
+    getConnectionOptions: () => request("/v1/connections/servers", undefined, fetcher),
+    startAuthorization: (req) => mutate("/v1/connection-authorizations", "POST", req, fetcher),
+    getAuthorization: (id) => request(authorization(id), undefined, fetcher),
+    confirmAuthorization: (id) => mutate(`${authorization(id)}/confirm`, "POST", undefined, fetcher),
+    cancelAuthorization: (id) => mutate(authorization(id), "DELETE", undefined, fetcher),
+    listCodeApps: () => request("/v1/code-apps", undefined, fetcher),
+    createCodeApp: (req) => mutate("/v1/code-apps", "POST", req, fetcher),
+    updateCodeApp: (id, patch) => mutate(`/v1/code-apps/${encodeURIComponent(id)}`, "PATCH", patch, fetcher),
+    deleteCodeApp: (id) => mutate(`/v1/code-apps/${encodeURIComponent(id)}`, "DELETE", undefined, fetcher),
     listTeamAccounts: (teamId) => request(connections(teamId), undefined, fetcher),
     createConnection: (req, teamId) => mutate(connections(teamId), "POST", req, fetcher),
     updateConnection: (id, patch, teamId) => mutate(connection(id, teamId), "PATCH", patch, fetcher),

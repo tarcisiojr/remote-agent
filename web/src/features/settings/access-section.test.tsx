@@ -11,6 +11,7 @@ import { parseAllowed } from "./login-providers-block"
 const { api, toast } = vi.hoisted(() => ({
   api: {
     getAccess: vi.fn(),
+    listCodeApps: vi.fn(),
     setLocalLogin: vi.fn(),
     saveLoginProvider: vi.fn(),
     deleteLoginProvider: vi.fn(),
@@ -68,6 +69,7 @@ const access = (over: Partial<Access> = {}): Access => ({
 beforeEach(() => {
   vi.clearAllMocks()
   api.getAccess.mockResolvedValue(access())
+  api.listCodeApps.mockResolvedValue({ items: [], callbackUrl: "https://agents/api/auth/connection" })
   for (const fn of [api.setLocalLogin, api.deleteLoginProvider, api.setPersonAccess]) fn.mockResolvedValue(undefined)
   api.saveLoginProvider.mockImplementation(async (_id: string | null, req: { name: string }) => ({ ...google, ...req }))
   api.resetPersonPassword.mockResolvedValue({ password: "nova-senha-123" })

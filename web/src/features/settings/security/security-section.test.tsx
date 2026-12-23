@@ -219,6 +219,7 @@ it("mostra o que se muda em outra tela, e leva até lá", async () => {
     teamAccounts: true,
     teamAccountsAnyRepo: true,
     boardMovers: true,
+    personalTokensOff: true,
     sharing: { outsideTeam: true, maxSeconds: 3600 },
   }
   const onOpen = open(admin)
@@ -227,6 +228,7 @@ it("mostra o que se muda em outra tela, e leva até lá", async () => {
   const movers = row("Quem move cartões no quadro comanda o agente")
   expect(movers.getByText("Permitido")).toBeTruthy()
   expect(movers.getByText("Definido pela organização")).toBeTruthy()
+  expect(row("Token pessoal nas contas de código").getByText("Proibido")).toBeTruthy()
   expect(row("Webhooks levam o que é do time").getByText("Proibido")).toBeTruthy()
   await userEvent.click(screen.getByRole("button", { name: "Mudar em Times" }))
   expect(onOpen).toHaveBeenLastCalledWith("teams")

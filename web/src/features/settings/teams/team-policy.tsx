@@ -177,6 +177,17 @@ export function OrganizationBlock({ organization }: { organization: Organization
           onChange={(teamAccountsAnyRepo) => save.mutate({ policy: { ...organization.policy, teamAccountsAnyRepo } })}
         />
       )}
+      <PolicySwitch
+        label="As pessoas podem conectar contas de código com token pessoal"
+        checked={!organization.policy.personalTokensOff}
+        disabled={save.isPending}
+        help={
+          "Desligado, elas conectam só pelos servidores com aplicação cadastrada em Acesso, autorizando na página do " +
+          "servidor. As contas que já usam token continuam, mas ele não pode mais ser trocado por outro. As contas de " +
+          "time seguem com token."
+        }
+        onChange={(on) => save.mutate({ policy: { ...organization.policy, personalTokensOff: !on } })}
+      />
       <OrganizationSharing
         sharing={organization.policy.sharing}
         disabled={save.isPending}

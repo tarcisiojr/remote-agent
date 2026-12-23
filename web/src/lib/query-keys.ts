@@ -27,7 +27,9 @@ export const queryKeys = {
   /** Alcança o que depende das contas: permissões, uso e a escolha por repositório. */
   connections: ["connections"],
   teamAccounts: (teamId: string) => ["connections", "team", teamId],
-  connectionServers: ["connection-servers"],
+  connectionOptions: ["connection-options"],
+  authorization: (id: string) => ["connection-authorizations", id],
+  codeApps: ["code-apps"],
   connectionPermissions: (id: string) => ["connections", id, "permissions"],
   connectionUsage: (id: string) => ["connections", id, "usage"],
   connectionMatch: (repoUrl: string, teamId: string, connectionId: string, unattended: boolean, existing: boolean) =>

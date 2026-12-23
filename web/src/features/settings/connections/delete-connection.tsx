@@ -1,6 +1,7 @@
 import { useState } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { Trash2Icon } from "lucide-react"
+import { toast } from "sonner"
 
 import {
   AlertDialog,
@@ -16,6 +17,7 @@ import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
 import { api, type Connection } from "@/lib/api"
 import { queryKeys } from "@/lib/query-keys"
+import { hostOf, SCM } from "@/lib/scm"
 import { toastError } from "@/lib/toast-error"
 import { LoadError } from "../load-error"
 import { UsageDetails, type UsageLinks } from "./usage-details"
@@ -55,7 +57,16 @@ export function DeleteConnectionDialog({
   const queryClient = useQueryClient()
   const remove = useMutation({
     mutationFn: () => api.deleteConnection(c.id, c.teamId),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: queryKeys.connections }),
+    onSuccess: (done) => {
+      if (done?.revocation === "revoked")
+        toast.success(`Conta apagada, e o acesso no ${SCM[c.provider].name}, revogado`)
+      if (done?.revocation === "failed") {
+        toast.warning(`Conta apagada, mas o ${SCM[c.provider].name} não confirmou a revogação`, {
+          description: `Revogue o acesso da aplicação nas configurações da sua conta em ${hostOf(c.baseUrl)}.`,
+        })
+      }
+      return queryClient.invalidateQueries({ queryKey: queryKeys.connections })
+    },
     onError: toastError("Não foi possível apagar a conta"),
   })
   const follow = (go: () => void) => () => {
@@ -68,7 +79,9 @@ export function DeleteConnectionDialog({
         <AlertDialogHeader>
           <AlertDialogTitle>Apagar {c.name}?</AlertDialogTitle>
           <AlertDialogDescription>
-            O token sai do cofre. Ele continua válido no servidor até você revogá-lo lá.
+            {c.auth === "oauth"
+              ? "O acesso sai do cofre e é revogado no servidor, se ele responder."
+              : "O token sai do cofre. Ele continua válido no servidor até você revogá-lo lá."}
             {c.teamId && " O que o time já publicou com ela continua no servidor, em nome dela."}
           </AlertDialogDescription>
         </AlertDialogHeader>

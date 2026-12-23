@@ -211,9 +211,7 @@ it("não oferece encerrar enquanto a sandbox está sem conexão", async () => {
 
 it("abre a sessão compartilhada pela barra lateral e pelo endereço", async () => {
   await openTerminal()
-  await userEvent.click(
-    screen.getByRole("button", { name: /Relatório mensal em CSV.*Digite até .*, Bia Campos/ })
-  )
+  await userEvent.click(screen.getByRole("button", { name: /Relatório mensal em CSV.*Digite até .*, Bia Campos/ }))
   expect(await screen.findByText("tela de shrdemo")).toBeTruthy()
   expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Sessão compartilhada")
   await waitFor(() => expect(window.location.hash).toBe("#/compartilhada/shrdemo"))
@@ -230,4 +228,17 @@ it("abre o trabalho recebido por cima da tela, com endereço próprio", async ()
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
   expect(window.location.hash).toMatch(/^#\/sandbox\//)
   expect(terminal).toBeInTheDocument()
+})
+
+it("de volta do servidor de código, abre as contas com o resultado", async () => {
+  window.history.replaceState(null, "", "/?connection_error=other")
+  renderWithQuery(
+    <ThemeProvider>
+      <AuthGate>
+        <App />
+      </AuthGate>
+    </ThemeProvider>
+  )
+  expect(await screen.findByText("A conta não foi conectada")).toBeInTheDocument()
+  expect(window.location.search).toBe("")
 })

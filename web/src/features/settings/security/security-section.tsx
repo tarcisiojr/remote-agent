@@ -125,7 +125,7 @@ const ELSEWHERE: { id: SettingsSectionId; label: string }[] = [
 
 /** As regras que se mudam em outra tela. */
 function OtherRules({ policy, onOpen }: { policy: Policy; onOpen?: (section: SettingsSectionId) => void }) {
-  const { maintainersEdit, webhooks, teamAccounts, boardMovers, sharing } = policy
+  const { maintainersEdit, webhooks, teamAccounts, personalTokens, boardMovers, sharing } = policy
   const accounts = teamAccounts.anyRepo.value ? "Permitidas, em qualquer repositório" : "Permitidas, com lista"
   const share = `${sharing.outsideTeam.value ? "Com qualquer pessoa" : "Só no time"}, por até ${formatDuration(sharing.maxSeconds.value)}`
   const invited = sharing.suggest.value ? `${share}. Quem é convidado pode sugerir.` : `${share}. Só para ver.`
@@ -154,6 +154,13 @@ function OtherRules({ policy, onOpen }: { policy: Policy; onOpen?: (section: Set
           origin={teamAccounts.enabled.origin}
         >
           <p className="text-sm">{teamAccounts.enabled.value ? accounts : "Proibidas"}</p>
+        </RuleRow>
+        <RuleRow
+          label="Token pessoal nas contas de código"
+          help="Proibido, a pessoa autoriza a plataforma na página do servidor. Os tokens que já existem continuam."
+          origin={personalTokens.origin}
+        >
+          <p className="text-sm">{personalTokens.value ? "Permitido" : "Proibido"}</p>
         </RuleRow>
         <RuleRow
           label="Quem move cartões no quadro comanda o agente"

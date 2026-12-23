@@ -107,6 +107,7 @@ export function effectiveRules(org: Partial<TeamPolicy> = {}, team: Partial<Team
       ),
     },
     teamAccounts: { enabled, anyRepo: enabled.value ? flag(!!org.teamAccountsAnyRepo, false) : enabled },
+    personalTokens: flag(!org.personalTokensOff, true),
     boardMovers: onlyOff(flag(!!org.boardMovers, false), team.noBoardMovers),
     sharing: effectiveSharing(org.sharing, team.sharing),
     blueprints: {

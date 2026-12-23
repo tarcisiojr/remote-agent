@@ -129,6 +129,8 @@ export interface Policy extends Record<LimitedTime, Setting<number>> {
   teamAccounts: { enabled: Setting<boolean>; anyRepo: Setting<boolean> }
   /** Um gatilho pode obedecer a quem só move cartões no quadro. */
   boardMovers: Setting<boolean>
+  /** As pessoas conectam contas de código com token pessoal. */
+  personalTokens: Setting<boolean>
   sharing: SharingPolicy
   blueprints: BlueprintRulesPolicy
   /** O time atingiu o orçamento do mês e não cria sandboxes até `returnsOn` (AAAA-MM-DD). */
@@ -550,6 +552,8 @@ export interface TeamPolicy {
   noTeamAccounts?: boolean
   /** Deixa um gatilho aceitar comandos de quem só move cartões no quadro. Só vale na organização. */
   boardMovers?: boolean
+  /** Só na organização: recusa token pessoal novo nas contas das pessoas. */
+  personalTokensOff?: boolean
   /** O time não deixa, mesmo com a organização deixando. */
   noBoardMovers?: boolean
   /** Só nos times. */
@@ -975,6 +979,10 @@ export interface Connection {
   default: boolean
   /** Em quais repositórios a plataforma usa a conta. */
   repositories: RepoRule
+  /** Ausente ou "token", um token que a pessoa colou; "oauth", a autorização dada à aplicação do servidor. */
+  auth?: "token" | "oauth"
+  /** Por que a conta precisa de outra autorização; ausente, ela funciona. */
+  reconnect?: "refused" | "app_gone" | "restored"
   createdAt: string
   updatedAt: string
 }
@@ -1095,6 +1103,64 @@ export interface ConnectionServer {
   name: string
   /** Endereço usado quando a pessoa não informa outro. */
   baseUrl: string
+}
+
+/** Servidor em que a conta se conecta autorizando a plataforma, sem colar um token. */
+export interface AppOption {
+  id: string
+  provider: ScmProvider
+  baseUrl: string
+  /** Onde se escolhem os repositórios do GitHub App. */
+  installUrl?: string
+}
+
+/** O que dá para escolher ao conectar uma conta. */
+export interface ConnectionOptions {
+  items: ConnectionServer[]
+  apps: AppOption[]
+  /** A organização não aceita token pessoal novo. */
+  tokensOff: boolean
+}
+
+/** Uma conta nova pela aplicação `appId`, ou outra autorização para `connectionId`, que continua a mesma. */
+export type AuthorizationRequest =
+  | { connectionId: string }
+  | ({ appId: string } & Pick<ConnectionRequest, "name" | "scopes" | "default" | "repositories">)
+
+/** Como terminou uma autorização no servidor de código. */
+export interface Authorization {
+  /** Em "confirm", a conta passaria a ser de outro usuário. */
+  state: "waiting" | "connected" | "confirm" | "failed"
+  message?: string
+  connection?: Connection
+}
+
+/** O que houve com o acesso no servidor ao apagar a conta; em "manual", só a pessoa o revoga. */
+export interface Disconnected {
+  revocation: "revoked" | "failed" | "manual"
+}
+
+/** A aplicação da plataforma num servidor de código. O segredo nunca volta. */
+export interface CodeApp extends AppOption {
+  clientId: string
+  /** O nome do GitHub App no endereço dele. */
+  slug?: string
+  /** Quantas contas ela autorizou. */
+  accounts: number
+}
+
+export interface CodeApps {
+  items: CodeApp[]
+  /** O endereço de retorno a cadastrar em cada uma. */
+  callbackUrl: string
+}
+
+export interface CodeAppInput {
+  provider: ScmProvider
+  baseUrl?: string
+  clientId: string
+  clientSecret: string
+  slug?: string
 }
 
 /** Pedido de conexão de uma conta; o que falta fica com o padrão da plataforma. */
@@ -2368,12 +2434,23 @@ export interface PlatformApi {
   /** `session` é onde o arquivo foi anexado: só com ela quem o dono deixar o vê. */
   uploadAttachment(sandboxId: string, file: File, session: string): Promise<UploadResult>
   listConnections(): Promise<Connection[]>
-  listConnectionServers(): Promise<ConnectionServer[]>
+  getConnectionOptions(): Promise<ConnectionOptions>
+  /** Começa uma autorização e devolve a página do servidor de código a abrir. */
+  startAuthorization(req: AuthorizationRequest): Promise<{ url: string }>
+  getAuthorization(id: string): Promise<Authorization>
+  /** Aceita que a conta passe a ser do usuário que autorizou. */
+  confirmAuthorization(id: string): Promise<Authorization>
+  cancelAuthorization(id: string): Promise<void>
+  listCodeApps(): Promise<CodeApps>
+  createCodeApp(req: CodeAppInput): Promise<CodeApp>
+  updateCodeApp(id: string, patch: Partial<Pick<CodeAppInput, "clientSecret" | "slug">>): Promise<CodeApp>
+  deleteCodeApp(id: string): Promise<void>
   /** Contas de um time. Nas operações seguintes, `teamId` diz que a conta é dele. */
   listTeamAccounts(teamId: string): Promise<TeamAccounts>
   createConnection(req: ConnectionRequest, teamId?: string): Promise<Connection>
   updateConnection(id: string, patch: ConnectionPatch, teamId?: string): Promise<Connection>
-  deleteConnection(id: string, teamId?: string): Promise<void>
+  /** A conta de um time não diz o que houve no servidor: o token é dele. */
+  deleteConnection(id: string, teamId?: string): Promise<Disconnected | undefined>
   /** Confere ao vivo o que o token da conta permite. */
   getConnectionPermissions(id: string, teamId?: string): Promise<TokenReport>
   getConnectionUsage(id: string, teamId?: string): Promise<ConnectionUsage>

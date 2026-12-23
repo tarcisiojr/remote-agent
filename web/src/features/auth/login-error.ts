@@ -7,6 +7,11 @@ const MESSAGES: Record<string, string> = {
 
 /** Mensagem do erro que o login deixou no endereço (`?login_error=`), ou null. */
 export function loginErrorMessage(search: string): string | null {
-  const code = new URLSearchParams(search).get("login_error")
+  const params = new URLSearchParams(search)
+  // Quem autorizava uma conta de código voltou sem sessão.
+  if (params.get("connection_error") === "session") {
+    return "Sua sessão terminou enquanto você autorizava a conta de código. Entre e conecte a conta de novo."
+  }
+  const code = params.get("login_error")
   return code ? (MESSAGES[code] ?? MESSAGES.failed) : null
 }

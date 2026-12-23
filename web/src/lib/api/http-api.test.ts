@@ -349,6 +349,35 @@ describe("propostas do agente", () => {
   })
 })
 
+describe("contas de código pela aplicação do servidor", () => {
+  it("chama as rotas da autorização e das aplicações", async () => {
+    const fetcher = vi
+      .fn()
+      .mockImplementation(async (_url: string, init?: RequestInit) =>
+        init?.method === "DELETE" ? new Response(null, { status: 204 }) : jsonResponse(200, { ok: true })
+      )
+    const api = createHttpApi(fetcher)
+    await api.startAuthorization({ connectionId: "con-1" })
+    await api.getAuthorization("aut/1")
+    await api.confirmAuthorization("aut-1")
+    await api.cancelAuthorization("aut-1")
+    await api.listCodeApps()
+    await api.createCodeApp({ provider: "gitlab", clientId: "id", clientSecret: "s" })
+    await api.updateCodeApp("app-1", { clientSecret: "s" })
+    await api.deleteCodeApp("app-1")
+    expect(fetcher.mock.calls.map((c) => `${c[1]?.method ?? "GET"} ${c[0]}`)).toEqual([
+      "POST /api/v1/connection-authorizations",
+      "GET /api/v1/connection-authorizations/aut%2F1",
+      "POST /api/v1/connection-authorizations/aut-1/confirm",
+      "DELETE /api/v1/connection-authorizations/aut-1",
+      "GET /api/v1/code-apps",
+      "POST /api/v1/code-apps",
+      "PATCH /api/v1/code-apps/app-1",
+      "DELETE /api/v1/code-apps/app-1",
+    ])
+  })
+})
+
 describe("integrações, segredos e automação", () => {
   it("chama as rotas certas com o cabeçalho anti-CSRF nas mutações", async () => {
     const fetcher = vi.fn().mockImplementation(async (url: string, init?: RequestInit) => {
@@ -365,7 +394,7 @@ describe("integrações, segredos e automação", () => {
     })
     const api = createHttpApi(fetcher)
     await expect(api.listConnections()).resolves.toEqual([{ id: "con-1" }])
-    await expect(api.listConnectionServers()).resolves.toEqual([{ provider: "gitlab" }])
+    await expect(api.getConnectionOptions()).resolves.toEqual({ items: [{ provider: "gitlab" }] })
     await api.createConnection({ provider: "gitlab", token: "glpat", repositories: ALL_REPOS })
     await api.updateConnection("con-1", { name: "Trabalho" })
     await api.getConnectionPermissions("con-1")

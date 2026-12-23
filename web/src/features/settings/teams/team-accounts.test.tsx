@@ -10,7 +10,7 @@ import { TeamAccounts } from "./team-accounts"
 const { api, toast } = vi.hoisted(() => ({
   api: {
     listTeamAccounts: vi.fn(),
-    listConnectionServers: vi.fn(),
+    getConnectionOptions: vi.fn(),
     createConnection: vi.fn(),
     updateConnection: vi.fn(),
     deleteConnection: vi.fn(),
@@ -46,10 +46,14 @@ const answer = (items: TeamAccount[], rules = { enabled: true, anyRepo: false })
 beforeEach(() => {
   vi.clearAllMocks()
   answer([])
-  api.listConnectionServers.mockResolvedValue([
-    { provider: "gitlab", name: "GitLab", baseUrl: "https://gitlab.com" },
-    { provider: "github", name: "GitHub", baseUrl: "https://github.com" },
-  ])
+  api.getConnectionOptions.mockResolvedValue({
+    items: [
+      { provider: "gitlab", name: "GitLab", baseUrl: "https://gitlab.com" },
+      { provider: "github", name: "GitHub", baseUrl: "https://github.com" },
+    ],
+    apps: [],
+    tokensOff: true, // não vale para a conta de um time
+  })
   api.searchRepositories.mockResolvedValue({ items: [], nextPage: null })
 })
 

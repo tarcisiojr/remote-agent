@@ -443,3 +443,17 @@ it("o time recusa as contas próprias que a organização permite", async () => 
     )
   )
 })
+
+it("a organização deixa de aceitar tokens pessoais novos", async () => {
+  api.setOrganization.mockResolvedValue(undefined)
+  renderWithQuery(<TeamsSection {...links} />, admin)
+  await userEvent.click(
+    await screen.findByRole("switch", { name: "As pessoas podem conectar contas de código com token pessoal" })
+  )
+  await waitFor(() =>
+    expect(api.setOrganization).toHaveBeenCalledWith({
+      name: "Acme",
+      policy: { maintainersEdit: true, personalTokensOff: true },
+    })
+  )
+})

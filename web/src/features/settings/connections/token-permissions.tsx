@@ -34,7 +34,7 @@ const STATE = {
 } satisfies Record<TokenPermission["state"], unknown>
 
 /** Confere ao vivo o que o token da conta permite e diz o que falta. */
-export function TokenPermissions({ connection: { id, teamId, provider } }: { connection: Connection }) {
+export function TokenPermissions({ connection: { id, teamId, provider, auth } }: { connection: Connection }) {
   const report = useQuery({
     queryKey: queryKeys.connectionPermissions(id),
     queryFn: () => api.getConnectionPermissions(id, teamId),
@@ -45,11 +45,12 @@ export function TokenPermissions({ connection: { id, teamId, provider } }: { con
     <section aria-labelledby={`${id}-token`} className="flex max-w-2xl flex-col gap-3">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
         <h3 id={`${id}-token`} className="text-sm font-medium">
-          O que o token permite
+          {auth === "oauth" ? "O que a autorização permite" : "O que o token permite"}
         </h3>
         {report.data && (
           <span className="text-sm text-muted-foreground">
-            Token {report.data.kind}
+            {auth === "oauth" ? "" : "Token "}
+            {report.data.kind}
             {missing > 0 && `, ${missing === 1 ? "1 permissão falta" : `${missing} permissões faltam`}`}
           </span>
         )}

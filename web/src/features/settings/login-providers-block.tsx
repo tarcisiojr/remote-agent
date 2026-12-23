@@ -328,7 +328,7 @@ function ProviderForm({
   )
 }
 
-function TextField({
+export function TextField({
   id,
   label,
   help,

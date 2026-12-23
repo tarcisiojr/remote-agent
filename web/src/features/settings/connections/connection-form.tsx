@@ -17,16 +17,19 @@ import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
 import { Field, FieldContent, FieldDescription, FieldGroup, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
+import { Skeleton } from "@/components/ui/skeleton"
 import { Spinner } from "@/components/ui/spinner"
+import { appAt, useAuthorize } from "@/features/connections/authorization"
 import { TeamReach } from "@/features/connections/team-reach"
 import { connectionsAt } from "@/features/connections/use-connections"
-import { api } from "@/lib/api"
+import { api, type AppOption } from "@/lib/api"
 import { ApiError, type Connection } from "@/lib/api/types"
 import { queryKeys } from "@/lib/query-keys"
 import { ALL_REPOS, NO_REPOS } from "@/lib/repo-rule"
 import { hostOf, parseScopes, SCM, type ScmProvider } from "@/lib/scm"
 import { toastError } from "@/lib/toast-error"
 import type { ConnectionDraft } from "../duplicate/drafts"
+import { AppAccess, AuthorizeButton } from "./connect-with-app"
 import { ALL_LABEL } from "./connection-repos"
 
 const PROVIDERS = [
@@ -82,7 +85,7 @@ export function NewConnectionForm({
   onDone,
 }: NewConnectionFormProps & { team?: ForTeam }) {
   const queryClient = useQueryClient()
-  const servers = useQuery({ queryKey: queryKeys.connectionServers, queryFn: () => api.listConnectionServers() })
+  const options = useConnectionOptions()
   const [provider, setProvider] = useState<ScmProvider>(copy?.draft.provider ?? "gitlab")
   const [baseUrl, setBaseUrl] = useState(copy?.draft.baseUrl ?? "")
   const [token, setToken] = useState("")
@@ -95,7 +98,12 @@ export function NewConnectionForm({
   )
   // O que a plataforma respondeu quando a conta é a pessoal de alguém.
   const [personal, setPersonal] = useState("")
-  const suggested = servers.data?.find((s) => s.provider === provider)?.baseUrl ?? ""
+  const [byToken, setByToken] = useState(false)
+  const suggested = options.data?.items.find((s) => s.provider === provider)?.baseUrl ?? ""
+  // A conta de um time é um robô, que entra sempre por token.
+  const app = team ? undefined : appAt(options.data, provider, baseUrl.trim() || suggested)
+  const tokensOff = !team && !!options.data?.tokensOff
+  const withApp = tokensOff || !byToken ? app : undefined
   const another = accounts.length > 0
   const shared = connectionsAt(accounts, baseUrl.trim() || suggested).length > 0
   // A lista do original é do servidor dele: em outro, a pessoa escolhe de novo.
@@ -103,6 +111,14 @@ export function NewConnectionForm({
   const canRepeat = sameServer && !!listed && !listed.all && listed.only.length > 0
   const repos = reposChoice === "same" && !canRepeat ? "only" : reposChoice
 
+  const described = {
+    name: name.trim() || undefined,
+    scopes: parseScopes(scopes),
+    default: shared && preferred,
+    // Fechada até a pessoa escolher: a busca precisa da conta já conectada.
+    repositories: repos === "all" ? ALL_REPOS : repos === "same" && listed ? listed : NO_REPOS,
+  }
+  const authorize = useAuthorize()
   const connect = useMutation({
     mutationFn: (confirm: boolean) =>
       api.createConnection(
@@ -110,11 +126,7 @@ export function NewConnectionForm({
           provider,
           token: token.trim(),
           baseUrl: baseUrl.trim() || undefined,
-          name: name.trim() || undefined,
-          scopes: parseScopes(scopes),
-          default: shared && preferred,
-          // Fechada até a pessoa escolher: a busca precisa do token já guardado.
-          repositories: repos === "all" ? ALL_REPOS : repos === "same" && listed ? listed : NO_REPOS,
+          ...described,
           ...(confirm && { confirm }),
         },
         team?.id
@@ -134,6 +146,8 @@ export function NewConnectionForm({
       toastError("Não foi possível conectar")(err)
     },
   })
+  const pending = connect.isPending || authorize.isPending
+  const ready = !pending && (!!withApp || (!tokensOff && token.trim() !== ""))
   const nameField = (
     <NameField
       id="connection-name"
@@ -149,7 +163,9 @@ export function NewConnectionForm({
       aria-label={copy ? `Duplicar ${copy.from}` : team ? "Cadastrar conta do time" : "Conectar conta"}
       onSubmit={(e) => {
         e.preventDefault()
-        if (token.trim() && !connect.isPending) connect.mutate(false)
+        if (!ready) return
+        if (withApp) authorize.mutate({ appId: withApp.id, ...described })
+        else connect.mutate(false)
       }}
     >
       <FieldGroup>
@@ -172,14 +188,32 @@ export function NewConnectionForm({
           onChange={setBaseUrl}
           help="Só mude se a sua empresa hospeda o próprio servidor."
         />
-        <TokenField
-          id="connection-token"
-          label={team ? "Token de acesso da conta do time" : "Token de acesso pessoal"}
-          provider={provider}
-          value={token}
-          onChange={setToken}
-          help={TOKENS[provider].help}
-        />
+        {!team && options.isPending ? (
+          <Skeleton className="h-20 w-full" />
+        ) : withApp ? (
+          <div className="flex flex-col items-start gap-1">
+            <AppAccess app={withApp} />
+            {!tokensOff && <SwitchAccess onClick={() => setByToken(true)}>Usar um token pessoal</SwitchAccess>}
+          </div>
+        ) : tokensOff ? (
+          <NoAccess provider={provider} apps={options.data?.apps ?? []} />
+        ) : (
+          <div className="flex flex-col items-start gap-1">
+            <TokenField
+              id="connection-token"
+              label={team ? "Token de acesso da conta do time" : "Token de acesso pessoal"}
+              provider={provider}
+              value={token}
+              onChange={setToken}
+              help={TOKENS[provider].help}
+            />
+            {app && (
+              <SwitchAccess onClick={() => setByToken(false)}>
+                Autorizar no {SCM[provider].name}, sem token
+              </SwitchAccess>
+            )}
+          </div>
+        )}
         {(!team || team.anyRepo) && (
           <Field>
             <FieldLabel htmlFor="connection-repos">Repositórios em que os agentes trabalham</FieldLabel>
@@ -214,9 +248,9 @@ export function NewConnectionForm({
           </div>
         )}
         <FormActions
-          label={team ? "Cadastrar conta" : "Conectar"}
-          disabled={!token.trim() || connect.isPending}
-          pending={connect.isPending}
+          label={team ? "Cadastrar conta" : withApp ? `Conectar no ${SCM[provider].name}` : "Conectar"}
+          disabled={!ready}
+          pending={pending}
           onCancel={another || team ? onDone : undefined}
         />
       </FieldGroup>
@@ -255,6 +289,14 @@ export function EditConnectionForm({ connection: c, accounts, onChooseRepos, onD
   const emptied = !c.repositories.all && hostOf(baseUrl.trim()) !== hostOf(c.baseUrl)
   const shared = connectionsAt(accounts, c.baseUrl).length > 1
   const id = (field: string) => `${c.id}-${field}`
+  const options = useConnectionOptions()
+  const app = c.teamId ? undefined : appAt(options.data, c.provider, c.baseUrl)
+  const tokensOff = !c.teamId && !!options.data?.tokensOff
+  const oauth = c.auth === "oauth"
+  // Numa conta autorizada no servidor, um token só entra se a pessoa pedir.
+  const [byToken, setByToken] = useState(false)
+  const withToken = !tokensOff && (byToken || !oauth || (!!options.data && !app))
+  const authorize = useAuthorize()
 
   const save = useMutation({
     mutationFn: (confirm: boolean) =>
@@ -297,31 +339,62 @@ export function EditConnectionForm({ connection: c, accounts, onChooseRepos, onD
     >
       <FieldGroup>
         <NameField ofTeam={!!c.teamId} id={id("name")} value={name} onChange={setName} autoFocus />
-        <AddressField
-          id={id("url")}
-          value={baseUrl}
-          onChange={setBaseUrl}
-          help={
-            moved
-              ? "O token atual não é enviado a outro endereço: informe o do servidor novo." +
-                (emptied
-                  ? " A lista de repositórios é do servidor antigo: você escolhe os novos depois de salvar."
-                  : "")
-              : undefined
-          }
-        />
-        <TokenField
-          id={id("token")}
-          label={moved ? "Token do servidor novo" : "Novo token (opcional)"}
-          provider={c.provider}
-          value={token}
-          onChange={setToken}
-          help={
-            moved
-              ? TOKENS[c.provider].help
-              : "Em branco, o atual continua. Trocar o token não mexe nas sandboxes nem nos gatilhos que usam a conta."
-          }
-        />
+        {withToken && (
+          <>
+            <AddressField
+              id={id("url")}
+              value={baseUrl}
+              onChange={setBaseUrl}
+              help={
+                moved
+                  ? "O acesso atual não vale em outro endereço: informe um token do servidor novo." +
+                    (emptied
+                      ? " A lista de repositórios é do servidor antigo: você escolhe os novos depois de salvar."
+                      : "")
+                  : undefined
+              }
+            />
+            <TokenField
+              id={id("token")}
+              label={
+                moved ? "Token do servidor novo" : oauth ? "Token no lugar da autorização" : "Novo token (opcional)"
+              }
+              provider={c.provider}
+              value={token}
+              onChange={setToken}
+              help={
+                moved
+                  ? TOKENS[c.provider].help
+                  : `Em branco, ${oauth ? "a autorização continua" : "o atual continua"}. Trocar o acesso não mexe nas sandboxes nem nos gatilhos que usam a conta.`
+              }
+            />
+          </>
+        )}
+        {app && !moved && (
+          <Field>
+            <p className="text-sm font-medium">
+              {oauth ? "Autorização no" : "Trocar o token pela autorização no"} {SCM[c.provider].name}
+            </p>
+            <AppAccess app={app} />
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+              <AuthorizeButton
+                variant="outline"
+                provider={c.provider}
+                label={oauth ? "Autorizar de novo" : `Autorizar no ${SCM[c.provider].name}`}
+                pending={authorize.isPending}
+                onClick={() => authorize.mutate({ connectionId: c.id })}
+              />
+              {oauth && !withToken && !tokensOff && (
+                <SwitchAccess onClick={() => setByToken(true)}>Usar um token pessoal</SwitchAccess>
+              )}
+            </div>
+            <FieldDescription>
+              A conta continua a mesma: sandboxes, gatilhos e repositórios não mudam. O que você mudou acima e não
+              salvou se perde.
+            </FieldDescription>
+          </Field>
+        )}
+        {tokensOff && options.data && !app && <NoAccess provider={c.provider} apps={options.data.apps} />}
         <ScopesField id={id("scopes")} value={scopes} onChange={setScopes} />
         {shared && !c.default && <DefaultField id={id("default")} checked={preferred} onChange={setPreferred} />}
         <FormActions label="Salvar" disabled={!ready || save.isPending} pending={save.isPending} onCancel={onDone} />
@@ -343,8 +416,32 @@ export function EditConnectionForm({ connection: c, accounts, onChooseRepos, onD
   )
 }
 
+function useConnectionOptions() {
+  return useQuery({ queryKey: queryKeys.connectionOptions, queryFn: () => api.getConnectionOptions() })
+}
+
+function SwitchAccess({ onClick, children }: { onClick: () => void; children: ReactNode }) {
+  return (
+    <Button type="button" variant="link" size="sm" className="px-0 pointer-coarse:h-11" onClick={onClick}>
+      {children}
+    </Button>
+  )
+}
+
+/** A organização não aceita token, e o servidor escolhido não tem outra forma. */
+function NoAccess({ provider, apps }: { provider: ScmProvider; apps: AppOption[] }) {
+  const hosts = apps.map((a) => `${SCM[a.provider].name} em ${hostOf(a.baseUrl)}`)
+  return (
+    <p role="status" className="text-sm">
+      A organização não aceita token pessoal novo, e este servidor {SCM[provider].name} ainda não tem uma aplicação
+      cadastrada.{" "}
+      {hosts.length > 0 ? `Dá para conectar em ${hosts.join(", ")}.` : "Peça a quem administra a plataforma."}
+    </p>
+  )
+}
+
 /** Pede a confirmação de com o nome de quem os agentes passam a agir. */
-function ConfirmIdentity({
+export function ConfirmIdentity({
   title,
   message,
   action,

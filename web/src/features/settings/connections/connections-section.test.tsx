@@ -11,7 +11,7 @@ const { api, toast } = vi.hoisted(() => ({
   api: {
     listConnections: vi.fn(),
     listTeamAccounts: vi.fn(),
-    listConnectionServers: vi.fn(),
+    getConnectionOptions: vi.fn(),
     createConnection: vi.fn(),
     updateConnection: vi.fn(),
     deleteConnection: vi.fn(),
@@ -31,10 +31,14 @@ const show = () => renderWithQuery(<ConnectionsSection {...links} />)
 beforeEach(() => {
   vi.clearAllMocks()
   api.listConnections.mockResolvedValue([account(), PERSONAL_ACCOUNT])
-  api.listConnectionServers.mockResolvedValue([
-    { provider: "gitlab", name: "GitLab", baseUrl: "https://gitlab.example.com" },
-    { provider: "github", name: "GitHub", baseUrl: "https://github.com" },
-  ])
+  api.getConnectionOptions.mockResolvedValue({
+    items: [
+      { provider: "gitlab", name: "GitLab", baseUrl: "https://gitlab.example.com" },
+      { provider: "github", name: "GitHub", baseUrl: "https://github.com" },
+    ],
+    apps: [],
+    tokensOff: false,
+  })
   api.createConnection.mockResolvedValue(PERSONAL_ACCOUNT)
   api.updateConnection.mockResolvedValue(account())
   api.deleteConnection.mockResolvedValue(undefined)
@@ -119,7 +123,11 @@ it("lista as contas e confere as permissões da que a pessoa abrir", async () =>
 })
 
 it("conecta outra conta com nome, grupos e padrão", async () => {
-  api.listConnectionServers.mockResolvedValue([{ provider: "gitlab", name: "GitLab", baseUrl: "https://gitlab.com" }])
+  api.getConnectionOptions.mockResolvedValue({
+    items: [{ provider: "gitlab", name: "GitLab", baseUrl: "https://gitlab.com" }],
+    apps: [],
+    tokensOff: false,
+  })
   api.createConnection.mockRejectedValueOnce(new Error("o GitLab recusou o token"))
   show()
   await userEvent.click(await screen.findByRole("button", { name: "Conectar outra conta" }))
@@ -168,7 +176,7 @@ it("endereço novo exige o token do servidor novo", async () => {
   expect(form.queryByRole("checkbox")).toBeNull()
   await userEvent.clear(form.getByLabelText("Endereço"))
   await userEvent.type(form.getByLabelText("Endereço"), "https://git.example.com")
-  expect(form.getByText(/não é enviado a outro endereço/)).toBeInTheDocument()
+  expect(form.getByText(/não vale em outro endereço/)).toBeInTheDocument()
   expect(form.getByRole("button", { name: "Salvar" })).toBeDisabled()
   await userEvent.type(form.getByLabelText("Token do servidor novo"), "glpat-novo")
   expect(form.getByRole("button", { name: "Salvar" })).toBeEnabled()
@@ -338,7 +346,7 @@ it("mostra o que perde o repositório antes de salvar", async () => {
   expect(api.getConnectionImpact).toHaveBeenLastCalledWith("con-trabalho", only(), undefined)
   // Reabrir não tira nada de ninguém: não há o que mostrar.
   await userEvent.click(screen.getByLabelText(KIND))
-  await userEvent.click(await screen.findByRole("option", { name: "Todos os que o token alcança" }))
+  await userEvent.click(await screen.findByRole("option", { name: "Todos os que a conta alcança" }))
   expect(screen.queryByRole("button", { name: "Corrigir o login" })).toBeNull()
   api.updateConnection.mockRejectedValueOnce(new Error("sem rede"))
   await userEvent.click(save())

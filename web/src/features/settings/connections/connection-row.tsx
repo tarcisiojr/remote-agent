@@ -1,14 +1,18 @@
 import { useId, useState } from "react"
-import { ChevronDownIcon, PencilIcon } from "lucide-react"
+import { useQuery } from "@tanstack/react-query"
+import { ChevronDownIcon, PencilIcon, TriangleAlertIcon } from "lucide-react"
 
 import { GitHubIcon, GitLabIcon } from "@/components/brand-icons"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
+import { appAt, useAuthorize } from "@/features/connections/authorization"
 import { connectionsAt } from "@/features/connections/use-connections"
-import type { Connection, TeamAccount } from "@/lib/api"
+import { api, type Connection, type TeamAccount } from "@/lib/api"
+import { queryKeys } from "@/lib/query-keys"
 import { hostOf, SCM } from "@/lib/scm"
 import { cn } from "@/lib/utils"
 import { RowMenu } from "../duplicate/row-menu"
+import { AuthorizeButton } from "./connect-with-app"
 import { EditConnectionForm } from "./connection-form"
 import { ConnectionRepos } from "./connection-repos"
 import { DeleteConnectionButton, DeleteConnectionDialog } from "./delete-connection"
@@ -44,7 +48,7 @@ export function ConnectionRow({
   const [editing, setEditing] = useState(false)
   const [edited, setEdited] = useState(false)
   // Com uma conta só, o que o token permite já aparece, sem um clique a mais.
-  const [showing, setShowing] = useState(accounts.length === 1 && !c.teamId)
+  const [showing, setShowing] = useState(accounts.length === 1 && !c.teamId && !c.reconnect)
   const [listing, setListing] = useState(choosing)
   const permissions = useId()
   const repositories = useId()
@@ -80,6 +84,7 @@ export function ConnectionRow({
           <p className="text-xs break-words text-muted-foreground">
             {SCM[c.provider].name} · <span className="font-mono">@{c.username}</span> em{" "}
             <span className="font-mono">{c.baseUrl}</span>
+            {c.auth === "oauth" && !c.reconnect && " · acesso renovado pela plataforma"}
           </p>
           {c.scopes.length > 0 && (
             <p className="text-xs break-words text-muted-foreground">
@@ -131,6 +136,7 @@ export function ConnectionRow({
                 className={cn("motion-safe:transition-transform", listing && "rotate-180")}
               />
             </Button>
+            {!c.reconnect && (
             <Button
               variant="ghost"
               size="sm"
@@ -146,6 +152,7 @@ export function ConnectionRow({
                 className={cn("motion-safe:transition-transform", showing && "rotate-180")}
               />
             </Button>
+            )}
             <Button
               variant="ghost"
               size="icon-sm"
@@ -171,6 +178,7 @@ export function ConnectionRow({
           </div>
         )}
       </div>
+      {c.reconnect && <Reconnect connection={c} onEdit={() => setEditing(true)} />}
       <div id={repositories} hidden={!listing} className="pt-4 pb-2 sm:pl-7">
         {listing && (
           <ConnectionRepos
@@ -182,9 +190,53 @@ export function ConnectionRow({
           />
         )}
       </div>
-      <div id={permissions} hidden={!showing} className="pt-4 pb-2 sm:pl-7">
-        {showing && <TokenPermissions connection={c} />}
+      <div id={permissions} hidden={!showing || !!c.reconnect} className="pt-4 pb-2 sm:pl-7">
+        {showing && !c.reconnect && <TokenPermissions connection={c} />}
       </div>
     </li>
+  )
+}
+
+const WHY: Record<NonNullable<Connection["reconnect"]>, (server: string) => string> = {
+  refused: (server) => `O ${server} não renovou o acesso: ele foi revogado ou venceu sem uso.`,
+  app_gone: () => "A aplicação que autorizava esta conta foi apagada por quem administra.",
+  restored: () => "A plataforma voltou de um backup, e o acesso guardado nele já não vale.",
+}
+
+/** A conta parou, e só a pessoa a põe para funcionar de novo. */
+function Reconnect({ connection: c, onEdit }: { connection: Connection; onEdit: () => void }) {
+  const options = useQuery({ queryKey: queryKeys.connectionOptions, queryFn: () => api.getConnectionOptions() })
+  const authorize = useAuthorize()
+  const app = appAt(options.data, c.provider, c.baseUrl)
+  if (!c.reconnect) return null
+  return (
+    <div className="flex flex-col items-start gap-2 pt-2 sm:pl-7">
+      <p className="flex max-w-[65ch] gap-2 text-sm">
+        <TriangleAlertIcon aria-hidden className="mt-0.5 size-4 shrink-0 text-warning" />
+        <span>
+          <strong className="font-medium">Conecte de novo.</strong> {WHY[c.reconnect](SCM[c.provider].name)} Sandboxes e
+          gatilhos que usam a conta estão parados no git, e voltam assim que você conectar.
+        </span>
+      </p>
+      {app ? (
+        <AuthorizeButton
+          provider={c.provider}
+          label="Conectar de novo"
+          pending={authorize.isPending}
+          onClick={() => authorize.mutate({ connectionId: c.id })}
+        />
+      ) : (
+        options.data &&
+        (options.data.tokensOff ? (
+          <p className="text-sm text-muted-foreground">
+            Peça a quem administra que cadastre a aplicação deste servidor em Acesso.
+          </p>
+        ) : (
+          <Button variant="outline" size="sm" className="pointer-coarse:h-11" onClick={onEdit}>
+            Usar um token pessoal
+          </Button>
+        ))
+      )}
+    </div>
   )
 }

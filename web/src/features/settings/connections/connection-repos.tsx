@@ -5,7 +5,7 @@ import { queryKeys } from "@/lib/query-keys"
 import { hostOf } from "@/lib/scm"
 import { UsageDetails, type UsageLinks } from "./usage-details"
 
-export const ALL_LABEL = "Todos os que o token alcança"
+export const ALL_LABEL = "Todos os que a conta alcança"
 
 /** Em quais repositórios a plataforma usa a conta. */
 export function ConnectionRepos({

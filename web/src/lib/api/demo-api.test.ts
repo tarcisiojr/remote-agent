@@ -210,7 +210,7 @@ describe("contas de código na demonstração", () => {
 
   it("conecta, escolhe pelo repositório, troca e apaga", async () => {
     const api = createDemoApi({ now: fixedNow })
-    await expect(api.listConnectionServers()).resolves.toHaveLength(2)
+    expect((await api.getConnectionOptions()).items).toHaveLength(2)
     await expect(api.matchConnection(repo)).resolves.toMatchObject({ reason: "not_connected" })
     await expect(
       api.createConnection({ provider: "gitlab", token: "ruim", repositories: ALL_REPOS })
@@ -247,6 +247,38 @@ describe("contas de código na demonstração", () => {
     await api.deleteConnection(second.id)
     await expect(api.deleteConnection(second.id)).rejects.toMatchObject({ status: 404 })
     await expect(api.listConnections()).resolves.toHaveLength(2)
+  })
+
+  it("conecta pela aplicação do servidor e volta à própria página", async () => {
+    const api = createDemoApi()
+    const input = { provider: "github", clientId: "Iv1", clientSecret: "s", slug: "acme" } as const
+    const app = await api.createCodeApp(input)
+    expect(app.installUrl).toContain("/apps/acme/")
+    await expect(api.createCodeApp(input)).rejects.toMatchObject({ status: 409 })
+    const { url } = await api.startAuthorization({ appId: app.id, repositories: ALL_REPOS })
+    const id = new URLSearchParams(url).get("connection")!
+    const { connection } = await api.confirmAuthorization(id)
+    expect(connection).toMatchObject({ auth: "oauth", provider: "github" })
+    expect((await api.listCodeApps()).items).toMatchObject([{ accounts: 1 }])
+    await expect(api.startAuthorization({ connectionId: connection!.id })).resolves.toHaveProperty("url")
+    await expect(api.getAuthorization("nada")).rejects.toMatchObject({ status: 410 })
+    await api.cancelAuthorization(id)
+
+    await expect(api.updateCodeApp(app.id, { slug: "" })).resolves.toMatchObject({ slug: "" })
+    await expect(api.updateCodeApp("outra", {})).rejects.toMatchObject({ status: 404 })
+    await api.deleteCodeApp(app.id)
+    await expect(api.listConnections()).resolves.toMatchObject([{ reconnect: "app_gone" }])
+    await expect(api.startAuthorization({ connectionId: connection!.id })).rejects.toMatchObject({ status: 422 })
+    await expect(api.deleteConnection(connection!.id)).resolves.toEqual({ revocation: "failed" })
+  })
+
+  it("não aceita token pessoal quando a organização proíbe", async () => {
+    const api = createDemoApi()
+    const { name, policy } = await api.getOrganization()
+    await api.setOrganization({ name, policy: { ...policy, personalTokensOff: true } })
+    await expect(
+      api.createConnection({ provider: "gitlab", token: "glpat-x", repositories: ALL_REPOS })
+    ).rejects.toMatchObject({ code: "personal_tokens_off" })
   })
 
   it("as listas param o que fica de fora, sem apagar nada", async () => {

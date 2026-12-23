@@ -6,6 +6,7 @@ import { useAlertNotices, useBrowserNotices } from "@/features/alerts/use-alert-
 import { AppHeader, type Mode } from "@/features/header/app-header"
 import { AcceptDialog } from "@/features/handoff/accept-dialog"
 import { AppSidebar } from "@/features/sessions/app-sidebar"
+import { authorizationReturn } from "@/features/connections/authorization"
 import { useVisibleHeight } from "@/hooks/use-touch"
 import { GoToPalette } from "@/features/sessions/go-to-palette"
 import { useSessionViews } from "@/features/sessions/hooks"
@@ -47,8 +48,9 @@ const driveFactory = isDemo ? driveDemo : driveByWebSocket
 export function App() {
   useVisibleHeight()
   const { query, sandboxes, now, markSeen } = useSessionViews()
-  // Quem estava nas configurações quando o login acabou volta a elas.
-  const [returning] = useState(rememberedSettings)
+  // De volta do servidor de código, o resultado está nas contas. Quem estava nas
+  // configurações quando o login acabou volta a elas.
+  const [returning] = useState(() => (authorizationReturn(window.location.search) ? "connections" : rememberedSettings()))
   const [mode, setMode] = useState<Mode>(returning ? "settings" : "overview")
   const [settingsSection, setSettingsSection] = useState((returning ?? "connections") as SettingsSectionId)
   useEffect(() => forgetSettings(), [])

@@ -10,6 +10,7 @@ import {
   type BlueprintProposal,
   type BlueprintRun,
   type BlueprintUpkeep,
+  type CodeApp,
   type Connection,
   type ConnectionMatch,
   type BlueprintVersion,
@@ -582,6 +583,9 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
       updatedAt: new Date(now() - 9 * 86_400_000).toISOString(),
     },
   ]
+  let codeApps: CodeApp[] = []
+  const appAt = (c: Pick<Connection, "provider" | "baseUrl">) =>
+    codeApps.find((a) => a.provider === c.provider && a.baseUrl === c.baseUrl)
   let organizationRepos = ALL_REPOS
   const teamRepos = new Map<string, RepoRule>()
   const teamRule = (id: string) => teamRepos.get(id) ?? ALL_REPOS
@@ -2313,17 +2317,105 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
         items: connections.filter((c) => c.teamId === teamId),
       })
     },
-    async listConnectionServers() {
-      return (["gitlab", "github"] as const).map((provider) => ({
+    async getConnectionOptions() {
+      return {
+        items: (["gitlab", "github"] as const).map((provider) => ({
+          provider,
+          name: SCM[provider].name,
+          baseUrl: `https://${provider}.com`,
+        })),
+        apps: structuredClone(codeApps),
+        tokensOff: !!organization.policy.personalTokensOff,
+      }
+    },
+    // A demonstração não tem para onde mandar a pessoa: volta a ela mesma, já
+    // autorizada. A página recarrega e esquece tudo, então o id leva a conta.
+    async startAuthorization(req) {
+      const c = "connectionId" in req ? findConnection(req.connectionId) : undefined
+      const app = "appId" in req ? codeApps.find((a) => a.id === req.appId) : c && appAt(c)
+      if (!app) throw new ApiError(422, "invalid_input", "Este servidor não tem uma aplicação cadastrada.")
+      const { provider, baseUrl } = app
+      const account = c ?? { ...req, provider, baseUrl, username: "dev-demonstracao" }
+      return { url: `?${new URLSearchParams({ connection: JSON.stringify(account) })}` }
+    },
+    async getAuthorization(id) {
+      let given: Partial<TeamAccount> = {}
+      try {
+        given = JSON.parse(id) as Partial<TeamAccount>
+      } catch {
+        // Um endereço escrito à mão.
+      }
+      const { provider, baseUrl, username } = given
+      if (!provider || !baseUrl || !username) {
+        throw new ApiError(410, "authorization_expired", "Esta autorização venceu ou já foi usada; comece de novo.")
+      }
+      const at = new Date(now()).toISOString()
+      const connection: TeamAccount = {
+        id: given.id ?? "con-autorizada",
         provider,
-        name: SCM[provider].name,
-        baseUrl: `https://${provider}.com`,
-      }))
+        baseUrl,
+        username,
+        name: given.name || `${username} em ${hostOf(baseUrl)}`,
+        scopes: given.scopes ?? [],
+        default: true,
+        repositories: given.repositories ?? ALL_REPOS,
+        auth: "oauth",
+        createdAt: given.createdAt ?? at,
+        updatedAt: at,
+      }
+      connections = [...connections.filter((c) => c.id !== connection.id), connection]
+      return { state: "connected", connection: structuredClone(connection) }
+    },
+    confirmAuthorization(id) {
+      return this.getAuthorization(id)
+    },
+    async cancelAuthorization() {},
+    async listCodeApps() {
+      return {
+        items: codeApps.map((a) => ({
+          ...a,
+          accounts: connections.filter((c) => c.auth === "oauth" && appAt(c) === a).length,
+        })),
+        callbackUrl: `${window.location.origin}/api/auth/connection`,
+      }
+    },
+    async createCodeApp({ provider, baseUrl, clientId, slug }) {
+      counter += 1
+      const address = baseUrl || `https://${provider}.com`
+      if (appAt({ provider, baseUrl: address })) {
+        throw new ApiError(409, "conflict", `${hostOf(address)} já tem uma aplicação; apague-a para cadastrar outra.`)
+      }
+      const app: CodeApp = {
+        id: `app-demo${counter}`,
+        provider,
+        baseUrl: address,
+        clientId,
+        accounts: 0,
+        ...(slug && { slug, installUrl: `${address}/apps/${slug}/installations/new` }),
+      }
+      codeApps.push(app)
+      return { ...app }
+    },
+    async updateCodeApp(id, { slug }) {
+      const app = codeApps.find((a) => a.id === id)
+      if (!app) throw new ApiError(404, "not_found", "Aplicação não encontrada.")
+      if (slug !== undefined) {
+        Object.assign(app, { slug, installUrl: slug ? `${app.baseUrl}/apps/${slug}/installations/new` : undefined })
+      }
+      return { ...app }
+    },
+    async deleteCodeApp(id) {
+      const app = codeApps.find((a) => a.id === id)
+      connections.filter((c) => c.auth === "oauth" && appAt(c) === app).forEach((c) => (c.reconnect = "app_gone"))
+      codeApps = codeApps.filter((a) => a !== app)
     },
     async createConnection(
       { provider, token, name, baseUrl, scopes = [], default: preferred = false, repositories },
       teamId
     ) {
+      if (organization.policy.personalTokensOff && !teamId) {
+        throw new ApiError(409, "personal_tokens_off", "A organização não aceita mais tokens pessoais.")
+      }
       checkToken(provider, token)
       counter += 1
       const address = baseUrl || `https://${provider}.com`
@@ -2360,8 +2452,9 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
       return { ...c }
     },
     async deleteConnection(id) {
-      findConnection(id)
+      const { auth, reconnect } = findConnection(id)
       connections = connections.filter((c) => c.id !== id)
+      return { revocation: auth !== "oauth" ? "manual" : reconnect ? "failed" : "revoked" }
     },
     async getConnectionPermissions(id) {
       return findConnection(id).provider === "gitlab" ? demoGitLabToken : demoGitHubToken

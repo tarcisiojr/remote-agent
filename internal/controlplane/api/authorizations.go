@@ -21,7 +21,8 @@ type codeAppsView struct {
 	CallbackURL string `json:"callbackUrl"`
 }
 
-// authorizationRoutes conectam contas pelas aplicações dos servidores de código.
+// authorizationRoutes conectam contas pelas aplicações dos servidores de código. A
+// autorização só termina no login que a começou, também se ele for renovado no meio.
 // Como as das contas, nenhuma aceita token de API.
 func (in *Integrations) authorizationRoutes(s *Server, mux *http.ServeMux) {
 	mux.HandleFunc("GET "+ConnectionReturnPath, in.returnFromServer(s))
@@ -55,16 +56,10 @@ func (in *Integrations) authorizationRoutes(s *Server, mux *http.ServeMux) {
 	)
 }
 
-// webSession é a sessão do navegador: a autorização só termina na que a começou.
-func webSession(r *http.Request) string {
-	c, err := r.Cookie(sessionCookie)
-	return valueOf(c, err)
-}
-
 func (in *Integrations) startAuthorization(w http.ResponseWriter, r *http.Request) {
 	var req connections.AuthorizeRequest
 	if DecodeJSON(w, r, &req) {
-		respond(w, http.StatusCreated)(in.Connections.Authorize(r.Context(), UserFrom(r), webSession(r), req))
+		respond(w, http.StatusCreated)(in.Connections.Authorize(r.Context(), UserFrom(r), loginFrom(r).ID, req))
 	}
 }
 
@@ -76,13 +71,13 @@ func (in *Integrations) returnFromServer(s *Server) http.HandlerFunc {
 		back := func(name, value string) {
 			http.Redirect(w, r, strings.TrimRight(s.cfg.PublicURL, "/")+"/?"+url.Values{name: {value}}.Encode(), http.StatusFound)
 		}
-		user, ok := s.sessionUser(r)
-		if !ok {
+		user, login, err := s.sessionLogin(r)
+		if err != nil {
 			back("connection_error", "session")
 			return
 		}
 		query := r.URL.Query()
-		id, err := in.Connections.Return(r.Context(), user, webSession(r), query.Get("state"), query.Get("code"))
+		id, err := in.Connections.Return(r.Context(), user, login.ID, query.Get("state"), query.Get("code"))
 		switch {
 		case errors.Is(err, connections.ErrAuthorizationOther):
 			s.log.WarnContext(r.Context(), "autorização de conta de código recusada: começou em outra sessão", "usuario", user.ID)
@@ -96,15 +91,15 @@ func (in *Integrations) returnFromServer(s *Server) http.HandlerFunc {
 }
 
 func (in *Integrations) showAuthorization(w http.ResponseWriter, r *http.Request) {
-	respond(w, http.StatusOK)(in.Connections.Authorization(UserFrom(r), webSession(r), r.PathValue("id")))
+	respond(w, http.StatusOK)(in.Connections.Authorization(UserFrom(r), loginFrom(r).ID, r.PathValue("id")))
 }
 
 func (in *Integrations) confirmAuthorization(w http.ResponseWriter, r *http.Request) {
-	respond(w, http.StatusOK)(in.Connections.ConfirmAuthorization(r.Context(), UserFrom(r), webSession(r), r.PathValue("id")))
+	respond(w, http.StatusOK)(in.Connections.ConfirmAuthorization(r.Context(), UserFrom(r), loginFrom(r).ID, r.PathValue("id")))
 }
 
 func (in *Integrations) cancelAuthorization(w http.ResponseWriter, r *http.Request) {
-	if err := in.Connections.CancelAuthorization(UserFrom(r), webSession(r), r.PathValue("id")); err != nil {
+	if err := in.Connections.CancelAuthorization(UserFrom(r), loginFrom(r).ID, r.PathValue("id")); err != nil {
 		writeDomainError(w, err)
 		return
 	}

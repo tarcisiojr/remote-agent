@@ -11,6 +11,7 @@ import { DuplicateForm } from "../duplicate/duplicate-form"
 import { useDuplicate } from "../duplicate/use-duplicate"
 import { NewConnectionForm } from "./connection-form"
 import { ConnectionRow } from "./connection-row"
+import { ReturnedAuthorization } from "./returned-authorization"
 import type { UsageLinks } from "./usage-details"
 
 /** As contas da pessoa no GitLab e no GitHub: quantas ela usar, em qualquer servidor. */
@@ -28,8 +29,9 @@ export function ConnectionsSection(links: UsageLinks) {
     <SettingsSection
       id="connections"
       title="Contas de código"
-      description="Suas contas do GitLab e do GitHub. O agente clona, envia branches, abre MRs ou PRs e comenta com elas. O token fica no cofre, nunca entra na sandbox e não é mostrado de novo."
+      description="Suas contas do GitLab e do GitHub. O agente clona, envia branches, abre MRs ou PRs e comenta com elas. O acesso fica no cofre, nunca entra na sandbox e não é mostrado de novo."
     >
+      <ReturnedAuthorization onChooseRepos={setChoosing} />
       {list.isPending && <Skeleton className="h-16 w-full max-w-2xl" />}
       {list.isError && <LoadError what="as contas" error={list.error} onRetry={() => void list.refetch()} />}
       {accounts.length > 0 && (
@@ -70,7 +72,7 @@ export function ConnectionsSection(links: UsageLinks) {
         <DuplicateForm
           key={copy.copying.id}
           from={copy.copying.from}
-          note="O token e os grupos em que ela é a preferida não vêm junto: informe um token para a nova conta."
+          note="O acesso e os grupos em que ela é a preferida não vêm junto: conecte a nova conta com o dela."
           focus="connection-name"
           onCancel={copy.close}
         >
