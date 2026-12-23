@@ -51,6 +51,10 @@ SEMPRE = [
         notice_sent = false, keep_on_until = NULL, keep_on_since = NULL, work = 'unknown', agreed_keep = 0"""),
     # São só cópias para clonar mais rápido, e as trocadas depois não existem mais.
     ("repo_bases", "volume", "DELETE FROM public.repo_bases"),
+    # Cada renovação do acesso de uma conta autorizada no servidor de código vale uma
+    # vez, e a da cópia já foi gasta. Usá-la de novo ainda poderia derrubar o acesso da
+    # plataforma de onde a cópia veio. O dono autoriza de novo, e a conta é a mesma.
+    ("git_connections", "reconnect", "UPDATE public.git_connections SET reconnect = 'restored' WHERE auth = 'oauth'"),
     # A cópia traria de volta um token de API revogado depois dela, talvez porque
     # vazou, e nada no banco diria isso. Quem ainda usa um cria outro.
     ("api_tokens", "token_hash", "DELETE FROM public.api_tokens"),

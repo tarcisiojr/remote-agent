@@ -456,6 +456,9 @@ func (s *Service) Delete(ctx context.Context, user cp.User, id string) (Disconne
 		if err := s.revoke(context.WithoutCancel(ctx), c, grant); err != nil {
 			s.log.WarnContext(ctx, "a autorização da conta apagada continua no servidor de código", "conexao", id, "erro", err)
 			out.Revocation = RevocationFailed
+		} else if c.Reconnect == cp.ReconnectRestored {
+			// Os tokens do backup já não valem: o servidor não disse nada sobre os que vieram depois.
+			out.Revocation = RevocationFailed
 		}
 	}
 	s.audit.Audit(ctx, user, s.auditName("delete"), id, describe(c))

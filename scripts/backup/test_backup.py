@@ -292,7 +292,7 @@ class EstadoAntigo(Caso):
 
     def setUp(self):
         super().setUp()
-        self.addCleanup(sql, "origem", "DELETE FROM web_sessions; DELETE FROM blueprint_runs; DELETE FROM blueprint_upkeep; DELETE FROM blueprint_versions; DELETE FROM image_leftovers; DELETE FROM workspace_leftovers; DELETE FROM image_cleanup; INSERT INTO image_cleanup DEFAULT VALUES; DELETE FROM triggers; DELETE FROM repo_bases; DELETE FROM api_tokens; DELETE FROM webhooks; DELETE FROM webhook_policy; DELETE FROM data_retention; DELETE FROM network_lists; DELETE FROM network_grants; DELETE FROM network_requests; DELETE FROM network_identity; DELETE FROM variables; DELETE FROM teams; DELETE FROM sandboxes WHERE id <> 'sbx1'; DELETE FROM users WHERE subject = 'bia'")
+        self.addCleanup(sql, "origem", "DELETE FROM web_sessions; DELETE FROM blueprint_runs; DELETE FROM blueprint_upkeep; DELETE FROM blueprint_versions; DELETE FROM image_leftovers; DELETE FROM workspace_leftovers; DELETE FROM image_cleanup; INSERT INTO image_cleanup DEFAULT VALUES; DELETE FROM triggers; DELETE FROM repo_bases; DELETE FROM git_connections; DELETE FROM code_apps; DELETE FROM api_tokens; DELETE FROM webhooks; DELETE FROM webhook_policy; DELETE FROM data_retention; DELETE FROM network_lists; DELETE FROM network_grants; DELETE FROM network_requests; DELETE FROM network_identity; DELETE FROM variables; DELETE FROM teams; DELETE FROM sandboxes WHERE id <> 'sbx1'; DELETE FROM users WHERE subject = 'bia'")
         sql("origem", f"""
             INSERT INTO triggers (id, owner_id, repo_url, label, blueprint, permission_mode, secret_hash, provider, warm, next_run_at) VALUES
               ('trg-issue', '{ANA}', 'https://git.example.com/acme/api', 'agent', 'linux', 'plan', 'h', 'github', 1, NULL),
@@ -325,6 +325,11 @@ class EstadoAntigo(Caso):
               ('fix-2', 'pronta', 2, 'b', 'done', 2, NULL, 5, '{{"detail": "fechado"}}');
             UPDATE sandboxes SET work = 'clean', agreed_keep = 604800, keep_on_since = {VELHO}, suspended_at = {VELHO}, delete_at = {VELHO}, notice_at = {VELHO}, notice_sent = true, pinned = true WHERE id = 'suspensa';
             INSERT INTO repo_bases VALUES ('ra-base-1', '{ANA}', 'git.example.com/acme/api', 'linux', {VELHO}, {VELHO});
+            INSERT INTO code_apps (id, provider, base_url, client_id) VALUES ('app-1', 'gitlab', 'https://git.example.com', 'id');
+            INSERT INTO git_connections (id, owner_id, provider, name, base_url, username, repositories, auth, app_id, reconnect) VALUES
+              ('con-token', '{ANA}', 'gitlab', 'Token', 'https://git.example.com', 'ana', '{{"all": true, "only": []}}', 'token', '', ''),
+              ('con-oauth', '{ANA}', 'gitlab', 'Autorizada', 'https://git.example.com', 'ana', '{{"all": true, "only": []}}', 'oauth', 'app-1', ''),
+              ('con-parada', '{ANA}', 'gitlab', 'Parada', 'https://git.example.com', 'ana', '{{"all": true, "only": []}}', 'oauth', 'app-0', 'app_gone');
             INSERT INTO api_tokens (id, owner_id, name, token_hash, hint, scopes, created_at, expires_at)
               VALUES ('tok-1', '{ANA}', 'CI', 'h', 'abcd', '{{tasks:read}}', {VELHO}, now() + interval '30 days');
             INSERT INTO web_sessions (token_hash, id, user_id, created_at, expires_at)
@@ -396,6 +401,9 @@ class EstadoAntigo(Caso):
                          ["fix-1|stopped|1|t|f|t|t", "fix-2|done|2|t|f||f"])
         self.assertEqual([sql(b, "SELECT count(*) FROM triggers WHERE fix IS NOT NULL") for b in ("origem", "destino")], [["1"], ["0"]])
         self.assertEqual(sql("destino", "SELECT count(*) FROM repo_bases"), ["0"])
+        # A renovação guardada na cópia já foi gasta: a conta fica, e pede outra autorização.
+        self.assertEqual(sql("destino", "SELECT id, reconnect FROM git_connections ORDER BY id"), ["con-oauth|restored", "con-parada|restored", "con-token|"])
+        self.assertEqual(sql("destino", "SELECT client_id FROM code_apps"), ["id"])
         # Um token de API revogado depois da cópia não volta a valer.
         self.assertEqual(sql("destino", "SELECT count(*) FROM api_tokens"), ["0"])
         # Nem um login no navegador que alguém encerrou.

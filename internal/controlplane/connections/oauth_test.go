@@ -507,6 +507,16 @@ func TestDesconectarRevoga(t *testing.T) {
 		if got := remove(d); got != connections.RevocationDone {
 			t.Errorf("já revogada: %s", got)
 		}
+		// De volta de um backup, o servidor recusar o que estava nele não quer dizer
+		// que o acesso de agora acabou.
+		restored := e.connected(t, "caio")
+		if _, err := e.Store.SetReconnect(ctx, restored.ID, restored.AppID, cp.ReconnectRestored); err != nil {
+			t.Fatal(err)
+		}
+		e.server.RevokeAll()
+		if got := remove(restored); got != connections.RevocationFailed {
+			t.Errorf("restaurada: %s", got)
+		}
 	})
 }
 
@@ -629,5 +639,118 @@ func TestExigirAAplicacao(t *testing.T) {
 	}
 	if _, got := e.authorize(t, connections.AuthorizeRequest{ConnectionID: c.ID}, "ana"); got.State != connections.AuthorizationConnected {
 		t.Errorf("%+v", got)
+	}
+}
+
+// Uma falha do banco ou do cofre aparece para quem pediu, e não custa a conta.
+func TestAplicacaoComOBancoForaDoAr(t *testing.T) {
+	ctx := context.Background()
+	other := connections.AppRequest{Provider: "gitlab", BaseURL: "https://git.example.com", ClientID: "outra", ClientSecret: "s"}
+	slug := "acme"
+	for name, tt := range map[string]struct {
+		op string
+		do func(e *oauthEnv) error
+	}{
+		"opções, aplicações": {"CodeApps", func(e *oauthEnv) error { _, err := e.conns.Options(ctx); return err }},
+		"opções, regra":      {"Organization", func(e *oauthEnv) error { _, err := e.conns.Options(ctx); return err }},
+		"listar":             {"CodeApps", func(e *oauthEnv) error { _, err := e.conns.Apps(ctx, e.Admin); return err }},
+		"listar os usos":     {"CodeAppUses", func(e *oauthEnv) error { _, err := e.conns.Apps(ctx, e.Admin); return err }},
+		"cadastrar":          {"CreateCodeApp", func(e *oauthEnv) error { _, err := e.conns.CreateApp(ctx, e.Admin, other); return err }},
+		"mudar o nome": {"SetCodeAppSlug", func(e *oauthEnv) error {
+			_, err := e.conns.UpdateApp(ctx, e.Admin, e.app.ID, connections.AppPatch{Slug: &slug})
+			return err
+		}},
+		"apagar": {"DeleteCodeApp", func(e *oauthEnv) error { return e.conns.DeleteApp(ctx, e.Admin, e.app.ID) }},
+		"autorizar": {"CodeApps", func(e *oauthEnv) error {
+			_, err := e.conns.Authorize(ctx, e.Ana, session, connections.AuthorizeRequest{AppID: e.app.ID, Repositories: &cp.RepoRule{All: true}})
+			return err
+		}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			e := setupOAuth(t, true)
+			e.db.Fail(tt.op)
+			if err := tt.do(e); err == nil {
+				t.Error("a falha não apareceu")
+			}
+		})
+	}
+}
+
+func TestRenovarComOBancoForaDoAr(t *testing.T) {
+	ctx := context.Background()
+	for _, op := range []string{"GetConnection", "CodeApps"} {
+		t.Run(op, func(t *testing.T) {
+			e := setupOAuth(t, false)
+			c := e.connected(t, "ana")
+			e.pass(3 * time.Hour)
+			e.db.Fail(op)
+			if token, err := e.conns.ConnectionToken(ctx, c); err == nil {
+				t.Fatalf("renovou sem o banco: %q", token)
+			}
+			if e.server.Renewals() != 0 || len(e.told()) != 0 {
+				t.Fatal("gastou a renovação ou desconectou a conta")
+			}
+			e.db.Fail()
+			e.pass(16 * time.Second)
+			e.mustUse(t, c.ID)
+		})
+	}
+	t.Run("ao marcar a conta", func(t *testing.T) {
+		e := setupOAuth(t, false)
+		c := e.connected(t, "ana")
+		e.server.RevokeAll()
+		e.pass(3 * time.Hour)
+		e.db.Fail("SetReconnect")
+		var missing *cp.AccountMissingError
+		if _, err := e.conns.ConnectionToken(ctx, c); !errors.As(err, &missing) || missing.Reason != cp.AccountReconnect {
+			t.Errorf("%v", err)
+		}
+	})
+}
+
+// Quem leu a conta antes de ela mudar recebe o que vale agora.
+func TestRenovarUmaContaQueMudou(t *testing.T) {
+	ctx := context.Background()
+	e := setupOAuth(t, false)
+	stopped := e.connected(t, "ana")
+	e.pass(3 * time.Hour)
+	if _, err := e.Store.SetReconnect(ctx, stopped.ID, stopped.AppID, cp.ReconnectRefused); err != nil {
+		t.Fatal(err)
+	}
+	var missing *cp.AccountMissingError
+	if _, err := e.conns.ConnectionToken(ctx, stopped); !errors.As(err, &missing) || e.server.Renewals() != 0 {
+		t.Errorf("parada no meio: %v", err)
+	}
+	gone := e.connected(t, "bia")
+	e.pass(3 * time.Hour)
+	if err := e.Store.DeleteConnection(ctx, gone.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.conns.ConnectionToken(ctx, gone); !errors.Is(err, cp.ErrNotFound) {
+		t.Errorf("apagada no meio: %v", err)
+	}
+}
+
+// O cofre que não volta antes de a plataforma parar custa a conta, e o registro diz isso.
+func TestPararSemOCofre(t *testing.T) {
+	e := setupOAuth(t, false)
+	c := e.connected(t, "ana")
+	e.pass(115 * time.Minute)
+	e.server.BeforeRenew = func() { e.vault.mu.Lock(); e.vault.fail = "write"; e.vault.mu.Unlock() }
+	next := e.mustUse(t, c.ID)
+	e.conns.Close()
+	if !strings.Contains(e.logs.String(), "parou sem gravar o acesso renovado") || strings.Contains(e.logs.String(), next) {
+		t.Errorf("registro: %s", e.logs)
+	}
+	// Na volta, a renovação do cofre já foi gasta.
+	e.server.BeforeRenew = nil
+	e.vault.recover()
+	e.start()
+	e.pass(time.Hour)
+	if _, err := e.use(t, c.ID); err == nil {
+		t.Error("a renovação gasta voltou a valer")
+	}
+	if now, _ := e.Store.GetConnection(context.Background(), c.ID); now.Reconnect != cp.ReconnectRefused {
+		t.Errorf("%+v", now)
 	}
 }
