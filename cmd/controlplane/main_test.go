@@ -25,6 +25,7 @@ import (
 	"remote-agents/internal/controlplane/memstore"
 	"remote-agents/internal/controlplane/preview"
 	"remote-agents/internal/controlplane/provider"
+	"remote-agents/internal/controlplane/scim"
 	"remote-agents/internal/controlplane/secrets"
 	"remote-agents/internal/controlplane/sharing"
 	"remote-agents/internal/controlplane/teams"
@@ -304,10 +305,11 @@ func TestPreviewAbertoAcabaComOLogin(t *testing.T) {
 			sb := cptest.RunningSandbox(t, s.Env)
 			s.sessions, s.logins = access.NewSessions(s.Store, s.Svc, cptest.QuietLog()), access.New(s.Svc, s.Store, nil)
 			shares := sharing.New(s.Store, s.Svc, nil, nil, nil, cptest.QuietLog())
-			previews := wireLogins(s.sessions, s.logins, s.Svc, shares, portOf(strings.TrimPrefix(app.URL, "http://")), preview.Config{
+			directory := scim.New(s.Store, s.Svc, cptest.QuietLog())
+			previews := wireLogins(s.sessions, s.logins, directory, s.Svc, shares, portOf(strings.TrimPrefix(app.URL, "http://")), preview.Config{
 				Domain: "preview.localhost", Keys: agenttoken.Keys{Current: cptest.Key},
 			})
-			if s.logins.CutOff == nil || s.sessions.CutOff == nil {
+			if s.logins.CutOff == nil || s.sessions.CutOff == nil || directory.CutOff == nil || directory.LoginsEnded == nil {
 				t.Error("quem é bloqueado ou rebaixado não perde as sandboxes")
 			}
 			front := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

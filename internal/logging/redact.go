@@ -15,7 +15,7 @@ var secrets = []struct {
 	{regexp.MustCompile(`://[^/\s@"']+@`), "://***@"},
 	{regexp.MustCompile(`(?i)\b(bearer|basic)\s+[a-z0-9._~+/=-]{16,}`), "$1 ***"},
 	{regexp.MustCompile(`(?i)([?&](?:access_token|token|key|secret|client_secret|password|code|signature|sig)=)[^&\s"']+`), "$1***"},
-	{regexp.MustCompile(`\b(rat_|whsec_|glpat-|gh[pousr]_|github_pat_|hvs\.|sk-ant-)[A-Za-z0-9_.-]{10,}`), "$1***"},
+	{regexp.MustCompile(`\b(rat_|rsc_|whsec_|glpat-|gh[pousr]_|github_pat_|hvs\.|sk-ant-)[A-Za-z0-9_.-]{10,}`), "$1***"},
 }
 
 // Redact esconde as credenciais reconhecíveis de um texto.

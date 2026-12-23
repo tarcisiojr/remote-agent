@@ -1,0 +1,292 @@
+package scim
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"regexp"
+	"strconv"
+	"strings"
+	"time"
+
+	cp "remote-agents/internal/controlplane"
+	"remote-agents/internal/ids"
+)
+
+const (
+	// maxPage é o maior número de pessoas numa resposta, e o de quem não diz quantas quer.
+	maxPage = 100
+	// maxFilter é o maior filtro lido.
+	maxFilter = 1000
+)
+
+// Query é o que o provedor pede numa busca, como veio.
+type Query struct{ Filter, StartIndex, Count string }
+
+// onlyEquals é o filtro que os provedores usam para achar quem já mandaram.
+var onlyEquals = regexp.MustCompile(`^\s*([A-Za-z0-9:.]+)\s+(?i:eq)\s+("(?:[^"\\]|\\.)*")\s*$`)
+
+func parseFilter(filter string) (cp.DirectoryQuery, error) {
+	if strings.TrimSpace(filter) == "" {
+		return cp.DirectoryQuery{}, nil
+	}
+	refused := bad(invalidFilter, `só há o filtro de igualdade em userName, externalId e id, como userName eq "ana@example.com"`)
+	m := onlyEquals.FindStringSubmatch(filter)
+	var value string
+	if len(filter) > maxFilter || m == nil || json.Unmarshal([]byte(m[2]), &value) != nil || strings.ContainsRune(value, 0) {
+		return cp.DirectoryQuery{}, refused
+	}
+	name := strings.TrimPrefix(strings.ToLower(m[1]), strings.ToLower(userSchema)+":")
+	for _, field := range []cp.DirectoryField{cp.DirectoryByUserName, cp.DirectoryByExternalID, cp.DirectoryByID} {
+		if name == strings.ToLower(string(field)) {
+			return cp.DirectoryQuery{Field: field, Value: value}, nil
+		}
+	}
+	return cp.DirectoryQuery{}, refused
+}
+
+// number lê um número da busca; vazio é standard.
+func number(name, text string, standard int) (int, error) {
+	if text == "" {
+		return standard, nil
+	}
+	n, err := strconv.Atoi(text)
+	if err != nil {
+		return 0, bad(invalidValue, "%s é um número", name)
+	}
+	return n, nil
+}
+
+// Find busca pessoas. base é o endereço do SCIM, para os endereços delas.
+func (s *Service) Find(ctx context.Context, c Caller, q Query, base string) (List, error) {
+	find, err := parseFilter(q.Filter)
+	if err != nil {
+		return List{}, s.note(ctx, c, err)
+	}
+	start, err := number("startIndex", q.StartIndex, 1)
+	if err != nil {
+		return List{}, err
+	}
+	count, err := number("count", q.Count, maxPage)
+	if err != nil {
+		return List{}, err
+	}
+	start = max(start, 1) // o padrão manda ler assim o que é menor
+	find.Offset, find.Limit = start-1, min(max(count, 0), maxPage)
+	people, total, err := s.store.FindDirectoryUsers(ctx, c.provider, find)
+	if err != nil {
+		return List{}, err
+	}
+	out := make([]User, len(people))
+	for i, u := range people {
+		out[i] = c.user(u, base)
+	}
+	return listOf(out, total, start), nil
+}
+
+// Get devolve uma pessoa.
+func (s *Service) Get(ctx context.Context, c Caller, id, base string) (User, error) {
+	list, _, err := s.store.FindDirectoryUsers(ctx, c.provider, cp.DirectoryQuery{Field: cp.DirectoryByID, Value: id, Limit: 1})
+	if err != nil {
+		return User{}, err
+	}
+	if len(list) == 0 {
+		return User{}, cp.ErrNotFound
+	}
+	return c.user(list[0], base), nil
+}
+
+// Create guarda uma pessoa que o provedor mandou. Ela só ganha conta quando entra.
+func (s *Service) Create(ctx context.Context, c Caller, raw []byte, base string) (User, error) {
+	body, err := parseUser(raw)
+	if err != nil {
+		return User{}, s.note(ctx, c, err)
+	}
+	u := cp.DirectoryUser{ID: ids.New("scu-"), Provider: c.provider, Active: true, CreatedAt: s.now().UTC()}
+	if err := errors.Join(body.put(&u), check(u)); err != nil {
+		return User{}, s.note(ctx, c, err)
+	}
+	_, total, err := s.store.FindDirectoryUsers(ctx, c.provider, cp.DirectoryQuery{})
+	if err != nil {
+		return User{}, err
+	}
+	if total >= maxPeople {
+		return User{}, s.note(ctx, c, &Error{Status: 403, Detail: "o provedor já mandou o máximo de pessoas"})
+	}
+	out, err := s.store.CreateDirectoryUser(ctx, u)
+	if err != nil {
+		return User{}, s.failed(ctx, c, u.UserName, err)
+	}
+	s.platform.Audit(context.WithoutCancel(ctx), author(c.name), "directory.user_create", out.User.ID, u.UserName)
+	if out.User.Conflict {
+		s.refused(ctx, c.provider, c.name, "mais de uma conta tem o identificador de "+u.UserName+", e nenhuma foi ligada", true)
+	}
+	s.settled(ctx, c.name, out)
+	return c.user(out.User, base), nil
+}
+
+// Replace troca uma pessoa inteira.
+func (s *Service) Replace(ctx context.Context, c Caller, id string, raw []byte, base string) (User, error) {
+	body, err := parseUser(raw)
+	if err != nil {
+		return User{}, s.note(ctx, c, err)
+	}
+	return s.change(ctx, c, id, base, body.put)
+}
+
+// Patch muda parte de uma pessoa.
+func (s *Service) Patch(ctx context.Context, c Caller, id string, raw []byte, base string) (User, error) {
+	ops, err := parsePatch(raw)
+	if err != nil {
+		return User{}, s.note(ctx, c, err)
+	}
+	return s.change(ctx, c, id, base, func(u *cp.DirectoryUser) error { return patch(u, ops) })
+}
+
+// Delete apaga uma pessoa e desliga a conta dela. Os recursos ficam.
+func (s *Service) Delete(ctx context.Context, c Caller, id string) error {
+	at := s.now().UTC()
+	name := ""
+	out, err := s.store.ChangeDirectoryUser(ctx, c.provider, id, at, func(u *cp.DirectoryUser) error {
+		name = u.UserName
+		// Fica só o que recusa um login dela.
+		u.Active, u.Restored, u.UserName, u.Profile, u.DeletedAt = false, false, "", cp.DirectoryProfile{}, &at
+		return nil
+	})
+	if err != nil {
+		return s.failed(ctx, c, name, err)
+	}
+	s.platform.Audit(context.WithoutCancel(ctx), author(c.name), "directory.user_delete", id, name)
+	s.settled(ctx, c.name, out)
+	return nil
+}
+
+func (s *Service) change(ctx context.Context, c Caller, id, base string, change func(*cp.DirectoryUser) error) (User, error) {
+	name := ""
+	out, err := s.store.ChangeDirectoryUser(ctx, c.provider, id, s.now().UTC(), func(u *cp.DirectoryUser) error {
+		name = u.UserName
+		if err := change(u); err != nil {
+			return err
+		}
+		return check(*u)
+	})
+	if err != nil {
+		return User{}, s.failed(ctx, c, name, err)
+	}
+	if changed(out.Before, out.User) {
+		s.platform.Audit(context.WithoutCancel(ctx), author(c.name), "directory.user_update", id, out.User.UserName)
+	}
+	s.settled(ctx, c.name, out)
+	return c.user(out.User, base), nil
+}
+
+// changed diz se o que o provedor mandou é diferente do que havia: ele reenvia todos.
+func changed(a, b cp.DirectoryUser) bool {
+	return a.UserName != b.UserName || a.ExternalID != b.ExternalID || a.Profile != b.Profile || a.Active != b.Active
+}
+
+// failed anota a recusa de uma mudança. O freio e o último administrador pedem alguém.
+func (s *Service) failed(ctx context.Context, c Caller, who string, err error) error {
+	switch {
+	case errors.Is(err, cp.ErrDirectoryBrake):
+		s.refused(ctx, c.provider, c.name, "o freio segurou o desligamento de "+who+": já foram muitos na última hora. Se estiver certo, aumente o limite", true)
+	case errors.Is(err, cp.ErrLastAdmin):
+		s.refused(ctx, c.provider, c.name, "o provedor quis desligar "+who+", que é o último administrador com acesso", true)
+	default:
+		return s.note(ctx, c, err)
+	}
+	return err
+}
+
+// note guarda, para a tela, o pedido que o provedor precisa corrigir. O que é rotina, como
+// procurar quem não existe, fica de fora.
+func (s *Service) note(ctx context.Context, c Caller, err error) error {
+	if e := AsError(err); e != nil && e.Status != 404 && e.Type != uniqueness {
+		s.refused(ctx, c.provider, c.name, e.Detail, false)
+	}
+	return err
+}
+
+// --- o que o serviço faz
+
+type supported struct {
+	Supported bool `json:"supported"`
+}
+
+// Config é o ServiceProviderConfig.
+func Config(base string) any {
+	return map[string]any{
+		"schemas": []string{"urn:ietf:params:scim:schemas:core:2.0:ServiceProviderConfig"},
+		"patch":   supported{true}, "changePassword": supported{}, "sort": supported{}, "etag": supported{},
+		"bulk":   map[string]any{"supported": false, "maxOperations": 0, "maxPayloadSize": 0},
+		"filter": map[string]any{"supported": true, "maxResults": maxPage},
+		"authenticationSchemes": []any{map[string]any{
+			"type": "oauthbearertoken", "name": "Token", "description": "O token criado em Configurações > Acesso, no cabeçalho Authorization", "primary": true,
+		}},
+		"meta": Meta{ResourceType: "ServiceProviderConfig", Location: base + "/ServiceProviderConfig"},
+	}
+}
+
+type resourceType struct {
+	Schemas  []string `json:"schemas"`
+	ID       string   `json:"id"`
+	Name     string   `json:"name"`
+	Endpoint string   `json:"endpoint"`
+	Schema   string   `json:"schema"`
+	Meta     Meta     `json:"meta"`
+}
+
+// ResourceTypes diz o que há: só pessoas.
+func ResourceTypes(base string) List {
+	return listOf([]resourceType{{
+		Schemas: []string{"urn:ietf:params:scim:schemas:core:2.0:ResourceType"}, ID: "User", Name: "User", Endpoint: "/Users", Schema: userSchema,
+		Meta: Meta{ResourceType: "ResourceType", Location: base + "/ResourceTypes/User"},
+	}}, 1, 1)
+}
+
+type attribute struct {
+	Name          string      `json:"name"`
+	Type          string      `json:"type"`
+	MultiValued   bool        `json:"multiValued"`
+	Description   string      `json:"description"`
+	Required      bool        `json:"required"`
+	CaseExact     bool        `json:"caseExact"`
+	Mutability    string      `json:"mutability"`
+	Returned      string      `json:"returned"`
+	Uniqueness    string      `json:"uniqueness"`
+	SubAttributes []attribute `json:"subAttributes,omitempty"`
+}
+
+type schema struct {
+	Schemas     []string    `json:"schemas"`
+	ID          string      `json:"id"`
+	Name        string      `json:"name"`
+	Description string      `json:"description"`
+	Attributes  []attribute `json:"attributes"`
+	Meta        Meta        `json:"meta"`
+}
+
+func field(name, kind, about string, sub ...attribute) attribute {
+	return attribute{Name: name, Type: kind, Description: about, Mutability: "readWrite", Returned: "default", Uniqueness: "none", SubAttributes: sub}
+}
+
+// Schemas descreve o que é guardado de uma pessoa.
+func Schemas(base string) List {
+	userName, externalID := field("userName", "string", "O nome de entrada no provedor"), field("externalId", "string", "O identificador fixo da pessoa no provedor, o mesmo que o login traz")
+	userName.Required, userName.Uniqueness = true, "server"
+	externalID.Required, externalID.Uniqueness, externalID.CaseExact = true, "server", true
+	emails := field("emails", "complex", "Só o principal é guardado", field("value", "string", "O e-mail"), field("type", "string", "Sempre work"), field("primary", "boolean", "Sempre verdadeiro"))
+	emails.MultiValued = true
+	return listOf([]schema{{
+		Schemas: []string{"urn:ietf:params:scim:schemas:core:2.0:Schema"}, ID: userSchema, Name: "User", Description: "Pessoa",
+		Attributes: []attribute{
+			userName, externalID, field("displayName", "string", "O nome mostrado"),
+			field("name", "complex", "O nome em partes", field("formatted", "string", "Inteiro"), field("givenName", "string", "Primeiro nome"), field("familyName", "string", "Sobrenome")),
+			emails, field("active", "boolean", "Falso bloqueia a conta na hora"),
+		},
+		Meta: Meta{ResourceType: "Schema", Location: base + "/Schemas/" + userSchema},
+	}}, 1, 1)
+}
+
+// RetryAfter é o prazo em segundos, para o cabeçalho.
+func (e *Error) RetryAfter() string { return strconv.Itoa(int(e.Retry / time.Second)) }

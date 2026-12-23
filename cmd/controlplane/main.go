@@ -93,6 +93,7 @@ import (
 	"remote-agents/internal/controlplane/profiles"
 	"remote-agents/internal/controlplane/provider"
 	"remote-agents/internal/controlplane/relayclient"
+	"remote-agents/internal/controlplane/scim"
 	"remote-agents/internal/controlplane/scm"
 	"remote-agents/internal/controlplane/secrets"
 	"remote-agents/internal/controlplane/sharing"
@@ -305,7 +306,8 @@ func run(log *slog.Logger) error {
 	logins := access.New(svc, store, userSecrets)
 	logins.Notify = svc.Notify
 	sessions := access.NewSessions(store, svc, log)
-	previews := wireLogins(sessions, logins, svc, shares, relay, preview.Config{
+	directory := scim.New(store, svc, log)
+	previews := wireLogins(sessions, logins, directory, svc, shares, relay, preview.Config{
 		Domain:   os.Getenv("CP_PREVIEW_DOMAIN"),
 		Secure:   os.Getenv("CP_SECURE_COOKIES") == "true",
 		Keys:     cfg.AgentKeys,
@@ -346,7 +348,7 @@ func run(log *slog.Logger) error {
 		AllowedOrigins: split(os.Getenv("CP_ALLOWED_ORIGINS")),
 		SecureCookies:  os.Getenv("CP_SECURE_COOKIES") == "true",
 		Preview:        previews,
-	}, api.Services{Sandboxes: svc, Blueprints: blueprints, Memories: memory.New(store, svc), Profiles: profiles, Sessions: sessions, Groups: access.NewGroups(store, svc, people), Themes: themes.New(store, svc, log), Teams: people, Sharing: shares, Tokens: apiTokens, Webhooks: hooks}, authn, relay, log,
+	}, api.Services{Sandboxes: svc, Blueprints: blueprints, Memories: memory.New(store, svc), Profiles: profiles, Sessions: sessions, Groups: access.NewGroups(store, svc, people), Directory: directory, Themes: themes.New(store, svc, log), Teams: people, Sharing: shares, Tokens: apiTokens, Webhooks: hooks}, authn, relay, log,
 		api.HealthRoutes{Checker: sources.Health},
 		&api.Integrations{Secrets: userSecrets, Connections: accounts},
 		&api.VariableRoutes{Variables: vars},
@@ -736,13 +738,13 @@ func networkService(store cp.Store, svc *cp.Service, library *blueprints.Library
 
 // wireLogins faz o que fica aberto acabar com o login: os previews, que ela cria, e as
 // sessões de outras pessoas. Faz também quem perde o acesso perder as sandboxes.
-func wireLogins(sessions *access.Sessions, logins *access.Service, svc *cp.Service, shares *sharing.Service, relay preview.Dialer, cfg preview.Config) *preview.Proxy {
+func wireLogins(sessions *access.Sessions, logins *access.Service, directory *scim.Service, svc *cp.Service, shares *sharing.Service, relay preview.Dialer, cfg preview.Config) *preview.Proxy {
 	cutOff := func(ctx context.Context, userID string) {
 		shares.Recheck(ctx) // antes, para quem acompanhava saber o motivo certo
 		svc.CutOffPerson(ctx, userID)
 	}
-	logins.CutOff, sessions.CutOff = cutOff, cutOff
-	logins.LoginsEnded = sessions.Recheck
+	logins.CutOff, sessions.CutOff, directory.CutOff = cutOff, cutOff, cutOff
+	logins.LoginsEnded, directory.LoginsEnded = sessions.Recheck, sessions.Recheck
 	previews := preview.New(cfg, relay, func(ctx context.Context, v preview.Visitor, sandboxID string) error {
 		if err := sessions.Check(ctx, v.User, v.Login); err != nil {
 			return err

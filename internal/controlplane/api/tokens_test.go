@@ -148,7 +148,7 @@ var browserRoutes = []string{
 	"GET /webhooks", "POST /webhooks", "PATCH /webhooks/{id}", "DELETE /webhooks/{id}", "POST /webhooks/{id}/secret", "POST /webhooks/{id}/ping",
 	"GET /webhooks/{id}/deliveries", "POST /webhooks/{id}/deliveries/{deliveryId}/resend", "GET /webhook-policy", "PUT /webhook-policy",
 	// Pessoas, provedores, times e organização.
-	"GET /access", "PATCH /access", "GET /access/providers", "POST /access/providers", "PUT /access/providers/{id}", "DELETE /access/providers/{id}", "GET /access/groups/{provider}", "PUT /access/groups/{provider}",
+	"GET /access", "PATCH /access", "GET /access/providers", "POST /access/providers", "PUT /access/providers/{id}", "DELETE /access/providers/{id}", "GET /access/scim/{provider}", "PUT /access/scim/{provider}", "POST /access/scim/{provider}/tokens", "DELETE /access/scim/{provider}/tokens/{id}", "GET /access/groups/{provider}", "PUT /access/groups/{provider}",
 	"GET /access/people", "POST /access/people", "PUT /access/people/{id}", "POST /access/people/{id}/password", "DELETE /access/people/{id}/logins", "DELETE /access/people/{id}/second-factor",
 	"GET /organization/policy-file", "POST /organization/policy-file/compare", "POST /organization/policy-file/apply",
 	"GET /organization", "PUT /organization", "GET /teams", "POST /teams", "GET /teams/{id}", "PUT /teams/{id}", "DELETE /teams/{id}",

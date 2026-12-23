@@ -60,7 +60,7 @@ func RepoKey(repoURL string) string {
 }
 
 // secretPattern reconhece os formatos de credencial mais comuns.
-var secretPattern = regexp.MustCompile(`rat_[0-9a-f]{20}|whsec_[\w+/]{20}|glpat-[\w-]{10}|gh[pousr]_\w{20}|github_pat_\w{20}|sk-ant-[\w-]{10}|AKIA[0-9A-Z]{16}|xox[abprs]-[\w-]{10}|-----BEGIN [A-Z ]*PRIVATE KEY`)
+var secretPattern = regexp.MustCompile(`r(?:at|sc)_[0-9a-f]{20}|whsec_[\w+/]{20}|glpat-[\w-]{10}|gh[pousr]_\w{20}|github_pat_\w{20}|sk-ant-[\w-]{10}|AKIA[0-9A-Z]{16}|xox[abprs]-[\w-]{10}|-----BEGIN [A-Z ]*PRIVATE KEY`)
 
 // LooksLikeSecret diz se o texto tem algo no formato de uma credencial.
 func LooksLikeSecret(text string) bool { return secretPattern.MatchString(text) }

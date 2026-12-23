@@ -3252,6 +3252,154 @@
           "createdAt"
         ]
       },
+      "DirectoryToken": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "hint": {
+            "type": "string"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "expiresAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "lastUsedAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "hint",
+          "createdAt"
+        ]
+      },
+      "DirectoryTokenCreated": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "hint": {
+            "type": "string"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "expiresAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "lastUsedAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "secret": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "hint",
+          "createdAt",
+          "secret"
+        ]
+      },
+      "DirectoryView": {
+        "type": "object",
+        "properties": {
+          "provider": {
+            "type": "string"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "claim": {
+            "type": "string"
+          },
+          "maxBlocksPerHour": {
+            "type": "integer"
+          },
+          "stopped": {
+            "type": "string"
+          },
+          "lastChangeAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "problem": {
+            "type": "string"
+          },
+          "problemAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "tokens": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DirectoryToken"
+            }
+          },
+          "total": {
+            "type": "integer"
+          },
+          "off": {
+            "type": "integer"
+          },
+          "attention": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ScimAttention"
+            }
+          },
+          "pending": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "integer"
+            }
+          },
+          "url": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "provider",
+          "enabled",
+          "claim",
+          "maxBlocksPerHour",
+          "tokens",
+          "total",
+          "off",
+          "attention",
+          "pending",
+          "url"
+        ]
+      },
       "DismissRequestInput": {
         "type": "object",
         "properties": {
@@ -5939,6 +6087,15 @@
           "waiting"
         ]
       },
+      "NewDirectoryTokenInput": {
+        "type": "object",
+        "properties": {
+          "expiresInDays": {
+            "type": "integer"
+          }
+        },
+        "additionalProperties": false
+      },
       "NewMemberInput": {
         "type": "object",
         "properties": {
@@ -6216,6 +6373,12 @@
             "type": "boolean"
           },
           "disabled": {
+            "type": "boolean"
+          },
+          "blockedByProvider": {
+            "type": "boolean"
+          },
+          "managed": {
             "type": "boolean"
           },
           "createdAt": {
@@ -8881,6 +9044,46 @@
           "lastEventAt",
           "blocked"
         ]
+      },
+      "ScimAttention": {
+        "type": "object",
+        "properties": {
+          "problem": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "email": {
+            "type": "string"
+          },
+          "userId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "problem",
+          "name",
+          "email"
+        ]
+      },
+      "ScimSettingsInput": {
+        "type": "object",
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          },
+          "claim": {
+            "type": "string"
+          },
+          "maxBlocksPerHour": {
+            "type": [
+              "null",
+              "integer"
+            ]
+          }
+        },
+        "additionalProperties": false
       },
       "ScmColumn": {
         "type": "object",
@@ -12979,6 +13182,206 @@
           }
         ],
         "summary": "Altera um provedor de login",
+        "tags": [
+          "access"
+        ]
+      }
+    },
+    "/api/v1/access/scim/{provider}": {
+      "get": {
+        "description": "`provider` é o ID do provedor, ou `sso` para o da instalação.\n\nSó pelo navegador: não aceita token de API.",
+        "operationId": "getAccessScimByProvider",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "provider",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DirectoryView"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Mostra o SCIM de um provedor de login",
+        "tags": [
+          "access"
+        ]
+      },
+      "put": {
+        "description": "`claim` é o campo do ID token que traz o mesmo valor do `externalId`. `maxBlocksPerHour` limita os desligamentos; 0 não limita. Depois de mudar o endereço do provedor, apaga as pessoas e os tokens do anterior.\n\nSó pelo navegador: não aceita token de API.",
+        "operationId": "putAccessScimByProvider",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "provider",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "allOf": [
+                  {
+                    "$ref": "#/components/schemas/ScimSettingsInput"
+                  },
+                  {
+                    "required": [
+                      "enabled"
+                    ]
+                  }
+                ]
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DirectoryView"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Liga ou muda o SCIM de um provedor de login",
+        "tags": [
+          "access"
+        ]
+      }
+    },
+    "/api/v1/access/scim/{provider}/tokens": {
+      "post": {
+        "description": "O valor só aparece aqui. O token anterior ainda vale por até 7 dias. `expiresInDays` ausente ou 0 não vence.\n\nSó pelo navegador: não aceita token de API.",
+        "operationId": "postAccessScimByProviderTokens",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "provider",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewDirectoryTokenInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DirectoryTokenCreated"
+                }
+              }
+            },
+            "description": "Created"
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Cria um token do SCIM",
+        "tags": [
+          "access"
+        ]
+      }
+    },
+    "/api/v1/access/scim/{provider}/tokens/{id}": {
+      "delete": {
+        "description": "Só pelo navegador: não aceita token de API.",
+        "operationId": "deleteAccessScimByProviderTokensById",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "provider",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Revoga um token do SCIM",
         "tags": [
           "access"
         ]

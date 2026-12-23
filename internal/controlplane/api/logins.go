@@ -246,26 +246,24 @@ func (l *LoginRoutes) handleChangePassword(w http.ResponseWriter, r *http.Reques
 }
 
 type personView struct {
-	ID        string    `json:"id"`
-	Name      string    `json:"name"`
-	Email     string    `json:"email"`
-	Role      cp.Role   `json:"role"`
-	Origin    string    `json:"origin"` // "local", "sso" ou o ID do provedor
-	RoleFixed bool      `json:"roleFixed"`
-	Disabled  bool      `json:"disabled"`
+	ID        string  `json:"id"`
+	Name      string  `json:"name"`
+	Email     string  `json:"email"`
+	Role      cp.Role `json:"role"`
+	Origin    string  `json:"origin"` // "local", "sso" ou o ID do provedor
+	RoleFixed bool    `json:"roleFixed"`
+	Disabled  bool    `json:"disabled"`
+	// ByProvider diz que quem bloqueou foi o provedor de login, por SCIM: só ele libera.
+	ByProvider bool `json:"blockedByProvider,omitempty"`
+	// Managed diz que o provedor de login a mandou por SCIM, e é ele que a bloqueia e libera.
+	Managed   bool      `json:"managed,omitempty"`
 	CreatedAt time.Time `json:"createdAt"`
 	// SecondFactor diz se a conta com senha tem segundo fator; o das outras é do provedor.
 	SecondFactor bool `json:"secondFactor"`
 }
 
 func toPersonView(u cp.User) personView {
-	origin := "sso"
-	if u.IsLocal() {
-		origin = "local"
-	} else if id, _, ok := strings.Cut(u.Subject, "|"); ok && strings.HasPrefix(id, cp.LoginProviderPrefix) {
-		origin = id
-	}
-	return personView{ID: u.ID, Name: u.Name, Email: u.Email, Role: u.Role, Origin: origin, RoleFixed: u.ExternalRole, Disabled: u.Disabled, CreatedAt: u.CreatedAt, SecondFactor: u.SecondFactor}
+	return personView{ID: u.ID, Name: u.Name, Email: u.Email, Role: u.Role, Origin: u.Origin(), RoleFixed: u.ExternalRole, Disabled: u.Disabled, ByProvider: u.BlockedByProvider, CreatedAt: u.CreatedAt, SecondFactor: u.SecondFactor}
 }
 
 func (l *LoginRoutes) handleAccess(w http.ResponseWriter, r *http.Request) {
@@ -292,9 +290,16 @@ func (l *LoginRoutes) handlePeople(w http.ResponseWriter, r *http.Request) {
 		writeDomainError(w, err)
 		return
 	}
+	managed, err := l.server.directory.Managed(r.Context(), users)
+	if err != nil {
+		writeDomainError(w, err)
+		return
+	}
 	people := make([]personView, 0, len(users))
 	for _, u := range users {
-		people = append(people, toPersonView(u))
+		p := toPersonView(u)
+		p.Managed = managed[u.ID]
+		people = append(people, p)
 	}
 	writeList(w, r, personList, people)
 }

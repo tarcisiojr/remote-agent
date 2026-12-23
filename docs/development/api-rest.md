@@ -439,12 +439,16 @@ Endereços relativos a `/api/v1`.
 | `GET /access/providers` | Provedores de login |
 | `POST /access/providers` | Cadastra |
 | `PUT /access/providers/{id}` | Altera |
-| `DELETE /access/providers/{id}` | Remove, com as ligações dos grupos dele |
+| `DELETE /access/providers/{id}` | Remove, com as ligações dos grupos e o SCIM dele |
 | `GET /access/groups/{provider}` | Que [grupos do provedor](../operations/grupos-do-login.md) dão que times: `claim`, `adminGroup`, `links` e `revision`. `stopped` diz por que não valem agora: `absent` (a instalação não tem mais esse login), `moved` (o endereço do provedor mudou) ou `disabled`. `problem` e `problemAt` aparecem se o último login veio sem os grupos. `provider` é o ID do provedor, ou `sso` para o da instalação |
 | `PUT /access/groups/{provider}` | Troca tudo de uma vez: `{claim, adminGroup, links: [{group, teamId, role}], revision}`. Com `revision`, 409 se as regras ou o endereço do provedor mudaram desde a leitura. Vale a partir do próximo login de cada pessoa |
-| `GET /access/people` | Pessoas |
+| `GET /access/scim/{provider}` | O [SCIM](../operations/contas-pelo-provedor.md) do provedor: `url`, `enabled`, `claim`, `maxBlocksPerHour`, `tokens` (sem o valor), `total`, `off`, `lastChangeAt`, `problem` e quem pede atenção (`attention`, até 50 de cada situação, e `pending`, com quantas são). `stopped` é `absent` ou `moved` |
+| `PUT /access/scim/{provider}` | Liga ou muda: `{enabled, claim, maxBlocksPerHour}`. Sem `claim`, vale `sub`. Se o endereço do provedor mudou, apaga as pessoas e os tokens do anterior |
+| `POST /access/scim/{provider}/tokens` | Cria um token, com `expiresInDays` (até 730; 0 não vence). `secret` só aparece aqui; 409 se já há dois |
+| `DELETE /access/scim/{provider}/tokens/{id}` | Revoga |
+| `GET /access/people` | Pessoas. `managed` diz que o provedor a mandou por SCIM, e `blockedByProvider`, que foi ele que a bloqueou |
 | `POST /access/people` | Cria uma conta com senha provisória |
-| `PUT /access/people/{id}` | Papel (`admin`, `auditor` ou `dev`) e bloqueio; 409 se não sobrar nenhum administrador |
+| `PUT /access/people/{id}` | Papel (`admin`, `auditor` ou `dev`) e bloqueio; 409 se não sobrar nenhum administrador, ou ao liberar quem o provedor bloqueou por SCIM |
 | `POST /access/people/{id}/password` | Gera outra senha provisória, encerra os logins e apaga os tokens de API da pessoa |
 | `GET /themes` | Temas instalados (administrador) |
 | `POST /themes` | Instala |

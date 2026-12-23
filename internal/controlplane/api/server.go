@@ -25,6 +25,7 @@ import (
 	"remote-agents/internal/controlplane/memory"
 	"remote-agents/internal/controlplane/preview"
 	"remote-agents/internal/controlplane/profiles"
+	"remote-agents/internal/controlplane/scim"
 	"remote-agents/internal/controlplane/scm"
 	"remote-agents/internal/controlplane/sharing"
 	"remote-agents/internal/controlplane/teams"
@@ -78,12 +79,14 @@ type Services struct {
 	Profiles   *profiles.Service
 	Sessions   *access.Sessions
 	// Groups liga os grupos dos provedores de login aos times.
-	Groups   *access.Groups
-	Themes   *themes.Service
-	Teams    *teams.Service
-	Tokens   *tokens.Service
-	Webhooks *webhooks.Service
-	Sharing  *sharing.Service
+	Groups *access.Groups
+	// Directory atende o SCIM dos provedores de login.
+	Directory *scim.Service
+	Themes    *themes.Service
+	Teams     *teams.Service
+	Tokens    *tokens.Service
+	Webhooks  *webhooks.Service
+	Sharing   *sharing.Service
 }
 
 // Server agrupa as dependências dos handlers.
@@ -95,6 +98,7 @@ type Server struct {
 	profiles   *profiles.Service
 	sessions   *access.Sessions
 	groups     *access.Groups
+	directory  *scim.Service
 	themes     *themes.Service
 	teams      *teams.Service
 	tokens     *tokens.Service
@@ -119,7 +123,7 @@ type Extension interface {
 
 // New cria o servidor da API.
 func New(cfg Config, services Services, authn auth.Authenticator, relay Relay, log *slog.Logger, ext ...Extension) *Server {
-	s := &Server{cfg: cfg, svc: services.Sandboxes, blueprints: services.Blueprints, memories: services.Memories, profiles: services.Profiles, sessions: services.Sessions, groups: services.Groups, themes: services.Themes, teams: services.Teams, tokens: services.Tokens, webhooks: services.Webhooks, sharing: services.Sharing, auth: authn, relay: relay, ext: ext, log: log, now: time.Now}
+	s := &Server{cfg: cfg, svc: services.Sandboxes, blueprints: services.Blueprints, memories: services.Memories, profiles: services.Profiles, sessions: services.Sessions, groups: services.Groups, directory: services.Directory, themes: services.Themes, teams: services.Teams, tokens: services.Tokens, webhooks: services.Webhooks, sharing: services.Sharing, auth: authn, relay: relay, ext: ext, log: log, now: time.Now}
 	if cfg.Preview != nil {
 		cfg.Preview.UseGuests(s.previewGuest)
 	}
@@ -149,6 +153,7 @@ func (s *Server) Handler() http.Handler {
 	s.teamRoutes(mux)
 	s.agentRoutes(mux)
 	s.tokenRoutes(mux)
+	s.scimRoutes(mux)
 	s.usageRoutes(mux)
 	s.budgetRoutes(mux)
 	s.eventHookRoutes(mux)
@@ -347,6 +352,12 @@ func (s *Server) handleCallback(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	user, err := s.sessions.SignIn(r.Context(), id.Subject, id.Email, id.Name, groups.Role(id.Role))
+	if user.ID != "" && (err == nil || errors.Is(err, cp.ErrForbidden)) {
+		// Também para quem está bloqueada: é o login que prova de quem é a conta.
+		if user, err = s.directory.Met(r.Context(), user, id.Claims); err == nil && user.Disabled {
+			err = cp.ErrForbidden
+		}
+	}
 	if err == nil {
 		// Antes de o login valer: quem saiu de um grupo não entra ainda com o time dele.
 		err = s.groups.Follow(r.Context(), user, groups)

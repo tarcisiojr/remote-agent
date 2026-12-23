@@ -30,6 +30,7 @@ import (
 	"remote-agents/internal/controlplane/network"
 	"remote-agents/internal/controlplane/profiles"
 	"remote-agents/internal/controlplane/provider"
+	"remote-agents/internal/controlplane/scim"
 	"remote-agents/internal/controlplane/secrets"
 	"remote-agents/internal/controlplane/sharing"
 	"remote-agents/internal/controlplane/storetest"
@@ -158,7 +159,7 @@ func testServicesOn(prov provider.Provider, cfg cp.Config, db cp.Store, live cp.
 	return Services{
 		Sharing:   shares,
 		Sandboxes: svc, Blueprints: blueprints.New(cfg, library, db, prov, svc, users, log),
-		Memories: memory.New(db, svc), Profiles: profiles.New(db, svc, library, nopApplier{}, log), Sessions: access.NewSessions(db, svc, log), Groups: access.NewGroups(db, svc, groups), Themes: themes.New(db, svc, log), Teams: groups, Tokens: tokens.New(db, svc, log),
+		Memories: memory.New(db, svc), Profiles: profiles.New(db, svc, library, nopApplier{}, log), Sessions: access.NewSessions(db, svc, log), Groups: access.NewGroups(db, svc, groups), Directory: scim.New(db, svc, log), Themes: themes.New(db, svc, log), Teams: groups, Tokens: tokens.New(db, svc, log),
 		Webhooks: webhooks.New(db, secrets.NewStore(secrets.NewMemory()), svc, sender, nil, log),
 	}
 }
@@ -192,6 +193,7 @@ func newHarnessLive(t *testing.T, cfg Config, live cp.LiveSource) harness {
 	cutOff := func(ctx context.Context, id string) { services.Sharing.Recheck(ctx); svc.CutOffPerson(ctx, id) }
 	logins.Logins.CutOff, services.Sessions.CutOff = cutOff, cutOff
 	logins.Logins.LoginsEnded = services.Sessions.Recheck
+	services.Directory.CutOff, services.Directory.LoginsEnded = cutOff, services.Sessions.Recheck
 	services.Sessions.Ended = func(ctx context.Context) { cfg.Preview.Recheck(); services.Sharing.Recheck(ctx) }
 	h := harness{sharing: services.Sharing, logins: logins, ts: ts, svc: svc, blueprints: services.Blueprints, memories: services.Memories, store: store, relay: relay, authn: authn}
 	egressSync(t, h, relayToken, `{"base":["pypi.org"],"identifies":true}`)
