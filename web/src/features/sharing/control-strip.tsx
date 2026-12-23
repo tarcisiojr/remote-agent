@@ -35,7 +35,7 @@ export function ControlStrip({ sandboxId, session, now }: { sandboxId: string; s
         <strong className="font-medium">
           {name} {control.connected ? "está no controle" : "pode assumir o controle"}
         </strong>{" "}
-        até {untilText(control.expiresAt, now)}. Digite para retomar.
+        até {untilText(control.expiresAt, now)}.{control.connected && " Digite para retomar."}
       </p>
       {left < seconds - 60 && (
         <Button
@@ -55,27 +55,26 @@ export function ControlStrip({ sandboxId, session, now }: { sandboxId: string; s
         disabled={take.isPending}
         onClick={() => take.mutate(share.id)}
       >
-        Retomar o controle
+        {control.connected ? "Retomar o controle" : "Cancelar"}
       </Button>
     </div>
   )
 }
 
-/** Avisa quando o controle volta, por qualquer motivo. */
+/** Avisa quando o controle volta, por qualquer motivo, se a pessoa chegou a assumi-lo. */
 function useControlEnd(shares: SessionShare[] | undefined) {
-  const last = useRef<SessionShare>(undefined)
+  const last = useRef<{ share: SessionShare; taken: boolean }>(undefined)
   useEffect(() => {
     if (!shares) {
       return
     }
     const current = shares.find((s) => s.control)
     const before = last.current
-    last.current = current
-    if (before && before.id !== current?.id) {
+    const same = before?.share.id === current?.id
+    last.current = current && { share: current, taken: !!current.control?.connected || (same && !!before?.taken) }
+    if (before?.taken && !same) {
       toast.info("O controle da sessão voltou para você", {
-        description: before.control?.connected
-          ? `Confira o que ${before.name} fez. Na dúvida, troque as senhas e chaves que a sandbox alcança.`
-          : undefined,
+        description: `Confira o que ${before.share.name} fez. Na dúvida, troque as senhas e chaves que a sandbox alcança.`,
       })
     }
   }, [shares])

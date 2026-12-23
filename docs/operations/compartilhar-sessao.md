@@ -62,7 +62,7 @@ Quem está no controle **digita no seu terminal como se fosse você**. Lê os ar
 
 1. Com a pessoa vendo a sessão, abra **Compartilhar** e clique em **Dar o controle**.
 2. Leia o aviso, escolha por quanto tempo e confirme. A proposta é de 15 minutos.
-3. A pessoa clica em **Assumir o controle**, na tela dela.
+3. A pessoa clica em **Assumir o controle**, na tela dela. Até lá, você digita normalmente, e **Cancelar** retira a oferta.
 
 Uma faixa acima do seu terminal diz quem está no controle e até quando. **Mais tempo** conta mais 15 minutos a partir de agora.
 

@@ -245,3 +245,18 @@ it("mostra quem está no controle, dá mais tempo, retoma e avisa quando volta",
     description: "Confira o que Duda fez. Na dúvida, troque as senhas e chaves que a sandbox alcança.",
   })
 })
+
+it("antes de a pessoa assumir, a faixa só oferece cancelar, e cancelar não avisa nada", async () => {
+  const control = { expiresAt: new Date(2026, 11, 22, 14, 15).toISOString(), connected: false }
+  api.getSessionShares.mockResolvedValue(overview([share({ watching: true, control })], { drive: true }))
+  api.takeControl.mockResolvedValue(undefined)
+  toast.info.mockClear()
+  renderWithQuery(<ControlStrip sandboxId="sbx-1" session="fix" now={now} />)
+  const strip = await screen.findByRole("status")
+  expect(strip).toHaveTextContent("Duda pode assumir o controle até 14:15.")
+  expect(strip).not.toHaveTextContent("Digite para retomar")
+  api.getSessionShares.mockResolvedValue(overview([share({ watching: true })], { drive: true }))
+  await userEvent.click(await button("Cancelar"))
+  await waitFor(() => expect(screen.queryByRole("status")).toBeNull())
+  expect(toast.info).not.toHaveBeenCalled()
+})
