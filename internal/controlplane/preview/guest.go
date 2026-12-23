@@ -38,8 +38,8 @@ const GuestOpenPath = "/api/v1/shared-sessions/%s/preview"
 // UseGuests liga os previews dos convites. Chame antes de atender.
 func (p *Proxy) UseGuests(guests Guests) { p.guests = guests }
 
-// GuestLink devolve o endereço que abre o preview do convite. Ele vale um minuto e uma vez:
-// repassado, não abre para outra pessoa.
+// GuestLink devolve o endereço que abre o preview do convite. Ele serve uma vez, em até um
+// minuto, a quem o usar primeiro: o navegador da pessoa o gasta assim que o recebe.
 func (p *Proxy) GuestLink(v Visitor, shareID string, port int) (string, error) {
 	return p.link(ticket{User: v.User, Login: v.Login, Sandbox: shareID, Port: port, Once: ids.Hex(16)})
 }
@@ -118,7 +118,11 @@ func (p *Proxy) serveGuest(w http.ResponseWriter, r *http.Request, shareID strin
 // e o cookie iria junto: sem isto, a página de um usaria a aplicação de outro. Abrir numa aba
 // pode, de qualquer lugar.
 func foreign(r *http.Request) bool {
-	if origin := r.Header.Get("Origin"); origin != "" {
+	switch origin := r.Header.Get("Origin"); origin {
+	case "":
+	case "null":
+		return hiddenOrigin(r)
+	default:
 		return !ownURL(origin, r.Host)
 	}
 	switch r.Header.Get("Sec-Fetch-Site") {
@@ -128,9 +132,38 @@ func foreign(r *http.Request) bool {
 	return r.Header.Get("Sec-Fetch-Mode") != "navigate" || r.Header.Get("Sec-Fetch-Dest") != "document"
 }
 
+// neighbor diz se o pedido partiu da página de outro preview: o de outra sandbox ou o de um
+// convite, que agiria com o cookie do dono. As portas da mesma sandbox podem se chamar.
+func (p *Proxy) neighbor(r *http.Request, sandboxID string) bool {
+	origin := r.Header.Get("Origin")
+	if origin == "null" {
+		return hiddenOrigin(r)
+	}
+	u, err := url.Parse(origin)
+	if err != nil {
+		return true
+	}
+	from, _, ok := p.target(u.Host)
+	return ok && from != sandboxID
+}
+
+// hiddenOrigin diz se um pedido com Origin: null pode ter vindo de outra página. O navegador
+// manda null até para o próprio endereço, com Referrer-Policy: no-referrer, e aí só
+// Sec-Fetch-Site, que uma página não escreve, diz de onde ele partiu.
+func hiddenOrigin(r *http.Request) bool { return r.Header.Get("Sec-Fetch-Site") != "same-origin" }
+
 func ownURL(raw, host string) bool {
 	u, err := url.Parse(raw)
 	return err == nil && u.Host != "" && strings.EqualFold(u.Host, host)
+}
+
+// addressHeaders são os cabeçalhos em que os proxies e as CDNs põem o endereço de quem
+// acessa, ou o que ele pediu.
+var addressHeaders = []string{
+	"X-Forwarded-For", "X-Original-Forwarded-For", "X-Real-Ip", "X-Client-Ip", "X-Cluster-Client-Ip",
+	"X-Envoy-External-Address", "X-Original-Host", "X-Original-Url", "True-Client-Ip", "Cf-Connecting-Ip",
+	"Cf-Connecting-Ipv6", "Cf-Pseudo-Ipv4", "Cf-Ipcountry", "Fastly-Client-Ip", "Fly-Client-Ip",
+	"X-Azure-Clientip", "X-Azure-Socketip",
 }
 
 // hideGuest tira do pedido o que diz de onde a pessoa vem e por qual convite. A aplicação se
@@ -139,8 +172,9 @@ func hideGuest(r *httputil.ProxyRequest) {
 	h := r.Out.Header
 	local := "localhost:" + strconv.Itoa(r.In.Context().Value(targetKey{}).(dest).port)
 	h.Set("X-Forwarded-Host", local)
-	h.Del("X-Forwarded-For")
-	h.Del("X-Real-Ip")
+	for _, name := range addressHeaders {
+		h.Del(name)
+	}
 	for _, name := range []string{"Origin", "Referer"} {
 		value := h.Get(name)
 		if value == "" {
@@ -151,7 +185,7 @@ func hideGuest(r *httputil.ProxyRequest) {
 			continue
 		}
 		u, _ := url.Parse(value)
-		u.Host = local
+		u.Scheme, u.Host = h.Get("X-Forwarded-Proto"), local
 		h.Set(name, u.String())
 	}
 }

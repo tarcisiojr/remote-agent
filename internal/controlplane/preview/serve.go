@@ -64,6 +64,10 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		p.serveGuest(w, r, sandboxID, port)
 		return
 	}
+	if p.neighbor(r, sandboxID) {
+		Page(w, http.StatusForbidden, "A página de outro preview não pode usar esta aplicação.")
+		return
+	}
 	visitor, ok := p.cookieVisitor(r, sandboxID, port)
 	wake, key := p.woken(), visit{visitor, sandboxID} // antes de conferir: o que mudar depois acorda watch
 	var until time.Time

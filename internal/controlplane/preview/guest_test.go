@@ -176,6 +176,8 @@ func TestOutraPaginaNaoUsaOPreviewDoConvite(t *testing.T) {
 		"imagem em outro preview":       {map[string]string{"Sec-Fetch-Site": "same-site", "Sec-Fetch-Mode": "no-cors", "Sec-Fetch-Dest": "image"}, false},
 		"quadro em outro preview":       {map[string]string{"Sec-Fetch-Site": "same-site", "Sec-Fetch-Mode": "navigate", "Sec-Fetch-Dest": "iframe"}, false},
 		"WebSocket de outro preview":    {map[string]string{"Origin": neighbor, "Upgrade": "websocket", "Connection": "Upgrade"}, false},
+		"formulário com no-referrer":    {map[string]string{"Origin": "null", "Sec-Fetch-Site": "same-origin", "Sec-Fetch-Mode": "navigate", "Sec-Fetch-Dest": "document"}, true},
+		"o mesmo, de outro preview":     {map[string]string{"Origin": "null", "Sec-Fetch-Site": "same-site", "Sec-Fetch-Mode": "navigate", "Sec-Fetch-Dest": "document"}, false},
 		"formulário de uma página nula": {map[string]string{"Origin": "null", "Sec-Fetch-Mode": "navigate", "Sec-Fetch-Dest": "document"}, false},
 	} {
 		want := http.StatusForbidden
@@ -184,6 +186,43 @@ func TestOutraPaginaNaoUsaOPreviewDoConvite(t *testing.T) {
 		}
 		if got := h.ask(cookie, http.MethodPost, c.header).StatusCode; got != want {
 			t.Errorf("%s: %d", name, got)
+		}
+	}
+}
+
+// A página de um convite, ou de outra sandbox, não age no preview da própria pessoa. As portas
+// da mesma sandbox continuam a se chamar.
+func TestOutroPreviewNaoUsaODoDono(t *testing.T) {
+	calls := 0
+	h := newHarness(t, http.HandlerFunc(func(http.ResponseWriter, *http.Request) { calls++ }))
+	cookie := h.enter(t, "u-ana", "sbx-a", 8090)
+	const domain = ".preview.localhost:8090"
+	for name, c := range map[string]struct {
+		header map[string]string
+		ok     bool
+	}{
+		"a própria página":                {map[string]string{"Origin": "http://sbx-a-8090" + domain}, true},
+		"outra porta da sandbox":          {map[string]string{"Origin": "http://sbx-a-5173" + domain}, true},
+		"quem não manda Origin":           {nil, true},
+		"no-referrer na própria página":   {map[string]string{"Origin": "null", "Sec-Fetch-Site": "same-origin"}, true},
+		"um convite":                      {map[string]string{"Origin": "http://" + guestHost}, false},
+		"um convite, em maiúsculas":       {map[string]string{"Origin": "http://" + strings.ToUpper(guestHost)}, false},
+		"WebSocket de um convite":         {map[string]string{"Origin": "http://" + guestHost, "Upgrade": "websocket", "Connection": "Upgrade"}, false},
+		"outra sandbox":                   {map[string]string{"Origin": "http://sbx-b-8090" + domain}, false},
+		"no-referrer em outro preview":    {map[string]string{"Origin": "null", "Sec-Fetch-Site": "same-site"}, false},
+		"página nula, sem Sec-Fetch-Site": {map[string]string{"Origin": "null"}, false},
+		"Origin que não é um endereço":    {map[string]string{"Origin": "http://%"}, false},
+	} {
+		calls = 0
+		r := httptest.NewRequest(http.MethodPost, "http://sbx-a-8090"+domain+"/", nil)
+		r.AddCookie(cookie)
+		for k, v := range c.header {
+			r.Header.Set(k, v)
+		}
+		w := httptest.NewRecorder()
+		h.p.ServeHTTP(w, r)
+		if refused := w.Code == http.StatusForbidden; refused == c.ok || (calls == 1) != c.ok {
+			t.Errorf("%s: %d, %d pedidos à aplicação", name, w.Code, calls)
 		}
 	}
 }
@@ -200,7 +239,15 @@ func TestOQueAAplicacaoRecebeDoConvidado(t *testing.T) {
 		"Origin": "http://" + guestHost, "Referer": "http://" + guestHost + "/lista?p=2", "X-Forwarded-For": "203.0.113.9", "X-Real-Ip": "203.0.113.9",
 		"Cookie": "ra_session=a; __Host-ra_session=b; ra_oauth=c; __Host-ra_preview=d; app=1; " + cookie.Name + "=" + cookie.Value,
 	}
+	for _, name := range addressHeaders {
+		header[name] = "203.0.113.9"
+	}
 	resp := h.ask(nil, http.MethodPost, header)
+	for name, values := range seen {
+		if strings.Contains(strings.Join(values, " "), "203.0.113.9") {
+			t.Errorf("o endereço de rede vazou em %s", name)
+		}
+	}
 	if got := resp.Header.Get("Location"); got != "http://"+guestHost+"/entrar" {
 		t.Errorf("redirecionamento: %s", got)
 	}
@@ -213,6 +260,11 @@ func TestOQueAAplicacaoRecebeDoConvidado(t *testing.T) {
 		if all := strings.Join(values, " "); strings.Contains(all, share) || strings.Contains(all, "sbx-a") {
 			t.Errorf("o endereço vazou em %s: %s", name, all)
 		}
+	}
+	// Atrás de quem termina o HTTPS, a origem combina com o X-Forwarded-Proto que a aplicação lê.
+	h.ask(cookie, http.MethodPost, map[string]string{"Origin": "https://" + guestHost, "X-Forwarded-Proto": "https"})
+	if got := seen.Get("Origin"); got != seen.Get("X-Forwarded-Proto")+"://localhost:3000" {
+		t.Errorf("Origin %s com X-Forwarded-Proto %s", got, seen.Get("X-Forwarded-Proto"))
 	}
 	h.ask(cookie, http.MethodGet, map[string]string{"Referer": "https://agents.example.com/s/x"})
 	if got := seen.Values("Referer"); len(got) != 0 {
