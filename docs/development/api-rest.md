@@ -260,17 +260,17 @@ Endereços relativos a `/api/v1`.
 | `GET /sandboxes/{id}/previews/{port}` | Entrada do endereço fixo de uma porta: o preview manda para cá quem chega sem o cookie dele. Confere a sessão e o dono e redireciona ao link de um minuto; sem sessão, vai para a tela de entrada. Responde páginas, porque é o navegador que abre |
 | `GET /blueprints` | Lista |
 | `GET /blueprints/{id}` | Detalhe, com versões e `can` |
-| `PUT /blueprints/{id}` | Salva uma versão (202: a imagem é construída depois) |
+| `PUT /blueprints/{id}` | Salva uma versão (202: a imagem é construída depois). Se o teste lê um repositório que outra pessoa escolheu, `testRepo` diz qual quem salva viu; 409 se não for ele |
 | `DELETE /blueprints/{id}` | Apaga |
 | `POST /blueprints/{id}/duplicate` | Duplica; a cópia do que veio de um time fica nele ou só com a pessoa, como ao salvar |
 | `DELETE /blueprints/{id}/versions` | Volta ao original |
 | `GET /blueprints/{id}/versions/{n}/findings` | Falhas da imagem de uma versão, das mais graves para as menos. `group` diz de onde vêm: `own` (da versão), `base` (da imagem da plataforma) ou `excepted` (com exceção em vigor) |
 | `POST /blueprints/{id}/versions/{n}/scan` | Pede para verificar a imagem de novo; no máximo uma vez a cada 10 minutos |
-| `GET /blueprints/{id}/upkeep` | [Manutenção](../operations/manutencao-dos-blueprints.md): se cada versão é testada antes de valer, com que repositório e quem empresta a conta; se a imagem é refeita sozinha (`refresh`), quando (`cron`, `timeZone`, `nextRunAt`) e por que parou (`paused`). `refreshable` diz se há o que refazer. O repositório só aparece para quem edita, e `connectionId`, só para quem a empresta |
-| `PUT /blueprints/{id}/upkeep` | Muda a manutenção. Quem escolhe o repositório empresta a própria conta de código; `assume` a põe no lugar da de outra pessoa, e também confirma e retoma o que parou. `refresh` exige `test`, no máximo uma vez por dia, e só quem empresta a conta o liga; 422 `upkeep_not_supported` sem um Dockerfile em vigor (quem edita; sem token) |
+| `GET /blueprints/{id}/upkeep` | [Manutenção](../operations/manutencao-dos-blueprints.md): se cada versão é testada antes de valer, com que repositório e quem empresta a conta; se a imagem é refeita sozinha (`refresh`), quando (`cron`, `timeZone`, `nextRunAt`) e por que parou (`paused`). `refreshable` diz se há o que refazer, e `inForce` traz os arquivos em vigor, com o resumo deles (`digest`). O repositório só aparece para quem edita, e `connectionId`, só para quem a empresta |
+| `PUT /blueprints/{id}/upkeep` | Muda a manutenção. Quem escolhe o repositório empresta a própria conta de código; `assume` a põe no lugar da de outra pessoa, e também confirma e retoma o que parou. `refresh` exige `test`, no máximo uma vez por dia, e só quem empresta a conta o liga; 422 `upkeep_not_supported` sem um Dockerfile em vigor. Ligar `refresh`, assumi-lo ou retomá-lo leva em `filesDigest` o `inForce.digest` que a pessoa leu; 409 se os arquivos em vigor já são outros. Desligar, assumir ou trocar o repositório ou a conta cancela a atualização em curso (quem edita; sem token) |
 | `GET /blueprints/{id}/runs` | As 20 últimas rodadas da manutenção, sem a saída |
 | `GET /blueprints/{id}/runs/{run}` | Uma rodada; a saída (`log`) só vem para quem edita |
-| `POST /blueprints/{id}/runs` | Testa agora a versão em vigor, com `{"kind":"test"}`, ou refaz a imagem dela e a publica se passar no teste, com `{"kind":"image"}` (202; quem edita; sem token). 409 `trial_running` se já há uma em curso |
+| `POST /blueprints/{id}/runs` | Testa agora a versão em vigor, com `{"kind":"test"}`, ou refaz a imagem dela e a publica se passar no teste, com `{"kind":"image"}` (202; quem edita; sem token). `testRepo` vale como ao salvar. 409 `trial_running` se já há uma em curso |
 | `DELETE /blueprints/{id}/runs/{run}` | Cancela a rodada em curso; a versão dela não passa a valer (quem edita; sem token) |
 | `GET /image-exceptions` | Exceções de segurança que alcançam o que a pessoa vê, com as vencidas e as revogadas |
 | `POST /image-exceptions` | Aceita uma falha (`vulnId` e `package`) ou uma imagem não verificada, com motivo e de 1 a 90 `days` (administrador; sem token) |

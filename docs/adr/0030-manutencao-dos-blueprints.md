@@ -16,15 +16,18 @@ Atualizar sozinho sem testar trocaria um problema por outro. O teste vem primeir
 - **A sandbox usa a conta de código e uma vaga de uma pessoa, que escolheu isso.** Uma edição usa a conta de quem salvou. O repositório é lido com a conta de quem o configurou, a **responsável**. Ninguém escolhe a conta de outra pessoa; quem edita pode assumir com a própria.
 - **Essa conta só lê, e só aquele repositório.** O `push` é recusado no control plane. A sandbox não recebe as variáveis de ambiente, o login dos agentes nem os perfis da pessoa, e ninguém entra nela.
 - **O teste cede a vaga.** Ele conta à parte nos limites e no uso, como uma reserva, e espera ou sai quando a pessoa precisa da vaga.
-- **A saída só aparece para quem edita o blueprint,** depois de limpa. Avisos, webhooks e auditoria levam o comando e o código, nunca a saída.
+- **A saída só aparece para quem edita o blueprint,** depois de limpa e sem as credenciais de formato conhecido. Quem responde é código de quem edita o blueprint, então só se aceita um comando que está em `checks` e um commit que parece um. Avisos, webhooks e auditoria levam o comando e o código, nunca a saída.
 - **Vem desligado, por blueprint.** Ligar gasta uma vaga e uns minutos de alguém a cada versão.
 
 ### Refazer a imagem sozinho
 
 - **A atualização é uma versão nova com os arquivos que já valem.** Ela é construída sem cache, verificada e testada como uma edição. Sem o teste ligado, não há atualização automática. Só vale para blueprints com Dockerfile: numa imagem pronta, não há o que refazer.
 - **Quando:** na data escolhida, no máximo uma vez por dia. Com a opção ligada, também quando surge a correção de uma falha da própria imagem que as regras impedem (ou crítica, se elas só avisam), no máximo uma vez por semana.
-- **Uma por vez na instalação,** para as construções não disputarem a máquina. **Uma edição passa na frente:** ela cancela a atualização em curso, e enquanto há uma versão de alguém sem valer, nada é refeito por cima dela.
+- **Uma por vez na instalação,** para as construções não disputarem a máquina; a que já construiu e espera uma vaga não segura as outras. **Uma edição passa na frente:** ela cancela a atualização em curso, e enquanto há uma versão de alguém sem valer, nada é refeito por cima dela.
 - **A conta é de quem ligou, e o sim vale para os arquivos daquele momento.** Se outra pessoa os muda, as atualizações param até a responsável confirmar: código novo de outra pessoa não roda com a conta dela sem ela saber. Ninguém liga a atualização com a conta de outra pessoa.
+- **O sim diz o que foi lido.** Ligar, assumir e retomar levam o resumo dos arquivos em vigor que a tela mostrou. Se eles mudaram depois, o pedido é recusado, qualquer que seja o motivo da pausa.
+- **A rodada guarda o repositório, a branch e a conta com que nasceu,** e só lê isso: mudar a manutenção depois não aponta a conta de alguém para outro lugar. Quem salva ou pede um teste e não escolheu o repositório vê qual é, e o pedido leva o que a pessoa viu.
+- **Deixar de emprestar vale na hora.** Desligar, assumir ou trocar o repositório ou a conta cancela a atualização em curso, e cada passo confere de novo que a pessoa ainda empresta.
 - **Ela também para** se a responsável sai ou deixa de poder editar o blueprint, se a conta de código é removida e depois de três falhas seguidas. Quem pode agir recebe um aviso; quando dá certo, ninguém recebe.
 
 ## Alternativas consideradas
