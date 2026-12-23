@@ -298,13 +298,13 @@ func run(log *slog.Logger) error {
 	importAccounts(ctx, accounts, log)
 	vars := variables.New(store, userSecrets, svc)
 	people := teams.New(store, svc, accounts, vars)
-	people.AccessChanged, people.Leaving, people.WouldBlock = shares.Recheck, shares.Leaving, imageService.WouldBlock
+	people.WouldBlock = imageService.WouldBlock
 	profiles := profiles.New(store, svc, library, relay, log)
 	automation := automation.New(automation.Deps{
 		Keys: cfg.AgentKeys, Sandboxes: svc, Blueprints: library, Store: measures.AutomationStore(store), Sessions: relay, Typist: relay, Accounts: svc.Accounts(),
 		SCM: cfg.SCM, Log: log, PublicURL: publicURL, Profiles: profiles,
 	})
-	automation.TeamChanged = shares.Recheck
+	recheckShares(shares, people, automation)
 	if err := automation.AdoptKeys(ctx); err != nil {
 		return fmt.Errorf("registrando a chave nova nos webhooks: %w", err)
 	}
@@ -625,4 +625,11 @@ func networkService(store cp.Store, svc *cp.Service, library *blueprints.Library
 	svc.UseNetwork(n)
 	svc.UseEgressSync(n.WaitSync) // a instalação de um agente espera o proxy conhecer os destinos dela
 	return n
+}
+
+// recheckShares faz quem muda pessoas, times e regras, ou leva sandboxes para outro time,
+// conferir na hora o que as sessões mostram a outras pessoas.
+func recheckShares(shares *sharing.Service, people *teams.Service, auto *automation.Service) {
+	people.AccessChanged, people.Leaving = shares.Recheck, shares.Leaving
+	auto.TeamChanged = shares.Recheck
 }

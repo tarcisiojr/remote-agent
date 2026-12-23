@@ -7295,10 +7295,16 @@
             "type": "string"
           },
           "changes": {
-            "type": "boolean"
+            "type": [
+              "null",
+              "boolean"
+            ]
           },
           "attachments": {
-            "type": "boolean"
+            "type": [
+              "null",
+              "boolean"
+            ]
           }
         },
         "additionalProperties": false
@@ -7505,12 +7511,16 @@
             "items": {
               "$ref": "#/components/schemas/SharingSuggestion"
             }
+          },
+          "attachmentsOutdated": {
+            "type": "boolean"
           }
         },
         "required": [
           "policy",
           "shares",
-          "suggestions"
+          "suggestions",
+          "attachmentsOutdated"
         ]
       },
       "SharingPolicy": {
@@ -20784,7 +20794,7 @@
     },
     "/api/v1/sandboxes/{id}/sessions/{name}/shares/access": {
       "put": {
-        "description": "Informe `shareId` ou `teamId`, que vale para quem foi convidado por aquele time. `changes` mostra as mudanças da sandbox inteira, também as de outras sessões, e `attachments`, os anexos enviados nesta. O que não vier fica desligado, e desligar derruba na hora quem estava lendo. A política pode não deixar oferecer.\n\nSó pelo navegador: não aceita token de API.",
+        "description": "Informe `shareId` ou `teamId`, que vale para quem foi convidado por aquele time. `changes` mostra as mudanças da sandbox inteira, também as de outras sessões e o que ainda não foi commitado, e `attachments`, os anexos desta. Envie só o que muda: o que não vier fica como está. Desligar derruba na hora quem estava lendo, e vale mesmo que o resto do pedido seja recusado. A política pode não deixar oferecer, e uma sandbox antiga não mostra anexos.\n\nSó pelo navegador: não aceita token de API.",
         "operationId": "putSandboxesByIdSessionsByNameSharesAccess",
         "parameters": [
           {
@@ -20808,17 +20818,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "allOf": [
-                  {
-                    "$ref": "#/components/schemas/SharingAccessRequestInput"
-                  },
-                  {
-                    "required": [
-                      "changes",
-                      "attachments"
-                    ]
-                  }
-                ]
+                "$ref": "#/components/schemas/SharingAccessRequestInput"
               }
             }
           },
@@ -22221,7 +22221,7 @@
     },
     "/api/v1/shared-sessions/{id}/attachments": {
       "get": {
-        "description": "Só se o dono deixou, e só os enviados na sessão do convite, os mais novos primeiro.\n\nSó pelo navegador: não aceita token de API.",
+        "description": "Só se o dono deixou, e só os da sessão do convite, os mais novos primeiro. Um programa da sandbox também pode pôr arquivos ali.\n\nSó pelo navegador: não aceita token de API.",
         "operationId": "getSharedSessionsByIdAttachments",
         "parameters": [
           {
@@ -22264,7 +22264,7 @@
     },
     "/api/v1/shared-sessions/{id}/attachments/{file}": {
       "get": {
-        "description": "Sempre como arquivo, sem dizer o tipo: o conteúdo é de quem o enviou. Se o acesso acaba no meio, a conexão é abortada.\n\nSó pelo navegador: não aceita token de API.",
+        "description": "Sempre como arquivo, sem dizer o tipo: a plataforma não verifica o conteúdo. Se o acesso acaba no meio, a conexão é abortada.\n\nSó pelo navegador: não aceita token de API.",
         "operationId": "getSharedSessionsByIdAttachmentsByFile",
         "parameters": [
           {

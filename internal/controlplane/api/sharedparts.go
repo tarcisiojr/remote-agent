@@ -26,8 +26,8 @@ func (s *Server) partRoutes(mux *http.ServeMux) {
 	s.routes(mux,
 		route{
 			pattern: "PUT /api/v1/sandboxes/{id}/sessions/{name}/shares/access", summary: "Escolhe o que um convite mostra além da tela", handler: s.handleShareAccess,
-			note: "Informe `shareId` ou `teamId`, que vale para quem foi convidado por aquele time. `changes` mostra as mudanças da sandbox inteira, também as de outras sessões, e `attachments`, os anexos enviados nesta. O que não vier fica desligado, e desligar derruba na hora quem estava lendo. A política pode não deixar oferecer.",
-			body: sharing.AccessRequest{}, needs: []string{"changes", "attachments"},
+			note: "Informe `shareId` ou `teamId`, que vale para quem foi convidado por aquele time. `changes` mostra as mudanças da sandbox inteira, também as de outras sessões e o que ainda não foi commitado, e `attachments`, os anexos desta. Envie só o que muda: o que não vier fica como está. Desligar derruba na hora quem estava lendo, e vale mesmo que o resto do pedido seja recusado. A política pode não deixar oferecer, e uma sandbox antiga não mostra anexos.",
+			body: sharing.AccessRequest{},
 		},
 		route{
 			pattern: "GET /api/v1/shared-sessions/{id}/changes", summary: "Mostra as mudanças da sandbox a quem acompanha", handler: s.handleSharedChanges,
@@ -36,11 +36,11 @@ func (s *Server) partRoutes(mux *http.ServeMux) {
 		},
 		route{
 			pattern: "GET /api/v1/shared-sessions/{id}/attachments", summary: "Lista os anexos da sessão a quem acompanha", handler: s.handleSharedAttachments,
-			note: "Só se o dono deixou, e só os enviados na sessão do convite, os mais novos primeiro.", out: sharedAttachments{},
+			note: "Só se o dono deixou, e só os da sessão do convite, os mais novos primeiro. Um programa da sandbox também pode pôr arquivos ali.", out: sharedAttachments{},
 		},
 		route{
 			pattern: "GET /api/v1/shared-sessions/{id}/attachments/{file}", summary: "Baixa um anexo", handler: s.handleSharedAttachment, media: "application/octet-stream",
-			note: "Sempre como arquivo, sem dizer o tipo: o conteúdo é de quem o enviou. Se o acesso acaba no meio, a conexão é abortada.",
+			note: "Sempre como arquivo, sem dizer o tipo: a plataforma não verifica o conteúdo. Se o acesso acaba no meio, a conexão é abortada.",
 		},
 	)
 }

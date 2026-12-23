@@ -73,6 +73,10 @@ func TestListaDeAnexosPeloRelay(t *testing.T) {
 	if resp, body := doJSON(t, http.MethodGet, base+"/a.txt?born="+born, nil); resp.StatusCode != http.StatusGatewayTimeout || errorCode(t, body) != codeAgentTimeout {
 		t.Errorf("sem o fluxo: %d %s", resp.StatusCode, body)
 	}
+	root := strings.TrimSuffix(base, attachmentPath)
+	if resp, body := doJSON(t, http.MethodGet, root+"/v1/sandboxes", nil); resp.StatusCode != http.StatusOK || !strings.Contains(string(body), `"attachments":true`) {
+		t.Errorf("a capacidade na lista: %d %s", resp.StatusCode, body)
+	}
 	old := serveAttachments(t, nil, nil)
 	for _, u := range []string{old, old + "/a.txt"} {
 		if resp, body := doJSON(t, http.MethodGet, u+"?born="+born, nil); resp.StatusCode != http.StatusConflict || errorCode(t, body) != codeSandboxOutdated {

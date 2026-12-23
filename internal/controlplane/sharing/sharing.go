@@ -67,6 +67,10 @@ type Service struct {
 	// patience é quanto se espera o banco no que precisa terminar mesmo que quem
 	// pediu tenha ido embora.
 	patience time.Duration
+	// stallAfter é quanto se espera por um pedaço de um anexo.
+	stallAfter time.Duration
+	// queries são as consultas de mudanças em andamento; ver reads.go.
+	queries queries
 	// watching são as conexões abertas; ver watch.go.
 	watching watchers
 	// driving são as de quem conduz; ver drive.go.
@@ -78,7 +82,7 @@ type Service struct {
 // New cria o serviço. live diz quais sessões existem, typist digita nelas, e files lê os
 // anexos delas.
 func New(store Store, audit Platform, live cp.LiveSource, typist cp.Typist, files cp.AttachmentSource, log *slog.Logger) *Service {
-	return &Service{store: store, audit: audit, live: live, typist: typist, files: files, log: log, now: time.Now, patience: 10 * time.Second}
+	return &Service{store: store, audit: audit, live: live, typist: typist, files: files, log: log, now: time.Now, patience: 10 * time.Second, stallAfter: stallAfter}
 }
 
 // settle é o contexto do que não para no meio: não acaba com o de quem pediu,
@@ -375,6 +379,9 @@ type Overview struct {
 	Shares []Share          `json:"shares"`
 	// Suggestions são as que esperam resposta, da mais antiga para a mais nova.
 	Suggestions []Suggestion `json:"suggestions"`
+	// AttachmentsOutdated diz que a sandbox é de antes dos anexos por sessão, e não os
+	// mostra a ninguém.
+	AttachmentsOutdated bool `json:"attachmentsOutdated"`
 }
 
 // Overview são a política e os convites em vigor de uma sessão, para o dono.
@@ -406,7 +413,10 @@ func (s *Service) Overview(ctx context.Context, user cp.User, sandboxID, session
 		out, valid = append(out, share), append(valid, access)
 	}
 	suggestions, err := s.pending(ctx, sandboxID, session, allowedNames(valid))
-	return Overview{policy, out, suggestions}, err
+	return Overview{
+		Policy: policy, Shares: out, Suggestions: suggestions,
+		AttachmentsOutdated: slices.ContainsFunc(valid, func(a access) bool { return a.noAttachments }),
+	}, err
 }
 
 // Received são os convites que a pessoa pode usar agora.
@@ -540,6 +550,8 @@ type access struct {
 	// da sessão que o Relay viu acabar.
 	outdated bool
 	driveEnd protocol.DriveEnd
+	// noAttachments diz que a sandbox não sabe mostrar os anexos.
+	noAttachments bool
 }
 
 func (a access) received() Received {
@@ -591,6 +603,7 @@ func (s *Service) check(ctx context.Context, look *lookup, o cp.SessionShare) (a
 		got.confirmed, got.ownerHere = true, live.Terminals[o.Session] > 0
 		got.outdated, got.driveEnd = !live.Drives, live.DriveEnds[o.Session]
 	}
+	got.noAttachments = !takesAttachments(live)
 	return got, nil
 }
 

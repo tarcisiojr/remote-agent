@@ -33,6 +33,7 @@ import (
 	"regexp"
 	"strings"
 	"time"
+	"unicode"
 	"unicode/utf8"
 )
 
@@ -419,6 +420,27 @@ func ValidFilename(name string) bool {
 		}
 	}
 	return strings.TrimSpace(name) != ""
+}
+
+// VisibleName troca o que não se vê num nome de arquivo por um símbolo: um caractere de
+// direção faria "nota-<inversão>fdp.exe" parecer um PDF.
+func VisibleName(name string) string {
+	return strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) || unicode.Is(unicode.Cf, r) || Invisible(r) {
+			return utf8.RuneError
+		}
+		return r
+	}, name)
+}
+
+// Invisible diz se r, que não é de controle nem de formatação, ainda assim não se vê, ou
+// cada programa mostra de um jeito.
+func Invisible(r rune) bool {
+	switch r {
+	case '\u034f', '\u115f', '\u1160', '\u17b4', '\u17b5', '\u2028', '\u2029', '\u2800', '\u3164', '\uffa0', '\U00016fe4', '\U0001d159', utf8.RuneError:
+		return true
+	}
+	return unicode.In(r, unicode.Variation_Selector, unicode.Co, unicode.Cn)
 }
 
 // NewOpenTerminal cria o pedido do Relay para o agentd abrir um terminal na sessão.

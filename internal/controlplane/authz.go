@@ -351,8 +351,8 @@ type Resource struct {
 	GuestByName bool
 	// GuestSuggests diz que o convite deixa sugerir.
 	GuestSuggests bool
-	// GuestParts são as partes que o convite abre, na ordem de ShareParts.
-	GuestParts [2]bool
+	// GuestReadsChanges e GuestReadsAttachments dizem o que o dono abriu no convite.
+	GuestReadsChanges, GuestReadsAttachments bool
 	// GuestDrives diz que o convidado está no controle da sessão agora.
 	GuestDrives bool
 	// Open marca o que toda a organização usa.
@@ -431,10 +431,11 @@ func relations(user User, res Resource) []Relation {
 		if res.GuestSuggests {
 			out = append(out, IsSuggester)
 		}
-		for i, reader := range []Relation{IsChangesReader, IsAttachmentsReader} {
-			if res.GuestParts[i] {
-				out = append(out, reader)
-			}
+		if res.GuestReadsChanges {
+			out = append(out, IsChangesReader)
+		}
+		if res.GuestReadsAttachments {
+			out = append(out, IsAttachmentsReader)
 		}
 		if res.GuestDrives {
 			out = append(out, IsDriver)

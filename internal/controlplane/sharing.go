@@ -82,15 +82,8 @@ func (s SessionShare) Opens(p SharePart, sb Sandbox, policy SharingPolicy) bool 
 
 // Resource descreve o convite para a autorização.
 func (s SessionShare) Resource() Resource {
-	return Resource{OwnerID: s.OwnerID, GuestID: s.UserID, GuestByName: s.ByName, GuestSuggests: s.Level == ShareSuggest, GuestParts: s.parts()}
-}
-
-// parts são as partes que o dono abriu, na ordem de ShareParts.
-func (s SessionShare) parts() (out [2]bool) {
-	for i, p := range ShareParts {
-		out[i] = s.Gives(p)
-	}
-	return out
+	return Resource{OwnerID: s.OwnerID, GuestID: s.UserID, GuestByName: s.ByName, GuestSuggests: s.Level == ShareSuggest,
+		GuestReadsChanges: s.Gives(ShareChanges), GuestReadsAttachments: s.Gives(ShareAttachments)}
 }
 
 // ShareFilter escolhe convites; campo vazio não filtra.

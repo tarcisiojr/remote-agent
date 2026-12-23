@@ -232,6 +232,7 @@ func (s *Server) readHello(ctx context.Context, conn *websocket.Conn) (*agentSes
 		ConnectedAt: time.Now().UTC(),
 		Sessions:    []protocol.SessionInfo{},
 		Drives:      slices.Contains(msg.Features, protocol.FeatureDrive),
+		Attachments: slices.Contains(msg.Features, protocol.FeatureAttachments),
 		Variables:   slices.Contains(msg.Features, protocol.FeatureVariables),
 	}
 	return &agentSession{info: info, conn: conn, features: msg.Features, expires: make(chan time.Time, 1)}, nil

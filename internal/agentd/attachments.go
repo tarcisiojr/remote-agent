@@ -9,7 +9,6 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"strings"
 	"syscall"
 	"time"
 
@@ -107,7 +106,7 @@ func parseAttachment(id string) (at time.Time, name string, ok bool) {
 		return time.Time{}, "", false
 	}
 	at, err := time.Parse(attachmentStamp, id[:len(attachmentStamp)])
-	return at, strings.ToValidUTF8(id[len(attachmentStamp)+1:], "?"), err == nil
+	return at, protocol.VisibleName(id[len(attachmentStamp)+1:]), err == nil
 }
 
 // openAttachment abre um anexo da sessão, se é um arquivo comum e cabe no limite.
@@ -127,6 +126,12 @@ func openAttachment(dir, session string, born time.Time, id string) (*os.File, i
 	if !seen.Mode().IsRegular() {
 		return nil, 0, ErrNoAttachment
 	}
+	return openSeen(root, id, seen)
+}
+
+// openSeen abre o arquivo que já se viu, e recusa outro que tenha tomado o lugar dele: um
+// link para dentro da pasta também seria seguido.
+func openSeen(root *os.Root, id string, seen fs.FileInfo) (*os.File, int64, error) {
 	// O_NONBLOCK: se virou um FIFO desde então, abrir não espera quem escreva nele.
 	f, err := root.OpenFile(id, os.O_RDONLY|syscall.O_NONBLOCK, 0)
 	if err != nil {

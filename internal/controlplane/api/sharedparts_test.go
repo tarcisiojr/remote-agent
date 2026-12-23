@@ -84,7 +84,7 @@ func (s *sharedScene) offer(rules cp.Sharing) {
 
 func (s *sharedScene) show(id string, changes, files bool, want int) string {
 	s.t.Helper()
-	body, _ := json.Marshal(sharing.AccessRequest{ShareID: id, Changes: changes, Attachments: files})
+	body, _ := json.Marshal(sharing.AccessRequest{ShareID: id, Changes: &changes, Attachments: &files})
 	return s.call(s.ana, http.MethodPut, "/sandboxes/sbx-1/sessions/s1/shares/access", string(body), want)
 }
 

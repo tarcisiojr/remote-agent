@@ -8,7 +8,10 @@ import (
 	"testing"
 	"time"
 
+	"remote-agents/internal/controlplane/automation"
 	"remote-agents/internal/controlplane/provider"
+	"remote-agents/internal/controlplane/sharing"
+	"remote-agents/internal/controlplane/teams"
 )
 
 func TestRelaySemTLSSoNoAmbienteLocal(t *testing.T) {
@@ -130,5 +133,15 @@ func TestLimiteDeRepeticoes(t *testing.T) {
 		if got, err := repeatLimit(); got != want || (err == nil) != (want > 0) {
 			t.Errorf("%q: %d %v", value, got, err)
 		}
+	}
+}
+
+// Sem esta ligação, tirar alguém do time ou mudar uma regra só cortaria o acesso na
+// conferência seguinte.
+func TestMudancasDeAcessoConferemOsConvites(t *testing.T) {
+	people, auto := &teams.Service{}, &automation.Service{}
+	recheckShares(&sharing.Service{}, people, auto)
+	if people.AccessChanged == nil || people.Leaving == nil || auto.TeamChanged == nil {
+		t.Error("alguém muda o acesso sem conferir os convites")
 	}
 }

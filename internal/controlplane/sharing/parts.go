@@ -20,7 +20,7 @@ import (
 const PartOff Reason = "O dono não mostra mais isto."
 
 // TooManyReads é a recusa de quem já lê coisas demais ao mesmo tempo.
-var TooManyReads = Reason(fmt.Sprintf("Você já está baixando %d arquivos desta sessão. Espere um deles terminar.", maxReads))
+var TooManyReads = Reason(fmt.Sprintf("Você já tem %d leituras de mudanças e anexos em andamento, somando todas as sessões. Espere uma delas terminar.", maxReads))
 
 // Códigos de Refusal das permissões.
 const (
@@ -47,15 +47,17 @@ func (a access) opens(p cp.SharePart) bool {
 }
 
 // AccessRequest é o que o dono mostra a alguém que já convidou, ou a todos os que
-// convidou por um time. As duas permissões vêm sempre: a que falta está desligada.
+// convidou por um time. A permissão que não vem fica como está: quem pede pode não saber
+// que ela mudou.
 type AccessRequest struct {
 	ShareID     string `json:"shareId,omitempty"`
 	TeamID      string `json:"teamId,omitempty"`
-	Changes     bool   `json:"changes"`
-	Attachments bool   `json:"attachments"`
+	Changes     *bool  `json:"changes,omitempty"`
+	Attachments *bool  `json:"attachments,omitempty"`
 }
 
-func (r AccessRequest) wants(p cp.SharePart) bool {
+// wants é o que se pediu da parte; nil, nada.
+func (r AccessRequest) wants(p cp.SharePart) *bool {
 	if p == cp.ShareChanges {
 		return r.Changes
 	}
@@ -75,6 +77,9 @@ func (s *Service) SetAccess(ctx context.Context, user cp.User, sandboxID, sessio
 	if (req.ShareID == "") == (req.TeamID == "") {
 		return fmt.Errorf("%w: escolha um convite ou um time", cp.ErrInvalidInput)
 	}
+	if req.Changes == nil && req.Attachments == nil {
+		return fmt.Errorf("%w: diga o que ligar ou desligar", cp.ErrInvalidInput)
+	}
 	shares, err := s.store.SessionShares(ctx, cp.ShareFilter{ID: req.ShareID, SandboxID: sb.ID, Session: session})
 	if err != nil {
 		return err
@@ -82,39 +87,51 @@ func (s *Service) SetAccess(ctx context.Context, user cp.User, sandboxID, sessio
 	if req.TeamID != "" { // quem foi convidado pelo nome tem as permissões dele
 		shares = slices.DeleteFunc(shares, func(o cp.SessionShare) bool { return o.ByName || o.TeamID != req.TeamID })
 	}
-	valid := shares[:0]
+	valid, outdated := shares[:0], false
 	for _, o := range shares {
-		_, err := s.check(ctx, look, o)
+		got, err := s.check(ctx, look, o)
 		if _, refused := errors.AsType[Reason](err); refused {
 			continue
 		}
 		if err != nil {
 			return err
 		}
-		valid = append(valid, o)
+		valid, outdated = append(valid, o), got.noAttachments
 	}
 	if len(valid) == 0 {
 		return cp.ErrNotFound
 	}
+	set := func(on bool) error {
+		for _, p := range cp.ShareParts {
+			if want := req.wants(p); want == nil || *want != on {
+				continue
+			}
+			for _, o := range valid {
+				if err := s.setPart(ctx, user, sb, o, p, on, ""); err != nil {
+					return err
+				}
+			}
+		}
+		return nil
+	}
+	// Desligar vem primeiro: uma recusa ao ligar não o impede.
+	if err := set(false); err != nil {
+		return err
+	}
 	for _, p := range cp.ShareParts {
-		// O que já está ligado e a política deixou de oferecer não impede de desligar o resto.
-		if req.wants(p) && !policy.Part(p).Value {
+		if want := req.wants(p); want != nil && *want && !policy.Part(p).Value {
 			return &Refusal{PartNotOffered, "a organização ou o time não deixa mostrar " + map[cp.SharePart]string{cp.ShareChanges: "as mudanças", cp.ShareAttachments: "os anexos"}[p]}
 		}
 	}
-	for _, o := range valid {
-		for _, p := range cp.ShareParts {
-			if err := s.setPart(ctx, user, sb, o, p, req.wants(p)); err != nil {
-				return err
-			}
-		}
+	if req.Attachments != nil && *req.Attachments && outdated {
+		return errOldSandbox
 	}
-	return nil
+	return set(true)
 }
 
 // setPart grava a permissão, e só então derruba quem lia: quem abrir no meio confere de
-// novo e não a acha.
-func (s *Service) setPart(ctx context.Context, actor cp.User, sb cp.Sandbox, o cp.SessionShare, p cp.SharePart, on bool) error {
+// novo e não a acha. why é o motivo na auditoria, quando não foi o dono.
+func (s *Service) setPart(ctx context.Context, actor cp.User, sb cp.Sandbox, o cp.SessionShare, p cp.SharePart, on bool, why string) error {
 	var team *string
 	action := "session.access_off"
 	if on {
@@ -128,7 +145,11 @@ func (s *Service) setPart(ctx context.Context, actor cp.User, sb cp.Sandbox, o c
 		s.watching.cutPart(o.ID, p, PartOff)
 	}
 	if changed {
-		s.audit.Audit(ctx, actor, action, o.SandboxID, fmt.Sprintf("sessão=%s com=%s acesso=%s", o.Session, s.person(ctx, o.UserID).Email, partNames[p]))
+		detail := fmt.Sprintf("sessão=%s com=%s acesso=%s", o.Session, s.person(ctx, o.UserID).Email, partNames[p])
+		if why != "" {
+			detail += " motivo=" + why
+		}
+		s.audit.Audit(ctx, actor, action, o.SandboxID, detail)
 	}
 	return nil
 }
@@ -143,7 +164,11 @@ func (s *Service) dropParts(ctx context.Context, got access) error {
 		}
 		// Sem poder apagar, quem estava lendo sai do mesmo jeito.
 		s.watching.cutPart(got.share.ID, p, PartOff)
-		if err := s.setPart(ctx, cp.Platform, got.sandbox, got.share, p, false); err != nil && !errors.Is(err, cp.ErrNotFound) {
+		why := "a sandbox mudou de time"
+		if !got.policy.Part(p).Value {
+			why = "a regra foi desligada"
+		}
+		if err := s.setPart(ctx, cp.Platform, got.sandbox, got.share, p, false, why); err != nil && !errors.Is(err, cp.ErrNotFound) {
 			failed = err
 		}
 	}
@@ -214,7 +239,9 @@ func (s *Service) Changes(ctx context.Context, user cp.User, shareID, path strin
 		return nil, cp.ErrNotFound
 	}
 	var out any
-	raw, err := s.audit.Changes(w, got.owner, w.SandboxID, path)
+	raw, err := s.queries.ask(w, queryKey{w.SandboxID, got.owner.ID, path}, func(ctx context.Context) (json.RawMessage, error) {
+		return s.audit.Changes(ctx, got.owner, w.SandboxID, path)
+	})
 	if err == nil {
 		out, err = guestChanges(raw, path)
 	}
@@ -253,7 +280,7 @@ func (s *Service) Attachments(ctx context.Context, user cp.User, shareID string,
 	if err := s.finish(ctx, w, user, cp.ShareAttachments, err); err != nil {
 		return nil, err
 	}
-	return append([]protocol.Attachment{}, list...), nil
+	return guestAttachments(list), nil
 }
 
 // Download é um anexo a caminho de quem o baixa. O contexto dele acaba com o acesso: o
@@ -285,5 +312,6 @@ func (s *Service) Download(ctx context.Context, user cp.User, shareID, id string
 	// Antes do primeiro byte: um download cortado também mostrou alguma coisa. O nome vai
 	// entre aspas, para não se passar por outro campo.
 	s.audit.Audit(ctx, user, "session.attachment_download", w.SandboxID, fmt.Sprintf("sessão=%s dono=%s arquivo=%q", w.Session, got.owner.Email, id))
-	return &Download{Watch: w, Name: id, Body: file.Body, Size: file.Size}, nil
+	body := newSteady(file.Body, s.stallAfter, func() { w.cancel(Stalled) })
+	return &Download{Watch: w, Name: protocol.VisibleName(id), Body: body, Size: file.Size}, nil
 }

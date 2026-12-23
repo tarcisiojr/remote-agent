@@ -35,6 +35,8 @@ type SandboxInfo struct {
 	// tirou, por sessão.
 	Drives    bool                         `json:"drives,omitempty"`
 	DriveEnds map[string]protocol.DriveEnd `json:"driveEnds,omitempty"`
+	// Attachments diz se o agentd separa os anexos por sessão e os mostra.
+	Attachments bool `json:"attachments,omitempty"`
 	// Variables diz se o agentd busca as variáveis da sandbox.
 	Variables bool `json:"variables,omitempty"`
 }

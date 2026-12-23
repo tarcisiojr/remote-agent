@@ -72,7 +72,7 @@ func (p *typist) count() int {
 
 func newScene(t *testing.T) *scene {
 	t.Helper()
-	c := &scene{T: t, Env: cptest.Setup(t, nil, nil), clock: time.Now(), live: &connected{list: []cp.LiveSandbox{{ID: sbx, Sessions: []protocol.SessionInfo{{Name: "main", CreatedAt: born}, {Name: "outra", CreatedAt: born}}, Reported: true}}}}
+	c := &scene{T: t, Env: cptest.Setup(t, nil, nil), clock: time.Now(), live: &connected{list: []cp.LiveSandbox{{ID: sbx, Sessions: []protocol.SessionInfo{{Name: "main", CreatedAt: born}, {Name: "outra", CreatedAt: born}}, Reported: true, Attachments: true}}}}
 	c.duda = c.Person(t, "duda", cp.RoleDev)
 	c.Team(t, "web", map[*cp.User]cp.TeamRole{&c.Ana: cp.TeamMember, &c.Bia: cp.TeamMember, &c.Admin: cp.TeamMaintainer})
 	c.must(c.Store.CreateSandbox(ctx, cp.Sandbox{ID: sbx, OwnerID: c.Ana.ID, TeamID: "web", Title: "Loja", Blueprint: "linux-claude", State: cp.StateRunning}, cp.Quota{}))

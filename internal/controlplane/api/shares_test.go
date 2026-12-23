@@ -36,7 +36,7 @@ func (l *liveSession) List(context.Context) ([]cp.LiveSandbox, error) {
 	if l.ownerIn.Load() {
 		terminals["s1"] = 1
 	}
-	return []cp.LiveSandbox{{ID: "sbx-1", Drives: true, Terminals: terminals, Reported: true, Sessions: []protocol.SessionInfo{{Name: "s1", CreatedAt: time.Unix(l.born.Load(), 0), Preview: []string{}, Suggestions: 7}}}}, nil
+	return []cp.LiveSandbox{{ID: "sbx-1", Drives: true, Attachments: true, Terminals: terminals, Reported: true, Sessions: []protocol.SessionInfo{{Name: "s1", CreatedAt: time.Unix(l.born.Load(), 0), Preview: []string{}, Suggestions: 7}}}}, nil
 }
 
 // sharedScene é a sandbox da Ana, no time web com a Bia, e a tela dela.

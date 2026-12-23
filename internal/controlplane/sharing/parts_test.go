@@ -22,10 +22,18 @@ type attachments struct {
 	asked []string
 	// opening roda entre pedir o anexo e recebê-lo.
 	opening func()
+	list    []protocol.Attachment
+	body    io.Reader
 }
 
 func (f *attachments) Attachments(_ context.Context, sandboxID, session string, at time.Time) ([]protocol.Attachment, error) {
 	f.asked = append(f.asked, sandboxID+"/"+session+"/"+at.UTC().Format(time.RFC3339))
+	if f.opening != nil {
+		f.opening()
+	}
+	if f.list != nil {
+		return f.list, f.err
+	}
 	return []protocol.Attachment{{ID: "nota.txt", Name: "nota.txt", Size: 3}}, f.err
 }
 
@@ -37,6 +45,9 @@ func (f *attachments) OpenAttachment(ctx context.Context, sandboxID, session str
 	if f.err != nil {
 		return cp.AttachmentFile{}, f.err
 	}
+	if f.body != nil {
+		return cp.AttachmentFile{Body: io.NopCloser(f.body), Size: 3}, nil
+	}
 	return cp.AttachmentFile{Body: io.NopCloser(strings.NewReader("oi!")), Size: 3}, nil
 }
 
@@ -45,6 +56,8 @@ type changed struct {
 	paths []string
 	err   error
 	reply string
+	// asking roda antes de a sandbox responder.
+	asking func()
 }
 
 const wholeChanges = `{"repo":true,"branch":"login","base":"origin/main","sent":"abc","origin":"https://git.example.com/acme/api",
@@ -53,6 +66,9 @@ const wholeChanges = `{"repo":true,"branch":"login","base":"origin/main","sent":
 
 func (w *changed) Workspace(_ context.Context, _, path string, out any) error {
 	w.paths = append(w.paths, path)
+	if w.asking != nil {
+		w.asking()
+	}
 	if w.err != nil {
 		return w.err
 	}
@@ -84,7 +100,7 @@ func newPartsScene(t *testing.T) *partsScene {
 
 func (c *partsScene) give(changes, files bool) {
 	c.Helper()
-	c.must(c.s.SetAccess(ctx, c.Ana, sbx, "main", AccessRequest{ShareID: c.share.ID, Changes: changes, Attachments: files}))
+	c.must(c.s.SetAccess(ctx, c.Ana, sbx, "main", AccessRequest{ShareID: c.share.ID, Changes: new(changes), Attachments: new(files)}))
 }
 
 func (c *partsScene) changes(user cp.User) error {
@@ -256,7 +272,7 @@ func TestRespostaProntaDepoisDoFimNaoSai(t *testing.T) {
 
 func TestQuemLigaUmaPermissao(t *testing.T) {
 	c := newPartsScene(t)
-	all := AccessRequest{ShareID: c.share.ID, Changes: true, Attachments: true}
+	all := AccessRequest{ShareID: c.share.ID, Changes: new(true), Attachments: new(true)}
 	for name, user := range map[string]cp.User{"convidada": c.Bia, "administrador e maintainer": c.Admin, "de fora": c.duda} {
 		if err := c.s.SetAccess(ctx, user, sbx, "main", all); !errors.Is(err, cp.ErrNotFound) {
 			t.Errorf("%s: %v", name, err)
@@ -272,11 +288,12 @@ func TestQuemLigaUmaPermissao(t *testing.T) {
 		req     AccessRequest
 		want    error
 	}{
-		"ninguém":            {"main", AccessRequest{Changes: true}, cp.ErrInvalidInput},
+		"ninguém":            {"main", AccessRequest{Changes: new(true)}, cp.ErrInvalidInput},
 		"os dois":            {"main", AccessRequest{ShareID: c.share.ID, TeamID: "web"}, cp.ErrInvalidInput},
 		"outra sessão":       {"outra", all, cp.ErrNotFound},
-		"convite sem dono":   {"main", AccessRequest{ShareID: "shr-nao"}, cp.ErrNotFound},
-		"time sem convidado": {"main", AccessRequest{TeamID: "web"}, cp.ErrNotFound}, // ela veio pelo nome
+		"nada a mudar":       {"main", AccessRequest{ShareID: c.share.ID}, cp.ErrInvalidInput},
+		"convite sem dono":   {"main", AccessRequest{ShareID: "shr-nao", Changes: new(true)}, cp.ErrNotFound},
+		"time sem convidado": {"main", AccessRequest{TeamID: "web", Changes: new(true)}, cp.ErrNotFound}, // ela veio pelo nome
 	} {
 		if err := c.s.SetAccess(ctx, c.Ana, sbx, r.session, r.req); !errors.Is(err, r.want) {
 			t.Errorf("%s: %v", name, err)
@@ -285,21 +302,21 @@ func TestQuemLigaUmaPermissao(t *testing.T) {
 	// A política diz o que se pode oferecer; o resto continua podendo mudar.
 	c.policy(cp.Sharing{}, cp.Sharing{Changes: new(false)})
 	for name, req := range map[string]AccessRequest{
-		"anexos, que vêm desligados": {ShareID: c.share.ID, Attachments: true}, "mudanças, que o time desligou": {ShareID: c.share.ID, Changes: true},
+		"anexos, que vêm desligados": {ShareID: c.share.ID, Attachments: new(true)}, "mudanças, que o time desligou": {ShareID: c.share.ID, Changes: new(true)},
 	} {
 		if err := c.s.SetAccess(ctx, c.Ana, sbx, "main", req); codeOf(err) != PartNotOffered {
 			t.Errorf("%s: %v", name, err)
 		}
 	}
-	c.must(c.s.SetAccess(ctx, c.Ana, sbx, "main", AccessRequest{ShareID: c.share.ID}))
+	c.give(false, false)
 	c.pass(2 * time.Hour)
-	if err := c.s.SetAccess(ctx, c.Ana, sbx, "main", AccessRequest{ShareID: c.share.ID}); !errors.Is(err, cp.ErrNotFound) {
+	if err := c.s.SetAccess(ctx, c.Ana, sbx, "main", AccessRequest{ShareID: c.share.ID, Changes: new(false)}); !errors.Is(err, cp.ErrNotFound) {
 		t.Errorf("convite vencido: %v", err)
 	}
 	for _, method := range []string{"GetSandbox", "SessionShares", "GetUser", "SetSharePart"} {
 		c := newPartsScene(t)
 		c.db.Fail(method)
-		if err := c.s.SetAccess(ctx, c.Ana, sbx, "main", AccessRequest{ShareID: c.share.ID, Changes: true}); !errors.Is(err, storetest.ErrInjected) {
+		if err := c.s.SetAccess(ctx, c.Ana, sbx, "main", AccessRequest{ShareID: c.share.ID, Changes: new(true)}); !errors.Is(err, storetest.ErrInjected) {
 			t.Errorf("sem %s: %v", method, err)
 		}
 	}
@@ -311,7 +328,7 @@ func TestPermissaoParaOTime(t *testing.T) {
 	c.must(c.Store.AddMember(ctx, "web", c.duda.ID, cp.TeamMember))
 	made, err := c.s.Share(ctx, c.Ana, sbx, "main", Request{TeamID: "web", Seconds: 3600})
 	c.must(err)
-	c.must(c.s.SetAccess(ctx, c.Ana, sbx, "main", AccessRequest{TeamID: "web", Changes: true}))
+	c.must(c.s.SetAccess(ctx, c.Ana, sbx, "main", AccessRequest{TeamID: "web", Changes: new(true)}))
 	list, err := c.list(c.Ana, sbx, "main")
 	c.must(err)
 	if len(made) != 2 || len(list) != 2 {

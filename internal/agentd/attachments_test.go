@@ -178,3 +178,43 @@ func TestListaDeAnexosTemLimite(t *testing.T) {
 		t.Error("sem poder ler a pasta, deveria falhar")
 	}
 }
+
+// Entre olhar o arquivo e abri-lo, o agente pode pôr outro no lugar.
+func TestArquivoTrocadoNaoSai(t *testing.T) {
+	dir := t.TempDir()
+	const id = "20260102-030405-nota.txt"
+	write := func(name string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(name), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write(id)
+	write("outro")
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer root.Close()
+	seen, err := root.Lstat(id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f, _, err := openSeen(root, id, seen)
+	if err != nil {
+		t.Fatalf("o mesmo arquivo: %v", err)
+	}
+	_ = f.Close()
+	if err := os.Rename(filepath.Join(dir, "outro"), filepath.Join(dir, id)); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := openSeen(root, id, seen); !errors.Is(err, ErrNoAttachment) {
+		t.Errorf("trocado: %v", err)
+	}
+}
+
+func TestNomeDoAnexoSemCaracteresEscondidos(t *testing.T) {
+	if _, name, ok := parseAttachment("20260102-030405-nota\u202efdp\u200b.exe"); !ok || name != "nota\ufffdfdp\ufffd.exe" {
+		t.Errorf("%q %t", name, ok)
+	}
+}
