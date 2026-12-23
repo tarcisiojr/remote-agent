@@ -83,7 +83,8 @@ export function ThemesSection() {
   }
 
   return (
-    <SettingsSection id="theme"
+    <SettingsSection
+      id="theme"
       title="Tema"
       description="Cores, cantos e nome do produto para toda a empresa, no formato de tema do shadcn (JSON). Temas com contraste insuficiente são recusados."
     >
@@ -160,7 +161,12 @@ export function ThemesSection() {
             if (file) install.mutate(file)
           }}
         />
-        <Button size="sm" className="pointer-coarse:h-11" disabled={install.isPending} onClick={() => fileRef.current?.click()}>
+        <Button
+          size="sm"
+          className="pointer-coarse:h-11"
+          disabled={install.isPending}
+          onClick={() => fileRef.current?.click()}
+        >
           {install.isPending ? <Spinner data-icon="inline-start" /> : <UploadIcon data-icon="inline-start" />}
           Instalar tema
         </Button>

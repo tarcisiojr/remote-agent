@@ -88,6 +88,7 @@ export interface TriggerDraft extends Pick<
   | "review"
   | "fix"
   | "waitDays"
+  | "prints"
 > {
   source: ToolSource | "repo"
   allowedUsers: string[]
@@ -114,6 +115,7 @@ export function triggerCopy(t: Trigger, all: Trigger[], ctx: CopyContext): Trigg
     review: t.review,
     fix: t.fix,
     waitDays: t.waitDays,
+    prints: t.prints,
     connectionId: ownAccount(t, ctx),
     teamId: sharedTeam(t.teamId, ctx),
   }

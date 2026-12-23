@@ -99,6 +99,11 @@ const REVIEW_LIMITS: Record<"maxDiffKB" | "maxMinutes" | "maxComments", LimitTex
   },
 }
 
+const PUBLISH_PRINTS = {
+  label: "Prints publicados pelo agente",
+  help: "Nos gatilhos que o ligam, o agente publica no MR da tarefa os prints que tirou, sem ninguém olhar antes. Uma imagem pode mostrar senha, token ou dado de alguém. Quem é dono da sandbox publica de qualquer jeito.",
+}
+
 const FIX_SWITCHES = {
   enabled: {
     label: "Correção do CI",
@@ -348,6 +353,13 @@ export function EditableRules({
   })
   const { enabled: tokensOn, loginDays = 0 } = tokens.data ?? {}
   const tokensStop = tokensOn && loginDays > 0 && policy.login.maxSeconds.value >= loginDays * DAY
+  const publishPrints = switchRule(PUBLISH_PRINTS, {
+    rule: "sandbox.publishPrints",
+    above: team ? base.sandbox.publishPrints.value : FACTORY.publishPrints,
+    setting: policy.sandbox.publishPrints,
+    own: sandbox.publishPrints,
+    to: (value) => ({ sandbox: { ...sandbox, publishPrints: value } }),
+  })
   const dockerOn = policy.sandbox.docker.value
   const own = git.protected ?? []
 
@@ -410,6 +422,7 @@ export function EditableRules({
             help="Nos blueprints que o ligam, o agente abre páginas num navegador sem tela e tira prints para o dono. Ele só alcança a sandbox e os destinos liberados na rede. Proibido, para também nas sandboxes abertas."
             {...allowed("browser")}
           />
+          <ChoiceRule {...publishPrints} />
           <ChoiceRule
             label="Variáveis de time"
             help="As sandboxes de um time recebem as variáveis que os maintainers guardam nele. Proibido, as sessões novas abrem sem elas; as já abertas continuam com os valores até terminar."

@@ -22,6 +22,8 @@ import type { TriggerDraft } from "../duplicate/drafts"
 import { useCommanding } from "./commanding"
 import { fixChoice, fixOf } from "./fix"
 import { FixField } from "./fix-field"
+import { printsChoice, printsOf } from "./prints"
+import { PrintsField } from "./prints-field"
 import { reviewChoice, reviewOf } from "./review"
 import { ReviewField } from "./review-field"
 import { InstructionsField, AllowedUsersField } from "./trigger-fields"
@@ -69,6 +71,7 @@ export function NewTriggerForm({
   const [mention, setMention] = useState(from?.mention || DEFAULT_MENTION)
   const [review, setReview] = useState(reviewChoice(from?.review))
   const [fix, setFix] = useState(fixChoice(from?.fix))
+  const [prints, setPrints] = useState(printsChoice(from?.prints))
   const [teamId, setTeamId] = useState(from?.teamId ?? "")
   const provider = repoProvider(repoUrl.trim(), useConnections().data)
   const sameRepo = from?.repoUrl === repoUrl.trim()
@@ -101,6 +104,7 @@ export function NewTriggerForm({
               mention: mention.trim(),
               review: reviewOf(review),
               fix: fixOf(fix),
+              prints: provider === "github" ? undefined : printsOf(prints),
             }),
         repoUrl: repoUrl.trim(),
         blueprint,
@@ -233,6 +237,15 @@ export function NewTriggerForm({
               github={provider === "github"}
               value={fix}
               onChange={setFix}
+            />
+          )}
+          {!tool && (
+            <PrintsField
+              id="trigger-prints"
+              className="sm:col-span-2"
+              github={provider === "github"}
+              value={prints}
+              onChange={setPrints}
             />
           )}
           <InstructionsField

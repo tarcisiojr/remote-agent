@@ -13,6 +13,9 @@ const { api } = vi.hoisted(() => ({
     listPrints: vi.fn(),
     printUrl: vi.fn(),
     deletePrint: vi.fn(),
+    printThumbUrl: vi.fn(),
+    getPrintTargets: vi.fn(),
+    publishPrint: vi.fn(),
   },
 }))
 vi.mock("@/lib/api", () => ({ api }))
@@ -37,6 +40,7 @@ beforeEach(() => {
   api.getWork.mockResolvedValue({ links: [], activity: [] })
   api.listPrints.mockResolvedValue([])
   api.printUrl.mockImplementation((p: { id: string }) => `/api/prints/${p.id}`)
+  api.printThumbUrl.mockImplementation((p: { id: string }) => `/api/prints/${p.id}/thumbnail`)
 })
 
 async function openSheet() {
@@ -105,6 +109,7 @@ const print = (p: object = {}) => ({
   width: 1280,
   height: 720,
   createdAt: "2026-12-20T11:50:00Z",
+  posts: [],
   ...p,
 })
 
@@ -172,4 +177,103 @@ it("diz quando não foi possível carregar os prints", async () => {
   api.listPrints.mockResolvedValue([print()])
   await userEvent.click(screen.getByRole("button", { name: "Tentar de novo" }))
   expect(await screen.findByRole("button", { name: /Entrar/ })).toBeTruthy()
+})
+
+const targets = (over: object = {}) => ({
+  change: "MR",
+  server: "GitLab",
+  project: "acme/loja",
+  audience: "project",
+  account: "ana",
+  targets: [
+    { number: 9, ref: "!9", title: "Muda a loja", url: "https://gitlab.com/acme/loja/-/merge_requests/9", branch: "a" },
+    { number: 7, ref: "!7", title: "Outro", url: "https://gitlab.com/acme/loja/-/merge_requests/7", branch: "b" },
+  ],
+  ...over,
+})
+
+const openPublish = async (data: object, shown: object = print()) => {
+  api.getChanges.mockResolvedValue(changes())
+  api.listPrints.mockResolvedValue([shown])
+  api.getPrintTargets.mockResolvedValue(data)
+  await openSheet()
+  await userEvent.click(await screen.findByRole("tab", { name: /Prints/ }))
+  await userEvent.click(screen.getByRole("button", { name: /Entrar/ }))
+  await userEvent.click(screen.getByRole("button", { name: "Publicar" }))
+}
+
+it("a lista usa a miniatura, e o print aberto, a imagem inteira", async () => {
+  await openPublish(targets())
+  expect(screen.getByRole("img", { name: /Print de/ }).getAttribute("src")).toBe("/api/prints/prt-1")
+  await userEvent.click(screen.getByRole("button", { name: "Voltar aos prints" }))
+  expect(document.querySelector("li img")?.getAttribute("src")).toBe("/api/prints/prt-1/thumbnail")
+})
+
+it("publica no MR escolhido, dizendo quem vê a imagem", async () => {
+  api.publishPrint.mockResolvedValue({ ref: "!7" })
+  await openPublish(targets({ audience: "public", teamAccount: true }))
+  expect(await screen.findByText(/qualquer pessoa na internet vê a imagem/)).toBeTruthy()
+  expect(screen.getByText(/do time, dizendo que foi a seu pedido/)).toBeTruthy()
+  expect(screen.getByText(/não o tira do GitLab/)).toBeTruthy()
+  await userEvent.click(screen.getByRole("combobox", { name: "MR que recebe o print" }))
+  await userEvent.click(await screen.findByRole("option", { name: "!7 Outro" }))
+  const alt = screen.getByLabelText("Descrição da imagem")
+  await userEvent.clear(alt)
+  await userEvent.type(alt, " A tela nova ")
+  await userEvent.click(screen.getByRole("button", { name: "Publicar em !7" }))
+  await waitFor(() =>
+    expect(api.publishPrint).toHaveBeenCalledWith(expect.objectContaining({ id: "prt-1" }), {
+      number: 7,
+      alt: "A tela nova",
+      audience: "public",
+    })
+  )
+  await waitFor(() => expect(screen.queryByRole("region", { name: "Publicar este print" })).toBeNull())
+  expect(screen.getByRole("button", { name: "Publicar" })).toHaveFocus()
+})
+
+it("na recusa, continua na tela e relê onde ele pode sair", async () => {
+  api.publishPrint.mockRejectedValue(new Error("quem pode ver a imagem mudou"))
+  await openPublish(targets())
+  await userEvent.click(await screen.findByRole("button", { name: "Publicar em !9" }))
+  await waitFor(() => expect(api.getPrintTargets).toHaveBeenCalledTimes(2))
+  expect(screen.getByRole("region", { name: "Publicar este print" })).toBeTruthy()
+})
+
+it.each([
+  [
+    "o servidor não aceita imagens",
+    { targets: [], unavailable: "o GitHub não tem uma API" },
+    /Aqui não dá para publicar/,
+  ],
+  ["não há MR aberto", { ...targets(), targets: [] }, /Nenhum MR aberto nesta sandbox/],
+])("quando %s, diz por quê", async (_, data, text) => {
+  await openPublish(data)
+  expect(await screen.findByText(text)).toBeTruthy()
+  expect(screen.queryByRole("button", { name: /Publicar em/ })).toBeNull()
+})
+
+it("diz onde o print já está e que apagá-lo aqui não o tira de lá", async () => {
+  const posts = targets().targets.map(({ ref, url }) => ({
+    ref,
+    url,
+    byAgent: ref === "!9",
+    createdAt: new Date().toISOString(),
+  }))
+  await openPublish(targets(), print({ posts }))
+  expect(await screen.findByText(/já está em todos os MRs abertos/)).toBeTruthy()
+  expect(screen.getByRole("link", { name: /Publicado em !9 pelo agente/ }).getAttribute("href")).toBe(posts[0].url)
+  await userEvent.click(screen.getByRole("button", { name: "Apagar print" }))
+  expect(await screen.findByText(/continua no servidor de código, em !9, !7/)).toBeTruthy()
+})
+
+it("diz quando não foi possível saber onde ele pode sair", async () => {
+  api.getPrintTargets.mockRejectedValue(new Error("fora do ar"))
+  api.getChanges.mockResolvedValue(changes())
+  api.listPrints.mockResolvedValue([print()])
+  await openSheet()
+  await userEvent.click(await screen.findByRole("tab", { name: /Prints/ }))
+  await userEvent.click(screen.getByRole("button", { name: /Entrar/ }))
+  await userEvent.click(screen.getByRole("button", { name: "Publicar" }))
+  expect(await screen.findByText(/Não foi possível carregar onde ele pode sair: fora do ar/)).toBeTruthy()
 })

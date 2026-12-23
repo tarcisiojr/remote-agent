@@ -44,6 +44,7 @@ describe("o que vale", () => {
       preview: { value: false, origin: "organization" },
       browser: { value: false, origin: "team" },
       teamVariables: { value: false, origin: "team" },
+      publishPrints: { value: false, origin: "installation" },
     })
     for (const rule of [
       rules.maintainersEdit,

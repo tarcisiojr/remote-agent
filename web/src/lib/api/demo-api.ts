@@ -76,7 +76,7 @@ import { demoPolicyFile } from "./demo-policy-file"
 import { demoProfiles } from "./demo-profiles"
 import { demoVariables } from "./demo-variables"
 import { commandersOf } from "../commanders"
-import { demoPrints, demoPrintUrl } from "./demo-prints"
+import { demoPrints, demoPrintTargets, demoPrintUrl } from "./demo-prints"
 import { demoBudgets, nextMonth } from "./demo-budgets"
 import { demoRetention } from "./demo-retention"
 import { effectiveRules } from "../security"
@@ -2601,6 +2601,7 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
         review: req.source ? null : (req.review ?? null),
         fix: req.source ? null : (req.fix ?? null),
         waitDays: req.waitDays ?? 35,
+        prints: req.source ? null : (req.prints ?? null),
         createdAt: new Date(now()).toISOString(),
       }
       triggers.push(trigger)
@@ -2614,10 +2615,16 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
       const { repoUrl, review } = findTrigger(id)
       return review ? demoReviews(repoUrl, now()) : []
     },
-    async updateTrigger(id, { reviewOff, fixOff, ...patch }) {
+    async updateTrigger(id, { reviewOff, fixOff, printsOff, ...patch }) {
       const trigger = findTrigger(id)
       if (!isTool(trigger.provider)) checkCommanders({ ...trigger, ...patch })
-      Object.assign(trigger, patch, reviewOff && { review: null }, fixOff && { fix: null })
+      Object.assign(
+        trigger,
+        patch,
+        reviewOff && { review: null },
+        fixOff && { fix: null },
+        printsOff && { prints: null }
+      )
       trigger.mention = trigger.listen === "mention" ? trigger.mention || "/agent" : ""
       return { ...trigger, ...triggerState(trigger) }
     },
@@ -2711,6 +2718,20 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
       return prints.filter((p) => p.sandboxId === sandboxId).map((p) => ({ ...p }))
     },
     printUrl: demoPrintUrl,
+    printThumbUrl: demoPrintUrl,
+    async getPrintTargets(sandboxId) {
+      return demoPrintTargets(find(sandboxId).repoUrl)
+    },
+    async publishPrint(print, { number }) {
+      const target = demoPrintTargets(find(print.sandboxId).repoUrl).targets.find((t) => t.number === number)
+      const stored = prints.find((p) => p.id === print.id)
+      if (!target || !stored) {
+        throw new ApiError(409, "conflict", "Esse MR não está mais aberto.")
+      }
+      const post = { ref: target.ref, url: target.url, byAgent: false, createdAt: new Date(now()).toISOString() }
+      stored.posts = [post, ...stored.posts]
+      return post
+    },
     async deletePrint(print) {
       prints = prints.filter((p) => p.id !== print.id)
     },

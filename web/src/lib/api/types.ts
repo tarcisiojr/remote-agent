@@ -355,6 +355,8 @@ export interface SandboxRules {
   browser?: boolean
   /** As sandboxes do time recebem as variáveis dele. */
   teamVariables?: boolean
+  /** O agente publica prints no MR da tarefa, nos gatilhos que o ligam. De fábrica, não. */
+  publishPrints?: boolean
 }
 
 /** Modelo de ambiente para criar sandboxes. */
@@ -1339,6 +1341,8 @@ export interface Trigger extends Owned, Permitted {
   fix?: TriggerFix | null
   /** Por quantos dias uma tarefa dele espera na fila. */
   waitDays?: number
+  /** O agente publica prints no MR das tarefas; nulo, desligado. */
+  prints?: TriggerPrints | null
   /** Só vem na criação e em `getTriggerWebhook`. */
   secret?: string
 }
@@ -1395,6 +1399,12 @@ export interface FlowCheck {
 export interface TriggerReview {
   /** Revisa de novo a cada push. */
   everyPush: boolean
+}
+
+/** A publicação de prints pelo agente. */
+export interface TriggerPrints {
+  /** Quantos ele publica em cada MR, de 1 a 10. */
+  max: number
 }
 
 /** A correção do CI de um gatilho. */
@@ -1454,6 +1464,7 @@ export interface CreateTriggerRequest {
   fix?: TriggerFix
   /** De 1 a 90; ausente, 35. */
   waitDays?: number
+  prints?: TriggerPrints
 }
 
 /** Algo de fora ligado ao trabalho de uma sandbox, de qualquer ferramenta. */
@@ -1607,6 +1618,41 @@ export interface BrowserPrint {
   width: number
   height: number
   createdAt: string
+  /** Os MRs e PRs em que ele foi publicado, do mais novo ao mais antigo. */
+  posts: PrintPost[]
+}
+
+export interface PrintPost {
+  /** Como o servidor chama o MR: "!12". */
+  ref: string
+  url: string
+  /** O agente publicou sozinho. */
+  byAgent: boolean
+  createdAt: string
+}
+
+/** Quem vê uma imagem enviada ao projeto, do mais fechado ao mais aberto. */
+export type PrintAudience = "project" | "internal" | "link" | "public"
+
+/** Onde um print da sandbox pode sair e quem o veria. */
+export interface PrintTargets {
+  /** "MR" ou "PR". */
+  change?: string
+  server?: string
+  project?: string
+  audience?: PrintAudience
+  account?: string
+  teamAccount?: boolean
+  /** Por que não dá para publicar aqui; ausente, dá. */
+  unavailable?: string
+  targets: { number: number; ref: string; title: string; url: string; branch: string }[]
+}
+
+export interface PublishPrintRequest {
+  number: number
+  alt: string
+  /** Quem a pessoa leu que veria a imagem: se mudou, nada sai. */
+  audience: PrintAudience
 }
 
 /** Tempos (em segundos) e limites ajustados pelo administrador. */
@@ -2262,6 +2308,9 @@ export type TriggerPatch = Partial<
   fix?: TriggerFix
   /** Desliga a correção do CI. */
   fixOff?: true
+  prints?: TriggerPrints
+  /** Desliga a publicação de prints. */
+  printsOff?: true
 }
 
 /** Contrato de dados da plataforma usado pela interface. */
@@ -2557,7 +2606,12 @@ export interface PlatformApi {
   listPrints(sandboxId: string): Promise<BrowserPrint[]>
   /** Endereço da imagem de um print, para mostrar e baixar. */
   printUrl(print: BrowserPrint): string
+  /** Endereço da miniatura, para a lista. */
+  printThumbUrl(print: BrowserPrint): string
   deletePrint(print: BrowserPrint): Promise<void>
+  /** Os MRs e PRs abertos em que um print da sandbox pode sair. */
+  getPrintTargets(sandboxId: string): Promise<PrintTargets>
+  publishPrint(print: BrowserPrint, req: PublishPrintRequest): Promise<PrintPost>
   /** Nome do produto definido pelo tema ativo; vazio usa o padrão. */
   getProductName(): Promise<string>
   listThemes(): Promise<OrgTheme[]>

@@ -94,7 +94,9 @@ function ChangesBody({ sandboxId, now }: { sandboxId: string; now: Date }) {
     refetchInterval: 10_000,
   })
   if (print) {
-    return <PrintView print={print} now={now} onBack={() => setPrint(null)} />
+    // O da lista diz onde ele já saiu.
+    const current = prints.data?.find((p) => p.id === print.id) ?? print
+    return <PrintView print={current} now={now} onBack={() => setPrint(null)} />
   }
   if (selected) {
     return (

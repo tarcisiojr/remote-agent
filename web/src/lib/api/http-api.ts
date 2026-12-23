@@ -484,7 +484,10 @@ export function createHttpApi(fetcher: typeof fetch = fetch): PlatformApi {
       request(`${sbx(sandboxId)}/changes?path=${encodeURIComponent(path)}`, undefined, fetcher),
     listPrints: (sandboxId) => listAll<BrowserPrint>(`${sbx(sandboxId)}/prints`, fetcher),
     printUrl: (print) => `${API_BASE}${printPath(print)}`,
+    printThumbUrl: (print) => `${API_BASE}${printPath(print)}/thumbnail`,
     deletePrint: (print) => mutate(printPath(print), "DELETE", undefined, fetcher),
+    getPrintTargets: (sandboxId) => request(`${sbx(sandboxId)}/print-targets`, undefined, fetcher),
+    publishPrint: (print, req) => mutate(`${printPath(print)}/publish`, "POST", req, fetcher),
     listTasks(cursor) {
       return listPage<Task>("/v1/tasks", cursor, fetcher)
     },

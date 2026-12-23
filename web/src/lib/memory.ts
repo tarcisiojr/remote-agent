@@ -16,7 +16,5 @@ export function groupMemories(notes: Memory[], query: string): MemoryGroup[] {
       groups.set(note.repo, [...(groups.get(note.repo) ?? []), note])
     }
   }
-  return [...groups]
-    .map(([repo, list]) => ({ repo, notes: list }))
-    .sort((a, b) => a.repo.localeCompare(b.repo))
+  return [...groups].map(([repo, list]) => ({ repo, notes: list })).sort((a, b) => a.repo.localeCompare(b.repo))
 }

@@ -1,4 +1,4 @@
-import type { BrowserPrint } from "./types"
+import type { BrowserPrint, PrintTargets } from "./types"
 
 /** Os prints de uma sandbox da demonstração: a tela de login, antes e depois do ajuste. */
 export function demoPrints(sandboxId: string, now: number): BrowserPrint[] {
@@ -12,12 +12,48 @@ export function demoPrints(sandboxId: string, now: number): BrowserPrint[] {
     width,
     height,
     createdAt: new Date(now - minutes * 60_000).toISOString(),
+    posts: [],
   })
   return [
     print("prt-3", 6, "Entrar · Acme", 390, 844),
     print("prt-2", 9, "Entrar · Acme", 1280, 720),
     print("prt-1", 14, "Sessão expirada · Acme", 1280, 720),
   ]
+}
+
+const repoPath = (url: string) => new URL(url).pathname.slice(1).replace(/\.git$/, "")
+
+/** Os MRs da tarefa da demonstração, num projeto que qualquer pessoa vê. */
+export function demoPrintTargets(repoUrl: string): PrintTargets {
+  if (repoUrl.includes("github.com")) {
+    return {
+      change: "PR",
+      server: "GitHub",
+      project: repoPath(repoUrl),
+      targets: [],
+      unavailable:
+        "o GitHub não tem uma API documentada para enviar imagens a um PR. Baixe o print e anexe na página do PR",
+    }
+  }
+  const project = repoPath(repoUrl)
+  const target = (number: number, title: string, branch: string) => ({
+    number,
+    ref: `!${number}`,
+    title,
+    url: `https://gitlab.com/${project}/-/merge_requests/${number}`,
+    branch,
+  })
+  return {
+    change: "MR",
+    server: "GitLab",
+    project,
+    audience: "public",
+    account: "ana.lima",
+    targets: [
+      target(57, "Corrigir o login com senha expirada", "agent/issue-128"),
+      target(42, "Atualizar o texto da tela de entrada", "agent/texto-da-entrada"),
+    ],
+  }
 }
 
 /** Desenha a página que o print mostraria. */

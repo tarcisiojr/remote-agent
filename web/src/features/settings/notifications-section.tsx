@@ -83,8 +83,8 @@ export function NotificationsSection() {
                   onChange={(e) => setUrl(e.target.value)}
                 />
                 <FieldDescription>
-                  No Google Chat, abra o espaço (pode ser só seu), vá em Apps e integrações → Webhooks → Adicionar webhook
-                  e cole o endereço aqui. Ele fica no cofre e não é mostrado de novo.
+                  No Google Chat, abra o espaço (pode ser só seu), vá em Apps e integrações → Webhooks → Adicionar
+                  webhook e cole o endereço aqui. Ele fica no cofre e não é mostrado de novo.
                 </FieldDescription>
               </Field>
               <Button

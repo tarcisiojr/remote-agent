@@ -20,6 +20,7 @@ export const FACTORY = {
   preview: true,
   browser: true,
   teamVariables: true,
+  publishPrints: false,
   blockFrom: "critical",
   unfixed: false,
   unverified: false,
@@ -105,6 +106,10 @@ export function effectiveRules(org: Partial<TeamPolicy> = {}, team: Partial<Team
         chosen<boolean>(FACTORY.teamVariables, org.sandbox?.teamVariables),
         team.sandbox?.teamVariables === false
       ),
+      publishPrints: onlyOff(
+        chosen<boolean>(FACTORY.publishPrints, org.sandbox?.publishPrints),
+        team.sandbox?.publishPrints === false
+      ),
     },
     teamAccounts: { enabled, anyRepo: enabled.value ? flag(!!org.teamAccountsAnyRepo, false) : enabled },
     personalTokens: flag(!org.personalTokensOff, true),
@@ -137,7 +142,7 @@ export function effectiveRules(org: Partial<TeamPolicy> = {}, team: Partial<Team
 
 /** O que está mais aberto do que numa instalação nova. */
 export function looserThanFactory(rules: Rules): string[] {
-  const { git, sharing, teamAccounts, maintainersEdit, boardMovers, blueprints, review, fix, login } = rules
+  const { git, sandbox, sharing, teamAccounts, maintainersEdit, boardMovers, blueprints, review, fix, login } = rules
   const { protectDefault, pushOptions } = git
   return [
     protectDefault.value === "off" && "Os agentes podem publicar direto no branch padrão, sem revisão.",
@@ -154,6 +159,8 @@ export function looserThanFactory(rules: Rules): string[] {
       "O login do agente vai à revisão do código de um fork, que qualquer pessoa pode ter escrito.",
     fix.pipelineFiles.value &&
       "Ao corrigir o CI, o agente pode mudar os arquivos do pipeline, e com eles o que é verificado.",
+    sandbox.publishPrints.value &&
+      "O agente pode publicar prints no MR sem ninguém olhar antes, e uma imagem pode mostrar um segredo.",
     boardMovers.value && "Um gatilho pode obedecer a qualquer pessoa que mova cartões no quadro.",
     sharing.outsideTeam.value && "Dá para convidar para uma sessão, ou passar um trabalho a, quem é de fora do time.",
     sharing.watch.value &&

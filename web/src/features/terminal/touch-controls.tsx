@@ -91,7 +91,11 @@ export function TouchControls({
           <SendHorizontalIcon />
         </Button>
       </form>
-      <div role="toolbar" aria-label="Teclas do terminal" className="flex gap-1 overflow-x-auto px-2 [scrollbar-width:none]">
+      <div
+        role="toolbar"
+        aria-label="Teclas do terminal"
+        className="flex [scrollbar-width:none] gap-1 overflow-x-auto px-2"
+      >
         <TouchKeys keys={MAIN_KEYS} terminal={terminal} />
         <TouchKey label="Colar" onPress={() => void paste()}>
           <ClipboardPasteIcon data-icon="inline-start" />

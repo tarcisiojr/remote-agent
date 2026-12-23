@@ -98,6 +98,14 @@ export const POLICY_RULES: Record<string, PolicyRule> = {
       "Para na hora, também nas sandboxes abertas. As novas de blueprints que o ligam são recusadas, também por gatilho e agendamento.",
     opening: "Nos blueprints que o ligam, o agente poderá abrir páginas num navegador dentro da sandbox.",
   },
+  "sandbox.publishPrints": {
+    label: "Prints publicados pelo agente",
+    value: allowed,
+    closing:
+      "O agente não publica mais nenhum, também nas tarefas em curso. Os que já estão nos MRs continuam lá, e os gatilhos guardam a configuração.",
+    opening:
+      "Quem edita um gatilho poderá deixar o agente publicar prints no MR sem ninguém olhar antes. Uma imagem pode mostrar senha, token ou dado de alguém, nenhum filtro garante o contrário, e num repositório público qualquer pessoa a vê.",
+  },
   "sandbox.teamVariables": {
     label: "Variáveis de time",
     value: allowed,
