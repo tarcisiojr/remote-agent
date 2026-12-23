@@ -28,6 +28,9 @@ const (
 	memoryToKeep = 128 << 20
 	// maxPages é quantas páginas ficam abertas ao mesmo tempo; a mais parada dá lugar.
 	maxPages = 4
+	// pageWait é quanto o navegador tem para abrir uma página vazia. O que passa disso está
+	// preso, e dá lugar a outro.
+	pageWait = 8 * time.Second
 
 	defaultWidth  = 1280
 	defaultHeight = 800
@@ -62,8 +65,11 @@ type Browser struct {
 	// Idle é quanto ele fica aberto sem uso (padrão: 10 minutos), e Watch, de quanto em
 	// quanto a memória é conferida (padrão: meio segundo).
 	Idle, Watch time.Duration
+	// PageWait é quanto ele tem para abrir uma página vazia (padrão: 8 segundos).
+	PageWait time.Duration
 
-	starting sync.Mutex
+	once     sync.Once
+	starting gate // quem abre o navegador ou uma página
 	mu       sync.Mutex
 	proc     *process
 	pages    map[pageKey]*page
@@ -126,10 +132,12 @@ func (b *Browser) do(ctx context.Context, session string, req protocol.BrowserRe
 	if err != nil {
 		return protocol.BrowserReply{}, err
 	}
-	p.acting.Lock()
-	defer p.acting.Unlock()
-	if ctx.Err() != nil { // o prazo foi embora na fila, e não por culpa da página
+	if p.acting.enter(ctx) != nil { // o prazo foi embora na fila, e não por culpa da página
 		return protocol.BrowserReply{}, failed("outra ação desta página demorou a terminar; tente de novo")
+	}
+	defer p.acting.leave()
+	if p.crashed() { // travou com a ação que estava na frente
+		return protocol.BrowserReply{}, errStuck
 	}
 	return p.do(ctx, req)
 }
@@ -139,8 +147,10 @@ func (b *Browser) do(ctx context.Context, session string, req protocol.BrowserRe
 func (b *Browser) page(ctx context.Context, session string, req protocol.BrowserRequest) (*page, error) {
 	open := req.Action == protocol.BrowserOpen
 	key := pageKey{session, open && !isLocal(req.URL)}
-	b.starting.Lock()
-	defer b.starting.Unlock()
+	if b.opening().enter(ctx) != nil {
+		return nil, failed("o navegador ainda está abrindo outra página; tente de novo")
+	}
+	defer b.starting.leave()
 	b.mu.Lock()
 	b.used = time.Now()
 	p, proc, why := b.pages[key], b.proc, b.closed[session]
@@ -158,7 +168,7 @@ func (b *Browser) page(ctx context.Context, session string, req protocol.Browser
 		b.mu.Unlock()
 		return nil, &Error{Code: protocol.ErrCodeBrowserMemory, Message: why}
 	case !open && p != nil:
-		return nil, failed("a página travou; abra-a de novo com browser_open")
+		return nil, errStuck
 	case !open:
 		return nil, failed("nenhuma página aberta; comece por browser_open")
 	}
@@ -177,7 +187,31 @@ func (b *Browser) page(ctx context.Context, session string, req protocol.Browser
 	b.mu.Lock()
 	delete(b.closed, session)
 	b.mu.Unlock()
-	return b.newPage(ctx, proc, key)
+	return b.freshPage(ctx, proc, key)
+}
+
+// errStuck é a página que não responde mais.
+var errStuck = failed("a página travou; abra-a de novo com browser_open")
+
+// opening é a trava de quem abre o navegador ou uma página.
+func (b *Browser) opening() gate {
+	b.once.Do(func() { b.starting = newGate() })
+	return b.starting
+}
+
+// freshPage abre uma página vazia. O navegador que não consegue nem isso está preso: fecha,
+// e o próximo pedido abre outro.
+func (b *Browser) freshPage(ctx context.Context, proc *process, key pageKey) (*page, error) {
+	short, cancel := context.WithTimeout(ctx, orDefault(b.PageWait, pageWait))
+	defer cancel()
+	p, err := b.newPage(short, proc, key)
+	if err != nil && short.Err() != nil && ctx.Err() == nil {
+		b.Log.Warn("navegador fechado: parou de responder", "erro", err)
+		b.forget(proc, "")
+		proc.kill()
+		return nil, failed("o navegador parou de responder e foi fechado, com as páginas abertas; abra a página de novo")
+	}
+	return p, err
 }
 
 // open abre o navegador, espera ele responder e passa a vigiá-lo.
@@ -275,15 +309,21 @@ func (b *Browser) forget(proc *process, why string) {
 
 // Close encerra o navegador, se estiver aberto, e espera ele sair.
 func (b *Browser) Close() {
-	b.starting.Lock()
-	defer b.starting.Unlock()
-	b.mu.Lock()
-	proc := b.proc
-	b.mu.Unlock()
-	if proc != nil {
-		proc.kill()
+	b.stop() // solta quem estiver à espera dele com a trava
+	_ = b.opening().enter(context.Background())
+	defer b.starting.leave()
+	if proc := b.stop(); proc != nil {
 		<-proc.exited
 	}
+}
+
+func (b *Browser) stop() *process {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.proc != nil {
+		b.proc.kill()
+	}
+	return b.proc
 }
 
 func (b *Browser) free() (int64, bool) {

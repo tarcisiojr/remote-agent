@@ -40,7 +40,7 @@ type page struct {
 	key     pageKey
 	context string
 
-	acting sync.Mutex // uma ação por vez
+	acting gate // uma ação por vez
 
 	mu      sync.Mutex
 	target  string
@@ -60,7 +60,7 @@ type page struct {
 }
 
 func (b *Browser) newPage(ctx context.Context, proc *process, key pageKey) (*page, error) {
-	p := &page{proc: proc, key: key, used: time.Now(), requests: map[string]string{}}
+	p := &page{proc: proc, key: key, acting: newGate(), used: time.Now(), requests: map[string]string{}}
 	var created struct {
 		BrowserContextID string `json:"browserContextId"`
 	}

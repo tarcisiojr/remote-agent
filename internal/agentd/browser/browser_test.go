@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
 
@@ -91,14 +92,75 @@ func TestFilaNaoCondenaAPagina(t *testing.T) {
 	n := newBench(t, nil)
 	n.open("s1", "/")
 	p := n.current("s1")
-	p.acting.Lock()
-	time.AfterFunc(50*time.Millisecond, p.acting.Unlock)
+	if err := p.acting.enter(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	time.AfterFunc(50*time.Millisecond, p.acting.leave)
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Millisecond)
 	defer cancel()
 	if _, err := n.Answer(ctx, "s1", protocol.BrowserRequest{Action: "read"}); err == nil || !strings.Contains(err.Error(), "outra ação") {
 		t.Errorf("na fila: %v", err)
 	}
 	n.must("s1", protocol.BrowserRequest{Action: "read"})
+}
+
+// Quem espera a vez de abrir uma página também desiste no prazo dele.
+func TestFilaDeQuemAbre(t *testing.T) {
+	t.Parallel()
+	n := newBench(t, nil)
+	if err := n.opening().enter(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Millisecond)
+	defer cancel()
+	if _, err := n.Answer(ctx, "s1", protocol.BrowserRequest{Action: "open", URL: "http://localhost/"}); err == nil || !strings.Contains(err.Error(), "ainda está abrindo outra página") {
+		t.Errorf("na fila: %v", err)
+	}
+	if _, err := n.Answer(ctx, "s1", protocol.BrowserRequest{Action: "open", URL: "http://localhost/"}); err == nil {
+		t.Error("com o prazo já vencido, ninguém entra")
+	}
+	n.starting.leave()
+	n.open("s1", "/")
+}
+
+// A ação que prende a página não prende a que veio depois, nem as das outras sessões.
+func TestAcaoPresaNaoSeguraAsSeguintes(t *testing.T) {
+	t.Parallel()
+	n := newBench(t, nil)
+	n.open("s1", "/")
+	stuck := make(chan error, 1)
+	ctx, cancel := context.WithTimeout(t.Context(), 300*time.Millisecond)
+	defer cancel()
+	go func() {
+		_, err := n.Answer(ctx, "s1", protocol.BrowserRequest{Action: "open", URL: "http://localhost/calada"})
+		stuck <- err
+	}()
+	eventually(t, "a ação não começou", func() bool { return len(n.current("s1").acting) == 1 })
+	n.open("s2", "/")
+	n.refused("s1", protocol.BrowserRequest{Action: "read"}, protocol.ErrCodeBrowser, "a página travou")
+	if err := <-stuck; err == nil || !strings.Contains(err.Error(), "não respondeu a tempo") {
+		t.Errorf("a que prendeu: %v", err)
+	}
+	n.open("s1", "/")
+}
+
+// O navegador que para de ler ou de responder dá lugar a outro, sem gastar o prazo de quem
+// vem depois.
+func TestNavegadorPresoDaLugarAOutro(t *testing.T) {
+	t.Parallel()
+	n := newBench(t, func(b *Browser) { b.PageWait = 300 * time.Millisecond })
+	n.open("s1", "/")
+	proc := n.running()
+	if err := syscall.Kill(-proc.cmd.Process.Pid, syscall.SIGSTOP); err != nil {
+		t.Fatal(err)
+	}
+	// Mais do que o pipe guarda: a escrita também fica presa.
+	proc.post("", "Teste.encher", map[string]any{"x": strings.Repeat("x", 1<<20)})
+	n.refused("s2", protocol.BrowserRequest{Action: "open", URL: "http://localhost/"}, protocol.ErrCodeBrowser, "parou de responder e foi fechado")
+	n.open("s2", "/")
+	if n.running() == proc {
+		t.Error("o navegador preso continua em uso")
+	}
 }
 
 // O site de fora abre num contexto que manda até o localhost ao proxy. A página da

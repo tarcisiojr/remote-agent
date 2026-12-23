@@ -6,9 +6,10 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
 	"sync"
+
+	"remote-agents/internal/protocol"
 )
 
 // errClosed é a conversa com o navegador interrompida: ele fechou ou caiu.
@@ -20,11 +21,12 @@ const maxFrame = 64 << 20
 // conn fala o protocolo de depuração do Chromium por um par de pipes, que só este
 // processo tem: nenhuma porta abre na sandbox. Cada mensagem é um JSON terminado em NUL.
 type conn struct {
-	w io.WriteCloser
+	// out são as mensagens a escrever. Quem as manda desiste no prazo dele, mesmo com o
+	// navegador sem ler o pipe.
+	out chan []byte
 	// onEvent recebe os eventos, em ordem, na goroutine que lê: não pode chamar call.
 	onEvent func(session, method string, params json.RawMessage)
 
-	writing sync.Mutex
 	mu      sync.Mutex
 	next    int
 	waiting map[int]chan message
@@ -48,9 +50,24 @@ type protocolError struct {
 func (e *protocolError) Error() string { return "navegador: " + e.Message }
 
 func newConn(r io.Reader, w io.WriteCloser, onEvent func(session, method string, params json.RawMessage)) *conn {
-	c := &conn{w: w, onEvent: onEvent, waiting: map[int]chan message{}, done: make(chan struct{})}
+	c := &conn{out: make(chan []byte), onEvent: onEvent, waiting: map[int]chan message{}, done: make(chan struct{})}
 	go c.read(r)
+	go c.write(w)
 	return c
+}
+
+// write escreve uma mensagem por vez. Um pipe cheio a prende até o navegador ler ou sair.
+func (c *conn) write(w io.Writer) {
+	for {
+		select {
+		case data := <-c.out:
+			if _, err := w.Write(data); err != nil {
+				return
+			}
+		case <-c.done:
+			return
+		}
+	}
 }
 
 func (c *conn) read(r io.Reader) {
@@ -83,7 +100,7 @@ func (c *conn) read(r io.Reader) {
 }
 
 // send manda o comando e devolve por onde vem a resposta.
-func (c *conn) send(session, method string, params any) (int, <-chan message, error) {
+func (c *conn) send(ctx context.Context, session, method string, params any) (int, <-chan message, error) {
 	raw, err := json.Marshal(params)
 	if err != nil {
 		return 0, nil, err
@@ -96,15 +113,17 @@ func (c *conn) send(session, method string, params any) (int, <-chan message, er
 	c.mu.Unlock()
 	data, err := json.Marshal(message{ID: id, Session: session, Method: method, Params: raw})
 	if err == nil {
-		c.writing.Lock()
-		_, err = c.w.Write(append(data, 0))
-		c.writing.Unlock()
+		select {
+		case c.out <- append(data, 0):
+			return id, reply, nil
+		case <-c.done:
+			err = errClosed
+		case <-ctx.Done():
+			err = ctx.Err()
+		}
 	}
-	if err != nil {
-		c.forget(id)
-		return 0, nil, fmt.Errorf("%w: %w", errClosed, err)
-	}
-	return id, reply, nil
+	c.forget(id)
+	return 0, nil, err
 }
 
 func (c *conn) forget(id int) {
@@ -116,7 +135,9 @@ func (c *conn) forget(id int) {
 // post manda um comando cuja resposta não interessa, sem prender quem lê os eventos.
 func (c *conn) post(session, method string, params any) {
 	go func() {
-		if id, _, err := c.send(session, method, params); err == nil {
+		ctx, cancel := context.WithTimeout(context.Background(), protocol.BrowserTimeout)
+		defer cancel()
+		if id, _, err := c.send(ctx, session, method, params); err == nil {
 			c.forget(id)
 		}
 	}()
@@ -124,7 +145,7 @@ func (c *conn) post(session, method string, params any) {
 
 // call manda o comando e espera a resposta, que grava em out (nil a ignora).
 func (c *conn) call(ctx context.Context, session, method string, params, out any) error {
-	id, reply, err := c.send(session, method, params)
+	id, reply, err := c.send(ctx, session, method, params)
 	if err != nil {
 		return err
 	}
