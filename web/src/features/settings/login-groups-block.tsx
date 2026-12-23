@@ -1,4 +1,4 @@
-import { useRef, useState } from "react"
+import { useRef, useState, type ReactNode } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { PencilIcon, PlusIcon, Trash2Icon, TriangleAlertIcon } from "lucide-react"
 import { toast } from "sonner"
@@ -10,7 +10,7 @@ import { Input } from "@/components/ui/input"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Spinner } from "@/components/ui/spinner"
 import { Switch } from "@/components/ui/switch"
-import { api, SSO_PROVIDER, type Access, type GroupLink, type LoginGroups, type Team } from "@/lib/api"
+import { api, ApiError, SSO_PROVIDER, type Access, type GroupLink, type LoginGroups, type Team } from "@/lib/api"
 import { queryKeys } from "@/lib/query-keys"
 import { toastError } from "@/lib/toast-error"
 import { LoadError } from "./load-error"
@@ -22,8 +22,15 @@ const WHEN = new Intl.DateTimeFormat("pt-BR", { dateStyle: "short", timeStyle: "
 
 /** Que grupos de cada provedor de login colocam as pessoas em que times. */
 export function LoginGroupsBlock({ access }: { access: Access }) {
+  // Sem o SSO, as regras dele aparecem enquanto existirem: alguém precisa poder tirá-las.
+  const old = useQuery({
+    queryKey: queryKeys.loginGroups(SSO_PROVIDER),
+    queryFn: () => api.getLoginGroups(SSO_PROVIDER),
+    enabled: !access.sso,
+  })
+  const leftover = !!old.data && (old.data.claim !== "" || old.data.links.length > 0)
   const sources = [
-    ...(access.sso ? [{ id: SSO_PROVIDER, name: "SSO da instalação" }] : []),
+    ...(access.sso || leftover ? [{ id: SSO_PROVIDER, name: "SSO da instalação" }] : []),
     // O Google não informa os grupos de ninguém no login.
     ...access.providers.filter((p) => p.kind === "oidc"),
   ]
@@ -64,6 +71,8 @@ function Source({ id, name }: { id: string; name: string }) {
   if (editing) {
     return <GroupsForm name={name} saved={groups.data} teams={teams.data} onClose={() => setEditing(false)} />
   }
+  const ruled = groups.data.claim !== "" || groups.data.links.length > 0
+  const stopped = ruled && groups.data.stopped && STOPPED[groups.data.stopped]
   return (
     <div className="flex items-center gap-3">
       <div className="flex min-w-0 flex-1 flex-col">
@@ -71,15 +80,13 @@ function Source({ id, name }: { id: string; name: string }) {
         <span className="text-xs wrap-anywhere text-muted-foreground">
           <Summary groups={groups.data} />
         </span>
+        {stopped && <Warning>{stopped}</Warning>}
         {groups.data.problem && (
-          <span className="mt-1 flex max-w-[65ch] items-start gap-1.5 text-xs wrap-anywhere">
-            <TriangleAlertIcon aria-hidden className="mt-px size-3.5 shrink-0 text-warning" />
-            <span>
-              Um login veio sem os grupos
-              {groups.data.problemAt && ` em ${WHEN.format(new Date(groups.data.problemAt))}`}: {groups.data.problem}.
-              Ninguém saiu de time por isso.
-            </span>
-          </span>
+          <Warning>
+            Um login veio sem os grupos
+            {groups.data.problemAt && ` em ${WHEN.format(new Date(groups.data.problemAt))}`}: {groups.data.problem}.
+            Ninguém saiu de time por isso.
+          </Warning>
         )}
       </div>
       <Button
@@ -93,6 +100,24 @@ function Source({ id, name }: { id: string; name: string }) {
         <PencilIcon />
       </Button>
     </div>
+  )
+}
+
+/** Por que os grupos não valem, e o que fazer. */
+const STOPPED = {
+  absent:
+    "A instalação não tem mais este login, e os grupos dele não valem. Quem entrou por eles continua nos times e pode ser tirado à mão.",
+  moved:
+    "O endereço do provedor mudou, e os grupos pararam: os nomes podem ser de outra organização. Confira as ligações e salve para voltarem a valer.",
+  disabled: "Este provedor está desligado, e os grupos dele não valem.",
+}
+
+function Warning({ children }: { children: ReactNode }) {
+  return (
+    <span className="mt-1 flex max-w-[65ch] items-start gap-1.5 text-xs wrap-anywhere">
+      <TriangleAlertIcon aria-hidden className="mt-px size-3.5 shrink-0 text-warning" />
+      <span>{children}</span>
+    </span>
   )
 }
 
@@ -141,13 +166,21 @@ function GroupsForm({
         claim: claim.trim(),
         adminGroup: admins ? adminGroup.trim() : "",
         links: links.map(({ group, teamId, role }) => ({ group: group.trim(), teamId, role })),
+        revision: saved.revision,
       }),
     onSuccess: async () => {
       toast.success(`Grupos de ${name} salvos`)
       onClose()
       await queryClient.invalidateQueries({ queryKey: queryKeys.access })
     },
-    onError: toastError("Não foi possível salvar os grupos"),
+    onError: async (err) => {
+      toastError("Não foi possível salvar os grupos")(err)
+      if (err instanceof ApiError && err.status === 409) {
+        // As regras são outras: reabrir mostra as de agora, e não apaga a mudança de ninguém.
+        onClose()
+        await queryClient.invalidateQueries({ queryKey: queryKeys.access })
+      }
+    },
   })
   const ready = links.every((l) => l.group.trim() && l.teamId) && (!admins || (adminGroup.trim() && claim.trim()))
   return (
@@ -221,8 +254,9 @@ function GroupsForm({
           <FieldContent>
             <FieldLabel htmlFor={`${id}-admins`}>Um grupo dá acesso de administrador</FieldLabel>
             <FieldDescription>
-              Quem está nele administra a plataforma inteira. Quem sai volta a ser desenvolvedor no próximo login, menos
-              o último administrador ativo.
+              Quem está nele administra a plataforma inteira. Quem não está vira desenvolvedor no próximo login por este
+              provedor, também auditores e administradores escolhidos à mão. Só o último administrador ativo mantém o
+              papel.
             </FieldDescription>
           </FieldContent>
           <Switch id={`${id}-admins`} checked={admins} onCheckedChange={setAdmins} />

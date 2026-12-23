@@ -1217,11 +1217,13 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
         provider: SSO_PROVIDER,
         claim: "groups",
         adminGroup: "",
+        revision: "1",
         links: [{ group: "/pagamentos/cuidam", teamId: "team-pagamentos", role: "maintainer" }],
       },
     ],
   ])
-  const groupsOf = (provider: string) => loginGroups.get(provider) ?? { provider, claim: "", adminGroup: "", links: [] }
+  const groupsOf = (provider: string) =>
+    loginGroups.get(provider) ?? { provider, claim: "", adminGroup: "", links: [], revision: "0" }
   const place = (id: string, device: string, age: number, unused: number): LoginPlace => ({
     id,
     device,
@@ -1807,7 +1809,7 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
       return structuredClone(groupsOf(provider))
     },
     async setLoginGroups(provider, groups) {
-      const saved = { provider, ...structuredClone(groups) }
+      const saved = { ...structuredClone(groups), provider, revision: String(Number(groupsOf(provider).revision) + 1) }
       loginGroups.set(provider, saved)
       for (const { team, members } of teams.values()) {
         const linked = provider === SSO_PROVIDER && saved.claim !== "" && saved.links.some((l) => l.teamId === team.id)

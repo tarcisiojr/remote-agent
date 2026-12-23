@@ -1044,5 +1044,11 @@ it("grupos do login: guarda as ligações, que respondem por quem veio delas", a
   expect(await fixed()).toBe(true)
   await api.deleteTeam("team-pagamentos")
   expect((await api.getLoginGroups("sso")).links).toEqual([])
-  expect(await api.getLoginGroups("idp-x")).toEqual({ provider: "idp-x", claim: "", adminGroup: "", links: [] })
+  expect(await api.getLoginGroups("idp-x")).toEqual({
+    provider: "idp-x",
+    claim: "",
+    adminGroup: "",
+    links: [],
+    revision: "0",
+  })
 })

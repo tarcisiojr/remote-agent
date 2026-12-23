@@ -957,11 +957,16 @@ export interface LoginGroupsInput {
   /** Grupo que dá o papel de administrador; vazio, nenhum. */
   adminGroup: string
   links: GroupLink[]
+  /** A que a pessoa viu: se as regras ou o endereço do provedor mudaram desde então, o servidor recusa. */
+  revision?: string
 }
 
 export interface LoginGroups extends LoginGroupsInput {
   provider: string
-  /** Por que o último login com problema veio sem os grupos. */
+  revision: string
+  /** Os grupos não valem agora: a instalação não tem mais o login, o provedor passou a ser outro ou está desligado. */
+  stopped?: "absent" | "moved" | "disabled"
+  /** Por que o último login veio sem os grupos; some quando um deles volta a trazê-los. */
   problem?: string
   problemAt?: string
 }
