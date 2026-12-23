@@ -278,13 +278,13 @@ function ShareList({
                 {s.name}
               </p>
               <p className="flex items-center gap-1 text-xs text-muted-foreground">
-                {s.control ? (
+                {s.control?.connected ? (
                   <KeyboardIcon aria-hidden className="size-3.5 shrink-0" />
                 ) : (
                   s.watching && <EyeIcon aria-hidden className="size-3.5 shrink-0" />
                 )}
                 {s.control
-                  ? `No controle, até ${untilText(s.control.expiresAt, now)}`
+                  ? `${s.control.connected ? "No controle, até" : "Pode assumir o controle até"} ${untilText(s.control.expiresAt, now)}`
                   : `${s.watching ? "Acompanhando, até" : "Até"} ${untilText(s.expiresAt, now)}`}
               </p>
               {canSuggest(s) && <p className="text-xs text-muted-foreground">Pode sugerir</p>}

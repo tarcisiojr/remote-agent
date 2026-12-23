@@ -246,6 +246,16 @@ it("mostra quem está no controle, dá mais tempo, retoma e avisa quando volta",
   })
 })
 
+it.each([
+  ["antes de a pessoa assumir", false, "Pode assumir o controle até 14:15"],
+  ["depois", true, "No controle, até 14:15"],
+])("a lista diz quem está no controle, %s", async (_, connected, text) => {
+  const control = { expiresAt: new Date(2026, 11, 22, 14, 15).toISOString(), connected }
+  api.getSessionShares.mockResolvedValue(overview([share({ watching: true, control })], { drive: true }))
+  await open()
+  expect(await screen.findByText(text)).toBeTruthy()
+})
+
 it("antes de a pessoa assumir, a faixa só oferece cancelar, e cancelar não avisa nada", async () => {
   const control = { expiresAt: new Date(2026, 11, 22, 14, 15).toISOString(), connected: false }
   api.getSessionShares.mockResolvedValue(overview([share({ watching: true, control })], { drive: true }))
