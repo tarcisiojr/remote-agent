@@ -76,7 +76,7 @@ func (s *Service) sweep(ctx context.Context, builder provider.ImageBuilder) erro
 	}
 	_, saved := s.Store.UpdateImageCleanup(ctx, func(c *cp.ImageCleanup) error {
 		switch {
-		case c.Mode == cp.CleanupOff: // desligada durante a leitura
+		case c.Mode == cp.CleanupOff: // desligada durante a leitura: a lista é apagada ao ligar
 		case err != nil:
 			c.LastError = shortError(err)
 		default:
@@ -262,9 +262,15 @@ func (s *Service) auditRemoved(ctx context.Context, by cp.User, gone []cp.ImageL
 }
 
 func (s *Service) measureLeftovers(ctx context.Context) error {
-	list, err := s.Store.ImageLeftovers(ctx)
+	c, err := s.Store.ImageCleanup(ctx)
 	if err != nil {
 		return err
+	}
+	var list []cp.ImageLeftover
+	if c.Mode != cp.CleanupOff {
+		if list, err = s.Store.ImageLeftovers(ctx); err != nil {
+			return err
+		}
 	}
 	var bytes int64
 	for _, l := range list {

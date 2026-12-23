@@ -126,8 +126,8 @@ func New(reg *metrics.Registry) *Telemetry {
 	})
 	reg.Read([]metrics.Family{
 		{Name: "registry_stopped", Help: "1 enquanto o registry do cluster está parado para recuperar o disco."},
-		{Name: "image_leftovers", Help: "Imagens sem uso na última lista; ausente com a limpeza desligada."},
-		{Name: "image_leftover_bytes", Help: "Quanto as imagens sem uso ocupam, em bytes; ausente com a limpeza desligada."},
+		{Name: "image_leftovers", Help: "Imagens sem uso na última lista; 0 com a limpeza desligada."},
+		{Name: "image_leftover_bytes", Help: "Quanto as imagens sem uso ocupam, em bytes; 0 com a limpeza desligada."},
 	}, t.readCleanup)
 	reg.Read([]metrics.Family{
 		{Name: "vault_token_renewed", Help: "1 se a última renovação do token do cofre deu certo, 0 se falhou; ausente antes da primeira."},

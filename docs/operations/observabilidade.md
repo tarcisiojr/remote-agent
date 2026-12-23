@@ -86,7 +86,7 @@ Todas têm o rótulo `component`. Nenhuma leva e-mail, id, título, repositório
 | `remote_agents_image_scan_duration_seconds` | Duração das verificações de imagem |
 | `remote_agents_image_scan_db_timestamp_seconds` | De quando é a [base de falhas](seguranca-blueprints.md#a-base-de-falhas) em uso; ausente sem ela |
 | `remote_agents_image_signature_refused_total` | Imagens recusadas porque a assinatura não confere. Qualquer valor acima de zero merece investigação |
-| `remote_agents_image_leftovers` | [Imagens sem uso](limpeza-de-imagens.md) na última lista |
+| `remote_agents_image_leftovers` | [Imagens sem uso](limpeza-de-imagens.md) na última lista; 0 com a limpeza desligada |
 | `remote_agents_image_leftover_bytes` | Quanto elas ocupam |
 | `remote_agents_images_removed_total` | Imagens sem uso apagadas, pela rotina ou por alguém |
 | `remote_agents_registry_stopped` | 1 enquanto o registry do cluster está parado para recuperar o disco |

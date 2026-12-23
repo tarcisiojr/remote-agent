@@ -109,6 +109,11 @@ func TestLimpezaRelataAntesDeApagar(t *testing.T) {
 	if got := e.audited(t, "images.cleanup"); len(got) != 1 || got[0] != "apagadas=1, MB=5: "+oldImage {
 		t.Fatalf("auditoria: %q", got)
 	}
+	// Quem lê a auditoria vê o que a plataforma apagou.
+	page, err := e.Svc.PageAudit(t.Context(), e.Admin, cp.PageQuery{Limit: 200})
+	if i := slices.IndexFunc(page, func(a cp.AuditEntry) bool { return a.Action == "images.cleanup" }); err != nil || i < 0 || page[i].DetailHidden {
+		t.Fatalf("detalhe da auditoria: %v %v", page, err)
+	}
 	if got := e.audited(t, "images.cleanup_mode"); len(got) != 4 || !slices.Contains(got, "só relatar → apagar") {
 		t.Fatalf("auditoria do modo: %q", got)
 	}
