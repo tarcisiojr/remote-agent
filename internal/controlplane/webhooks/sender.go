@@ -10,6 +10,7 @@ import (
 
 	cp "remote-agents/internal/controlplane"
 	"remote-agents/internal/controlplane/outbound"
+	"remote-agents/internal/standby"
 )
 
 const (
@@ -24,6 +25,8 @@ const (
 type Sender struct {
 	guard  outbound.Guard
 	client *http.Client
+	// transport é o de client, para WrapDial.
+	transport *http.Transport
 }
 
 // NewSender lê a configuração da instalação: as faixas internas liberadas e o
@@ -33,8 +36,11 @@ func NewSender(allowedCIDRs, proxy string) (*Sender, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Sender{guard: guard, client: &http.Client{Transport: transport, CheckRedirect: outbound.NoRedirect}}, nil
+	return &Sender{guard: guard, client: &http.Client{Transport: transport, CheckRedirect: outbound.NoRedirect}, transport: transport}, nil
 }
+
+// WrapDial troca como as entregas conectam (ver outbound.WrapDial). Chame antes de usar.
+func (s *Sender) WrapDial(wrap func(standby.Dial) standby.Dial) { outbound.WrapDial(s.transport, wrap) }
 
 // AllowsHost recusa cedo o destino escrito como um IP proibido.
 func (s *Sender) AllowsHost(host string) bool { return s.guard.AllowsHost(host) }

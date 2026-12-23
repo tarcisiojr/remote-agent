@@ -13,6 +13,7 @@ import (
 	"syscall"
 
 	"remote-agents/internal/netguard"
+	"remote-agents/internal/standby"
 )
 
 // ErrAddress é a recusa de um endereço. O texto não sai daqui: quem escolheu o destino lê o
@@ -82,6 +83,12 @@ func Transport(cidrsEnv, cidrs, proxyEnv, proxy string) (Guard, *http.Transport,
 		transport.Proxy, transport.DialContext = http.ProxyURL(u), (&net.Dialer{}).DialContext
 	}
 	return guard, transport, nil
+}
+
+// WrapDial troca como transport conecta. A trava de endereço, que fica no fim da conexão,
+// continua valendo.
+func WrapDial(transport *http.Transport, wrap func(standby.Dial) standby.Dial) {
+	transport.DialContext = wrap(transport.DialContext)
 }
 
 // NoRedirect não segue redirecionamentos: um deles poderia levar para dentro, e levaria o

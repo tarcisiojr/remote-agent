@@ -13,6 +13,7 @@ import (
 
 	cp "remote-agents/internal/controlplane"
 	"remote-agents/internal/controlplane/outbound"
+	"remote-agents/internal/standby"
 )
 
 // Reason é por que um servidor não atendeu, numa lista fixa: o que ele respondeu nunca é
@@ -65,7 +66,7 @@ const legacyProtocol = "2025-06-18"
 // servidor manda por SSE e a sessão dele ficam aqui.
 type Client struct {
 	guard     outbound.Guard
-	transport http.RoundTripper
+	transport *http.Transport
 }
 
 // NewClient lê a configuração da instalação: as faixas internas liberadas e o proxy de
@@ -79,6 +80,9 @@ func NewClient(allowedCIDRs, proxy string) (*Client, error) {
 	transport.IdleConnTimeout = 30 * time.Second
 	return &Client{guard: guard, transport: transport}, nil
 }
+
+// WrapDial troca como os pedidos conectam (ver outbound.WrapDial). Chame antes de usar.
+func (c *Client) WrapDial(wrap func(standby.Dial) standby.Dial) { outbound.WrapDial(c.transport, wrap) }
 
 // limits são o tamanho e a demora de um pedido.
 type limits struct {

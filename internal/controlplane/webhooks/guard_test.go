@@ -11,6 +11,7 @@ import (
 	"time"
 
 	cp "remote-agents/internal/controlplane"
+	"remote-agents/internal/standby"
 )
 
 // target é um destino em 127.0.0.1, que conta as conexões que recebe.
@@ -192,5 +193,31 @@ func TestProxyDeSaida(t *testing.T) {
 	}
 	if r := post(s, "https://169.254.169.254/x"); r.err != cp.ErrorAddress || len(asked) != 1 {
 		t.Errorf("IP proibido: %+v %v", r, asked)
+	}
+}
+
+// Quem perdeu a vez não entrega mais nada, e trocar a conexão não abre a rede de dentro.
+func TestConexaoTrocadaMantemATravaDeEndereco(t *testing.T) {
+	tg := newTarget(t, func(http.ResponseWriter, *http.Request) {})
+	guard := &standby.Guard{}
+	allowed := loopback(t, tg)
+	allowed.WrapDial(guard.Dial)
+	if got := post(allowed, tg.URL); !got.ok() {
+		t.Fatal(got.err)
+	}
+	strict, err := NewSender("", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	strict.WrapDial(guard.Dial)
+	if got := post(strict, tg.URL); got.ok() {
+		t.Error("o destino interno recebeu a entrega")
+	}
+	guard.Cut()
+	if got := post(allowed, tg.URL); got.ok() {
+		t.Error("a entrega saiu fora da vez")
+	}
+	if n := tg.conns.Load(); n != 1 {
+		t.Errorf("%d conexões chegaram ao destino", n)
 	}
 }

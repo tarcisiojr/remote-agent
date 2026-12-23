@@ -121,7 +121,10 @@ func NewKubernetesInCluster(cfg KubernetesConfig) (*Kubernetes, error) {
 		cfg.URL = "https://kubernetes.default.svc"
 	}
 	cfg.TokenFile = serviceAccountDir + "/token"
-	tr := &http.Transport{TLSClientConfig: &tls.Config{RootCAs: pool, MinVersion: tls.VersionTLS12}}
+	tr := &http.Transport{
+		DialContext:     http.DefaultTransport.(*http.Transport).DialContext, // o prazo da vez, onde há reserva
+		TLSClientConfig: &tls.Config{RootCAs: pool, MinVersion: tls.VersionTLS12},
+	}
 	return NewKubernetes(cfg, &http.Client{Transport: tr, Timeout: 30 * time.Second}), nil
 }
 
