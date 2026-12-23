@@ -39,7 +39,7 @@ As dependências seguem as setas, nunca o contrário. `controlplane` não conhec
 | `gitpush` | O que um `git push` muda, lido do começo do pedido |
 | `access` | Contas, senhas, provedores de login e sessões do navegador |
 | `teams` | Organização, times e membros |
-| `sharing` | Convites para acompanhar uma sessão: quem recebe, quando acabam e quem está vendo. Também as sugestões que o dono aceita e os trabalhos passados adiante |
+| `sharing` | Convites para acompanhar uma sessão: quem recebe, quando acabam e quem está vendo. Também as sugestões que o dono aceita, o controle que ele dá e os trabalhos passados adiante |
 | `tokens` | Tokens de API e as regras deles |
 | `webhooks` | Webhooks de saída: quem cria, a assinatura, a conferência do destino e a entrega. Quem põe os eventos na fila é o store |
 | `connections` | Contas de código, da pessoa e do time: conectar, trocar o token, apagar, onde são usadas e a importação do formato antigo |

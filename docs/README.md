@@ -33,7 +33,7 @@ Plataforma para provisionar ambientes remotos (VMs e pods) e operar **clients de
 | [Rede](operations/rede.md) | A que destinos da internet as sandboxes chegam: a lista da organização, a de cada blueprint, os pedidos e o que o cluster precisa garantir |
 | [Identificação do agente no git](operations/autoria-no-git.md) | O que aparece em commits, MRs e comentários, como ligar e desligar, e até onde confiar |
 | [Painel de uso](operations/uso.md) | Pessoas, sessões, tarefas, tempo e recursos por período: quem vê o quê, o que cada número conta e como exportar |
-| [Compartilhar uma sessão](operations/compartilhar-sessao.md) | Deixar alguém ver uma sessão ao vivo, sugerir textos ao agente ou continuar o trabalho numa sandbox própria: convidar, aceitar, parar, o que a pessoa vê e as regras |
+| [Compartilhar uma sessão](operations/compartilhar-sessao.md) | Deixar alguém ver uma sessão ao vivo, sugerir textos ao agente, digitar por alguns minutos ou continuar o trabalho numa sandbox própria: convidar, aceitar, parar, o que a pessoa vê e as regras |
 | [Preço e orçamento](operations/orcamento.md) | Dar preço ao recurso reservado, a verba mensal de cada time e os avisos |
 | [Segurança dos blueprints](operations/seguranca-blueprints.md) | Falhas das imagens, exceções, base de falhas com e sem internet, assinatura e digest exigido no cluster |
 | [Manutenção dos blueprints](operations/manutencao-dos-blueprints.md) | Testar cada versão antes de ela valer e refazer a imagem sozinha: comandos, conta usada e o que fazer quando falha ou para |
@@ -84,5 +84,6 @@ Plataforma para provisionar ambientes remotos (VMs e pods) e operar **clients de
 | [0031](adr/0031-limpeza-das-imagens.md) | Limpeza das imagens sem uso: relatar antes de apagar, e parar o registry para recuperar o disco | Aceito |
 | [0032](adr/0032-endereco-dos-destinos-liberados.md) | O proxy de saída confere o endereço do destino, e o nome exato vale mais que o curinga | Aceito |
 | [0033](adr/0033-quota-e-bloqueio-por-time.md) | Limite de ligadas por time e orçamento que impede novas sandboxes, opcionais; nada ligado é desligado | Aceito |
+| [0034](adr/0034-conduzir-a-sessao.md) | Conduzir a sessão de outra pessoa: desligado de fábrica, por pouco tempo, uma pessoa por vez e com o dono presente | Aceito |
 
 Modelo de ADR: [adr/template.md](adr/template.md).

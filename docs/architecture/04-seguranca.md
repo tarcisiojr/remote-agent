@@ -253,6 +253,7 @@ Sandbox, gatilho, agendamento, blueprint salvo e nota são pessoais, a não ser 
 | Terminal, anexos, mudanças e preview | sim | não | não | não | não |
 | Convidar alguém para ver uma sessão | sim | não | não | não | não |
 | Ver a sessão, sem digitar | sim | convidado | convidado | não | convidado, se a organização deixar |
+| Digitar na sessão | sim | convidado, por minutos, se a organização ligar | convidado, por minutos, se a organização ligar | não | não |
 | Sugerir um texto ao agente | — | convidado com esse nível | convidado com esse nível | não | convidado com esse nível, se a organização deixar |
 | Ler, aceitar e recusar sugestões | sim | não | não | não | não |
 | Atividade da sandbox do time | sim | sem o texto das sessões | sem o texto das sessões | não | não |
@@ -309,7 +310,7 @@ O dono pode deixar outra pessoa ver uma sessão, sem digitar ([ADR 0021](../adr/
 | O convite não passa para outra sessão com o mesmo nome | Ele guarda quando a sessão nasceu, e só vale para ela. Sem a sandbox conectada para confirmar, a tela não abre |
 | Sem o banco, ninguém continua vendo por muito tempo | Cada conferência espera no máximo 10 segundos, e quem passa de um minuto sem confirmação é desconectado |
 | Descobrir quem tem conta pelo convite | O e-mail desconhecido e o de quem a política não deixa convidar recebem a mesma resposta |
-| Token de API não compartilha nem acompanha | Nenhuma das ações está em `scopes.go` |
+| Token de API não compartilha, não acompanha nem conduz | Nenhuma das ações está em `scopes.go` |
 
 Com o nível de sugerir ([ADR 0025](../adr/0025-sugerir-na-sessao.md)), a pessoa escreve um texto, e o dono decide:
 
@@ -325,6 +326,22 @@ Com o nível de sugerir ([ADR 0025](../adr/0025-sugerir-na-sessao.md)), a pessoa
 | Uma pessoa não enche o painel do dono | 3 esperando por convite, 10 por sessão e 20 por hora por pessoa, contadas no banco |
 
 **O que o aceite não garante:** que o pedido seja bom. O agente o cumpre com as contas do dono. E o estado do agente vem da sandbox: um programa comprometido nela pode mentir que ele está parado.
+
+Com o controle ([ADR 0034](../adr/0034-conduzir-a-sessao.md)), a pessoa digita. **Isso empresta a conta do dono**, e por isso vem desligado:
+
+| Regra | Onde é imposta |
+|---|---|
+| Só com a regra da organização, e o time só fecha | `sharing.drive` e `sharing.driveSeconds`, conferidas ao dar, ao assumir e a cada 15 segundos. Mudar a regra corta na hora |
+| Só o dono dá, a quem divide um time com ele e está vendo a sessão | `GiveControl`, em `sharing/drive.go` |
+| Uma pessoa por vez em cada sandbox | Um índice único no banco |
+| Depois do corte, nenhuma tecla passa | `Drive.Type` confere o controle e o prazo a cada mensagem, e quem corta espera a que está passando |
+| O dono retoma ao digitar | O Relay corta antes de repassar a tecla dele |
+| Ninguém conduz sem o dono | O Relay só abre o canal com o terminal do dono aberto, confere que ele responde e fecha quando ele sai |
+| O controle não abre mais nada | Canal próprio, só com teclas e tela. As outras rotas continuam só do dono |
+| Os commits dizem quem conduziu | A primeira tecla é gravada antes de passar. O rodapé e a auditoria do push são do servidor; a linha do commit, da sandbox |
+| O que se digita não é gravado | A auditoria traz quem, quando e o motivo do fim |
+
+**O que o controle não garante:** a pessoa tem um shell com as contas do dono. O que ela leu, publicou ou deixou rodando não se desfaz ao retomar.
 
 **O que não dá para garantir ao mostrar a tela:** a pessoa vê, e pode gravar, tudo o que aparecer na tela, inclusive um segredo. Encerrar o acesso não desfaz isso.
 

@@ -85,6 +85,35 @@ sequenceDiagram
 
 A reserva vem antes da sandbox, para dois aceites não digitarem duas vezes. Uma entrega sem resposta fica como "não se sabe" e não é repetida. O porquê está no [ADR 0025](../adr/0025-sugerir-na-sessao.md).
 
+### Dar o controle da sessão
+
+```mermaid
+sequenceDiagram
+    actor Dono
+    actor Convidado
+    participant CP as Control plane
+    participant RL as Relay
+    participant SBX as agentd (tmux)
+
+    Dono->>CP: dá o controle a quem está vendo, com prazo
+    CP->>CP: confere política, time, presença dos dois; grava e audita
+    Convidado->>CP: assume, pelo id do convite
+    CP->>RL: abre o canal de conduzir
+    RL->>RL: confere que o dono está na sessão
+    RL->>SBX: drive_terminal, com o nome de quem conduz
+    loop cada tecla
+        Convidado->>CP: tecla
+        CP->>CP: ainda no controle? grava a primeira
+        CP->>SBX: tecla, pelo Relay
+    end
+    Dono->>RL: digita
+    RL--xCP: corta quem conduz, com o motivo
+    RL->>SBX: só então, a tecla do dono
+    CP--xConvidado: volta a só ver
+```
+
+O controle é conferido a cada tecla, e quem corta espera a que está passando. O porquê está no [ADR 0034](../adr/0034-conduzir-a-sessao.md).
+
 ## B) Webhook → tarefa → MR
 
 ```mermaid

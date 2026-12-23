@@ -29,7 +29,7 @@ Em **Configurações → Segurança**, escolha a organização ou um time em **R
 
 - O que fecha mais vale na hora. O que abre pede confirmação, com o risco escrito.
 - No topo, a organização vê o que está mais aberto do que numa instalação nova.
-- Maintainers, contas do time, quem comanda pelo quadro, convites para sessões, [trabalho passado adiante](compartilhar-sessao.md#as-regras) (`sharing.handoff`) e webhooks aparecem ali só para consulta: mudam em **Configurações → Times**.
+- Maintainers, contas do time, quem comanda pelo quadro, convites para sessões, [controle de uma sessão](compartilhar-sessao.md#dar-o-controle) (`sharing.drive`, desligado, e `sharing.driveSeconds`), [trabalho passado adiante](compartilhar-sessao.md#as-regras) (`sharing.handoff`) e webhooks aparecem ali só para consulta: mudam em **Configurações → Times**.
 
 Pela API, só o administrador muda, e tokens são recusados nessas rotas. Os campos vão em `PUT /api/v1/organization` e `PUT /api/v1/teams/{id}` ([API REST](../development/api-rest.md)). `GET /api/v1/policy?teamId=…` mostra o que vale e de onde veio cada valor.
 

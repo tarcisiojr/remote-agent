@@ -12,7 +12,7 @@ Com a [conta do time](contas-de-time.md), o servidor mostra o robô, e não a pe
 
 Numa tarefa que age com essa conta, o texto diz também **a pedido de quem**: o usuário de quem acionou por último, com a label ou um comentário. Num agendamento ou num alerta ninguém pediu na hora, e aparece só quem autorizou.
 
-**Quem autorizou** é o dono do gatilho ou do agendamento no momento em que a tarefa rodou. **O modo é o de quem abriu a sessão** e não muda depois: se a pessoa entra na sessão de uma tarefa e continua o trabalho, ela segue como autônoma, porque não há sinal confiável de quem digitou cada coisa. Uma sessão aberta pelo próprio agente herda o modo da que a pediu. A sessão mostra o dela no painel que abre ao clicar no nome. Um trabalho em segundo plano (`claude --bg`) que a pessoa abre depois mostra o modo da origem da sandbox: ele já corria antes.
+**Quem autorizou** é o dono do gatilho ou do agendamento no momento em que a tarefa rodou. **O modo é o de quem abriu a sessão** e não muda depois: se a pessoa entra na sessão de uma tarefa e continua o trabalho, ela segue como autônoma, porque não há sinal confiável de quem digitou cada coisa. Outra pessoa a quem o dono [deu o controle](compartilhar-sessao.md#dar-o-controle) aparece pelo nome. Uma sessão aberta pelo próprio agente herda o modo da que a pediu. A sessão mostra o dela no painel que abre ao clicar no nome. Um trabalho em segundo plano (`claude --bg`) que a pessoa abre depois mostra o modo da origem da sandbox: ele já corria antes.
 
 ## O que aparece
 
@@ -28,7 +28,7 @@ Agent-Task: tsk-4f2a
 Authorized-By: Ana Lima
 ```
 
-`Agent-Trigger` é `issue`, `schedule` ou `event`. As três últimas linhas são só do modo autônomo. Com a conta do time, uma tarefa de issue tem mais uma, `Requested-By`, com o usuário de quem a acionou quando a sessão abriu. Cada linha tem até 100 caracteres, para passar no commitlint com as regras comuns, e nenhuma leva e-mail, endereço da plataforma ou título de issue. Um `Co-Authored-By` que o agente escreva continua lá. Quem refaz o commit de outra sessão com `--amend` troca a marca dela pela sua.
+`Agent-Trigger` é `issue`, `schedule` ou `event`. As três últimas linhas são só do modo autônomo. Com a conta do time, uma tarefa de issue tem mais uma, `Requested-By`, com o usuário de quem a acionou quando a sessão abriu. Se outra pessoa conduziu a sandbox, há uma linha `Driven-By` com o nome dela, a partir da primeira tecla e até a sandbox acabar; acima de duas, a segunda linha diz quantas faltam. Cada linha tem até 100 caracteres, para passar no commitlint com as regras comuns, e nenhuma leva e-mail, endereço da plataforma ou título de issue. Um `Co-Authored-By` que o agente escreva continua lá. Quem refaz o commit de outra sessão com `--amend` troca a marca dela pela sua.
 
 A marca não muda o que o git faria: uma mensagem vazia, um editor fechado sem escrever ou um modelo intocado continuam cancelando o commit.
 
@@ -43,6 +43,8 @@ Com a conta do time, a mesma linha diz a pedido de quem:
 ```text
 Agente: Claude Code (autônomo), acionado por uma issue, a pedido de bia, autorizado por Ana Lima.
 ```
+
+Se outra pessoa conduziu a sandbox, a linha termina com `conduzida também por Bia`.
 
 Numa sessão da pessoa, a linha diz `(assistido), em sessão aberta pela pessoa`, que pode ter vindo da tela ou de um token de API dela. Se a sandbox é a de uma tarefa, diz isso também.
 
@@ -90,6 +92,7 @@ Uma sessão da pessoa e uma da tarefa podem estar na mesma sandbox, e é a sandb
 https://git.example.com/acme/api.git main 3f2a…..9c41… origem=tarefa tarefa=tsk-4f2a sessão=issue-12 modo=autonomous agente=Claude Code
 ```
 
+- `conduzida_por`, quando existe, traz o e-mail de quem o dono deixou digitar nessa sandbox. O servidor sabe sozinho.
 - `origem` e `tarefa` são o garantido; `sessão`, `modo` e `agente`, o informado. `sessão não informada` é o normal numa sandbox criada antes desta versão, num terminal aberto nela ou quando a plataforma salva o trabalho ao parar.
 - A origem fica gravada na sandbox: apagar o gatilho ou a tarefa não a muda. Só as sandboxes cujo gatilho foi apagado antes desta versão aparecem como `origem=pessoa`.
 - O registro é do **pedido**. O servidor de código ainda pode recusá-lo, por exemplo num branch protegido.

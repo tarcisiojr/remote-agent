@@ -8,7 +8,7 @@ A plataforma completa roda no ambiente local com Docker Compose e, pelo chart He
 |---|---|---|
 | Sessões, terminal, anexos | ✅ Implementado; as conversas voltam depois de suspender e, com o código, quando o container ou o StatefulSet da sandbox é removido por fora ([recuperação](../operations/backup.md#recuperar-uma-sandbox-removida-por-fora)); o que se digita enquanto o terminal conecta [não se perde](07-frontend-e-temas.md#digitar-antes-de-o-terminal-abrir) | Validar com o piloto |
 | Preview das portas | ✅ O dono abre no navegador as portas que o agente sobe na sandbox, pelo menu da sandbox (ADR 0010). Testado no ambiente local | Domínio de preview próprio, com DNS e certificado coringa; só então funciona no celular |
-| Compartilhar sessões | 🟡 O dono deixa pessoas ou o time verem uma sessão ao vivo, sem digitar, com prazo, presença, corte na hora e auditoria ([guia](../operations/compartilhar-sessao.md), [ADR 0021](../adr/0021-compartilhar-sessao.md)). Quem acompanha pode sugerir um texto, que só chega ao agente parado e com o aceite do dono ([ADR 0025](../adr/0025-sugerir-na-sessao.md)); com o OpenCode e os agentes sem base, só dá para copiar. Para continuar numa sandbox própria, o dono passa adiante o branch e um resumo, e a outra pessoa aceita ([ADR 0027](../adr/0027-passar-adiante.md)) | Conduzir; ler o estado de outros agentes |
+| Compartilhar sessões | 🟡 O dono deixa pessoas ou o time verem uma sessão ao vivo, sem digitar, com prazo, presença, corte na hora e auditoria ([guia](../operations/compartilhar-sessao.md), [ADR 0021](../adr/0021-compartilhar-sessao.md)). Quem acompanha pode sugerir um texto, que só chega ao agente parado e com o aceite do dono ([ADR 0025](../adr/0025-sugerir-na-sessao.md)); com o OpenCode e os agentes sem base, só dá para copiar. Para continuar numa sandbox própria, o dono passa adiante o branch e um resumo, e a outra pessoa aceita ([ADR 0027](../adr/0027-passar-adiante.md)). Se a organização ligar, dá também o controle do terminal por alguns minutos, e o retoma ao digitar ([ADR 0034](../adr/0034-conduzir-a-sessao.md)) | Mudanças, anexos e preview para quem acompanha; ler o estado de outros agentes |
 | Recursos da sandbox | ✅ O agente sabe a memória, os processadores, o disco e se há Docker, compara com o `devcontainer.json` do repositório e, se faltar, troca sozinho por uma sandbox maior (`move_to_blueprint`), levando o workspace e a conversa. Testado na VM | Testar a troca pedida numa tarefa autônoma |
 | Economia de recursos | ✅ Suspensão por ociosidade que não interrompe um comando silencioso, exclusão das suspensas esquecidas com aviso, limite de ligadas ao mesmo tempo, catálogo de tamanhos e prazos por time ([ADR 0014](../adr/0014-economia-de-recursos.md)). Tudo ajustável pelo administrador; a exclusão e os limites novos vêm desligados | Definir os tempos com o piloto; custo e orçamento |
 | Login SSO e papéis | ✅ OIDC, testado com Keycloak; login próprio, Google e outros provedores configuráveis pelo administrador | Testar com contas Google reais e com o IdP da empresa; segundo fator no login próprio |
@@ -42,7 +42,7 @@ Na ordem prevista, que pode mudar. O que já entrou está na tabela acima e no [
 
 **Primeiro**
 
-1. Conduzir a sessão de outra pessoa, só quando o dono permitir.
+1. Auditoria exportável, para o sistema da empresa, e retenção de dados.
 
 **Depois**
 
@@ -55,7 +55,7 @@ Na ordem prevista, que pode mudar. O que já entrou está na tabela acima e no [
 - GitHub App e OAuth do GitLab no lugar do token pessoal.
 - Mais de uma réplica do control plane e do Relay.
 - Segundo fator, SCIM e grupos do SSO ligados a times.
-- Auditoria exportável, gravação de sessões e retenção de dados.
+- Gravação de sessões.
 - Conversar com a sessão pelo chat.
 - Roteiros reutilizáveis de tarefa, catálogo de servidores MCP e segredos por repositório e por time.
 - Editor no navegador, conexão pelo editor local e tarefas divididas entre agentes paralelos.

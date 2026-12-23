@@ -1,6 +1,6 @@
 # Compartilhar uma sessão
 
-Quem é dono de uma sandbox pode deixar outra pessoa ver uma sessão ao vivo, para tirar uma dúvida ou revisar junto. Ela vê a tela e não digita. Se você deixar, ela também [sugere textos](#sugerir), que só chegam ao agente quando você aceita.
+Quem é dono de uma sandbox pode deixar outra pessoa ver uma sessão ao vivo, para tirar uma dúvida ou revisar junto. Ela vê a tela e não digita. Se você deixar, ela também [sugere textos](#sugerir), que só chegam ao agente quando você aceita. Se a organização permitir, você também pode [dar o controle](#dar-o-controle) a ela por alguns minutos.
 
 Para outra pessoa **continuar** o trabalho, em vez de ver o seu, [passe adiante](#passar-adiante).
 
@@ -54,6 +54,44 @@ Se o repositório tem um hook `Stop` que faz o Claude Code continuar sozinho, el
 
 Para mudar o nível de quem já foi convidado, use **Deixar só ver** ou **Deixar sugerir**, ao lado do nome. O prazo continua o mesmo. Tirar a permissão descarta o que ainda espera.
 
+## Dar o controle
+
+Quem está no controle **digita no seu terminal como se fosse você**. Lê os arquivos, as variáveis e as chaves que ele alcança, usa o login do agente e publica com as suas contas de código. Só dê a quem você deixaria usar o seu computador. Para a pessoa trabalhar com as contas dela, [passe adiante](#passar-adiante).
+
+**Vem desligado.** Um administrador liga **Deixar dar o controle**, em **Configurações → Times**.
+
+1. Com a pessoa vendo a sessão, abra **Compartilhar** e clique em **Dar o controle**.
+2. Leia o aviso, escolha por quanto tempo e confirme. A proposta é de 15 minutos.
+3. A pessoa clica em **Assumir o controle**, na tela dela.
+
+Uma faixa acima do seu terminal diz quem está no controle e até quando. **Mais tempo** conta mais 15 minutos a partir de agora.
+
+### Retomar
+
+- **Digite no terminal.** O controle volta antes de a sua tecla chegar. Ela cai sobre o que já estiver na linha: se a pessoa deixou um comando escrito, o seu Enter o envia.
+- Ou clique em **Retomar o controle**, que não digita nada.
+
+A pessoa volta a só ver. O controle acaba também quando:
+
+| O que acontece | O que a pessoa pode fazer depois |
+|---|---|
+| O prazo do controle vence, ou ela o devolve | Só ver |
+| Você fecha a sessão ou perde a conexão | Só ver |
+| A organização ou o time desliga a opção | Só ver |
+| O convite acaba, por qualquer motivo de [Parar](#parar) | Nada: a tela fecha |
+
+O corte é no servidor e na hora, mesmo no meio de uma palavra. **O que já chegou ao terminal não se desfaz**, e um processo que a pessoa deixou rodando continua. Confira o que ela fez e, na dúvida, troque as senhas e chaves que a sandbox alcança.
+
+### O que fica registrado
+
+A partir da primeira tecla da pessoa, os commits, MRs e comentários do agente nessa sandbox dizem que ela também a conduziu, inclusive depois de você retomar: [como aparece](autoria-no-git.md). A auditoria guarda quem deu, quem assumiu e por que acabou, e nunca o que foi digitado.
+
+### Limites
+
+- Uma pessoa por vez em cada sandbox, e só quem divide um time com você.
+- Você precisa estar com a sessão aberta.
+- Anexos, mudanças, preview e o tamanho da tela continuam só seus.
+
 ## Parar
 
 No mesmo painel, **Parar** encerra o acesso de uma pessoa e **Parar com todos**, o de todas. A tela delas fecha na hora, com o motivo.
@@ -77,7 +115,7 @@ O acesso também acaba quando:
 
 O que ela **não** alcança:
 
-- digitar, colar ou usar o mouse na sessão, nem mudar o tamanho da sua tela. Uma sugestão é um texto que espera você, e não uma tecla;
+- digitar, colar ou usar o mouse na sessão, a não ser que você [dê o controle](#dar-o-controle), nem mudar o tamanho da sua tela. Uma sugestão é um texto que espera você, e não uma tecla;
 - o que o agente copia para a área de transferência;
 - outras sessões da mesma sandbox, anexos, mudanças, preview e atividade;
 - suas contas de código e variáveis, a não ser que apareçam na tela.
@@ -140,15 +178,17 @@ Em **Configurações → Times**, o administrador escolhe para a organização e
 |---|---|---|
 | **Convidar para acompanhar** | ligado | Desligado, ninguém compartilha |
 | **Deixar sugerir** | ligado | Desligado, os convites são só para ver |
+| **Deixar dar o controle** | **desligado** | Ligado, o dono deixa quem acompanha digitar por pouco tempo. Só vale entre quem divide um time |
+| **Prazo máximo do controle** | 30 minutos | De 5 minutos a 1 hora |
 | **Deixar passar o trabalho adiante** | ligado | Desligado, ninguém passa um trabalho a outra pessoa. Não depende de **Convidar para acompanhar** |
 | **Convidar quem é de fora do time** | desligado | Ligado, o dono convida pelo e-mail qualquer pessoa da plataforma, e pode passar o trabalho a ela |
 | **Prazo máximo do convite** | 1 dia | De 5 minutos, pela API, a 7 dias |
 
-O time só restringe, e a escolha dele vale para as sandboxes dele. **Restringir encerra na hora os convites e as ofertas que deixarem de valer** e encurta os que passam do novo prazo. Desligar as sugestões não encerra o convite: ele passa a ser só para ver. Cada sessão pode ter até 100 convites e 10 pessoas vendo ao mesmo tempo, cada uma em até 3 janelas.
+O time só restringe, e a escolha dele vale para as sandboxes dele. **Restringir encerra na hora os convites e as ofertas que deixarem de valer** e encurta os que passam do novo prazo. Desligar as sugestões não encerra o convite: ele passa a ser só para ver. Desligar o controle o corta na hora, e a pessoa continua vendo. Cada sessão pode ter até 100 convites e 10 pessoas vendo ao mesmo tempo, cada uma em até 3 janelas.
 
 ## Auditoria
 
-Em **Configurações → Auditoria** ficam quem convidou quem e até quando, quem começou e parou de ver, e por que cada convite acabou. Também quem sugeriu, aceitou, recusou ou retirou, o tamanho do texto e se ele chegou. De um trabalho passado adiante, ficam quem ofereceu a quem, o branch e o desfecho. O texto das sugestões e dos resumos e o que aparece na tela não são gravados.
+Em **Configurações → Auditoria** ficam quem convidou quem e até quando, quem começou e parou de ver, e por que cada convite acabou. Também quem sugeriu, aceitou, recusou ou retirou, o tamanho do texto e se ele chegou. Do controle, quem deu a quem, quando a pessoa assumiu e por que acabou. De um trabalho passado adiante, ficam quem ofereceu a quem, o branch e o desfecho. O texto das sugestões e dos resumos, o que se digita e o que aparece na tela não são gravados.
 
 ## Se não funcionar
 
@@ -160,6 +200,8 @@ Em **Configurações → Auditoria** ficam quem convidou quem e até quando, que
 | "Não dá para saber se este agente está pronto para receber texto" | O agente não avisa a plataforma quando para, acabou de abrir, ou a sandbox foi criada antes das sugestões. Copie e cole no terminal |
 | "O texto está na linha do terminal, sem enviar" | Algo mudou entre a colagem e o Enter, como um pedido de permissão. Confira a linha e tecle Enter, ou apague |
 | "Não foi possível confirmar se chegou" | A sandbox não respondeu a tempo. Olhe o terminal antes de repetir: a plataforma nunca envia de novo sozinha |
+| **Dar o controle** não aparece | A organização ou o time não liga a opção, ou a pessoa não divide um time com você |
+| "Só dá para dar o controle a quem está vendo" | Peça para a pessoa abrir a sessão |
 | "há sugestões demais" | Espere uma resposta, ou retire uma das que enviou |
 | O botão **Compartilhar** não aparece | A organização ou o time desligou a opção, ou a sessão não é sua |
 | "não é possível compartilhar com este e-mail" | A pessoa ainda não entrou na plataforma, ou não divide um time com você |
@@ -170,4 +212,4 @@ Em **Configurações → Auditoria** ficam quem convidou quem e até quando, que
 | "Esta oferta não vale mais" | Ela venceu, foi cancelada ou já teve resposta. Peça outra |
 | A sandbox que você recebeu veio sem o código | A sua conta não lê o repositório, ou o branch foi apagado. Acerte a conta e peça outra oferta |
 
-As decisões estão no [ADR 0021](../adr/0021-compartilhar-sessao.md), sobre compartilhar, no [ADR 0025](../adr/0025-sugerir-na-sessao.md), sobre sugerir, e no [ADR 0027](../adr/0027-passar-adiante.md), sobre passar adiante.
+As decisões estão no [ADR 0021](../adr/0021-compartilhar-sessao.md), sobre compartilhar, no [ADR 0025](../adr/0025-sugerir-na-sessao.md), sobre sugerir, no [ADR 0034](../adr/0034-conduzir-a-sessao.md), sobre dar o controle, e no [ADR 0027](../adr/0027-passar-adiante.md), sobre passar adiante.

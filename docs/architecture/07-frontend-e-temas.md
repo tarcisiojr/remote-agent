@@ -97,6 +97,14 @@ A tela fica em `web/src/features/sharing` e tem o próprio endereço, `#/compart
 - Fechada com 4403, 4404, 4409 ou 4429, mostra o motivo e não reconecta sozinha. Com 4429, que é gente ou janela demais, há um botão para tentar de novo. Em outra queda, confere na lista de convites se o seu ainda vale antes de tentar de novo, porque o navegador não conta por que um WebSocket foi recusado.
 - Quem entra aparece ao dono num aviso, uma vez por convite, e no botão do cabeçalho, sem deslocar os vizinhos.
 
+### Dar e assumir o controle
+
+- **A faixa do dono fica acima do terminal enquanto durar o controle**, com quem é, até quando e como retomar. Não some sozinha nem se fecha.
+- O aviso vem antes de dar, num diálogo, com o que a pessoa passa a alcançar. A confirmação não é o foco inicial de nada no terminal.
+- Quem recebe precisa clicar em **Assumir o controle**: a tela não passa a aceitar teclas sozinha, porque a pessoa poderia estar digitando em outro lugar.
+- Assumir remonta a tela. O que se digita antes de ela aparecer é descartado, e não guardado.
+- Fechada com 4410, volta a só ver e diz o motivo num aviso. No toque, usa o campo e as teclas do terminal, sem **Anexar**.
+
 ### Sugestões
 
 - **O painel do dono nunca abre sozinho nem tem atalho.** Ele está digitando no terminal: um painel que tomasse o foco receberia o Enter. A chegada é um aviso só, sem roubar o foco, e o botão **Sugestões** com a contagem.
