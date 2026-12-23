@@ -83,8 +83,10 @@ type Blueprint struct {
 	SessionInit string     `json:"sessionInit"`
 	Context     string     `json:"-"`
 	// Setup é o script rodado a cada início da sandbox, antes das sessões.
-	Setup    string `json:"-"`
-	MemoryMB int    `json:"memoryMb"`
+	Setup string `json:"-"`
+	// Checks são os comandos que conferem uma versão nova numa sandbox de teste.
+	Checks   []string `json:"-"`
+	MemoryMB int      `json:"memoryMb"`
 	// CPUs, MemoryMB e DiskGB em zero usam o padrão da plataforma.
 	CPUs   int `json:"cpus"`
 	DiskGB int `json:"diskGb"`

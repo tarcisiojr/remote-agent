@@ -402,6 +402,9 @@ func (s *Service) Get(ctx context.Context, user User, action Action, id string) 
 	if err != nil {
 		return Sandbox{}, err
 	}
+	if sb.Trial() && user.ID != platformUser.ID {
+		return Sandbox{}, ErrNotFound // ninguém entra na sandbox de teste, nem quem empresta a vaga
+	}
 	if err := Authorize(user, action, sb.Resource()); err != nil {
 		return Sandbox{}, err
 	}
@@ -602,6 +605,9 @@ func (s *Service) AgentSandbox(ctx context.Context, sandboxID string) (Sandbox, 
 	sb, err := s.store.GetSandbox(ctx, sandboxID)
 	if err != nil {
 		return Sandbox{}, User{}, err
+	}
+	if sb.Trial() {
+		return Sandbox{}, User{}, errTrial
 	}
 	if sb.State != StateRunning {
 		return Sandbox{}, User{}, fmt.Errorf("%w: a sandbox não está rodando", ErrConflict)

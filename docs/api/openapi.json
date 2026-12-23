@@ -1041,6 +1041,35 @@
           "can"
         ]
       },
+      "BlueprintEventData": {
+        "type": "object",
+        "properties": {
+          "blueprint": {
+            "$ref": "#/components/schemas/EventBlueprint"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "owner": {
+            "$ref": "#/components/schemas/EventPerson"
+          },
+          "team": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EventTeam"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "blueprint",
+          "reason",
+          "owner"
+        ]
+      },
       "BlueprintPolicy": {
         "type": "object",
         "properties": {
@@ -1155,6 +1184,61 @@
         },
         "additionalProperties": false
       },
+      "BlueprintRun": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string"
+          },
+          "version": {
+            "type": "integer"
+          },
+          "commit": {
+            "type": "string"
+          },
+          "error": {
+            "type": "string"
+          },
+          "log": {
+            "type": "string"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "startedAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "finishedAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "reason",
+          "state",
+          "version",
+          "createdAt"
+        ]
+      },
       "BlueprintVersion": {
         "type": "object",
         "properties": {
@@ -1185,6 +1269,9 @@
           },
           "author": {
             "type": "string"
+          },
+          "automatic": {
+            "type": "boolean"
           },
           "createdAt": {
             "type": "string",
@@ -1279,6 +1366,30 @@
           "can"
         ]
       },
+      "BlueprintsResponsible": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "me": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "name",
+          "me"
+        ]
+      },
+      "BlueprintsRunRequestInput": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
       "BlueprintsSaveRequestInput": {
         "type": "object",
         "properties": {
@@ -1305,6 +1416,68 @@
           },
           "baseVersion": {
             "type": "integer"
+          }
+        },
+        "additionalProperties": false
+      },
+      "BlueprintsUpkeep": {
+        "type": "object",
+        "properties": {
+          "test": {
+            "type": "boolean"
+          },
+          "checks": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "repoUrl": {
+            "type": "string"
+          },
+          "branch": {
+            "type": "string"
+          },
+          "connectionId": {
+            "type": "string"
+          },
+          "responsible": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BlueprintsResponsible"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "editable": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "test",
+          "checks",
+          "editable"
+        ]
+      },
+      "BlueprintsUpkeepRequestInput": {
+        "type": "object",
+        "properties": {
+          "test": {
+            "type": "boolean"
+          },
+          "repoUrl": {
+            "type": "string"
+          },
+          "branch": {
+            "type": "string"
+          },
+          "connectionId": {
+            "type": "string"
+          },
+          "assume": {
+            "type": "boolean"
           }
         },
         "additionalProperties": false
@@ -2018,6 +2191,8 @@
               "sandbox.failed",
               "session.waiting",
               "change.opened",
+              "blueprint.updated",
+              "blueprint.update_failed",
               "ping"
             ]
           },
@@ -2132,6 +2307,9 @@
             "items": {
               "$ref": "#/components/schemas/OnSandbox"
             }
+          },
+          "version": {
+            "type": "integer"
           }
         },
         "required": [
@@ -2156,6 +2334,24 @@
           "field",
           "location",
           "message"
+        ]
+      },
+      "EventBlueprint": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "version": {
+            "type": "integer"
+          },
+          "step": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "version"
         ]
       },
       "EventChange": {
@@ -7277,6 +7473,8 @@
               "sandbox.failed",
               "session.waiting",
               "change.opened",
+              "blueprint.updated",
+              "blueprint.update_failed",
               "ping"
             ]
           },
@@ -7378,6 +7576,8 @@
                 "sandbox.failed",
                 "session.waiting",
                 "change.opened",
+                "blueprint.updated",
+                "blueprint.update_failed",
                 "ping"
               ]
             }
@@ -7443,6 +7643,8 @@
                 "sandbox.failed",
                 "session.waiting",
                 "change.opened",
+                "blueprint.updated",
+                "blueprint.update_failed",
                 "ping"
               ]
             }
@@ -7533,6 +7735,8 @@
                 "sandbox.failed",
                 "session.waiting",
                 "change.opened",
+                "blueprint.updated",
+                "blueprint.update_failed",
                 "ping"
               ]
             }
@@ -7601,6 +7805,8 @@
                 "sandbox.failed",
                 "session.waiting",
                 "change.opened",
+                "blueprint.updated",
+                "blueprint.update_failed",
                 "ping"
               ]
             }
@@ -10153,6 +10359,509 @@
           }
         ],
         "summary": "Duplica um blueprint",
+        "tags": [
+          "blueprints"
+        ]
+      }
+    },
+    "/api/v1/blueprints/{id}/runs": {
+      "get": {
+        "description": "As 20 últimas, sem a saída.\n\nToken de API com `blueprints:read`.",
+        "operationId": "getBlueprintsByIdRuns",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/Limit"
+          },
+          {
+            "$ref": "#/components/parameters/Cursor"
+          },
+          {
+            "$ref": "#/components/parameters/Fields"
+          },
+          {
+            "description": "Ordem, como campo:asc ou campo:desc. Campos: createdAt",
+            "in": "query",
+            "name": "_sort",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Igual a",
+            "in": "query",
+            "name": "createdAt",
+            "schema": {
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Maior que",
+            "in": "query",
+            "name": "createdAt__gt",
+            "schema": {
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Maior ou igual a",
+            "in": "query",
+            "name": "createdAt__gte",
+            "schema": {
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Um destes, separados por vírgula",
+            "explode": false,
+            "in": "query",
+            "name": "createdAt__in",
+            "schema": {
+              "items": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "maxItems": 50,
+              "type": "array"
+            }
+          },
+          {
+            "description": "Menor que",
+            "in": "query",
+            "name": "createdAt__lt",
+            "schema": {
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Menor ou igual a",
+            "in": "query",
+            "name": "createdAt__lte",
+            "schema": {
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Igual a",
+            "in": "query",
+            "name": "kind",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Um destes, separados por vírgula",
+            "explode": false,
+            "in": "query",
+            "name": "kind__in",
+            "schema": {
+              "items": {
+                "type": "string"
+              },
+              "maxItems": 50,
+              "type": "array"
+            }
+          },
+          {
+            "description": "Contém o texto",
+            "in": "query",
+            "name": "kind__like",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Igual a",
+            "in": "query",
+            "name": "reason",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Um destes, separados por vírgula",
+            "explode": false,
+            "in": "query",
+            "name": "reason__in",
+            "schema": {
+              "items": {
+                "type": "string"
+              },
+              "maxItems": 50,
+              "type": "array"
+            }
+          },
+          {
+            "description": "Contém o texto",
+            "in": "query",
+            "name": "reason__like",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Igual a",
+            "in": "query",
+            "name": "state",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Um destes, separados por vírgula",
+            "explode": false,
+            "in": "query",
+            "name": "state__in",
+            "schema": {
+              "items": {
+                "type": "string"
+              },
+              "maxItems": 50,
+              "type": "array"
+            }
+          },
+          {
+            "description": "Contém o texto",
+            "in": "query",
+            "name": "state__like",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "meta": {
+                      "$ref": "#/components/schemas/ListMeta"
+                    },
+                    "results": {
+                      "type": "array",
+                      "items": {
+                        "anyOf": [
+                          {
+                            "$ref": "#/components/schemas/BlueprintRun"
+                          },
+                          {
+                            "type": "object",
+                            "description": "Com `_fields`: só os campos pedidos e o identificador",
+                            "required": [
+                              "id"
+                            ]
+                          }
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "results",
+                    "meta"
+                  ]
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "apiToken": [
+              "blueprints:read"
+            ]
+          }
+        ],
+        "summary": "Lista as últimas rodadas da manutenção",
+        "tags": [
+          "blueprints"
+        ]
+      },
+      "post": {
+        "description": "Usa a conta e uma vaga de quem pede.\n\nSó pelo navegador: não aceita token de API.",
+        "operationId": "postBlueprintsByIdRuns",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "allOf": [
+                  {
+                    "$ref": "#/components/schemas/BlueprintsRunRequestInput"
+                  },
+                  {
+                    "required": [
+                      "kind"
+                    ]
+                  }
+                ]
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BlueprintRun"
+                }
+              }
+            },
+            "description": "Accepted"
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Pede uma rodada da manutenção agora",
+        "tags": [
+          "blueprints"
+        ]
+      }
+    },
+    "/api/v1/blueprints/{id}/runs/{run}": {
+      "delete": {
+        "description": "A versão dela não passa a valer.\n\nSó pelo navegador: não aceita token de API.",
+        "operationId": "deleteBlueprintsByIdRunsByRun",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "run",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Cancela a rodada em curso",
+        "tags": [
+          "blueprints"
+        ]
+      },
+      "get": {
+        "description": "A saída (`log`) só vem para quem edita o blueprint.\n\nToken de API com `blueprints:read`.",
+        "operationId": "getBlueprintsByIdRunsByRun",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "run",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BlueprintRun"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "apiToken": [
+              "blueprints:read"
+            ]
+          }
+        ],
+        "summary": "Mostra uma rodada da manutenção",
+        "tags": [
+          "blueprints"
+        ]
+      }
+    },
+    "/api/v1/blueprints/{id}/upkeep": {
+      "get": {
+        "description": "Token de API com `blueprints:read`.",
+        "operationId": "getBlueprintsByIdUpkeep",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BlueprintsUpkeep"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "apiToken": [
+              "blueprints:read"
+            ]
+          }
+        ],
+        "summary": "Mostra a manutenção de um blueprint",
+        "tags": [
+          "blueprints"
+        ]
+      },
+      "put": {
+        "description": "O repositório é lido só com uma conta de código de quem pede. Se outra pessoa já empresta a dela, `assume` troca a responsável.\n\nSó pelo navegador: não aceita token de API.",
+        "operationId": "putBlueprintsByIdUpkeep",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "allOf": [
+                  {
+                    "$ref": "#/components/schemas/BlueprintsUpkeepRequestInput"
+                  },
+                  {
+                    "required": [
+                      "test"
+                    ]
+                  }
+                ]
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BlueprintsUpkeep"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Muda a manutenção de um blueprint",
         "tags": [
           "blueprints"
         ]
@@ -22372,6 +23081,148 @@
     }
   ],
   "webhooks": {
+    "blueprint.update_failed": {
+      "post": {
+        "description": "Qualquer resposta 2xx confirma a entrega; 410 desliga o webhook. As outras são tentadas de novo por até 24 horas, com o mesmo `id`.",
+        "operationId": "onBlueprintUpdateFailed",
+        "parameters": [
+          {
+            "description": "O `id` do evento: o mesmo a cada tentativa",
+            "in": "header",
+            "name": "webhook-id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Horário da tentativa, em segundos desde 1970",
+            "in": "header",
+            "name": "webhook-timestamp",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "`v1,` e o HMAC-SHA256 em base64 de `id.horário.corpo`. Durante a troca do segredo, duas assinaturas separadas por espaço",
+            "in": "header",
+            "name": "webhook-signature",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "allOf": [
+                  {
+                    "$ref": "#/components/schemas/WebhookEvent"
+                  },
+                  {
+                    "properties": {
+                      "data": {
+                        "$ref": "#/components/schemas/BlueprintEventData"
+                      },
+                      "type": {
+                        "type": "string",
+                        "enum": [
+                          "blueprint.update_failed"
+                        ]
+                      }
+                    }
+                  }
+                ]
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "description": "Recebido"
+          }
+        },
+        "summary": "Uma versão de um blueprint não passou na construção, na verificação ou no teste",
+        "tags": [
+          "events"
+        ]
+      }
+    },
+    "blueprint.updated": {
+      "post": {
+        "description": "Qualquer resposta 2xx confirma a entrega; 410 desliga o webhook. As outras são tentadas de novo por até 24 horas, com o mesmo `id`.",
+        "operationId": "onBlueprintUpdated",
+        "parameters": [
+          {
+            "description": "O `id` do evento: o mesmo a cada tentativa",
+            "in": "header",
+            "name": "webhook-id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Horário da tentativa, em segundos desde 1970",
+            "in": "header",
+            "name": "webhook-timestamp",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "`v1,` e o HMAC-SHA256 em base64 de `id.horário.corpo`. Durante a troca do segredo, duas assinaturas separadas por espaço",
+            "in": "header",
+            "name": "webhook-signature",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "allOf": [
+                  {
+                    "$ref": "#/components/schemas/WebhookEvent"
+                  },
+                  {
+                    "properties": {
+                      "data": {
+                        "$ref": "#/components/schemas/BlueprintEventData"
+                      },
+                      "type": {
+                        "type": "string",
+                        "enum": [
+                          "blueprint.updated"
+                        ]
+                      }
+                    }
+                  }
+                ]
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "description": "Recebido"
+          }
+        },
+        "summary": "Uma versão testada de um blueprint passou a valer",
+        "tags": [
+          "events"
+        ]
+      }
+    },
     "change.opened": {
       "post": {
         "description": "Qualquer resposta 2xx confirma a entrega; 410 desliga o webhook. As outras são tentadas de novo por até 24 horas, com o mesmo `id`.",

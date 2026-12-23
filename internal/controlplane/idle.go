@@ -37,7 +37,7 @@ func (s *Service) SuspendIdle(ctx context.Context) (int, error) {
 			return count, err
 		}
 		p := policies(sb.TeamID)
-		if sb.State != StateRunning || p.IdleSuspend.Value == 0 || !p.idle(sb, l, p.IdleSuspend, s.now()) {
+		if sb.Trial() || sb.State != StateRunning || p.IdleSuspend.Value == 0 || !p.idle(sb, l, p.IdleSuspend, s.now()) {
 			continue
 		}
 		if _, err := s.suspend(ctx, platformUser, sb.ID, "sandbox.suspend_idle", "", nil); err != nil {

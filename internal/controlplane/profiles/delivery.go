@@ -80,7 +80,7 @@ func (s *Service) Preview(ctx context.Context, user cp.User, teamID, blueprint s
 // ForSandbox monta o pacote da sandbox que o Relay autenticou e registra o que
 // ofereceu. O que ela aplicou chega depois, em Applied.
 func (s *Service) ForSandbox(ctx context.Context, sandboxID string) (protocol.Profile, error) {
-	sb, owner, err := s.sandboxes.StartingSandbox(ctx, sandboxID)
+	sb, owner, err := s.personal(ctx, sandboxID)
 	if err != nil {
 		return protocol.Profile{}, err
 	}
@@ -99,6 +99,16 @@ func (s *Service) ForSandbox(ctx context.Context, sandboxID string) (protocol.Pr
 	return bundle, s.store.SetSandboxProfile(ctx, record)
 }
 
+// personal é a sandbox em que alguém trabalha: a de teste não leva o perfil de quem
+// empresta a vaga.
+func (s *Service) personal(ctx context.Context, sandboxID string) (cp.Sandbox, cp.User, error) {
+	sb, owner, err := s.sandboxes.StartingSandbox(ctx, sandboxID)
+	if err == nil && sb.Trial() {
+		err = fmt.Errorf("%w: a sandbox de teste não recebe perfis", cp.ErrForbidden)
+	}
+	return sb, owner, err
+}
+
 // failureInterval é o mínimo entre duas falhas de uma sandbox na atividade. O
 // agente alcança a rota e escreve o motivo; o painel mostra sempre o último.
 const failureInterval = time.Hour
@@ -106,7 +116,7 @@ const failureInterval = time.Hour
 // Applied registra o que a sandbox disse ter aplicado. Só vale o último pacote
 // que ela buscou: o resto não diz nada do que está em vigor nela.
 func (s *Service) Applied(ctx context.Context, sandboxID string, result protocol.ProfileResult) error {
-	sb, owner, err := s.sandboxes.StartingSandbox(ctx, sandboxID)
+	sb, owner, err := s.personal(ctx, sandboxID)
 	if err != nil {
 		return err
 	}

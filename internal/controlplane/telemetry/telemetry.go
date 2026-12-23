@@ -56,6 +56,10 @@ var (
 
 	deliveryBuckets = []float64{.05, .1, .25, .5, 1, 2.5, 5, 10}
 
+	runBuckets = []float64{30, 60, 120, 300, 600, 1200, 2400, 3600, 7200, 21600, 86400}
+
+	runKinds = []string{cp.RunTest, cp.RunImage}
+
 	sandboxStates = []string{
 		string(cp.StateProvisioning), string(cp.StateRunning), string(cp.StateSuspending), string(cp.StateSuspended),
 		string(cp.StateResuming), string(cp.StateDeleting), string(cp.StateFailed),
@@ -81,7 +85,9 @@ type Telemetry struct {
 	scansTook *metrics.Durations
 	removed   *metrics.Counter
 	leftovers atomic.Pointer[leftovers]
-	stopped   atomic.Bool          // o registry está parado para recuperar o disco
+	stopped   atomic.Bool // o registry está parado para recuperar o disco
+	runs      *metrics.Counter
+	runsTook  *metrics.Durations
 	scanDB    atomic.Int64         // de quando é a base de falhas, em segundos; 0 sem ela
 	renewed   atomic.Pointer[bool] // a última renovação do token do cofre; nil antes da primeira
 }
@@ -93,7 +99,7 @@ func New(reg *metrics.Registry) *Telemetry {
 	operation := metrics.Label{Name: "operation", Values: []string{cp.OperationCreate, cp.OperationResume, cp.OperationSuspend, cp.OperationDelete}}
 	t := &Telemetry{
 		reg:      reg,
-		routines: reg.Routines(cp.RoutineIdle, cp.RoutineRepoBases, cp.RoutineAgentImages, cp.RoutineAlerts, cp.RoutineReclaim, cp.RoutineLost, cp.RoutineUsage, cp.RoutineBudgets, cp.RoutineImages, cp.RoutineImageScans, cp.RoutineImageCleanup, webhooks.Routine, routineSchedules, routineDoneTasks),
+		routines: reg.Routines(cp.RoutineIdle, cp.RoutineRepoBases, cp.RoutineAgentImages, cp.RoutineAlerts, cp.RoutineReclaim, cp.RoutineLost, cp.RoutineUsage, cp.RoutineBudgets, cp.RoutineImages, cp.RoutineImageScans, cp.RoutineImageCleanup, cp.RoutineUpkeep, webhooks.Routine, routineSchedules, routineDoneTasks),
 		took:     reg.Durations("sandbox_operation_duration_seconds", "Duração das operações de sandbox que deram certo.", operationBuckets, operation),
 		failures: reg.Counter("sandbox_operation_failures_total", "Operações de sandbox que falharam, por motivo.", operation,
 			metrics.Label{Name: "reason", Values: []string{reasonTimeout, reasonVault, reasonDocker, reasonMissing, reasonProvider, metrics.Other}}),
@@ -113,6 +119,10 @@ func New(reg *metrics.Registry) *Telemetry {
 			metrics.Label{Name: "result", Values: []string{cp.ScanDone, cp.ScanUnverified}}),
 		removed:   reg.Counter("images_removed_total", "Imagens sem uso que a limpeza apagou."),
 		scansTook: reg.Durations("image_scan_duration_seconds", "Duração das verificações de imagem.", operationBuckets),
+		runs: reg.Counter("blueprint_runs_total", "Rodadas da manutenção dos blueprints, por resultado.",
+			metrics.Label{Name: "kind", Values: runKinds}, metrics.Label{Name: "reason", Values: []string{cp.RunByEdit, cp.RunBySchedule, cp.RunByFix, cp.RunByHand}},
+			metrics.Label{Name: "result", Values: []string{cp.RunDone, cp.RunFailed, cp.RunCanceled, cp.RunSkipped}}),
+		runsTook:  reg.Durations("blueprint_run_duration_seconds", "Duração das rodadas da manutenção dos blueprints, com a espera por uma vaga.", runBuckets, metrics.Label{Name: "kind", Values: runKinds}),
 		hooksTook: reg.Durations("webhook_delivery_duration_seconds", "Duração das tentativas de entrega dos webhooks que chegaram a ser feitas.", deliveryBuckets),
 	}
 	reg.Read([]metrics.Family{
@@ -176,6 +186,12 @@ func (t *Telemetry) SignatureRefused() { t.forged.Inc() }
 func (t *Telemetry) ImageScanned(result string, took time.Duration) {
 	t.scans.Inc(result)
 	t.scansTook.Observe(took)
+}
+
+// BlueprintRun implementa blueprints.Meter.
+func (t *Telemetry) BlueprintRun(kind, reason, result string, took time.Duration) {
+	t.runs.Inc(kind, reason, result)
+	t.runsTook.Observe(took, kind)
 }
 
 // ScanDB implementa images.Meter.

@@ -294,6 +294,12 @@ func (s *Service) NotifyTriggerStopped(t Trigger, reason string) {
 	s.Notify(t.OwnerID, "*"+what+"* · "+notify.Plain(cmp.Or(t.Name, RepoName(t.RepoURL)))+": "+notify.Plain(reason))
 }
 
+// NotifyBlueprint conta a uma pessoa o que houve na manutenção de um blueprint. A saída do
+// teste não vai: quem edita a lê na tela.
+func (s *Service) NotifyBlueprint(userID, name, what string) {
+	s.Notify(userID, "*Manutenção do blueprint* · "+notify.Plain(name)+": "+notify.Plain(what))
+}
+
 // notifyMoveLost conta ao dono o que ele tinha escolhido e a troca de sandbox não
 // levou.
 func (s *Service) notifyMoveLost(old, moved Sandbox, now time.Time) {

@@ -23,6 +23,8 @@ var never = []Action{
 	ShareSession, WatchSession, SuggestInput,
 	// Passar um trabalho e recebê-lo, também.
 	HandOffSandbox, AnswerHandoff,
+	// Emprestar a própria conta à manutenção de um blueprint, também.
+	LendBlueprint,
 }
 
 func withScopes(user User, scopes ...Scope) User {

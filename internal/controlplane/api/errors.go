@@ -9,6 +9,7 @@ import (
 	"net/http"
 
 	cp "remote-agents/internal/controlplane"
+	"remote-agents/internal/controlplane/blueprints"
 	"remote-agents/internal/controlplane/connections"
 	"remote-agents/internal/controlplane/sharing"
 	"remote-agents/internal/controlplane/themes"
@@ -26,6 +27,8 @@ type errorDetail struct {
 	RequestID string      `json:"requestId,omitempty"`
 	// Sandboxes são as ligadas, quando a recusa é o limite delas.
 	Sandboxes []cp.OnSandbox `json:"sandboxes,omitempty"`
+	// Version é a que está em teste, quando é ela que impede a mudança.
+	Version int `json:"version,omitempty"`
 }
 
 type errorItem struct {
@@ -81,7 +84,12 @@ func writeDomainError(w http.ResponseWriter, err error) {
 	var full *cp.RunningLimitError
 	var suggestion *sharing.Refusal
 	var image *cp.ImageError
+	var trial *blueprints.TrialRunningError
 	switch {
+	case errors.As(err, &trial):
+		writeJSON(w, http.StatusConflict, errorBody{Error: errorDetail{
+			Code: "trial_running", Message: err.Error(), Version: trial.Version, RequestID: w.Header().Get(requestIDHeader),
+		}})
 	case errors.As(err, &full):
 		writeJSON(w, http.StatusConflict, errorBody{Error: errorDetail{
 			Code: "running_limit", Message: err.Error(), Sandboxes: full.Sandboxes, RequestID: w.Header().Get(requestIDHeader),

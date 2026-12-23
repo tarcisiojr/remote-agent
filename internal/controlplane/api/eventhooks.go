@@ -117,19 +117,21 @@ func (s *Server) handleSetWebhookPolicy(w http.ResponseWriter, r *http.Request) 
 
 // eventSummaries diz o que cada evento conta, para a especificação.
 var eventSummaries = map[cp.EventType]string{
-	cp.EventTaskStarted:      "Uma tarefa autônoma começou",
-	cp.EventTaskWaiting:      "Uma tarefa autônoma espera a pessoa ou uma vaga",
-	cp.EventTaskCompleted:    "Uma tarefa autônoma terminou",
-	cp.EventTaskFailed:       "Uma tarefa autônoma falhou",
-	cp.EventSandboxCreated:   "Uma sandbox foi criada",
-	cp.EventSandboxReady:     "Uma sandbox ficou pronta para uso",
-	cp.EventSandboxSuspended: "Uma sandbox foi suspensa",
-	cp.EventSandboxExpiring:  "Uma sandbox tem data para ser apagada",
-	cp.EventSandboxDeleted:   "Uma sandbox foi apagada",
-	cp.EventSandboxFailed:    "Uma sandbox falhou",
-	cp.EventSessionWaiting:   "Uma sessão espera a pessoa",
-	cp.EventChangeOpened:     "A plataforma abriu um merge request ou pull request",
-	cp.EventPing:             "Teste pedido na tela",
+	cp.EventTaskStarted:           "Uma tarefa autônoma começou",
+	cp.EventTaskWaiting:           "Uma tarefa autônoma espera a pessoa ou uma vaga",
+	cp.EventTaskCompleted:         "Uma tarefa autônoma terminou",
+	cp.EventTaskFailed:            "Uma tarefa autônoma falhou",
+	cp.EventSandboxCreated:        "Uma sandbox foi criada",
+	cp.EventSandboxReady:          "Uma sandbox ficou pronta para uso",
+	cp.EventSandboxSuspended:      "Uma sandbox foi suspensa",
+	cp.EventSandboxExpiring:       "Uma sandbox tem data para ser apagada",
+	cp.EventSandboxDeleted:        "Uma sandbox foi apagada",
+	cp.EventSandboxFailed:         "Uma sandbox falhou",
+	cp.EventSessionWaiting:        "Uma sessão espera a pessoa",
+	cp.EventChangeOpened:          "A plataforma abriu um merge request ou pull request",
+	cp.EventBlueprintUpdated:      "Uma versão testada de um blueprint passou a valer",
+	cp.EventBlueprintUpdateFailed: "Uma versão de um blueprint não passou na construção, na verificação ou no teste",
+	cp.EventPing:                  "Teste pedido na tela",
 }
 
 // eventDocs descreve o que os webhooks de saída enviam, na seção `webhooks` da

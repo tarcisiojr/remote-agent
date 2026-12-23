@@ -128,6 +128,7 @@ func (s *Server) Handler() http.Handler {
 	s.shareRoutes(mux)
 	s.handoffRoutes(mux)
 	s.blueprintRoutes(mux)
+	s.upkeepRoutes(mux)
 	s.memoryRoutes(mux)
 	s.profileRoutes(mux)
 	s.limitRoutes(mux)

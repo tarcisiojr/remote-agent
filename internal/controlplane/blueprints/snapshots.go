@@ -177,7 +177,7 @@ func (s *Service) Delete(ctx context.Context, user cp.User, id string) error {
 		return err
 	}
 	for _, sb := range sandboxes {
-		if sb.Blueprint == id {
+		if sb.Blueprint == id && !sb.Trial() { // a de teste sai sozinha
 			return fmt.Errorf("%w: há sandboxes criadas a partir deste blueprint", cp.ErrConflict)
 		}
 	}
@@ -193,6 +193,7 @@ func (s *Service) Delete(ctx context.Context, user cp.User, id string) error {
 	if err := s.store.DeleteBlueprint(ctx, id); err != nil {
 		return err
 	}
+	s.wake() // a sandbox de teste dele, se há uma, sai na próxima passada
 	if err := s.dropVersions(ctx, id); err != nil {
 		s.log.WarnContext(ctx, "versões do blueprint não removidas", "blueprint", id, "erro", err)
 	}

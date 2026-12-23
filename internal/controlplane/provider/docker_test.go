@@ -198,6 +198,29 @@ func spec() Spec {
 	}
 }
 
+func TestSandboxSemOLoginDaPessoa(t *testing.T) {
+	d, fake := setup(t)
+	trial := spec()
+	trial.LoginVolume = ""
+	if _, err := d.Create(context.Background(), trial); err != nil {
+		t.Fatal(err)
+	}
+	if binds := fake.bodies["POST /containers/create"]["HostConfig"].(map[string]any)["Binds"].([]any); len(binds) != 1 {
+		t.Fatalf("binds: %v", binds)
+	}
+
+	k, cluster := setupKube(t)
+	pod := kubeSpec
+	pod.LoginVolume = ""
+	ref, err := k.Create(context.Background(), pod)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if raw, _ := json.Marshal(cluster.objects["statefulsets/"+ref]); strings.Contains(string(raw), "/login") || strings.Contains(string(raw), "ra-home-u1") {
+		t.Fatalf("o login não deveria ser montado: %s", raw)
+	}
+}
+
 func TestCreateMontaContainerSeguroEIniciado(t *testing.T) {
 	d, fake := setup(t)
 	withAgent := spec()

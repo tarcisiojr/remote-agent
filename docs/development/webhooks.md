@@ -60,6 +60,8 @@ Há programas prontos em Go, Node, Python e shell em [`examples/webhooks`](../..
 | `sandbox.failed` | Uma sandbox falhou |
 | `session.waiting` | Uma sessão espera a pessoa: `reason` é `approval`, `question`, `plan` ou `error` |
 | `change.opened` | A plataforma abriu um merge request ou pull request |
+| `blueprint.updated` | Uma versão de um blueprint passou no [teste](../operations/manutencao-dos-blueprints.md) e vale. `reason` é `edit`, `schedule`, `fix` ou `manual` |
+| `blueprint.update_failed` | Uma versão não passou, e a anterior continua valendo. `blueprint.step` diz onde parou: `build`, `scan` ou `test` |
 | `ping` | O teste pedido na tela |
 
 ```json

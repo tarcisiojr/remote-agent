@@ -131,6 +131,8 @@ const (
 	ViewBlueprint   Action = "blueprint:view"
 	EditBlueprint   Action = "blueprint:edit"
 	DeleteBlueprint Action = "blueprint:delete"
+	// LendBlueprint põe a própria conta de código na manutenção do blueprint.
+	LendBlueprint Action = "blueprint:lend"
 
 	ViewMemory   Action = "memory:view"
 	EditMemory   Action = "memory:edit"
@@ -252,6 +254,7 @@ var rules = map[Action][]Relation{
 
 	ViewBlueprint:   {IsOwner, IsFormerOwner, IsMember, IsAnyone},
 	EditBlueprint:   {IsOwner, IsEditor, IsOrgAdmin},
+	LendBlueprint:   {IsOwner, IsEditor, IsOrgAdmin},
 	DeleteBlueprint: {IsOwner, IsFormerOwner, IsMaintainer, IsOrgAdmin},
 
 	ViewMemory:   {IsOwner, IsFormerOwner, IsMember},

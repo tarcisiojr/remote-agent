@@ -62,6 +62,9 @@ func parseGitCall(r *http.Request, access cp.GitAccess) (gitCall, error) {
 		push:   service == "git-receive-pack",
 		own:    err == nil && strings.EqualFold(repo, mine),
 	}
+	if call.push && access.ReadOnly {
+		return gitCall{}, errors.New("a sandbox de teste de um blueprint só lê o repositório")
+	}
 	if call.push && !call.own {
 		return gitCall{}, errors.New("esta sandbox só publica no repositório dela")
 	}

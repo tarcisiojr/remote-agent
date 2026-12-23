@@ -62,7 +62,7 @@ func (a *Service) KeepWarm(ctx context.Context) error {
 	}
 	pools := map[string][]cp.Sandbox{}
 	for _, sb := range sandboxes {
-		if sb.Pool != "" {
+		if sb.Pool != "" && !sb.Trial() { // as de teste são da manutenção dos blueprints
 			pools[sb.Pool] = append(pools[sb.Pool], sb)
 		}
 	}

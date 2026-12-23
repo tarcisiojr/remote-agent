@@ -344,6 +344,9 @@ func (s *Service) Settle(ctx context.Context) error {
 			continue // a verificação ainda vai dizer
 		}
 		to, action, detail := cp.VersionReady, "blueprint.unblocked", ""
+		if v.needsTest {
+			to = cp.VersionTesting // ela ainda precisa passar no teste
+		}
 		if seen.refusal != nil {
 			to, action, detail = cp.VersionBlocked, "blueprint.blocked", seen.refusal.Message
 		}

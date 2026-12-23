@@ -281,7 +281,7 @@ class EstadoAntigo(Caso):
 
     def setUp(self):
         super().setUp()
-        self.addCleanup(sql, "origem", "DELETE FROM image_leftovers; DELETE FROM image_cleanup; INSERT INTO image_cleanup DEFAULT VALUES; DELETE FROM triggers; DELETE FROM repo_bases; DELETE FROM api_tokens; DELETE FROM webhooks; DELETE FROM webhook_policy; DELETE FROM sandboxes WHERE id <> 'sbx1'; DELETE FROM users WHERE subject = 'bia'")
+        self.addCleanup(sql, "origem", "DELETE FROM blueprint_runs; DELETE FROM blueprint_upkeep; DELETE FROM blueprint_versions; DELETE FROM image_leftovers; DELETE FROM image_cleanup; INSERT INTO image_cleanup DEFAULT VALUES; DELETE FROM triggers; DELETE FROM repo_bases; DELETE FROM api_tokens; DELETE FROM webhooks; DELETE FROM webhook_policy; DELETE FROM sandboxes WHERE id <> 'sbx1'; DELETE FROM users WHERE subject = 'bia'")
         sql("origem", f"""
             INSERT INTO triggers (id, owner_id, repo_url, label, blueprint, permission_mode, secret_hash, provider, warm, next_run_at) VALUES
               ('trg-issue', '{ANA}', 'https://git.example.com/acme/api', 'agent', 'linux', 'plan', 'h', 'github', 1, NULL),
@@ -289,7 +289,14 @@ class EstadoAntigo(Caso):
             INSERT INTO sandboxes (id, owner_id, blueprint, state, provider_ref, pool, updated_at) VALUES
               ('suspensa', '{ANA}', 'linux', 'suspended', 'c1', '', {VELHO}), ('ligada', '{ANA}', 'linux', 'running', 'c2', '', {VELHO}),
               ('apagando', '{ANA}', 'linux', 'deleting', 'c3', '', {VELHO}), ('criando', '{ANA}', 'linux', 'provisioning', '', '', {VELHO}),
-              ('falhou', '{ANA}', 'linux', 'failed', '', '', {VELHO}), ('reserva', '{ANA}', 'linux', 'suspended', 'c4', 'trg-issue', {VELHO});
+              ('falhou', '{ANA}', 'linux', 'failed', '', '', {VELHO}), ('reserva', '{ANA}', 'linux', 'suspended', 'c4', 'trg-issue', {VELHO}),
+              ('teste', '{ANA}', 'linux', 'running', 'c5', 'test:run-1', {VELHO});
+            INSERT INTO blueprint_versions (blueprint_id, version, devcontainer, status, needs_test) VALUES
+              ('linux', 1, '{{}}', 'ready', true), ('linux', 2, '{{}}', 'testing', true);
+            INSERT INTO blueprint_runs (id, blueprint_id, kind, reason, state, state_at, responsible_id, created_at, finished_at) VALUES
+              ('run-0', 'linux', 'test', 'edit', 'done', {VELHO}, '{ANA}', {VELHO}, {VELHO}), ('run-1', 'linux', 'test', 'edit', 'testing', {VELHO}, '{ANA}', {VELHO}, NULL);
+            INSERT INTO blueprint_upkeep (blueprint_id, test, refresh, cron, time_zone, next_run_at, on_fix, responsible_id) VALUES
+              ('linux', true, true, '0 3 * * 0', 'UTC', {VELHO}, true, '{ANA}');
             INSERT INTO tasks (id, trigger_id, owner_id, sandbox_id, session, project, issue_iid, branch, state) VALUES
               ('abrindo', 'trg-issue', '{ANA}', 'ligada', '', 'acme/api', 1, 'a', 'starting'), ('pronta', 'trg-issue', '{ANA}', 'suspensa', 's', 'acme/api', 2, 'b', 'done'),
               ('agendada', 'trg-agenda', '{ANA}', 'ligada', 's', 'Agendada', 0, 'c', 'running'), ('na-fila', 'trg-issue', '{ANA}', '', '', 'acme/api', 3, 'd', 'waiting');
@@ -343,11 +350,16 @@ class EstadoAntigo(Caso):
         # A limpeza não apaga imagens com base num banco que não conhece as mais novas.
         self.assertEqual(sql("destino", "SELECT mode, last_run_at IS NULL, compact_at IS NULL, compact_hour FROM image_cleanup"), ["off|t|t|3"])
         self.assertEqual([sql(b, "SELECT count(*) FROM image_leftovers") for b in ("origem", "destino")], [["1"], ["0"]])
+        # A versão em teste perdeu a sandbox e a rodada: a anterior continua valendo.
+        self.assertEqual(sql("destino", "SELECT version, status FROM blueprint_versions ORDER BY version"), ["1|ready", "2|rejected"])
+        self.assertEqual(sql("destino", "SELECT id FROM blueprint_runs"), ["run-0"])
+        self.assertEqual(sql("destino", "SELECT test, refresh, on_fix, next_run_at IS NULL FROM blueprint_upkeep"), ["t|t|t|t"])
         # Sem a opção, a automação continua como estava.
         self.assertEqual(sql("destino", "SELECT id, warm, next_run_at IS NULL FROM triggers ORDER BY id"), ["trg-agenda|0|f", "trg-issue|1|t"])
 
     def test_sem_automacao(self):
         self.assertIn("agendamentos pausados", self.restaurar(self.criar(), "--sem-automacao"))
+        self.assertEqual(sql("destino", "SELECT test, refresh, on_fix FROM blueprint_upkeep"), ["t|f|f"])
         self.assertEqual(sql("destino", "SELECT count(*) FROM triggers WHERE warm > 0 OR next_run_at IS NOT NULL OR secret_hash <> ''"), ["0"])
         self.assertEqual(sql("destino", "SELECT enabled FROM webhook_policy"), ["f"])
         # O webhook antigo não acha mais o gatilho, e o histórico continua ligado a ele.

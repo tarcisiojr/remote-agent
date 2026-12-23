@@ -348,8 +348,9 @@ type inventory struct {
 }
 
 type waiting struct {
-	use    cp.ImageUse
-	status string
+	use       cp.ImageUse
+	status    string
+	needsTest bool
 }
 
 func (s *Service) inventory(ctx context.Context) (inventory, error) {
@@ -391,8 +392,10 @@ func (s *Service) inventory(ctx context.Context) (inventory, error) {
 		case cp.VersionScanning, cp.VersionBlocked:
 			add(use, false)
 			if !edited[v.BlueprintID] {
-				inv.waiting = append(inv.waiting, waiting{use, v.Status})
+				inv.waiting = append(inv.waiting, waiting{use, v.Status, v.NeedsTest})
 			}
+		case cp.VersionTesting, cp.VersionRejected:
+			add(use, false)
 		}
 	}
 	for _, b := range saved {

@@ -56,6 +56,9 @@ var tokenRoutes = map[string][]cp.Scope{
 	"DELETE /blueprints/{id}/versions":           {cp.BlueprintsWrite},
 	"GET /blueprints/{id}/versions/{n}/findings": {cp.BlueprintsRead},
 	"POST /blueprints/{id}/versions/{n}/scan":    {cp.BlueprintsWrite},
+	"GET /blueprints/{id}/upkeep":                {cp.BlueprintsRead},
+	"GET /blueprints/{id}/runs":                  {cp.BlueprintsRead},
+	"GET /blueprints/{id}/runs/{run}":            {cp.BlueprintsRead},
 	"GET /image-exceptions":                      {cp.BlueprintsRead},
 	"GET /memories":                              {cp.MemoriesRead},
 	"GET /memories/{id}":                         {cp.MemoriesRead},
@@ -85,6 +88,8 @@ var tokenRoutes = map[string][]cp.Scope{
 
 // browserRoutes nunca aceitam um token, nem com todos os escopos.
 var browserRoutes = []string{
+	// Ligar o teste, testar e emprestar a conta de código à manutenção.
+	"PUT /blueprints/{id}/upkeep", "POST /blueprints/{id}/runs", "DELETE /blueprints/{id}/runs/{run}",
 	// O que dá acesso à tela, aos arquivos e às portas da sandbox.
 	"GET /sandboxes/{id}/sessions/{name}/terminal", "POST /sandboxes/{id}/uploads",
 	"GET /sandboxes/{id}/sessions/{name}/shares", "POST /sandboxes/{id}/sessions/{name}/shares", "DELETE /sandboxes/{id}/sessions/{name}/shares",

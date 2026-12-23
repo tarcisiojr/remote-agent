@@ -85,7 +85,7 @@ func (s *Service) buildSpec(ctx context.Context, user User, sb Sandbox, bp Bluep
 			}
 		}
 	}
-	return provider.Spec{
+	spec := provider.Spec{
 		SandboxID: sb.ID, OwnerID: user.ID, Env: env,
 		Image: image, HelperImage: s.cfg.SandboxImage,
 		MemoryMB: res.MemoryMB, CPUs: res.CPUs, DiskGB: bp.DiskGB, Docker: bp.Docker, Network: s.cfg.Network,
@@ -93,7 +93,11 @@ func (s *Service) buildSpec(ctx context.Context, user User, sb Sandbox, bp Bluep
 		HomeVolume: HomeVolume(sb.ID), HomeMount: s.cfg.HomeMount,
 		LoginVolume: LoginVolume(user.ID), LoginMount: s.cfg.LoginMount,
 		TemplateVolume: bp.TemplateVolume, Agents: installs,
-	}, nil
+	}
+	if sb.Trial() {
+		trialSpec(&spec, bp)
+	}
+	return spec, nil
 }
 
 // userEnv são as variáveis que a pessoa salvou e o servidor da conta dela.
@@ -102,13 +106,15 @@ func (s *Service) userEnv(ctx context.Context, user User, sb Sandbox) (map[strin
 	if s.secrets == nil {
 		return env, nil
 	}
-	saved, err := s.secrets.Env(ctx, user.ID)
-	if err != nil {
-		return nil, fmt.Errorf("lendo os secrets do usuário: %w", err)
-	}
-	for k, v := range saved {
-		if ValidEnvName(k) {
-			env[k] = v
+	if !sb.Trial() {
+		saved, err := s.secrets.Env(ctx, user.ID)
+		if err != nil {
+			return nil, fmt.Errorf("lendo os secrets do usuário: %w", err)
+		}
+		for k, v := range saved {
+			if ValidEnvName(k) {
+				env[k] = v
+			}
 		}
 	}
 	if sb.RepoURL == "" {
@@ -117,7 +123,7 @@ func (s *Service) userEnv(ctx context.Context, user User, sb Sandbox) (map[strin
 	// Só o endereço: o token fica no control plane, que o usa pela sandbox. Se
 	// falta escolher a conta, o git passa por lá do mesmo jeito e diz o motivo.
 	var missing *AccountMissingError
-	_, err = s.accounts.SandboxConnection(ctx, sb)
+	_, err := s.accounts.SandboxConnection(ctx, sb)
 	if err != nil && !errors.As(err, &missing) {
 		return nil, err
 	}

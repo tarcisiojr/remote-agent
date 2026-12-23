@@ -47,7 +47,7 @@ func (b RepoBase) serves(o RepoBase) bool {
 // wantsRepoBase: sem cópia instantânea, a base gastaria o disco que se quer
 // poupar; e um blueprint salvo já traz o repositório.
 func (s *Service) wantsRepoBase(sb Sandbox, bp Blueprint) bool {
-	return sb.RepoURL != "" && bp.TemplateVolume == "" && s.prov.InstantCopy()
+	return !sb.Trial() && sb.RepoURL != "" && bp.TemplateVolume == "" && s.prov.InstantCopy()
 }
 
 // repoBase acha a base mais nova que serve à sandbox.

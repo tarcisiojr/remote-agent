@@ -69,6 +69,20 @@ func (l *Library) ByID(ctx context.Context, id string) (cp.Blueprint, error) {
 	return cp.Blueprint{}, notThere(id)
 }
 
+// original devolve o blueprint sem as edições; ErrNotFound se ele não existe.
+func (l *Library) original(ctx context.Context, id string) (cp.Blueprint, error) {
+	saved, err := l.store.ListBlueprints(ctx)
+	if err != nil {
+		return cp.Blueprint{}, err
+	}
+	all := append(slices.Clone(l.builtin), saved...)
+	i := slices.IndexFunc(all, func(b cp.Blueprint) bool { return b.ID == id })
+	if i < 0 {
+		return cp.Blueprint{}, cp.ErrNotFound
+	}
+	return all[i], nil
+}
+
 func notThere(id string) error {
 	return fmt.Errorf("%w: blueprint %q não existe", cp.ErrInvalidInput, id)
 }

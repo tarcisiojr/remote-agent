@@ -263,3 +263,6 @@ func (e *StatusError) Error() string {
 // HTTPStatus é o status da resposta do Relay. Serve também a quem não pode
 // registrar Message, que pode vir da sandbox.
 func (e *StatusError) HTTPStatus() int { return e.Status }
+
+// ErrorCode é o código da resposta do Relay, com a mesma ressalva.
+func (e *StatusError) ErrorCode() string { return e.Code }

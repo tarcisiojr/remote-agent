@@ -75,6 +75,7 @@ func (s *team) fresh(t *testing.T) map[string]string {
 		store.CreateTrigger(ctx, cp.Trigger{ID: id("sch"), Provider: cp.ProviderSchedule, OwnerID: owner, TeamID: id("team"), Blueprint: "linux-claude", RepoURL: "https://gitlab.com/g/p", PermissionMode: adapter.ModeAutonomous}),
 		store.CreateMemory(ctx, cp.Memory{ID: id("mem"), OwnerID: owner, TeamID: id("team"), Title: id("mem"), Summary: "s", Content: "c"}),
 		store.CreateBlueprint(ctx, cp.Blueprint{ID: id("snap"), Name: "b", CreatedBy: owner, TeamID: id("team"), Private: true, Source: cp.BlueprintSnapshot, Image: "img"}),
+		store.StartRun(ctx, cp.BlueprintRun{ID: id("run"), BlueprintID: id("snap"), Kind: cp.RunTest, Reason: cp.RunByHand, State: cp.RunWaiting, ResponsibleID: owner, CreatedAt: time.Now()}, nil),
 		store.CreateConnection(ctx, cp.Connection{ID: id("con"), OwnerID: owner, Provider: "gitlab", Name: id("con"), BaseURL: "https://gitlab.com", Username: "dona", Repositories: cp.AllRepos}, 0),
 		store.CreateConnection(ctx, cp.Connection{ID: id("bot"), TeamID: id("team"), CreatedBy: owner, Provider: "gitlab", Name: id("bot"), BaseURL: "https://gitlab.com", Username: "acme-bot", Repositories: cp.RepoRule{Only: []string{"gitlab.com/g/p"}}}, 0),
 		store.CreateAPIToken(ctx, cp.APIToken{ID: id("tok"), OwnerID: owner, Name: id("tok"), Scopes: []cp.Scope{cp.TasksRead}}, id("rat"), 1000),
@@ -95,7 +96,7 @@ func (s *team) fresh(t *testing.T) map[string]string {
 		"/sandboxes/": id("sbx"), "/triggers/": id("trg"), "/schedules/": id("sch"), "/memories/": id("mem"),
 		"/blueprints/": id("snap"), "/blueprint-proposals/": id("prp"), "/teams/": id("team"), "/connections/": id("con"),
 		"/tokens/": id("tok"), "/webhooks/": id("whk"), "/profiles/": id("team"), "/profile-items/": id("prf"),
-		"/shared-sessions/": id("shr"), "/handoffs/": id("hof"), "{shareId}": id("shr"), "{suggestionId}": id("sug"), "{bot}": id("bot"),
+		"/shared-sessions/": id("shr"), "/handoffs/": id("hof"), "{shareId}": id("shr"), "{suggestionId}": id("sug"), "{bot}": id("bot"), "{run}": id("run"),
 	}
 }
 
@@ -173,6 +174,12 @@ var routeAccess = map[string]struct {
 	"DELETE /blueprints/{id}/versions":                        {"", []string{"dona"}},
 	"GET /blueprints/{id}/versions/{n}/findings":              {"", []string{"dona", "membro", "maintainer"}},
 	"POST /blueprints/{id}/versions/{n}/scan":                 {"", []string{"dona"}},
+	"GET /blueprints/{id}/upkeep":                             {"", []string{"dona", "membro", "maintainer"}},
+	"PUT /blueprints/{id}/upkeep":                             {`{"test":true}`, []string{"dona"}},
+	"GET /blueprints/{id}/runs":                               {"", []string{"dona", "membro", "maintainer"}},
+	"GET /blueprints/{id}/runs/{run}":                         {"", []string{"dona", "membro", "maintainer"}},
+	"POST /blueprints/{id}/runs":                              {`{"kind":"test"}`, []string{"dona"}},
+	"DELETE /blueprints/{id}/runs/{run}":                      {"", []string{"dona"}},
 	"POST /blueprint-proposals/{id}/approve":                  {`{"name":"x"}`, []string{"dona"}},
 	"DELETE /blueprint-proposals/{id}":                        {"", []string{"dona"}},
 	"PATCH /connections/{id}":                                 {`{"name":"x"}`, []string{"dona"}},
@@ -240,6 +247,9 @@ var editorRoutes = []string{
 	"PUT /blueprints/{id}",
 	"DELETE /blueprints/{id}/versions",
 	"POST /blueprints/{id}/versions/{n}/scan",
+	"PUT /blueprints/{id}/upkeep",
+	"POST /blueprints/{id}/runs",
+	"DELETE /blueprints/{id}/runs/{run}",
 	"PUT /profiles/{level}/instructions",
 	"POST /profiles/{level}/skills",
 	"POST /profiles/{level}/imports",
@@ -413,7 +423,7 @@ func checkRoutes(t *testing.T, edit bool) {
 					path = strings.NewReplacer("{id}", id, "{level}", id).Replace(path)
 				}
 			}
-			path = strings.NewReplacer("{name}", "s1", "{n}", "0", "{deliveryId}", "whd-1", "{connectionId}", fmt.Sprintf("bot-%d", s.n), "{shareId}", ids["{shareId}"], "{suggestionId}", ids["{suggestionId}"], "{userId}", s.users["membro"].ID).Replace(path)
+			path = strings.NewReplacer("{name}", "s1", "{run}", ids["{run}"], "{n}", "0", "{deliveryId}", "whd-1", "{connectionId}", fmt.Sprintf("bot-%d", s.n), "{shareId}", ids["{shareId}"], "{suggestionId}", ids["{suggestionId}"], "{userId}", s.users["membro"].ID).Replace(path)
 			status, body := call(name, path, strings.ReplaceAll(rule.body, "{team}", ids["/teams/"]), who)
 			refused := status == http.StatusForbidden || strings.Contains(body, `"code":"not_found"`)
 			allowed := slices.Contains(rule.who, who) || edit && who == "maintainer" && slices.Contains(editorRoutes, name)
@@ -490,7 +500,7 @@ func TestListasPorPessoa(t *testing.T) {
 		}
 	}
 	// O detalhe e a lista dizem o mesmo sobre o blueprint.
-	for name, want := range map[string]string{"dona": `"can":["blueprint:delete","blueprint:edit","blueprint:view"]`, "membro": `"can":["blueprint:view"]`} {
+	for name, want := range map[string]string{"dona": `"can":["blueprint:delete","blueprint:edit","blueprint:lend","blueprint:view"]`, "membro": `"can":["blueprint:view"]`} {
 		if _, body := do(t, s.clients[name], http.MethodGet, s.h.ts.URL+"/api/v1/blueprints/snap-1", "", nil); !strings.Contains(body, want) {
 			t.Errorf("blueprint, %s: %s", name, body)
 		}

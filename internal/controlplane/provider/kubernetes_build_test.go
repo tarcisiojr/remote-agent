@@ -181,6 +181,22 @@ func dockerdEnv(c map[string]any) string {
 	return strings.Join(out, " ")
 }
 
+// cancelOnWrite cancela o pedido na primeira linha da saída.
+type cancelOnWrite func()
+
+func (c cancelOnWrite) Write(p []byte) (int, error) { c(); return len(p), nil }
+
+func TestKubernetesCancelarOBuildApagaOPod(t *testing.T) {
+	k, fake := setupBuilder(t)
+	ctx, cancel := context.WithCancel(t.Context())
+	if _, err := k.BuildImage(ctx, withRegistry(t, k, fake, digestA, digestA), cancelOnWrite(cancel)); !errors.Is(err, context.Canceled) {
+		t.Fatalf("cancelado no meio: %v", err)
+	}
+	if !slices.ContainsFunc(fake.calls, func(c string) bool { return strings.HasPrefix(c, "DELETE pods/ra-build-") }) {
+		t.Fatalf("o pod ficou para trás: %v", fake.calls)
+	}
+}
+
 func TestKubernetesBuildExplicaAsFalhas(t *testing.T) {
 	for code, want := range map[int]string{42: "partir da imagem base", 43: "recusou a imagem", 2: "código 2"} {
 		k, fake := setupBuilder(t)

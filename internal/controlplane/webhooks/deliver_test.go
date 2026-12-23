@@ -138,7 +138,8 @@ func TestQuemRecebeCadaEvento(t *testing.T) {
 			for _, f := range facts {
 				body, ok := got[string(f.Type)]
 				e.check(fmt.Sprintf("%s chegou: %v", f.Type, ok), ok == c.want)
-				e.check("título: "+body, !ok || strings.Contains(body, "Título secreto") == c.title)
+				titled := c.title && !strings.HasPrefix(string(f.Type), "blueprint.") // o de um blueprint não leva título a ninguém
+				e.check("título: "+body, !ok || strings.Contains(body, "Título secreto") == titled)
 			}
 			for _, d := range e.history(w.ID) {
 				// Presa na fila, a entrega também não chega: não prova que foi recusada.

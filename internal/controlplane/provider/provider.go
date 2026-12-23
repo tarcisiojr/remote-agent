@@ -70,7 +70,7 @@ type Spec struct {
 	HomeVolume string
 	HomeMount  string
 	// LoginVolume guarda só o login do client: é o mesmo em todas as sandboxes
-	// do usuário, para ele entrar uma vez só.
+	// do usuário, para ele entrar uma vez só. Vazio, a sandbox fica sem ele.
 	LoginVolume string
 	LoginMount  string
 	// TemplateVolume, se definido, é copiado para o workspace na criação

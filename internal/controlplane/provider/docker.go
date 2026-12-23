@@ -201,8 +201,12 @@ func (d *Docker) run(ctx context.Context, spec Spec) (string, error) {
 	if err := d.createVolume(ctx, spec.HomeVolume, labels); err != nil {
 		return "", err
 	}
-	if err := d.createVolume(ctx, spec.LoginVolume, map[string]string{labelPrefix + "owner": spec.OwnerID}); err != nil {
-		return "", err
+	binds := []string{spec.HomeVolume + ":" + spec.HomeMount}
+	if spec.LoginVolume != "" {
+		if err := d.createVolume(ctx, spec.LoginVolume, map[string]string{labelPrefix + "owner": spec.OwnerID}); err != nil {
+			return "", err
+		}
+		binds = append(binds, spec.LoginVolume+":"+spec.LoginMount)
 	}
 	body := map[string]any{
 		"Image": spec.Image,
@@ -215,10 +219,7 @@ func (d *Docker) run(ctx context.Context, spec Spec) (string, error) {
 		"Hostname":    spec.SandboxID,
 		"StopTimeout": stopTimeoutSec,
 		"HostConfig": map[string]any{
-			"Binds": []string{
-				spec.HomeVolume + ":" + spec.HomeMount,
-				spec.LoginVolume + ":" + spec.LoginMount,
-			},
+			"Binds":  binds,
 			"Mounts": append([]map[string]any{markedMount(spec.WorkspaceVolume, spec.WorkspaceMount, false)}, agentMounts(spec.Agents)...),
 			"Memory": int64(spec.MemoryMB) << 20,
 			// NanoCpus recusaria um limite acima dos processadores da máquina.

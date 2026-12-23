@@ -73,6 +73,7 @@ var matrix = map[Action]struct{ team, personal string }{
 
 	ViewBlueprint:   {join(owner, former, members), join(owner, former)},
 	EditBlueprint:   {join(owner, editors, "admin"), join(owner, "admin")},
+	LendBlueprint:   {join(owner, editors, "admin"), join(owner, "admin")},
 	DeleteBlueprint: {join(owner, former, maintainers, "admin"), join(owner, former, "admin")},
 
 	ViewMemory:   {join(owner, former, members), join(owner, former)},

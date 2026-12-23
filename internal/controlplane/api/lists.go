@@ -10,6 +10,10 @@ var (
 		filters: map[string]fieldKind{"sandboxId": textField, "blueprintId": textField, "createdAt": timeField},
 		sort:    []string{"createdAt"},
 	}
+	runList = listSpec{
+		filters: map[string]fieldKind{"kind": textField, "reason": textField, "state": textField, "createdAt": timeField},
+		sort:    []string{"createdAt"},
+	}
 	findingList = listSpec{
 		filters: map[string]fieldKind{"id": textField, "package": textField, "severity": textField, "group": textField, "blocking": boolField},
 		key:     "key",

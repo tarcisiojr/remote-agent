@@ -31,6 +31,9 @@ const (
 	EventSandboxFailed    EventType = "sandbox.failed"
 	EventSessionWaiting   EventType = "session.waiting"
 	EventChangeOpened     EventType = "change.opened"
+	// Os de blueprint são os da manutenção dele: uma versão testada passou a valer, ou não.
+	EventBlueprintUpdated      EventType = "blueprint.updated"
+	EventBlueprintUpdateFailed EventType = "blueprint.update_failed"
 	// EventPing é o teste pedido na tela; ninguém o escolhe.
 	EventPing EventType = "ping"
 )
@@ -39,7 +42,7 @@ const (
 var EventTypes = []EventType{
 	EventTaskStarted, EventTaskWaiting, EventTaskCompleted, EventTaskFailed,
 	EventSandboxCreated, EventSandboxReady, EventSandboxSuspended, EventSandboxExpiring, EventSandboxDeleted, EventSandboxFailed,
-	EventSessionWaiting, EventChangeOpened,
+	EventSessionWaiting, EventChangeOpened, EventBlueprintUpdated, EventBlueprintUpdateFailed,
 }
 
 // EventVersion é a versão do formato dos corpos. Um campo novo não a muda; tirar
@@ -161,6 +164,22 @@ type ChangeEventData struct {
 	EventAbout
 }
 
+// EventBlueprint é o blueprint de um evento.
+type EventBlueprint struct {
+	ID      string `json:"id"`
+	Version int    `json:"version"`
+	// Step é onde parou, em blueprint.update_failed: build, scan ou test.
+	Step string `json:"step,omitempty"`
+}
+
+// BlueprintEventData é o corpo dos eventos blueprint.*.
+type BlueprintEventData struct {
+	Blueprint EventBlueprint `json:"blueprint"`
+	// Reason é o que motivou: edit, schedule, fix ou manual.
+	Reason string `json:"reason"`
+	EventAbout
+}
+
 // PingEventData é o corpo de ping.
 type PingEventData struct {
 	Webhook EventWebhook `json:"webhook"`
@@ -181,6 +200,8 @@ func EventBodies() map[EventType]any {
 			out[typ] = SandboxEventData{}
 		case "task":
 			out[typ] = TaskEventData{}
+		case "blueprint":
+			out[typ] = BlueprintEventData{}
 		}
 	}
 	return out
@@ -198,7 +219,9 @@ type Fact struct {
 	Source  string
 	Session EventSession
 	Change  Link
-	Reason  string
+	// Blueprint é o dos eventos blueprint.*.
+	Blueprint EventBlueprint
+	Reason    string
 	// Key identifica o que se vê mais de uma vez, como um alerta de pé: o mesmo
 	// fato dá sempre o mesmo evento. Vazio, cada fato é um evento.
 	Key string
@@ -333,6 +356,8 @@ func (f Fact) data(publicURL string, about EventAbout, titles bool) any {
 		Repository: outsideURL(f.Sandbox.RepoURL), URL: SessionURL(publicURL, f.Sandbox.ID, ""),
 	}
 	switch f.Type {
+	case EventBlueprintUpdated, EventBlueprintUpdateFailed:
+		return BlueprintEventData{EventAbout: about, Blueprint: f.Blueprint, Reason: f.Reason}
 	case EventTaskStarted, EventTaskWaiting, EventTaskCompleted, EventTaskFailed:
 		return TaskEventData{EventAbout: about, Reason: f.Reason, Task: EventTask{
 			ID: f.Task.ID, State: f.Task.State, Source: f.Source, EventTitle: title(f.Task.Title), Project: f.Task.Project,

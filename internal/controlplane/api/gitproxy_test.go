@@ -132,6 +132,7 @@ func TestGitDaSandboxUsaACredencialSoNoRepositorioDela(t *testing.T) {
 		"sbx-git":      {RepoURL: server.URL + "/grupo/api.git", State: cp.StateProvisioning},
 		"sbx-suspensa": {RepoURL: server.URL + "/grupo/api.git", State: cp.StateSuspended},
 		"sbx-sem-repo": {State: cp.StateRunning},
+		"sbx-teste":    {RepoURL: server.URL + "/grupo/api.git", State: cp.StateRunning, Pool: "test:run-1"},
 	} {
 		sb.ID, sb.OwnerID, sb.Blueprint = id, users.ID, "linux-claude"
 		_ = h.store.CreateSandbox(ctx, sb, cp.Quota{})
@@ -154,6 +155,9 @@ func TestGitDaSandboxUsaACredencialSoNoRepositorioDela(t *testing.T) {
 	if out, err := git("sbx-git", work, "push", "-q", "origin", "HEAD:agent/x"); err != nil {
 		t.Fatalf("push: %s", out)
 	}
+	if out, err := git("sbx-teste", work, "ls-remote", base+"/grupo/api"); err != nil {
+		t.Fatalf("a sandbox de teste lê o repositório: %s", out)
+	}
 	if !strings.Contains(seen(), "oauth2:bom@/grupo/api.git/git-receive-pack") {
 		t.Fatalf("o push deveria usar a credencial:\n%s", seen())
 	}
@@ -170,6 +174,7 @@ func TestGitDaSandboxUsaACredencialSoNoRepositorioDela(t *testing.T) {
 	}{
 		"ler outro privado":   {"sbx-git", "só tem acesso ao repositório dela", []string{"ls-remote", base + "/grupo/outro"}},
 		"publicar em outro":   {"sbx-git", "só publica no repositório dela", []string{"push", base + "/publico/lib.git", "HEAD:x"}},
+		"teste publicando":    {"sbx-teste", "só lê o repositório", []string{"push", base + "/grupo/api", "HEAD:agent/y"}},
 		"outro servidor":      {"sbx-git", "servidor diferente", []string{"ls-remote", h.ts.URL + protocol.PlatformGitPath + "evil.com/grupo/api"}},
 		"sandbox suspensa":    {"sbx-suspensa", "suspensa", []string{"ls-remote", base + "/grupo/api"}},
 		"sem repositório":     {"sbx-sem-repo", "nenhuma conta", []string{"ls-remote", base + "/grupo/api"}},

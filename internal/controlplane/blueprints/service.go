@@ -15,6 +15,8 @@ import (
 // Store é o que a edição de blueprints guarda e consulta.
 type Store interface {
 	cp.BlueprintStore
+	cp.UpkeepStore
+	GetUser(ctx context.Context, id string) (cp.User, error)
 	ListSandboxes(ctx context.Context, reach cp.Reach) ([]cp.Sandbox, error)
 	ListTriggers(ctx context.Context, reach cp.Reach) ([]cp.Trigger, error)
 }
@@ -29,12 +31,15 @@ type Service struct {
 	secrets   cp.UserSecrets
 	log       *slog.Logger
 	now       func() time.Time
+	meter     Meter
+	builds    builds
+	woken     chan struct{} // uma rodada mudou
 }
 
 // New cria o serviço. secrets pode ser nil: o agente não vê os nomes
 // das variáveis da pessoa.
 func New(cfg cp.Config, library *Library, store Store, prov provider.Provider, sandboxes *cp.Service, secrets cp.UserSecrets, log *slog.Logger) *Service {
-	return &Service{Library: library, cfg: cfg, store: store, prov: prov, sandboxes: sandboxes, secrets: secrets, log: log, now: time.Now}
+	return &Service{Library: library, cfg: cfg, store: store, prov: prov, sandboxes: sandboxes, secrets: secrets, log: log, now: time.Now, meter: noMeter{}, woken: make(chan struct{}, 1)}
 }
 
 // Reconcile marca como falhas as construções que um reinício interrompeu.

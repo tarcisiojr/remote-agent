@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 )
 
 // Este arquivo cuida do limite de sandboxes ligadas ao mesmo tempo.
@@ -106,7 +107,8 @@ func (s *Service) HasSlot(ctx context.Context, ownerID string) (bool, error) {
 // YieldReserves suspende as reservas prontas do dono que, com as sandboxes dele,
 // passam do limite de ligadas. A que ainda não conectou está clonando ou sendo
 // preparada: ela é apagada, porque pela metade não serve a nenhuma tarefa. A que
-// ainda está subindo cede na próxima rodada.
+// ainda está subindo cede na próxima rodada. As de teste cedem antes das outras, e são
+// sempre apagadas: a rodada abre outra quando houver vaga.
 func (s *Service) YieldReserves(ctx context.Context, ownerID string) error {
 	limits, err := s.Limits(ctx)
 	if err != nil || limits.RunningPerUser == 0 {
@@ -116,6 +118,14 @@ func (s *Service) YieldReserves(ctx context.Context, ownerID string) error {
 	if err != nil {
 		return err
 	}
+	slices.SortStableFunc(list, func(a, b Sandbox) int {
+		if a.Trial() == b.Trial() {
+			return 0
+		} else if a.Trial() {
+			return -1
+		}
+		return 1
+	})
 	over := -limits.RunningPerUser
 	for _, sb := range list {
 		if sb.State.On() {
@@ -129,7 +139,10 @@ func (s *Service) YieldReserves(ctx context.Context, ownerID string) error {
 		if sb.Pool == "" || sb.State != StateRunning {
 			continue
 		}
-		_, connected, err := s.Live(ctx, sb.ID)
+		connected := false
+		if !sb.Trial() {
+			_, connected, err = s.Live(ctx, sb.ID)
+		}
 		if err == nil && connected {
 			err = s.SuspendReserve(ctx, platformUser, sb)
 		} else if err == nil {

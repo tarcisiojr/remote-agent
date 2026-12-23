@@ -488,7 +488,7 @@ func testSandboxes(t *testing.T, s cp.Store) {
 }
 
 func testBlueprints(t *testing.T, s cp.Store) {
-	b := cp.Blueprint{ID: "api-pagamentos", Name: "API de pagamentos", Image: "img", Source: cp.BlueprintSnapshot, TemplateVolume: "ra-tpl-api", MemoryMB: 2048, CPUs: 3, DiskGB: 40, Docker: true, Setup: "npm ci", CreatedBy: "Ana", Private: true, Repo: "gitlab.com/g/api", Proof: sealed("a")}
+	b := cp.Blueprint{ID: "api-pagamentos", Name: "API de pagamentos", Image: "img", Source: cp.BlueprintSnapshot, TemplateVolume: "ra-tpl-api", MemoryMB: 2048, CPUs: 3, DiskGB: 40, Docker: true, Setup: "npm ci", Checks: []string{"npm test", "npm run lint"}, CreatedBy: "Ana", Private: true, Repo: "gitlab.com/g/api", Proof: sealed("a")}
 	if err := s.CreateBlueprint(ctx, b); err != nil {
 		t.Fatal(err)
 	}
@@ -498,6 +498,9 @@ func testBlueprints(t *testing.T, s cp.Store) {
 	list, err := s.ListBlueprints(ctx)
 	if err != nil || len(list) != 1 || list[0].TemplateVolume != "ra-tpl-api" || list[0].Setup != "npm ci" || !list[0].Docker || !list[0].Private || list[0].Repo != "gitlab.com/g/api" || list[0].CPUs != 3 || list[0].DiskGB != 40 || list[0].CreatedAt.IsZero() {
 		t.Fatalf("ListBlueprints: %+v %v", list, err)
+	}
+	if !slices.Equal(list[0].Checks, b.Checks) {
+		t.Fatalf("os comandos do teste precisam voltar iguais: %q", list[0].Checks)
 	}
 	if !reflect.DeepEqual(list[0].Proof, b.Proof) {
 		t.Fatalf("a prova precisa voltar igual, ou a assinatura não confere: %+v", list[0].Proof)

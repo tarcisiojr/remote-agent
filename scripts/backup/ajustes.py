@@ -14,6 +14,9 @@ SEMPRE = [
     ("tasks", "state", """UPDATE public.tasks SET state = 'failed', updated_at = now(),
         detail = 'a plataforma foi restaurada de um backup antes de o agente começar; acione de novo' WHERE state IN ('starting', 'waiting')"""),
     ("tasks", "pending", "UPDATE public.tasks SET pending = '', waiting_since = NULL"),
+    # A sandbox de teste não tem o trabalho de ninguém, e sem o pool ela apareceria
+    # entre as da pessoa. Vem antes da linha que o esvazia.
+    ("sandboxes", "pool", "DELETE FROM public.sandboxes WHERE pool LIKE 'test:%'"),
     # A reserva pode já ter dono: seria entregue a outra tarefa, ou apagada.
     ("sandboxes", "pool", "UPDATE public.sandboxes SET pool = '' WHERE pool <> ''"),
     # Sem a referência, retomar criaria a sandbox de novo e copiaria o blueprint
@@ -44,6 +47,12 @@ SEMPRE = [
     ("image_cleanup", "mode", """UPDATE public.image_cleanup SET mode = 'off', last_run_at = NULL, last_error = '',
         compact_at = NULL"""),
     ("image_leftovers", "ref", "DELETE FROM public.image_leftovers"),
+    # O resultado da rodada em curso se perdeu com a sandbox dela, e a imagem pode não
+    # existir mais: a versão em vigor continua valendo, e quem edita salva de novo.
+    ("blueprint_versions", "needs_test", "UPDATE public.blueprint_versions SET status = 'rejected' WHERE status = 'testing'"),
+    ("blueprint_runs", "finished_at", "DELETE FROM public.blueprint_runs WHERE finished_at IS NULL"),
+    # A data vencida faria todas as atualizações começarem de uma vez.
+    ("blueprint_upkeep", "next_run_at", "UPDATE public.blueprint_upkeep SET next_run_at = NULL"),
     # O que esperava na fila já saiu depois da cópia, ou conta o que não vale mais.
     ("webhook_deliveries", "status", """UPDATE public.webhook_deliveries SET status = 'discarded', lease_until = NULL,
         body = CASE WHEN last_attempt_at IS NULL THEN '' ELSE body END WHERE status = 'pending'"""),
@@ -59,6 +68,8 @@ SEM_AUTOMACAO = [
         WITH trocado AS (UPDATE public.triggers SET id = novo, secret_hash = '' WHERE id = velho)
         UPDATE public.tasks SET trigger_id = novo WHERE trigger_id = velho;
       END LOOP"""),
+    # As atualizações usariam as contas de código das pessoas.
+    ("blueprint_upkeep", "refresh", "UPDATE public.blueprint_upkeep SET refresh = false, on_fix = false, next_run_at = NULL"),
     # A cópia para testes avisaria os programas de verdade do que só acontece nela.
     ("webhook_policy", "enabled", "UPDATE public.webhook_policy SET enabled = false"),
     ("triggers", "last_event", "UPDATE public.triggers SET last_event = 'desligado ao restaurar um backup', last_event_at = now()"),

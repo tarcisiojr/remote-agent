@@ -47,3 +47,7 @@ CREATE INDEX blueprint_runs_recent ON blueprint_runs (blueprint_id, created_at D
 ALTER TABLE blueprint_versions
     ADD COLUMN needs_test boolean NOT NULL DEFAULT false,
     ADD COLUMN automatic  boolean NOT NULL DEFAULT false;
+
+-- Os comandos do teste, nos blueprints salvos e copiados: nos editados, eles ficam no
+-- devcontainer.json da versão.
+ALTER TABLE blueprints ADD COLUMN checks text[] NOT NULL DEFAULT '{}';

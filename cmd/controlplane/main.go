@@ -238,6 +238,7 @@ func run(log *slog.Logger) error {
 	shares := sharing.New(store, svc, relay, relay, log)
 	svc.UseSharing(shares.EndSession)
 	blueprints := blueprints.New(cfg, library, store, prov, svc, userSecrets, log)
+	blueprints.UseMeter(measures)
 	// O uso primeiro: ele precisa ver as sandboxes como a queda as deixou.
 	if err := errors.Join(svc.StartUsage(ctx), blueprints.Reconcile(ctx), svc.Reconcile(ctx)); err != nil {
 		log.Warn("reconciliação inicial falhou", "erro", err)
@@ -247,6 +248,7 @@ func run(log *slog.Logger) error {
 	go imageService.Watch(ctx, time.Minute)
 	go imageService.WatchScans(ctx, time.Minute)
 	go imageService.WatchCleanup(ctx, time.Minute)
+	go blueprints.Watch(ctx, time.Minute)
 	go svc.WatchIdle(ctx, idleCheck)
 	go svc.WatchReclaim(ctx, time.Minute)
 	go svc.WatchLost(ctx, lostAfter/4)

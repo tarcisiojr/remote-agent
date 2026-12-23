@@ -339,13 +339,17 @@ func (k *Kubernetes) sandbox(ref string, spec Spec, labels map[string]string, al
 		"volumeMounts": []object{
 			{"name": "workspace", "mountPath": spec.WorkspaceMount},
 			{"name": "home", "mountPath": spec.HomeMount},
-			{"name": "login", "mountPath": spec.LoginMount},
 		},
 		"resources": object{
 			"requests": object{"cpu": "250m", "memory": request},
 			"limits":   object{"cpu": cpu, "memory": memory, "ephemeral-storage": agentScratch},
 		},
-	}, []object{claimVolume("workspace", spec.WorkspaceVolume), claimVolume("home", spec.HomeVolume), claimVolume("login", spec.LoginVolume)})
+	}, []object{claimVolume("workspace", spec.WorkspaceVolume), claimVolume("home", spec.HomeVolume)})
+	if spec.LoginVolume != "" {
+		agent := pod["containers"].([]object)[0]
+		agent["volumeMounts"] = append(agent["volumeMounts"].([]object), object{"name": "login", "mountPath": spec.LoginMount})
+		pod["volumes"] = append(pod["volumes"].([]object), claimVolume("login", spec.LoginVolume))
+	}
 	addAgents(pod, spec.Agents)
 	pod["hostname"] = spec.SandboxID
 	pod["hostAliases"] = aliases
@@ -512,6 +516,9 @@ func (k *Kubernetes) Find(ctx context.Context, sandboxID string) (string, error)
 func (k *Kubernetes) ensureHomes(ctx context.Context, spec Spec) error {
 	if err := k.ensureClaim(ctx, spec.HomeVolume, k.cfg.HomeSize, "ReadWriteOnce", sandboxLabels(spec)); err != nil {
 		return err
+	}
+	if spec.LoginVolume == "" {
+		return nil
 	}
 	owner := map[string]string{labelPrefix + "owner": spec.OwnerID}
 	return k.ensureClaim(ctx, spec.LoginVolume, loginSize, k.cfg.LoginAccessMode, owner)
