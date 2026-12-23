@@ -9,6 +9,7 @@ import {
   type Connection,
   type ConnectionMatch,
   type BlueprintVersion,
+  type ImageCleanup,
   type ImageException,
   type Memory,
   type NetworkBlock,
@@ -669,6 +670,28 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
     ["snap-demoapi", [demoVersion(2, "4.17.4", 1), demoVersion(1, "4.17.21", 9)]],
   ])
   let exceptions: ImageException[] = []
+  let cleanup: ImageCleanup = {
+    supported: true,
+    mode: "report",
+    waitDays: 7,
+    lastRunAt: new Date(t0 - 3 * 3_600_000).toISOString(),
+    totalBytes: 0,
+    leftovers: [3.1e9, 2.4e9, 1.9e9, 1.2e9, 0.8e9, 0.4e9, 0].map((bytes, i) => ({
+      ref: `10.43.250.250:5000/remote-agents/${i === 4 ? "agent-acme" : "blueprint-snap-demoapi"}:${7 - i}-3f9c2a7b41de`,
+      bytes,
+      since: new Date(t0 - (i + 1) * 0.8 * 86_400_000).toISOString(),
+    })),
+    disk: { available: true, pending: true, pendingBytes: 1.6e9 },
+  }
+  const cleanupView = (): ImageCleanup => ({
+    ...cleanup,
+    totalBytes: cleanup.leftovers.reduce((n, l) => n + l.bytes, 0),
+    leftovers: cleanup.leftovers.map((l) =>
+      cleanup.mode === "delete"
+        ? { ...l, deletesAt: new Date(Date.parse(l.since) + cleanup.waitDays * 86_400_000).toISOString() }
+        : l
+    ),
+  })
   let signingKey = "SHA256:q0fV3nT7bXw1kZr9mYc5uJh2sLd8eAg4iPo6tRxQvNE"
   const findingsOf = (id: string, dockerfile: string) => {
     const team = teams.get(blueprints.find((b) => b.id === id)?.teamId ?? "")?.team.policy
@@ -1074,6 +1097,7 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
           "audit:read",
           "budgets:manage",
           "images:exceptions",
+          "images:clean",
           "images:signing_key",
           "limits:manage",
           "network:manage",
@@ -1544,6 +1568,25 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
     async rotateSigningKey(leaked) {
       signingKey = `SHA256:${btoa(`demo-${now()}`).padEnd(43, "A").slice(0, 43)}`
       return { key: signingKey, refused: leaked ? [...versions.values()].flat().length : 0 }
+    },
+    async getImageCleanup() {
+      return cleanupView()
+    },
+    async setImageCleanup({ mode, compactHour, timeZone }) {
+      cleanup = { ...cleanup, mode, disk: { ...cleanup.disk!, hour: compactHour, timeZone } }
+      return cleanupView()
+    },
+    async deleteImageLeftover(ref) {
+      const gone = cleanup.leftovers.find((l) => l.ref === ref)
+      if (!gone) {
+        throw new ApiError(404, "not_found", "A imagem não está na lista.")
+      }
+      const disk = { ...cleanup.disk!, pending: true, pendingBytes: cleanup.disk!.pendingBytes + gone.bytes }
+      cleanup = { ...cleanup, disk, leftovers: cleanup.leftovers.filter((l) => l !== gone) }
+    },
+    async compactRegistry() {
+      const lastAt = new Date(now()).toISOString()
+      cleanup = { ...cleanup, disk: { ...cleanup.disk!, pending: false, pendingBytes: 0, lastAt } }
     },
     async listProposals() {
       return [...proposals]

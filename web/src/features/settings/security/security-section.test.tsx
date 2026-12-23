@@ -18,6 +18,7 @@ const { api, toast } = vi.hoisted(() => ({
     listImageExceptions: vi.fn(),
     listBlueprints: vi.fn(),
     getImageSecurity: vi.fn(),
+    getImageCleanup: vi.fn(),
   },
   toast: { error: vi.fn() },
 }))
@@ -51,6 +52,7 @@ beforeEach(() => {
   api.listImageExceptions.mockResolvedValue([])
   api.listBlueprints.mockResolvedValue([])
   api.getImageSecurity.mockRejectedValue(new Error("fora do ar"))
+  api.getImageCleanup.mockResolvedValue({ supported: false, mode: "off", waitDays: 7, leftovers: [], totalBytes: 0 })
   api.setOrganization.mockImplementation(async (o: Organization) => (organization = { ...o, revision: "o2" }))
   api.updateTeam.mockImplementation(async (_: string, t: Partial<Team>) => (team = { ...team, ...t, revision: "t2" }))
 })

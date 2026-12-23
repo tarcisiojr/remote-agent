@@ -640,6 +640,21 @@ describe("segurança das imagens na demonstração", () => {
     expect((await api.listImageExceptions())[0].revokedAt).toBeTruthy()
   })
 
+  it("relata as imagens sem uso, apaga uma e recupera o disco", async () => {
+    const api = createDemoApi({ now: fixedNow, activityRate: 0 })
+    const before = await api.getImageCleanup()
+    expect(before.leftovers[0].deletesAt).toBeUndefined()
+    const { leftovers } = await api.setImageCleanup({ mode: "delete" })
+    expect(leftovers[0].deletesAt).toBeTruthy()
+    await api.deleteImageLeftover(leftovers[0].ref)
+    const after = await api.getImageCleanup()
+    expect(after.totalBytes).toBe(before.totalBytes - leftovers[0].bytes)
+    expect(after.disk!.pendingBytes).toBe(before.disk!.pendingBytes + leftovers[0].bytes)
+    await expect(api.deleteImageLeftover("outra")).rejects.toMatchObject({ status: 404 })
+    await api.compactRegistry()
+    expect((await api.getImageCleanup()).disk).toMatchObject({ pending: false, pendingBytes: 0 })
+  })
+
   it("mostra a chave e a troca, e pede para esperar a próxima verificação", async () => {
     const api = createDemoApi({ now: fixedNow, activityRate: 0 })
     const { signingKey } = await api.getImageSecurity()

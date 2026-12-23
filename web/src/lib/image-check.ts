@@ -3,6 +3,12 @@ import type { ImageCheck, ImageFinding, SeverityCounts } from "./api/types"
 /** Um dia, sem a hora: "22/12/2026". */
 export const day = (at: string) => new Date(at).toLocaleDateString("pt-BR")
 
+/** Um tamanho aproximado: "18 GB", "1,4 GB", "300 MB". */
+export const sizeText = (bytes: number) =>
+  bytes >= 1e9
+    ? `${(bytes / 1e9).toLocaleString("pt-BR", { maximumFractionDigits: bytes < 1e10 ? 1 : 0 })} GB`
+    : `${Math.max(1, Math.round(bytes / 1e6))} MB`
+
 const NAMES = [
   ["critical", "crítica", "críticas"],
   ["high", "alta", "altas"],

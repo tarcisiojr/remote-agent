@@ -14,6 +14,7 @@ import { allows } from "@/lib/permissions"
 import { queryKeys } from "@/lib/query-keys"
 import { looserThanFactory } from "@/lib/security"
 import { ExceptionsBlock } from "../images/exceptions-block"
+import { ImageCleanupBlock } from "../images/image-cleanup"
 import { ImageStatus } from "../images/image-status"
 import { LoadError } from "../load-error"
 import type { SettingsSectionId } from "../sections"
@@ -102,6 +103,7 @@ export function SecuritySection({ onOpen }: { onOpen: (section: SettingsSectionI
               />
               <ExceptionsBlock />
               {manages && scope === ORGANIZATION && <ImageStatus />}
+              {manages && scope === ORGANIZATION && <ImageCleanupBlock />}
               <OtherRules policy={policy} onOpen={manages ? onOpen : undefined} />
             </>
           )}

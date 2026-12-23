@@ -274,6 +274,26 @@ describe("segurança das imagens", () => {
   })
 })
 
+describe("limpeza das imagens", () => {
+  it("lê, configura, apaga uma e pede o disco de volta", async () => {
+    const fetcher = vi.fn<(url: string, init?: RequestInit) => Promise<Response>>(async (_, init) =>
+      init?.method === "DELETE" || init?.method === "POST" ? new Response(null, { status: 204 }) : jsonResponse(200, {})
+    )
+    const api = createHttpApi(fetcher as unknown as typeof fetch)
+    await api.getImageCleanup()
+    await api.setImageCleanup({ mode: "report", compactHour: 3, timeZone: "UTC" })
+    await api.deleteImageLeftover("10.0.0.1:5000/remote-agents/blueprint-a:1")
+    await api.compactRegistry()
+    expect(fetcher.mock.calls.map((c) => `${c[1]?.method ?? "GET"} ${c[0]}`)).toEqual([
+      "GET /api/v1/image-cleanup",
+      "PUT /api/v1/image-cleanup",
+      "DELETE /api/v1/image-cleanup/leftovers?ref=10.0.0.1%3A5000%2Fremote-agents%2Fblueprint-a%3A1",
+      "POST /api/v1/image-cleanup/compact",
+    ])
+    expect(fetcher.mock.calls[1][1]?.body).toBe('{"mode":"report","compactHour":3,"timeZone":"UTC"}')
+  })
+})
+
 describe("propostas do agente", () => {
   it("lista, aprova e recusa", async () => {
     const fetcher = vi

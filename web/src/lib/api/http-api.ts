@@ -279,6 +279,11 @@ export function createHttpApi(fetcher: typeof fetch = fetch): PlatformApi {
       mutate(`/v1/image-exceptions/${encodeURIComponent(id)}`, "DELETE", undefined, fetcher),
     getImageSecurity: () => request("/v1/image-security", undefined, fetcher),
     rotateSigningKey: (leaked) => mutate("/v1/image-security/signing-key/rotate", "POST", { leaked }, fetcher),
+    getImageCleanup: () => request("/v1/image-cleanup", undefined, fetcher),
+    setImageCleanup: (settings) => mutate("/v1/image-cleanup", "PUT", settings, fetcher),
+    deleteImageLeftover: (ref) =>
+      mutate(`/v1/image-cleanup/leftovers?ref=${encodeURIComponent(ref)}`, "DELETE", undefined, fetcher),
+    compactRegistry: () => mutate("/v1/image-cleanup/compact", "POST", undefined, fetcher),
     listProposals() {
       return listAll<BlueprintProposal>("/v1/blueprint-proposals", fetcher)
     },

@@ -236,6 +236,51 @@ export interface ImageSecurity {
   base: ImageCheck
 }
 
+/** Uma imagem construída aqui que nada usa. */
+export interface ImageLeftover {
+  ref: string
+  /** O espaço só dela; zero se ela o divide com outra da lista. */
+  bytes: number
+  since: string
+  /** Quando a limpeza a apaga; ausente se ela só relata. */
+  deletesAt?: string
+}
+
+/** A recuperação do disco do registry do cluster. */
+export interface DiskRecovery {
+  /** O chart deixa a plataforma parar o registry. */
+  available: boolean
+  hour?: number
+  timeZone?: string
+  pending: boolean
+  pendingBytes: number
+  requestedAt?: string
+  stoppedAt?: string
+  lastAt?: string
+  error?: string
+}
+
+/** O que a plataforma faz com as imagens sem uso, e a última lista. */
+export interface ImageCleanup {
+  /** Falso quando as imagens ficam num registry externo. */
+  supported: boolean
+  mode: "off" | "report" | "delete"
+  waitDays: number
+  lastRunAt?: string
+  lastError?: string
+  leftovers: ImageLeftover[]
+  totalBytes: number
+  /** Ausente onde apagar a imagem já devolve o espaço. */
+  disk?: DiskRecovery
+}
+
+export interface CleanupSettings {
+  mode: ImageCleanup["mode"]
+  /** Sem ela, o registry só para quando alguém pede. */
+  compactHour?: number
+  timeZone?: string
+}
+
 /** Para quais sandboxes uma regra vale: nenhuma, as das tarefas ou todas. */
 export type Level = "off" | "tasks" | "all"
 
@@ -1669,6 +1714,12 @@ export interface PlatformApi {
   getImageSecurity(): Promise<ImageSecurity>
   /** Com `leaked`, a chave anterior deixa de valer na hora. */
   rotateSigningKey(leaked: boolean): Promise<{ key: string; refused: number }>
+  getImageCleanup(): Promise<ImageCleanup>
+  setImageCleanup(settings: CleanupSettings): Promise<ImageCleanup>
+  /** Apaga agora uma imagem da lista; recusa se algo voltou a usá-la. */
+  deleteImageLeftover(ref: string): Promise<void>
+  /** Pede para parar o registry do cluster e recuperar o disco. */
+  compactRegistry(): Promise<void>
   /** Propostas dos agentes nas sandboxes do usuário. */
   listProposals(): Promise<BlueprintProposal[]>
   /** Cria o blueprint proposto com o workspace atual da sandbox. */

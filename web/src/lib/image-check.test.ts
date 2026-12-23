@@ -1,7 +1,7 @@
 import { expect, it } from "vitest"
 
 import type { ImageCheck } from "./api"
-import { countsText, day, findingLink, severityName, summarize, totalOf } from "./image-check"
+import { countsText, day, findingLink, severityName, sizeText, summarize, totalOf } from "./image-check"
 
 const none = { critical: 0, high: 0, medium: 0, low: 0, fixable: 0 }
 const check = (p: Partial<ImageCheck> = {}): ImageCheck => ({
@@ -66,4 +66,8 @@ it("só cria link para os códigos que conhece", () => {
   expect(findingLink({ id: "GHSA-jf85-cpcp-j695" })).toBe("https://github.com/advisories/GHSA-jf85-cpcp-j695")
   expect(findingLink({ id: "CVE-1/../../x" })).toBeUndefined()
   expect(findingLink({ id: "TEMP-0841856" })).toBeUndefined()
+})
+
+it("mostra tamanhos como se lê", () => {
+  expect([18.4e9, 1.44e9, 300e6, 10].map(sizeText)).toEqual(["18 GB", "1,4 GB", "300 MB", "1 MB"])
 })
