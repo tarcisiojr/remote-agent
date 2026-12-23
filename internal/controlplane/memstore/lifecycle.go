@@ -216,6 +216,12 @@ func (s *Store) WaitTask(_ context.Context, id string, w cp.Wait) error {
 	t.Reason = cmp.Or(w.Reason, cp.ReasonLimit)
 	first := t.Since == nil
 	if first {
+		// Duas no mesmo instante do relógio ainda têm ordem de chegada.
+		for _, other := range s.tasks {
+			if other.Since != nil && !now.After(*other.Since) {
+				now = other.Since.Add(time.Nanosecond)
+			}
+		}
 		t.Since = &now
 		if w.GoesOn {
 			t.How = cp.AskedToGoOn
