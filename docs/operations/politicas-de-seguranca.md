@@ -12,6 +12,7 @@ O que os agentes podem fazer é decidido pela organização. Cada time pode fech
 | Criar sandboxes com Docker | `sandbox.docker` | `true`, `false` | `true` | `true` |
 | Abrir no navegador as portas da sandbox | `sandbox.preview` | `true`, `false` | `true` | `true` |
 | Deixar o agente usar o navegador da sandbox | `sandbox.browser` | `true`, `false` | `true` | `true` |
+| Deixar o agente [publicar prints no MR](navegador.md#deixar-o-agente-publicar) sem ninguém olhar antes | `sandbox.publishPrints` | `true`, `false` | `false` | `false` |
 | Entregar às sandboxes do time as [variáveis dele](variaveis.md) | `sandbox.teamVariables` | `true`, `false` | `true` | `true` |
 | Impedir imagens com falhas de segurança | `blueprints.blockFrom` | `never`, `critical`, `high`, `medium` | `critical` | `never` |
 | Contar também as falhas sem correção | `blueprints.unfixed` | `true`, `false` | `false` | `false` |
@@ -55,7 +56,7 @@ Em **Configurações → Segurança**, com a organização em **Regras de**, que
 | Perfil | O que traz |
 |---|---|
 | **Padrão** | O valor de uma instalação nova em todas as regras |
-| **Restrito** | Fecha Docker, preview, navegador, variáveis de time, revisor, correção do CI, convites, com as mudanças e os anexos que eles mostram, controle, passar o trabalho adiante, webhooks do que é dos times, contas de time, quadro, skills pessoais e tokens de API; limita o [login no navegador](login.md) a 8 horas, e a 30 minutos sem uso; protege o branch padrão e recusa as opções de push em todas as sandboxes; impede imagens com falhas médias ou piores e as não verificadas |
+| **Restrito** | Fecha Docker, preview, navegador, prints publicados pelo agente, variáveis de time, revisor, correção do CI, convites, com as mudanças e os anexos que eles mostram, controle, passar o trabalho adiante, webhooks do que é dos times, contas de time, quadro, skills pessoais e tokens de API; limita o [login no navegador](login.md) a 8 horas, e a 30 minutos sem uso; protege o branch padrão e recusa as opções de push em todas as sandboxes; impede imagens com falhas médias ou piores e as não verificadas |
 
 O nome do perfil não garante nada: leia a comparação. O Restrito não traz valor para os branches protegidos por nome, a contagem das falhas sem correção, a label dos MRs, a recusa de [tokens pessoais](conectar-por-oauth.md#exigir-a-aplicação), que antes precisa da aplicação de cada servidor, e os outros prazos, quantidades e tamanhos, que ficam como estão. Ele só fecha: um prazo de login menor que o dele, já escolhido pela organização, também fica.
 

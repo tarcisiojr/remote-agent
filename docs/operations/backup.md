@@ -26,7 +26,7 @@ Os comandos do `make` são para o ambiente do Docker Compose, menos o `backup-ve
 | [Trabalhos oferecidos a outra pessoa](compartilhar-sessao.md#passar-adiante), ainda sem resposta | Sim, mas **a restauração os apaga**: um cancelado depois da cópia voltaria a valer | O dono oferece de novo |
 | [Destinos de rede liberados a um blueprint ou a um time](rede.md) e os pedidos | Sim, mas **a restauração os apaga**: um encerrado depois da cópia voltaria a valer. As listas dos blueprints voltam como estavam na cópia | Quem precisa pede de novo; confira as listas |
 | [Variáveis de um time ou de um repositório](variaveis.md) | Só os nomes, sem os valores, e **a restauração os apaga**: um segredo apagado ou trocado depois da cópia voltaria a valer | Quem as guardou salva de novo; anote os nomes antes |
-| [Prints do navegador](navegador.md) | Não: têm prazo curto, e um que o dono apagou voltaria | O agente tira outros |
+| [Prints do navegador](navegador.md) | Não, nem a lista de onde cada um foi publicado: têm prazo curto, e um que o dono apagou voltaria | O agente tira outros |
 | Login do agente (volume por pessoa) | Não | A pessoa entra de novo no agente |
 | Workspace dos blueprints salvos de uma sandbox (volumes `ra-tpl-…`) | Não | O blueprint continua na lista, mas sem os arquivos: salve-o de novo, ou copie o volume. Um que foi [atualizado](manutencao-dos-blueprints.md#atualizar-o-workspace-salvo) depois da cópia aponta para um volume já apagado, mesmo no servidor de origem: salve-o de novo. A restauração desliga essa atualização |
 | Imagens dos agentes e dos blueprints, e o registry do cluster | Não | São reconstruídas: instale de novo o agente ou salve uma versão nova do blueprint |
@@ -212,6 +212,7 @@ O banco volta ao instante da cópia, e os containers e workspaces não. Ao ligar
 | Revisor ligado num gatilho | Desligado. Ligue-o de novo em **Configurações > Automação** | Voltaria a comentar, mesmo desligado depois da cópia |
 | [Correção do CI](correcao-do-ci.md) ligada num gatilho, e a que estava em curso | Desligada; a em curso para, com as tentativas já contadas. Ligue-a de novo no gatilho | Voltaria a acordar o agente, mesmo desligada ou resolvida depois da cópia |
 | Atualização do [workspace salvo](manutencao-dos-blueprints.md#atualizar-o-workspace-salvo) de um blueprint | Desligada. Quem edita a confirma de novo, depois de salvar o blueprint | Falharia até parar: o volume que a cópia aponta pode já ter sido trocado |
+| Gatilho em que o agente [publica prints](navegador.md#deixar-o-agente-publicar) sozinho | Desligado. Ligue-o de novo no gatilho | Voltaria a publicar, mesmo desligado depois da cópia |
 | Bases de repositório (volumes `ra-base-…`) | Esquecidas; são refeitas | A primeira sandbox de cada repositório poderia falhar |
 
 **Isso não substitui a sua conferência.** A sandbox de uma tarefa que a cópia dá como concluída continua com prazo: suspensa, é apagada depois do tempo de **Configurações > Tempos e limites** (7 dias por padrão), com um aviso ao dono pelo menos 7 dias antes, mesmo que alguém a tenha usado depois da cópia. Com a plataforma ainda desligada, compare as duas listas e [copie os workspaces](#copiar-o-workspace-de-uma-sandbox) que importam:

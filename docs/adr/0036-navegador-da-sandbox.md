@@ -38,4 +38,4 @@ O agente muda uma tela e não vê o resultado. Quem usa instala um navegador em 
 - **O que resta:** uma página maliciosa aberta pelo agente pode tentar uma falha do Chromium e agir como ele. As defesas são as da sandbox, a lista de rede e a atualização da imagem.
 - No Kubernetes, o cgroup v2 pode encerrar o container inteiro quando falta memória. Por isso o limite é conferido antes, e não só na hora.
 - Um certificado de CA próprio da empresa não é reconhecido: só abre o que tem um certificado público, ou a aplicação em `localhost`.
-- Anexar um print ao MR ou PR ainda é manual: o dono baixa e anexa. O GitLab tem uma API de envio; o GitHub não.
+- Pôr um print no MR ou PR ficou para depois: é o [ADR 0047](0047-print-no-mr.md).

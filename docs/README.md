@@ -34,7 +34,7 @@ Plataforma para provisionar ambientes remotos (VMs e pods) e operar **clients de
 | [Políticas de segurança](operations/politicas-de-seguranca.md) | Branches protegidos, opções de push, Docker, preview, navegador e variáveis de time, por organização e time, e o que o token precisa |
 | [Login no navegador](operations/login.md) | Validade e tempo sem uso, onde cada um está conectado, encerrar os logins de alguém e o que sair faz no provedor |
 | [Rede](operations/rede.md) | A que destinos da internet as sandboxes chegam: a lista da organização, a de cada blueprint, os destinos de cada time, os pedidos e o que o cluster precisa garantir |
-| [Navegador da sandbox](operations/navegador.md) | O agente abre a aplicação, testa e tira prints: oferecer a imagem, ligar no blueprint, quem vê e o que fica de fora |
+| [Navegador da sandbox](operations/navegador.md) | O agente abre a aplicação, testa e tira prints: oferecer a imagem, ligar no blueprint, quem vê, publicar no MR e o que fica de fora |
 | [Revisor de código](operations/revisor-de-codigo.md) | Pôr um agente para comentar MRs e PRs: ligar, pedir uma revisão, forks, limites e o que ele não garante |
 | [Correção do CI](operations/correcao-do-ci.md) | O agente corrige o CI que falhou no próprio MR ou PR: ligar, permissões do token, tentativas e quando ele para |
 | [Tarefas em espera](operations/tarefas-em-espera.md) | Por que uma tarefa espera, quem começa primeiro, o que é conferido, como tirar da fila e o prazo |
@@ -104,5 +104,6 @@ Plataforma para provisionar ambientes remotos (VMs e pods) e operar **clients de
 | [0044](adr/0044-conectar-contas-por-oauth.md) | Conectar contas de código por OAuth do GitLab e GitHub App: a mesma conta, com acesso curto e renovação de uso único | Aceito |
 | [0045](adr/0045-login-no-navegador.md) | Login no navegador: prazos da organização, só a pessoa conta como uso, e o mínimo sobre o dispositivo | Aceito |
 | [0046](adr/0046-tarefas-em-espera.md) | Quem espera na fila é conferido na hora de começar, e a vaga alterna entre os gatilhos | Aceito |
+| [0047](adr/0047-print-no-mr.md) | O print no MR: o dono vê antes, e o agente só com o gatilho e a regra ligados; no GitHub ainda não dá | Aceito |
 
 Modelo de ADR: [adr/template.md](adr/template.md).

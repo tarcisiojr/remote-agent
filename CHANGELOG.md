@@ -12,18 +12,23 @@ O que muda para quem instala e usa o Remote Agents. O formato segue o [Keep a Ch
 - **Ver e tirar tarefas da fila**, em **Configurações → Automação → Na fila**: o que espera uma vaga ou a verba do time, por gatilho, há quanto tempo, por quê e até quando, com as revisões e as correções do CI na mesma lista. O dono do gatilho e quem mantém o time tiram uma tarefa ou todas, e a issue recebe uma resposta. Cada gatilho tem um prazo de espera, de 1 a 90 dias: [como funciona](docs/operations/tarefas-em-espera.md).
 - **Conectar contas de código sem colar token**: com a aplicação do GitLab ou o GitHub App cadastrado em **Configurações → Acesso**, cada pessoa autoriza na página do servidor. O acesso dura horas, a plataforma o renova, inclusive durante um clone longo, e apagar a conta o revoga lá. Uma conta com token passa para a aplicação sem mudar as sandboxes nem os gatilhos que a usam. Se o servidor recusar o acesso, a conta para, diz por quê e aparece no sino do dono. As contas de time continuam por token. **Testado com servidores simulados, e ainda não com contas reais**: [como usar](docs/operations/conectar-por-oauth.md).
 - **Recusar tokens pessoais novos**, em **Configurações → Times**, para a organização toda. Os que já existem continuam valendo, mas não podem ser trocados por outro. Vem desligado.
+- **Publicar um print no MR**: em **Mudanças → Prints**, o dono escolhe o MR e vê antes a imagem inteira, a conta que assina e quem poderá vê-la. Num repositório público, é qualquer pessoa. A imagem sai sem metadados, e apagá-la aqui depois não a tira do GitLab. No GitHub ainda não dá, porque ele não documenta uma API para isso: [como usar](docs/operations/navegador.md#publicar-no-mr).
+- **O agente pode publicar prints sozinho** nas tarefas de um gatilho, até um limite por MR, só os da própria sessão. Ninguém olha a imagem antes, e por isso vem desligado: precisa da opção no gatilho e da regra nova `sandbox.publishPrints`, que a organização liga em **Configurações → Segurança** e o time só fecha. Testado com um GitLab simulado: [como usar](docs/operations/navegador.md#deixar-o-agente-publicar).
 
 ### Alterado
 
 - **A plataforma confere a issue antes de começar uma tarefa que esperou.** Se ela foi fechada, perdeu a label ou ganhou um MR ou PR enquanto esperava, a tarefa sai da fila com o motivo. Se o texto mudou, o agente recebe o de agora.
 - **A vaga alterna entre os gatilhos.** Antes, um gatilho com muitas issues segurava os outros.
 - **Somar o gasto de um time grande não atrasa mais os eventos dos outros gatilhos.**
+- A lista de prints mostra miniaturas, em vez de baixar cada imagem inteira.
+- A imagem do navegador traz os avisos de todos os pacotes, os textos completos das licenças e a lista das versões e dos pacotes-fonte. Refaça-a: [o que conferir ao redistribuir](docs/operations/navegador.md#se-você-redistribui-a-imagem).
 
 ### Corrigido
 
 - **Versões automáticas de blueprint não se acumulam mais.** Uma atualização diária deixava uma versão com o log da construção por dia, para sempre. Ficam as 20 mais novas de cada blueprint, as que a tela mostra. As versões que uma pessoa salvou nunca saem.
 - **Uma sandbox de um blueprint salvo recebe o código novo mesmo com mudanças locais no workspace.** Bastava um arquivo do git mudado, como um lockfile, para ela ficar no commit antigo, com o aviso de repositório incompleto. Agora as mudanças ficam, e só um conflito no mesmo arquivo a mantém onde estava. Um arquivo ignorado também não é mais sobrescrito.
 - **Salvar um blueprint sem espaço no disco** agora é recusado antes de a cópia começar, com o motivo. No Docker, 1 GB fica sempre livre.
+- **Uma página ou um navegador que não responde não segura mais os pedidos seguintes do agente.** Cada espera tem prazo, e um navegador preso é fechado para o próximo pedido abrir outro.
 
 ### Segurança
 
@@ -41,6 +46,8 @@ O que muda para quem instala e usa o Remote Agents. O formato segue o [Keep a Ch
 - **`DELETE /api/v1/connections/{id}` responde 200 com `revocation`**, que diz se o acesso foi revogado no servidor, e não mais 204 sem corpo. A das contas de time não mudou.
 - **Parar a plataforma pode levar até 3 minutos**, no Compose e no Kubernetes, para terminar o que está em andamento, como renovar o acesso de uma conta. O normal é parar em segundos.
 - **Depois de restaurar um backup**, quem conectou sem token precisa conectar de novo: a renovação guardada na cópia já foi gasta.
+- As sandboxes que já existem continuam com o `agentd` antigo, sem os prazos novos do navegador.
+- A restauração de um backup desliga, em todos os gatilhos, a publicação de prints pelo agente.
 
 ## [0.4.0] - 2026-12-23
 

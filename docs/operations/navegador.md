@@ -6,7 +6,7 @@ Vem desligado. Quem opera oferece a imagem, e cada blueprint escolhe usá-la.
 
 ## Oferecer na instalação
 
-Construa a imagem na arquitetura dos seus nós (`linux/amd64` ou `linux/arm64`). São uns 480 MB, com o Chromium e as fontes do Debian, todos livres. As licenças vão junto.
+Construa a imagem na arquitetura dos seus nós (`linux/amd64` ou `linux/arm64`). São uns 480 MB, com o Chromium e as fontes do Debian, todos livres. Os avisos de licença vão junto: [se você a redistribui](#se-você-redistribui-a-imagem), confira-os.
 
 **No Docker Compose:**
 
@@ -59,11 +59,36 @@ Cada sessão tem as páginas dela, com os próprios cookies: uma para a aplicaç
 
 ## Ver os prints
 
-Na sessão, abra **Mudanças → Prints**. A aba aparece quando há algum, também com a sandbox desligada. Dali dá para baixar, anexar ao MR ou PR e apagar.
+Na sessão, abra **Mudanças → Prints**. A aba aparece quando há algum, também com a sandbox desligada. Dali dá para baixar, [publicar no MR](#publicar-no-mr) e apagar.
 
 - **Só o dono da sandbox os vê.** Quem administra, os maintainers e quem acompanha a sessão não veem.
 - Ficam por 7 dias. A organização muda o prazo em **Configurações → Tempos e limites**, de 1 hora a 30 dias, e o time só encurta.
 - Cada sandbox guarda os 30 mais novos, e o agente tira até 10 por minuto. Eles somem com ela e não entram no [backup](backup.md). Se o agente trocar de sandbox, vão para a nova.
+- A lista mostra miniaturas, com o mesmo dono e o mesmo prazo. Os prints de antes desta versão aparecem inteiros.
+
+## Publicar no MR
+
+Abra o print e escolha **Publicar**. A tela mostra o MR que o recebe, a conta que assina o comentário, quem poderá ver a imagem e, abaixo, a imagem inteira. **Num repositório público, qualquer pessoa na internet a vê.**
+
+- **Confira a imagem antes.** Senha, token e dados de alguém saem junto, e nenhum filtro garante achá-los.
+- **Apagar o print aqui não o tira do GitLab.** Lá, só um maintainer ou owner do projeto o apaga, [pela API de envios](https://docs.gitlab.com/api/project_markdown_uploads/).
+- Aparecem os MRs abertos da sandbox, e não os de forks. Cada print sai uma vez em cada MR.
+- A imagem sai sem metadados e com um nome dado pela plataforma. Da descrição, saem os símbolos que virariam link, menção ou comando.
+- Num repositório privado ou interno, o GitLab confere quem pede a imagem só se o projeto exige login para ver os anexos (*Require authentication to view media files*). Sem isso, a tela avisa que qualquer pessoa com o endereço a vê.
+
+**No GitHub ainda não dá:** ele não documenta uma API para enviar imagens a um PR. Baixe o print e o anexe na página do PR.
+
+### Deixar o agente publicar
+
+Numa tarefa aberta por um gatilho, o agente pode publicar sozinho os prints que mostram o resultado. **Vem desligado, e ninguém olha a imagem antes.** Ligue só onde as telas não têm segredos nem dados de pessoas, como numa aplicação com dados de teste.
+
+1. Em **Configurações → Segurança**, quem administra permite **Prints publicados pelo agente**. O time só pode fechar.
+2. Em **Configurações → Automação**, no gatilho, escolha em **Prints no MR** até quantos o agente publica por MR, de 1 a 10.
+3. O blueprint do gatilho precisa ter o navegador ligado.
+
+O agente recebe a ferramenta `publish_screenshot`. Ela só aceita prints daquela sessão, no MR aberto do branch da tarefa. O comentário diz que foi o agente, e desligar o gatilho ou a regra vale na hora, também para as tarefas em curso.
+
+A auditoria registra cada publicação (`print.publish`), com quem publicou, se foi o agente, o MR e quem podia ver.
 
 ## Segurança
 
@@ -84,7 +109,28 @@ Na sessão, abra **Mudanças → Prints**. A aba aparece quando há algum, tamb�
 | "o navegador não iniciou" | Quem opera vê o motivo no registro do `agentd`, na sandbox. Confira se a imagem é da arquitetura dos nós |
 | "a página travou" ou "não respondeu a tempo" | O agente abre o endereço de novo, numa página nova. Um script sem fim na aplicação causa isso |
 | Falta de memória | Feche o que estiver pesado ou use um tamanho maior. O navegador fecha antes de derrubar a sessão |
+| "este print já foi publicado" | Cada print sai uma vez em cada MR. Se o GitLab não respondeu ao envio, espere 10 minutos e confira o MR antes de tentar de novo |
 | "nada atende" | A aplicação não está no ar naquela porta |
+
+## Se você redistribui a imagem
+
+Usar a imagem dentro da empresa é uma coisa; entregá-la a outros é outra. As licenças do que vai nela têm condições para quem distribui, e quem confere isso é você, com quem cuida do assunto jurídico. A imagem traz o material para essa conferência, em `/licenses`:
+
+- `LEIAME.txt`: cada pacote, com a versão e o pacote-fonte do Debian;
+- `<pacote>`: o aviso de direitos e as licenças dele, como o Debian os publica. O do Chromium inclui os componentes de terceiros;
+- `common-licenses/`: o texto completo das licenças que os avisos citam.
+
+```bash
+id=$(docker create remote-agents/browser:dev nada) && docker cp "$id:/licenses" . ; docker rm "$id"
+```
+
+Antes de entregá-la, confira:
+
+- se os avisos seguem junto, também numa imagem derivada da sua;
+- o que as licenças com copyleft pedem sobre o código-fonte, na versão exata que vai na imagem. Os pacotes-fonte ficam em [snapshot.debian.org](https://snapshot.debian.org);
+- o que você acrescentou, como outras fontes: a lista só cobre o que a construção original põe.
+
+A construção falha se faltar o aviso de algum pacote.
 
 ## O que não faz
 
