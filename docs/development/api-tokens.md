@@ -142,7 +142,8 @@ variáveis: trate um token desses como a sua senha.
   um token recusado nunca cai na sessão do navegador.
 - Se você entra por um provedor de login (SSO), o token só vale enquanto você
   entrar na plataforma de tempos em tempos: a cada 30 dias, ou o prazo da
-  organização. Parou por isso? Entre no navegador, e ele volta a valer.
+  organização. Continuar conectado não conta. Parou por isso? Saia e entre de novo
+  no navegador, e ele volta a valer.
 - Pedidos com token não levam o `X-Requested-With`, que protege contra CSRF.
 - A API não tem CORS: chame-a do seu servidor ou script, nunca de uma página.
 

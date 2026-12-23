@@ -148,7 +148,7 @@ Detalhes no [ADR 0026](../adr/0026-verificacao-e-assinatura-das-imagens.md) e no
   - contas de provedores diferentes nunca se juntam, mesmo com o mesmo e-mail;
   - bloquear uma pessoa encerra as sessões dela na hora e para os gatilhos de que ela é dona.
 - **O login no navegador tem prazo** ([ADR 0045](../adr/0045-login-no-navegador.md), [como usar](../operations/login.md)): 12 horas de fábrica, e a organização escolhe a validade e o tempo sem uso. Só o que a pessoa faz conta como uso. Quando ele acaba, o terminal, os previews e as sessões compartilhadas abertos com ele caem.
-- **Cada pessoa vê onde está conectada e sai de lá**, e a administração encerra os logins de alguém sem ver quais eram. Do dispositivo fica só o nome do navegador e do sistema. **Limite:** encerrar um login à distância não encerra a sessão no provedor.
+- **Cada pessoa vê onde está conectada e sai de lá**, e a administração encerra os logins de alguém sem ver quais eram. Do dispositivo fica só o nome do navegador e do sistema. Quem sai de todos sai também do SSO, no navegador em que está. **Limite:** encerrar um login à distância não encerra a sessão no provedor.
 - Papéis da organização e dos times, decididos num lugar só: ver [Papéis e times](#papéis-e-times).
 - Acesso via ZTNA / reverse proxy autenticado, não por VPN aberta.
 - `agentd` conecta ao Relay por TLS e confia só na CA informada pelo control plane (`AGENTD_RELAY_CA`). O Relay reconhece cada sandbox pelo token dela: ver [Acesso das sandboxes](#acesso-das-sandboxes). Não há certificado de cliente por sandbox (mTLS); fica para depois, se a empresa exigir.
@@ -198,13 +198,13 @@ Um token deixa um script agir como a pessoa, com um pedaço das permissões dela
 - **Desligados de fábrica.** O administrador liga, escolhe a validade máxima (90 dias, até 365), vê os de todos e revoga. Desligar ou encurtar vale no pedido seguinte, também para os que já existem.
 - **Permissões do momento.** Quem é bloqueado, rebaixado ou tirado de um time perde o acesso também pelo token.
 - **Senha redefinida apaga os tokens** da pessoa: quem tinha a antiga pode ter criado um. Ao trocar a própria senha, ela escolhe se os apaga.
-- **Login recente**, para quem entra por um provedor externo: sem entrar nos últimos 30 dias (a organização muda o prazo; 0 desliga), os tokens param, e entrar de novo os reativa.
+- **Login recente**, para quem entra por um provedor externo: sem entrar nos últimos 30 dias (a organização muda o prazo; 0 desliga), os tokens param, e entrar de novo os reativa. Continuar conectado não conta: um login mais longo que esse prazo não os mantém.
 - **Escopo por recurso**, em leitura e escrita, conferido na rota e na autorização. O fim da tela das sessões, onde pode haver um segredo impresso, só vai com `sandboxes:write`. A rota que não declara escopo recusa tokens. O terminal, os anexos, o preview, as credenciais, os próprios tokens, as pessoas, os times e a configuração da plataforma nunca os aceitam. Um token também não troca a conta de código de uma sandbox, gatilho ou agendamento; ao criar, escolhe só entre as da própria pessoa.
 - **O valor aparece uma vez.** O banco guarda o SHA-256 e os 4 últimos caracteres, os registros cobrem `rat_...`, a restauração de um backup apaga todos, e a memória dos agentes recusa notas com um. O preview tira do pedido um token da plataforma, para ele não chegar ao programa da sandbox.
 - **Auditoria:** criar, revogar e mudar as regras, e toda ação feita com um token, com o nome e o ID dele.
 - **Um token recusado nunca vira sessão**: com o cabeçalho dele, o cookie é ignorado. A API não tem CORS.
 
-> **Quem sai da empresa:** a plataforma não é avisada quando alguém é desligado ou rebaixado no provedor de login. Até o prazo do login recente acabar, o token segue valendo, com o papel do último login. **Bloqueie a pessoa em Configurações → Acesso**: corta na hora o navegador e os tokens.
+> **Quem sai da empresa:** a plataforma não é avisada quando alguém é desligado ou rebaixado no provedor de login. Até o prazo do login recente acabar, o token segue valendo, com o papel do último login; o navegador, até a validade do login. Aumentar qualquer um dos dois aumenta essa espera. **Bloqueie a pessoa em Configurações → Acesso**: corta na hora o navegador e os tokens.
 
 > **O que o escopo não limita:** quem pode criar sandboxes, gatilhos, agendamentos ou blueprints pode fazer um agente agir com as contas e as variáveis da pessoa. Trate um token de escrita como uma senha.
 

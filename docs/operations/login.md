@@ -15,11 +15,15 @@ Quem administra os muda em **Configurações → Segurança**, em **Login no nav
 - **"Sem uso" conta a pessoa:** digitar, clicar, tocar ou rolar na plataforma, inclusive no terminal. Não contam a tela que se atualiza sozinha, o terminal que só recebe texto, o movimento do mouse nem o uso de um [preview](politicas-de-seguranca.md#docker-preview-navegador-e-variáveis-de-time): quem passa o tempo só nele precisa voltar à plataforma antes do prazo.
 - O perfil **Restrito** traz 8 horas e 30 minutos sem uso, e mantém um prazo menor que a organização já tenha escolhido.
 
-Os [tokens de API](../development/api-tokens.md) têm validade própria e não seguem estas regras.
+### Antes de aumentar a validade
+
+- **O papel e o acesso vêm do provedor só na entrada.** Quem saiu da empresa, ou perdeu o papel lá, continua com o de antes até entrar de novo. Com 30 dias de validade, pode ser um mês: bloqueie a pessoa em **Configurações → Acesso**.
+- **Os [tokens de API](../development/api-tokens.md) têm validade própria, mas contam a última entrada.** Os de quem usa um provedor param 30 dias depois dela, ou no prazo da organização, e continuar conectado não conta como entrar. Se o login durar esse prazo ou mais, os tokens param com a pessoa ainda na plataforma: é preciso sair e entrar de novo. A tela avisa quando os dois prazos se encontram.
 
 ## Quando o login acaba
 
-- **A tela avisa antes:** 5 minutos, ou um terço do tempo sem uso, se for menos. Salve o que estiver escrevendo num formulário, porque ele se perde.
+- **A tela avisa antes:** 5 minutos, ou um terço do tempo sem uso, se for menos. O que você estiver escrevendo num formulário se perde quando o login acaba.
+- **Entrar de novo pelo aviso não perde nada.** O login aparece por cima da tela, e os terminais e previews continuam abertos. O provedor abre em outra aba: depois de entrar, volte à primeira.
 - **O que roda continua.** O agente, o terminal e a sessão ficam na sandbox.
 - **O que está aberto fecha:** terminal, preview e sessão compartilhada, em até 30 segundos. Quando alguém encerra o login, é na hora.
 - **Depois de entrar de novo**, a pessoa volta à mesma sessão ou às configurações.
@@ -47,6 +51,8 @@ Na auditoria: `auth.login` para cada entrada, `auth.logout_place` quando a pesso
 | E-mail e senha | Encerra o login na plataforma |
 | SSO da instalação | Encerra o login na plataforma e, se o provedor publica um `end_session_endpoint`, leva a pessoa até lá para sair dele também |
 | Google e outros provedores cadastrados | Encerra só na plataforma. A pessoa continua no provedor, e entrar de novo pode não pedir a senha |
+
+**Sair de todos os navegadores** faz o mesmo no navegador em que você está. Nos outros, a sessão do provedor continua.
 
 **Um prazo que vence, ou um login encerrado de outro lugar, não sai do provedor.** Se a sessão de lá ainda vale, a pessoa entra de novo sem digitar a senha. Num computador que não é seu, use **Sair** e feche a sessão do provedor. Para exigir a senha a cada vez, encurte a sessão no próprio provedor.
 

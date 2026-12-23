@@ -16,6 +16,7 @@ O login no navegador valia 12 horas, para todos, e ninguém via onde estava cone
 - **Vencer não para o trabalho.** O agente e o terminal são da sandbox. A tela avisa antes e, depois do login, volta ao mesmo endereço.
 - **Do dispositivo fica o mínimo:** o nome do navegador e do sistema, quando entrou e o último uso. O texto completo do navegador, o IP e a localização não são guardados.
 - **A administração encerra, mas não vê.** Ela encerra os logins de alguém e fica sabendo quantos eram; os navegadores e os horários são só da pessoa.
+- **Entrar de novo no mesmo navegador renova o login,** com outro cookie e outro prazo. Ele continua o mesmo para o que está aberto, e o cookie antigo para de valer. Se quem entra é outra pessoa, o login anterior acaba.
 - **O perfil Restrito nunca afrouxa um prazo.** Se a organização já escolheu um menor, ele fica.
 
 ## Alternativas consideradas
@@ -29,6 +30,8 @@ O login no navegador valia 12 horas, para todos, e ninguém via onde estava cone
 
 - Os endereços novos só atendem o navegador, nunca um token de API.
 - Uma tela nova que mantém uma conexão aberta precisa prendê-la ao login (`Sessions.Hold`).
+- Um script com o cookie da própria pessoa pode fingir uso, até a validade total. O limite sem uso protege uma tela abandonada, e não de quem já tem o cookie.
+- Aumentar a validade atrasa o que só se sabe na entrada: o papel e o bloqueio que vêm do provedor, e o login recente que os tokens de API pedem.
 - Usar só um preview não conta como uso: com o limite ligado, a pessoa precisa voltar à plataforma de vez em quando.
 - Restaurar um backup apaga todos os logins, para não reviver um encerrado.
 - Com mais de uma réplica do control plane, um encerramento só acorda a que o recebeu; as outras percebem na conferência seguinte.
