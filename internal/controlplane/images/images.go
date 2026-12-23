@@ -118,6 +118,7 @@ type Service struct {
 	cleanWoken chan struct{} // o modo mudou, ou alguém pediu o disco de volta
 	tried      time.Time     // a última lista tentada
 	stopTried  time.Time     // a última parada do registry tentada na hora marcada
+	leaving    leaving
 }
 
 var _ cp.ImageGuard = (*Service)(nil)
@@ -186,6 +187,9 @@ func (s *Service) locate(ctx context.Context, use cp.ImageUse, digest string) (s
 		return "", cp.NewImageError(cp.ImageMissing, use, "")
 	}
 	ref := builder.ImageRef(builder.ImageName(cp.ImageRepo(use.Image)), digest)
+	if s.leaving.has(digest) { // está sendo apagada: o ambiente nasceria sem ela
+		return "", cp.NewImageError(cp.ImageMissing, use, "")
+	}
 	_, err := builder.ResolveImage(ctx, ref)
 	if errors.Is(err, provider.ErrNotFound) {
 		return "", cp.NewImageError(cp.ImageMissing, use, "")

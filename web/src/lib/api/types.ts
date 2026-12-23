@@ -258,6 +258,10 @@ export interface DiskRecovery {
   stoppedAt?: string
   lastAt?: string
   error?: string
+  /** Por que não se sabe se a última recuperação deu certo. */
+  doubt?: string
+  /** A plataforma parou de tentar na hora marcada: o disco não voltou nas últimas vezes. */
+  paused: boolean
 }
 
 /** O que a plataforma faz com as imagens sem uso, e a última lista. */

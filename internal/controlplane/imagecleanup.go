@@ -33,6 +33,10 @@ type ImageCleanup struct {
 	StoppedAt    *time.Time
 	CompactedAt  *time.Time
 	CompactError string
+	// CompactDoubt diz por que não se sabe se a última recuperação deu certo.
+	CompactDoubt string
+	// CompactTries são as paradas seguidas do registry sem o disco voltar.
+	CompactTries int
 	// Pending diz que há imagens apagadas que ainda ocupam o disco, PendingBytes, quanto
 	// se sabe delas, e Probe, uma parte que precisa sumir na recuperação.
 	Pending      bool

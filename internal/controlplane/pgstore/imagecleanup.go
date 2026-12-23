@@ -9,10 +9,10 @@ import (
 	cp "remote-agents/internal/controlplane"
 )
 
-const cleanupCols = "mode, last_run_at, last_error, compact_hour, time_zone, compact_at, stopped_at, compacted_at, compact_error, pending, pending_bytes, probe"
+const cleanupCols = "mode, last_run_at, last_error, compact_hour, time_zone, compact_at, stopped_at, compacted_at, compact_error, pending, pending_bytes, probe, compact_doubt, compact_tries"
 
 func scanCleanup(row pgx.Row) (c cp.ImageCleanup, err error) {
-	err = row.Scan(&c.Mode, &c.LastRunAt, &c.LastError, &c.CompactHour, &c.TimeZone, &c.CompactAt, &c.StoppedAt, &c.CompactedAt, &c.CompactError, &c.Pending, &c.PendingBytes, &c.Probe)
+	err = row.Scan(&c.Mode, &c.LastRunAt, &c.LastError, &c.CompactHour, &c.TimeZone, &c.CompactAt, &c.StoppedAt, &c.CompactedAt, &c.CompactError, &c.Pending, &c.PendingBytes, &c.Probe, &c.CompactDoubt, &c.CompactTries)
 	return c, err
 }
 
@@ -31,8 +31,8 @@ func (s *Store) UpdateImageCleanup(ctx context.Context, change func(*cp.ImageCle
 		}
 		out = c
 		_, err = tx.Exec(ctx, `UPDATE image_cleanup SET mode = $1, last_run_at = $2, last_error = $3, compact_hour = $4, time_zone = $5, compact_at = $6,
-			stopped_at = $7, compacted_at = $8, compact_error = $9, pending = $10, pending_bytes = $11, probe = $12`,
-			c.Mode, c.LastRunAt, c.LastError, c.CompactHour, c.TimeZone, c.CompactAt, c.StoppedAt, c.CompactedAt, c.CompactError, c.Pending, c.PendingBytes, c.Probe)
+			stopped_at = $7, compacted_at = $8, compact_error = $9, pending = $10, pending_bytes = $11, probe = $12, compact_doubt = $13, compact_tries = $14`,
+			c.Mode, c.LastRunAt, c.LastError, c.CompactHour, c.TimeZone, c.CompactAt, c.StoppedAt, c.CompactedAt, c.CompactError, c.Pending, c.PendingBytes, c.Probe, c.CompactDoubt, c.CompactTries)
 		return err
 	})
 	return out, err

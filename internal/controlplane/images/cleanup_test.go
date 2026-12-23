@@ -1,6 +1,7 @@
 package images_test
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"slices"
@@ -284,6 +285,72 @@ func TestLimpezaComFalhaNaoApagaNada(t *testing.T) {
 	e.Prov.Fail["rmi"] = errors.New("registry fora")
 	if err := e.Images.Clean(t.Context()); err == nil || len(e.listed(t)) != 1 {
 		t.Fatalf("a que falha continua na lista: %v", err)
+	}
+}
+
+// Uma imagem que não sai não segura as outras, e a tela diz por quê.
+func TestImagemQueNaoSaiNaoTravaAsSeguintes(t *testing.T) {
+	e := cleaner(t, cp.CleanupOff)
+	e.prov.Push(twin, cptest.DigestOf(twin))
+	e.configure(t, cp.CleanupReport)
+	e.clean(t)
+	e.configure(t, cp.CleanupDelete)
+	e.now = e.now.Add(7 * day)
+	e.Prov.Hook = func(call string) { // só a primeira falha
+		delete(e.Prov.Fail, "rmi")
+		if call == "rmi "+oldImage {
+			e.Prov.Fail["rmi"] = errors.New("manifesto quebrado")
+		}
+	}
+	if err := e.Images.Clean(t.Context()); err == nil || !e.exists(t, oldImage) || e.exists(t, twin) {
+		t.Fatalf("a seguinte deveria sair: %v", err)
+	}
+	if c := e.cleanup(t); !strings.Contains(c.LastError, oldImage+": manifesto quebrado") || len(c.Leftovers) != 1 || c.LastRunAt == nil {
+		t.Fatalf("a tela precisa dizer: %+v", c)
+	}
+	e.Prov.Hook = nil
+	e.after(t, time.Hour)
+	if c := e.cleanup(t); c.LastError != "" || e.exists(t, oldImage) {
+		t.Fatalf("uma hora depois: %+v", c)
+	}
+}
+
+// audits guarda se cada registro chegou com o pedido ainda de pé.
+type audits struct{ alive []bool }
+
+func (a *audits) Audit(ctx context.Context, _ cp.User, _, _, _ string) {
+	a.alive = append(a.alive, ctx.Err() == nil)
+}
+
+// O control plane desligando no meio não apaga o registro do que já saiu.
+func TestExclusaoERegistradaComOPedidoCancelado(t *testing.T) {
+	e := cleaner(t, cp.CleanupDelete)
+	e.now = e.now.Add(7 * day)
+	seen := &audits{}
+	e.Images.Audit = seen
+	ctx, cancel := context.WithCancel(t.Context())
+	e.during("rmi", cancel)
+	_ = e.Images.Clean(ctx)
+	if e.exists(t, oldImage) || !slices.Equal(seen.alive, []bool{true}) || len(e.listed(t)) != 0 {
+		t.Fatalf("auditoria: %v, lista: %v", seen.alive, e.listed(t))
+	}
+}
+
+// Se a lista de antes não sai, o modo não liga com ela.
+func TestLigarComecaComAListaVazia(t *testing.T) {
+	e := cleaner(t, cp.CleanupOff)
+	ctx := t.Context()
+	if err := e.Store.SyncImageLeftovers(ctx, []cp.ImageLeftover{{Ref: oldImage, Digest: cptest.DigestOf(oldImage)}}, e.now.Add(-30*day)); err != nil {
+		t.Fatal(err)
+	}
+	e.db.Fail("SyncImageLeftovers")
+	if err := e.Images.Configure(ctx, e.Admin, images.CleanupSettings{Mode: cp.CleanupReport}); !errors.Is(err, storetest.ErrInjected) || e.cleanup(t).Mode != cp.CleanupOff {
+		t.Fatalf("ligou com a lista de antes: %v", err)
+	}
+	e.db.Fail()
+	e.configure(t, cp.CleanupReport)
+	if len(e.listed(t)) != 0 {
+		t.Fatal("a contagem começa ao ligar")
 	}
 }
 

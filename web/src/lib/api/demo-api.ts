@@ -681,7 +681,7 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
       bytes,
       since: new Date(t0 - (i + 1) * 0.8 * 86_400_000).toISOString(),
     })),
-    disk: { available: true, pending: true, pendingBytes: 1.6e9 },
+    disk: { available: true, pending: true, pendingBytes: 1.6e9, paused: false },
   }
   const cleanupView = (): ImageCleanup => ({
     ...cleanup,

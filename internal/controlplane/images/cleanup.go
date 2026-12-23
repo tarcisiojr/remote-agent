@@ -104,7 +104,7 @@ func (s *Service) findLeftovers(ctx context.Context, builder provider.ImageBuild
 		return nil, err
 	}
 	// Depois da lista: o que passou a ser usado durante a leitura dela já conta.
-	u, err := s.inUse(ctx, builder)
+	look, err := s.newUsage(ctx, builder)
 	if err != nil {
 		return nil, err
 	}
@@ -115,9 +115,10 @@ func (s *Service) findLeftovers(ctx context.Context, builder provider.ImageBuild
 	var out []cp.ImageLeftover
 	var free []provider.StoredImage
 	taken := map[string]bool{} // as partes que ficam, ou já contadas em outra
+	owners := ownersOf(stored)
 	for _, image := range stored {
 		ours := cp.IsBlueprintImage(image.Name) || slices.ContainsFunc(agents, func(id string) bool { return cp.IsAgentImage(image.Name, id) })
-		if ours && !image.InUse && !u.holds(image.Name, image.Digest) {
+		if ours && !image.InUse && !look.last.holds(image.Name, image.Digest) {
 			free = append(free, image)
 			continue
 		}
@@ -131,12 +132,31 @@ func (s *Service) findLeftovers(ctx context.Context, builder provider.ImageBuild
 			if !taken[layer] {
 				taken[layer] = true
 				l.Bytes += size
+			}
+			// A maior: é a que mais importa ter sumido.
+			if len(owners[layer]) == 1 && (l.Layer == "" || cmp.Or(cmp.Compare(size, image.Layers[l.Layer]), cmp.Compare(l.Layer, layer)) > 0) {
 				l.Layer = layer
 			}
 		}
 		out = append(out, l)
 	}
 	return out, nil
+}
+
+// ownersOf diz de que imagens é cada parte. Dois nomes do mesmo conteúdo no mesmo
+// repositório são uma imagem só: o registry os apaga juntos.
+func ownersOf(stored []provider.StoredImage) map[string]map[string]bool {
+	out := map[string]map[string]bool{}
+	for _, image := range stored {
+		repo, _, _ := strings.Cut(cp.ImageRepo(image.Name), ":")
+		for layer := range image.Layers {
+			if out[layer] == nil {
+				out[layer] = map[string]bool{}
+			}
+			out[layer][repo+"@"+image.Digest] = true
+		}
+	}
+	return out
 }
 
 // agentIDs são os agentes que a organização cadastrou, com os apagados cuja imagem uma
@@ -163,13 +183,19 @@ func (s *Service) agentIDs(ctx context.Context) ([]string, error) {
 }
 
 // deleteOld apaga as imagens que estão na lista há cp.CleanupWait. Entre uma e outra, o
-// modo é lido de novo: desligar para na hora.
+// modo é lido de novo: desligar para na hora. A que falha não segura as seguintes, e o
+// motivo fica para a tela.
 func (s *Service) deleteOld(ctx context.Context, builder provider.ImageBuilder) error {
 	list, err := s.Store.ImageLeftovers(ctx)
 	if err != nil {
 		return err
 	}
+	look, err := s.newUsage(ctx, builder)
+	if err != nil {
+		return err
+	}
 	var gone []cp.ImageLeftover
+	var failed []string
 	for _, l := range list {
 		if len(gone) == sweepBatch || s.now().Before(deletesAt(list, l)) {
 			continue
@@ -179,17 +205,29 @@ func (s *Service) deleteOld(ctx context.Context, builder provider.ImageBuilder) 
 			err = stop
 			break
 		}
-		removed, failure := s.remove(ctx, builder, l)
+		removed, failure := s.remove(ctx, look, l)
 		if removed {
 			gone = append(gone, l)
 		}
 		if failure != nil && !errors.Is(failure, provider.ErrInUse) {
-			err = fmt.Errorf("apagando %s: %w", l.Ref, failure)
-			break
+			if ctx.Err() != nil { // o desligamento não é falha dela
+				break
+			}
+			failed = append(failed, fmt.Sprintf("%s: %v", cp.ImageRepo(l.Ref), failure))
 		}
 	}
 	s.auditRemoved(ctx, platform, gone)
-	return err
+	if len(failed) == 0 {
+		return err
+	}
+	failure := fmt.Errorf("imagens que não saíram: %d. A primeira, %s", len(failed), failed[0])
+	_, saved := s.Store.UpdateImageCleanup(ctx, func(c *cp.ImageCleanup) error {
+		if c.Mode != cp.CleanupOff {
+			c.LastError = shortError(failure)
+		}
+		return nil
+	})
+	return errors.Join(err, failure, saved)
 }
 
 // deletesAt é quando a limpeza apaga l. O registry apaga pelo conteúdo: a que tem outro
@@ -206,12 +244,11 @@ func deletesAt(list []cp.ImageLeftover, l cp.ImageLeftover) time.Time {
 
 // remove confere de novo o uso, apaga a imagem e a tira da lista; ErrInUse, se ela
 // voltou a ser usada.
-func (s *Service) remove(ctx context.Context, builder provider.ImageBuilder, l cp.ImageLeftover) (bool, error) {
-	u, err := s.inUse(ctx, builder)
-	if err != nil {
-		return false, err
-	}
-	removed, err := discard(ctx, builder, u, l.Ref)
+func (s *Service) remove(ctx context.Context, look *usage, l cp.ImageLeftover) (bool, error) {
+	removed, err := look.discard(ctx, l.Ref)
+	// O que já saiu é anotado mesmo com o control plane desligando.
+	ctx, cancel := detached(ctx)
+	defer cancel()
 	if removed {
 		probe := ""
 		if l.Layer != "" {
@@ -223,6 +260,11 @@ func (s *Service) remove(ctx context.Context, builder provider.ImageBuilder, l c
 		err = errors.Join(err, s.Store.DeleteImageLeftover(ctx, l.Ref))
 	}
 	return removed, err
+}
+
+// detached é o prazo para gravar o que já aconteceu, mesmo que quem pediu tenha desistido.
+func detached(ctx context.Context) (context.Context, context.CancelFunc) {
+	return context.WithTimeout(context.WithoutCancel(ctx), time.Minute)
 }
 
 // owe anota o que foi apagado e ainda ocupa o disco, onde ele só volta com o registry
@@ -247,6 +289,8 @@ func (s *Service) auditRemoved(ctx context.Context, by cp.User, gone []cp.ImageL
 	if len(gone) == 0 {
 		return
 	}
+	ctx, cancel := detached(ctx)
+	defer cancel()
 	s.Meter.ImagesRemoved(len(gone))
 	var bytes int64
 	var names []string
@@ -320,6 +364,10 @@ type DiskRecovery struct {
 	StoppedAt    *time.Time `json:"stoppedAt,omitempty"`
 	LastAt       *time.Time `json:"lastAt,omitempty"`
 	Error        string     `json:"error,omitempty"`
+	// Doubt diz por que não se sabe se a última deu certo, e Paused, que a plataforma
+	// deixou de tentar na hora marcada, porque o disco não voltou nas últimas vezes.
+	Doubt  string `json:"doubt,omitempty"`
+	Paused bool   `json:"paused"`
 }
 
 // CleanupSettings é o que quem administra escolhe.
@@ -347,7 +395,7 @@ func (s *Service) Cleanup(ctx context.Context, user cp.User) (Cleanup, error) {
 	out.Mode, out.LastRunAt, out.LastError = c.Mode, c.LastRunAt, c.LastError
 	if compactor, ok := s.Provider.(provider.RegistryCompactor); ok && compactor.OnRegistry() {
 		out.Disk = &DiskRecovery{Available: compactor.CanCompact(), Hour: c.CompactHour, TimeZone: c.TimeZone, Pending: c.Pending, PendingBytes: c.PendingBytes,
-			RequestedAt: c.CompactAt, StoppedAt: c.StoppedAt, LastAt: c.CompactedAt, Error: c.CompactError}
+			RequestedAt: c.CompactAt, StoppedAt: c.StoppedAt, LastAt: c.CompactedAt, Error: c.CompactError, Doubt: c.CompactDoubt, Paused: c.Pending && c.CompactTries >= compactLimit}
 	}
 	if c.Mode == cp.CleanupOff {
 		return out, nil
@@ -378,8 +426,18 @@ func (s *Service) Configure(ctx context.Context, user cp.User, want CleanupSetti
 	if err := s.checkSettings(want); err != nil {
 		return err
 	}
+	c, err := s.Store.ImageCleanup(ctx)
+	if err != nil {
+		return err
+	}
+	// Antes de mudar o modo: se isto falha, ele não fica ligado com a lista de antes.
+	if want.Mode == cp.CleanupOff || c.Mode == cp.CleanupOff {
+		if err := s.Store.SyncImageLeftovers(ctx, nil, s.now().UTC()); err != nil {
+			return err
+		}
+	}
 	var before cp.ImageCleanup
-	_, err := s.Store.UpdateImageCleanup(ctx, func(c *cp.ImageCleanup) error {
+	_, err = s.Store.UpdateImageCleanup(ctx, func(c *cp.ImageCleanup) error {
 		before = *c
 		if want.Mode == cp.CleanupDelete && (c.Mode == cp.CleanupOff || c.LastRunAt == nil) {
 			return fmt.Errorf("%w: ligue primeiro o relatório e leia a lista antes de deixar a plataforma apagar", cp.ErrConflict)
@@ -392,11 +450,6 @@ func (s *Service) Configure(ctx context.Context, user cp.User, want CleanupSetti
 	})
 	if err != nil {
 		return err
-	}
-	if want.Mode == cp.CleanupOff || before.Mode == cp.CleanupOff {
-		if err := s.Store.SyncImageLeftovers(ctx, nil, s.now().UTC()); err != nil {
-			return err
-		}
 	}
 	s.Audit.Audit(ctx, user, "images.cleanup_mode", "", fmt.Sprintf("%s → %s", describeCleanup(before.Mode, before.CompactHour), describeCleanup(want.Mode, want.CompactHour)))
 	signal(s.cleanWoken)
@@ -450,7 +503,11 @@ func (s *Service) DeleteNow(ctx context.Context, user cp.User, ref string) error
 	if i < 0 || !ok {
 		return fmt.Errorf("%w: a imagem não está na lista", cp.ErrNotFound)
 	}
-	removed, err := s.remove(ctx, builder, list[i])
+	look, err := s.newUsage(ctx, builder)
+	if err != nil {
+		return err
+	}
+	removed, err := s.remove(ctx, look, list[i])
 	if removed {
 		s.auditRemoved(ctx, user, list[i:i+1])
 	}

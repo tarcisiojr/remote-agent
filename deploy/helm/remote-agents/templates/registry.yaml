@@ -46,7 +46,12 @@ spec:
               cd /var/lib/registry
               [ -d docker/registry/v2/repositories ] || exit 0
               exec 9> .remote-agents.lock
-              flock -n 9 || { echo "o volume está em uso por outro registry: a coleta fica para depois"; exit 0; }
+              n=0
+              until flock -n 9; do # o pod anterior pode estar acabando de sair
+                n=$((n + 1))
+                [ $n -ge 30 ] && echo "o volume está em uso por outro registry: a coleta fica para depois" && exit 0
+                sleep 1
+              done
               registry garbage-collect /etc/docker/registry/config.yml > /tmp/gc.log 2>&1 && echo "coleta concluída" && exit 0
               echo "a coleta falhou; o registry sobe com o que já tinha"
               tail -n 20 /tmp/gc.log

@@ -148,6 +148,12 @@ function DiskRow({ data, disk, saving, onSave }: RowProps & { disk: DiskRecovery
           O espaço só volta depois de recuperar o disco. Isso para o registry por alguns minutos: sandboxes ligadas
           continuam, e as novas podem demorar a abrir.
           {disk.error && !busy && <Problem>A última tentativa falhou: {disk.error}.</Problem>}
+          {disk.doubt && !busy && (
+            <span className="mt-1 block">A última recuperação não foi conferida: {disk.doubt}.</span>
+          )}
+          {disk.paused && disk.hour !== undefined && !busy && (
+            <Problem>O disco não voltou em duas tentativas. A plataforma não tenta mais sozinha: peça por aqui.</Problem>
+          )}
         </>
       }
     >
@@ -168,7 +174,11 @@ function DiskRow({ data, disk, saving, onSave }: RowProps & { disk: DiskRecovery
             }
           />
           {disk.hour !== undefined && (
-            <p className="text-xs text-muted-foreground">Horário de {zone}. Só para se houver o que recuperar.</p>
+            <p className="text-xs text-muted-foreground">
+              {data.mode === "off"
+                ? "Com a limpeza desligada, ele só para quando você pedir."
+                : `Horário de ${zone}. Só para se houver o que recuperar.`}
+            </p>
           )}
           <p role="status" className="text-xs text-muted-foreground">
             {busy
@@ -223,7 +233,7 @@ function Leftovers({ data }: { data: ImageCleanup }) {
     <div className="flex flex-col gap-2">
       {data.lastError && (
         <p className="max-w-[65ch] text-sm">
-          <Problem>A última lista não pôde ser feita, e nada foi apagado: {data.lastError}.</Problem>
+          <Problem>A última limpeza falhou, e será tentada de novo em uma hora: {data.lastError}.</Problem>
         </p>
       )}
       <p role="status" className="text-sm font-medium">

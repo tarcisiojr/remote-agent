@@ -2786,12 +2786,19 @@
           },
           "error": {
             "type": "string"
+          },
+          "doubt": {
+            "type": "string"
+          },
+          "paused": {
+            "type": "boolean"
           }
         },
         "required": [
           "available",
           "pending",
-          "pendingBytes"
+          "pendingBytes",
+          "paused"
         ]
       },
       "ImagesExceptionRequestInput": {

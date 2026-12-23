@@ -181,6 +181,10 @@ type ImageGuard interface {
 	// com cada uma: provider.ErrInUse se algo ainda depende do nome ou do conteúdo dela.
 	// A que já não existia conta como apagada.
 	Discard(ctx context.Context, images []string) []error
+	// Confirm diz se a imagem que use passou a segurar, e que já está no banco, continua na
+	// instalação: Discard pode tê-la apagado logo antes. ImageError com ImageMissing se ela
+	// saiu ou está saindo; outro erro, se não deu para saber.
+	Confirm(ctx context.Context, use ImageUse) error
 	// Views diz o que se sabe de cada imagem, na mesma ordem, com as regras do time dela.
 	Views(ctx context.Context, uses []ImageUse) ([]ImageView, error)
 	// Findings são as falhas da imagem.
@@ -210,6 +214,9 @@ func (plainImages) KeepBase(context.Context, string, string) error { return nil 
 func (plainImages) Discard(_ context.Context, images []string) []error {
 	return make([]error, len(images))
 }
+
+func (plainImages) Confirm(context.Context, ImageUse) error { return nil }
+
 func (plainImages) Views(_ context.Context, uses []ImageUse) ([]ImageView, error) {
 	return make([]ImageView, len(uses)), nil
 }

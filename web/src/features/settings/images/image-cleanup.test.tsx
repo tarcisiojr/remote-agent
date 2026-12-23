@@ -36,6 +36,7 @@ const disk = (p: Partial<DiskRecovery> = {}): DiskRecovery => ({
   available: true,
   pending: true,
   pendingBytes: 1.6e9,
+  paused: false,
   ...p,
 })
 
@@ -109,7 +110,7 @@ it("diz quando não há nenhuma, quando a lista está sendo feita e quando falho
   expect(await screen.findByText(/^Fazendo a primeira lista/)).toBeTruthy()
   document.body.innerHTML = ""
   await open(cleanup({ lastError: "registry fora do ar" }))
-  expect(await screen.findByText(/nada foi apagado: registry fora do ar\./)).toBeTruthy()
+  expect(await screen.findByText(/será tentada de novo em uma hora: registry fora do ar\./)).toBeTruthy()
 })
 
 it("recupera o disco a pedido ou numa hora do dia", async () => {
@@ -133,6 +134,18 @@ it("avisa enquanto o registry está parado, e a hora escolhida segue com o modo"
   await waitFor(() =>
     expect(api.setImageCleanup).toHaveBeenCalledWith({ mode: "off", compactHour: 3, timeZone: "America/Sao_Paulo" })
   )
+})
+
+it("não dá por feita a recuperação que ninguém conferiu, e diz quando desistiu", async () => {
+  const chosen = disk({ hour: 3, timeZone: "UTC", doubt: "o registry não respondeu à conferência", paused: true })
+  await open(cleanup({ disk: chosen }))
+  expect(
+    await screen.findByText("A última recuperação não foi conferida: o registry não respondeu à conferência.")
+  ).toBeTruthy()
+  expect(screen.getByText(/A plataforma não tenta mais sozinha/)).toBeTruthy()
+  document.body.innerHTML = ""
+  await open(cleanup({ mode: "off", leftovers: [], disk: disk({ hour: 3, timeZone: "UTC" }) }))
+  expect(await screen.findByText("Com a limpeza desligada, ele só para quando você pedir.")).toBeTruthy()
 })
 
 it("pede o disco de volta e espera", async () => {

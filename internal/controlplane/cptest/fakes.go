@@ -34,6 +34,8 @@ type Provider struct {
 	Named   map[string]string // o container de cada sandbox
 	// Replaced são os volumes que nasceram vazios no lugar do original.
 	Replaced map[string]bool
+	// Hook, se houver, roda antes de cada chamada: é como um teste entra no meio de outra.
+	Hook func(call string)
 }
 
 // NewProvider cria um provider em que tudo funciona.
@@ -43,6 +45,9 @@ func NewProvider() *Provider {
 
 // Record anota a chamada e devolve a falha programada para ela.
 func (f *Provider) Record(call string) error {
+	if f.Hook != nil {
+		f.Hook(call)
+	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.Calls = append(f.Calls, call)
@@ -224,6 +229,8 @@ type Builder struct {
 	// tamanho da parte própria de cada uma.
 	InUse map[string]bool
 	Size  int64
+	// Parts são as partes das imagens que não têm só a base e a própria, por nome.
+	Parts map[string]map[string]int64
 	// Compactable liga a recuperação do disco, que Compact faz.
 	Compactable bool
 	Compact     func(stopping func() error) error
@@ -344,8 +351,11 @@ func (f *Builder) ListImages(context.Context) ([]provider.StoredImage, error) {
 	var out []provider.StoredImage
 	f.images.Range(func(name, digest any) bool {
 		if digest != "" {
-			out = append(out, provider.StoredImage{Name: name.(string), Digest: digest.(string), InUse: f.InUse[name.(string)],
-				Layers: map[string]int64{baseLayer: 1 << 30, digest.(string): f.Size}})
+			parts := f.Parts[name.(string)]
+			if parts == nil {
+				parts = map[string]int64{baseLayer: 1 << 30, digest.(string): f.Size}
+			}
+			out = append(out, provider.StoredImage{Name: name.(string), Digest: digest.(string), InUse: f.InUse[name.(string)], Layers: parts})
 		}
 		return true
 	})

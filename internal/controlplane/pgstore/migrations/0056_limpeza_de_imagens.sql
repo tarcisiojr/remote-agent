@@ -4,7 +4,8 @@ CREATE TABLE image_leftovers (
     ref        text PRIMARY KEY,
     digest     text NOT NULL,
     bytes      bigint NOT NULL DEFAULT 0,
-    -- Uma parte que só ela tem: depois da coleta de lixo do registry, precisa ter sumido.
+    -- Uma parte que nenhuma outra imagem tem: depois da coleta de lixo do registry,
+    -- precisa ter sumido.
     layer      text NOT NULL DEFAULT '',
     first_seen timestamptz NOT NULL,
     last_seen  timestamptz NOT NULL
@@ -24,6 +25,8 @@ CREATE TABLE image_cleanup (
     stopped_at    timestamptz,
     compacted_at  timestamptz,
     compact_error text NOT NULL DEFAULT '',
+    compact_doubt text NOT NULL DEFAULT '',
+    compact_tries integer NOT NULL DEFAULT 0,
     -- O que já foi apagado e ainda ocupa o disco.
     pending       boolean NOT NULL DEFAULT false,
     pending_bytes bigint NOT NULL DEFAULT 0,

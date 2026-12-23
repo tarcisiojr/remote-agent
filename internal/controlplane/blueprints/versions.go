@@ -320,7 +320,7 @@ func (s *Service) Update(ctx context.Context, user cp.User, id string, req Updat
 		if blocked != "" {
 			v.Status, warnings = cp.VersionBlocked, append(warnings, blocked)
 		}
-		if err := s.store.CreateBlueprintVersion(ctx, v); err != nil {
+		if err := s.publishChoice(ctx, v, b.TeamID); err != nil {
 			return cp.BlueprintVersion{}, nil, err
 		}
 		s.sandboxes.Audit(ctx, user, "blueprint.update", id, "versão "+strconv.Itoa(v.Version))
@@ -383,6 +383,53 @@ func (s *Service) sealChoice(ctx context.Context, v cp.BlueprintVersion, teamID 
 	return s.sandboxes.Images().Reseal(ctx, all[i].ImageUse(), use)
 }
 
+// publishChoice grava a versão que usa uma imagem pronta. A construída aqui pode estar
+// sendo apagada, porque o blueprint de onde ela vem trocou de versão: a escolha só vale
+// depois de conferida, e até lá a versão anterior continua em vigor.
+func (s *Service) publishChoice(ctx context.Context, v cp.BlueprintVersion, teamID string) error {
+	if !cp.BuiltImage(v.Image) {
+		return s.store.CreateBlueprintVersion(ctx, v)
+	}
+	status := v.Status
+	v.Status = cp.VersionBuilding // já segura a imagem
+	if err := s.store.CreateBlueprintVersion(ctx, v); err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Minute)
+	defer cancel()
+	log := ""
+	refused := s.confirm(ctx, v.ImageUse(teamID))
+	if refused != nil {
+		status, log = cp.VersionFailed, "Erro: "+refused.Error()+"\n"
+	}
+	return errors.Join(refused, s.store.UpdateBlueprintVersion(ctx, v.BlueprintID, v.Version, status, log))
+}
+
+// confirm diz se a imagem que acabou de ser reaproveitada ainda existe.
+func (s *Service) confirm(ctx context.Context, use cp.ImageUse) error {
+	err := s.sandboxes.Images().Confirm(ctx, use)
+	var gone *cp.ImageError
+	if errors.As(err, &gone) {
+		return fmt.Errorf("%w: a imagem foi trocada por uma versão nova enquanto era copiada; tente de novo", cp.ErrConflict)
+	}
+	return err
+}
+
+// publish grava o blueprint que aproveita a imagem de outro. Se ela foi apagada nesse
+// meio-tempo, ou se não dá para saber, desfaz: ele nunca abriria uma sandbox.
+func (s *Service) publish(ctx context.Context, b cp.Blueprint) error {
+	if err := s.store.CreateBlueprint(ctx, b); err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Minute)
+	defer cancel()
+	err := s.confirm(ctx, b.ImageUse())
+	if err == nil {
+		return nil
+	}
+	return errors.Join(err, s.store.DeleteBlueprint(ctx, b.ID))
+}
+
 // blocked diz por que as regras impedem a imagem escolhida; vazio, se não impedem.
 func (s *Service) blocked(ctx context.Context, v cp.BlueprintVersion, teamID string) (string, error) {
 	policy, err := s.sandboxes.PolicyFor(ctx, teamID)
@@ -403,7 +450,12 @@ func (s *Service) prove(ctx context.Context, v cp.BlueprintVersion, teamID strin
 	if err != nil {
 		return cp.ImageProof{}, err
 	}
-	return proof, s.store.SetBlueprintProof(context.WithoutCancel(ctx), v.BlueprintID, v.Version, proof)
+	if err := s.store.SetBlueprintProof(context.WithoutCancel(ctx), v.BlueprintID, v.Version, proof); err != nil {
+		return cp.ImageProof{}, err
+	}
+	// O mesmo conteúdo podia estar sendo apagado com o nome de uma versão antiga.
+	v.Proof = proof
+	return proof, s.sandboxes.Images().Confirm(ctx, v.ImageUse(teamID))
 }
 
 // reuse prepara o blueprint novo que aproveita a imagem de from.
@@ -642,7 +694,7 @@ func (s *Service) Duplicate(ctx context.Context, user cp.User, id string) (cp.Bl
 			return cp.Blueprint{}, fmt.Errorf("copiando o workspace do blueprint: %w", err)
 		}
 	}
-	if err := s.store.CreateBlueprint(ctx, b); err != nil {
+	if err := s.publish(ctx, b); err != nil {
 		cp.DropVolume(ctx, s.prov, s.log, b.TemplateVolume)
 		return cp.Blueprint{}, err
 	}

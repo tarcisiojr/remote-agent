@@ -15,7 +15,7 @@ func testImageCleanup(t *testing.T, s cp.Store) {
 	}
 	at, hour := time.Date(2026, 12, 1, 3, 0, 0, 0, time.UTC), 3
 	want := cp.ImageCleanup{Mode: cp.CleanupReport, LastRunAt: &at, LastError: "a", CompactHour: &hour, TimeZone: "America/Sao_Paulo", CompactAt: &at, StoppedAt: &at,
-		CompactedAt: &at, CompactError: "b", Pending: true, PendingBytes: 9, Probe: "c"}
+		CompactedAt: &at, CompactError: "b", Pending: true, PendingBytes: 9, Probe: "c", CompactDoubt: "d", CompactTries: 2}
 	if _, err := s.UpdateImageCleanup(ctx, func(c *cp.ImageCleanup) error { *c = want; return nil }); err != nil {
 		t.Fatal(err)
 	}
