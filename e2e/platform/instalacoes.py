@@ -24,6 +24,8 @@ SHA256_PREFIX = bytes.fromhex("3031300d060960864801650304020105000420")
 lock = threading.RLock()
 # Por client id: {slug, n, e}. Por número: {client, account, suspended, repos: {repositório: {pessoa: "admin" ou "write"}}}.
 apps, installs, tokens, pulls = {}, {}, [], []
+# O número de cada repositório, que não muda com o nome.
+IDS = {repo: 9_000_000_001 + i for i, repo in enumerate(REPOS)}
 
 
 def decode(text):
@@ -71,14 +73,14 @@ def signed(method, path, assertion, body):
     if installs[number]["suspended"]:
         return 403, {"message": "This installation has been suspended"}
     asked = json.loads(body)
-    names = [f"{installs[number]['account']}/{name}" for name in asked["repositories"]]
+    names = [repo for repo, i in IDS.items() if i in asked["repository_ids"]]
     if len(names) != 1 or names[0] not in installs[number]["repos"]:
         return 422, {"message": "There is at least one repository that does not exist or is not accessible"}
     until = time.time() + 3600
     made = {"value": "ghs_" + secrets.token_hex(20), "installation": number, "repo": names[0], "permissions": asked["permissions"], "until": until}
     tokens.append(made)
     expires = datetime.fromtimestamp(until, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-    return 201, {"token": made["value"], "expires_at": expires, "repositories": [{"full_name": names[0]}]}
+    return 201, {"token": made["value"], "expires_at": expires, "repositories": [{"id": IDS[names[0]], "full_name": names[0]}]}
 
 
 def reached(number, username):
@@ -91,7 +93,7 @@ def person(path, username):
         return 200, {"installations": [view(number) for number in installs if reached(number, username)]}
     number = int(path.split("/")[3])
     mine = reached(number, username) if number in installs else {}
-    return 200, {"repositories": [{"full_name": repo, "permissions": {"admin": access == "admin"}} for repo, access in mine.items()]}
+    return 200, {"repositories": [{"id": IDS[repo], "full_name": repo, "permissions": {"admin": access == "admin"}} for repo, access in mine.items()]}
 
 
 def server(method, host, path, headers, body):

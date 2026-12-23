@@ -13,6 +13,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -119,21 +120,21 @@ func (c *Client) Installation(ctx context.Context, key scm.AppKey, id int64) (sc
 	return in.view(), err
 }
 
-// RepoToken pede o token de um repositório. O pedido leva só o nome dele, sem o dono: a
-// resposta diz de quem é, e um repositório de outro lugar não passa.
-func (c *Client) RepoToken(ctx context.Context, key scm.AppKey, id int64, project string, ask scm.Permissions) (scm.RepoToken, error) {
+// RepoToken pede o token de um repositório, pelo número. A resposta diz o caminho dele: se
+// outro ocupa o lugar que era o seu, o token não sai.
+func (c *Client) RepoToken(ctx context.Context, key scm.AppKey, id, repo int64, project string, ask scm.Permissions) (scm.RepoToken, error) {
 	if _, err := repoPath(project); err != nil {
 		return scm.RepoToken{}, err
 	}
-	_, name, _ := strings.Cut(project, "/")
 	var out struct {
 		Token        string    `json:"token"`
 		ExpiresAt    time.Time `json:"expires_at"`
 		Repositories []struct {
+			ID       int64  `json:"id"`
 			FullName string `json:"full_name"`
 		} `json:"repositories"`
 	}
-	body := map[string]any{"repositories": []string{name}, "permissions": ask}
+	body := map[string]any{"repository_ids": []int64{repo}, "permissions": ask}
 	err := c.asApp(ctx, key, http.MethodPost, installationPath(id)+"/access_tokens", body, &out)
 	if scm.StatusOf(err) == http.StatusUnprocessableEntity {
 		return scm.RepoToken{}, fmt.Errorf("%w: %w", scm.ErrOutside, err)
@@ -144,9 +145,15 @@ func (c *Client) RepoToken(ctx context.Context, key scm.AppKey, id int64, projec
 	if out.Token == "" {
 		return scm.RepoToken{}, errors.New("o GitHub não devolveu o token da instalação")
 	}
-	if len(out.Repositories) != 1 || !strings.EqualFold(out.Repositories[0].FullName, project) {
+	refused := error(nil)
+	if len(out.Repositories) != 1 || out.Repositories[0].ID != repo {
+		refused = scm.ErrOutside
+	} else if !strings.EqualFold(out.Repositories[0].FullName, project) {
+		refused = scm.ErrReplaced
+	}
+	if refused != nil {
 		_ = c.RevokeRepoToken(ctx, key.BaseURL, out.Token) // vence sozinho em uma hora
-		return scm.RepoToken{}, scm.ErrOutside
+		return scm.RepoToken{}, refused
 	}
 	return scm.RepoToken{Value: out.Token, ExpiresAt: out.ExpiresAt}, nil
 }
@@ -173,6 +180,7 @@ func (c *Client) PersonInstallations(ctx context.Context, base, token string) ([
 func (c *Client) PersonRepos(ctx context.Context, base, token string, id int64, page int) ([]scm.PersonRepo, bool, error) {
 	var found struct {
 		Repositories []struct {
+			ID          int64  `json:"id"`
 			FullName    string `json:"full_name"`
 			Permissions struct {
 				Admin bool `json:"admin"`
@@ -185,12 +193,17 @@ func (c *Client) PersonRepos(ctx context.Context, base, token string, id int64, 
 	}
 	out := make([]scm.PersonRepo, len(found.Repositories))
 	for i, r := range found.Repositories {
-		out[i] = scm.PersonRepo{Path: r.FullName, Admin: r.Permissions.Admin}
+		out[i] = scm.PersonRepo{ID: r.ID, Path: r.FullName, Admin: r.Permissions.Admin}
 	}
 	return out, len(out) == appPage, nil
 }
 
 // InstallationReport diz o que a instalação permite.
 func (c *Client) InstallationReport(in scm.Installation, outside []string) scm.TokenReport {
-	return reportOf([]scm.Installation{in}, outside)
+	report := reportOf([]scm.Installation{in}, outside)
+	if len(outside) > 0 {
+		i := slices.IndexFunc(report.Permissions, func(p scm.Permission) bool { return p.Key == scm.KeyContents })
+		report.Permissions[i].Detail += " Se algum mudou de nome ou foi criado de novo, confirme a instalação da conta."
+	}
+	return report
 }

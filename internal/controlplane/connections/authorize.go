@@ -71,6 +71,7 @@ type authorized struct {
 	base, username string
 	appID          string
 	installation   int64
+	repos          map[string]int64 // ver cp.Connection.RepoIDs
 }
 
 // credential é o que guardar na conta.
@@ -83,7 +84,7 @@ func (a *authorized) credential() credential {
 
 // fill faz a conta agir com o que foi autorizado.
 func (a *authorized) fill(c *cp.Connection) {
-	c.Username, c.Auth, c.AppID, c.InstallationID, c.Reconnect = a.username, cp.AuthOAuth, a.appID, a.installation, ""
+	c.Username, c.Auth, c.AppID, c.InstallationID, c.RepoIDs, c.Reconnect = a.username, cp.AuthOAuth, a.appID, a.installation, a.repos, ""
 	if a.installation != 0 {
 		c.Auth = cp.AuthInstallation
 	}

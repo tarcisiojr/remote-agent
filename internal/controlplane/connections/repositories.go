@@ -43,6 +43,8 @@ type RepoResults struct {
 	Items []RepoFound `json:"items"`
 	// NextPage é nulo quando não há mais o que procurar.
 	NextPage *int `json:"nextPage"`
+	// More diz que a instalação do App tem repositórios demais, e faltam alguns aqui.
+	More bool `json:"more,omitempty"`
 }
 
 // Repositories procura no servidor, com o token da conta, os repositórios que

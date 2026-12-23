@@ -45,6 +45,10 @@ var ErrNoCard = errors.New("a issue não está no quadro")
 // bate com o que se vê: a coluna mudou de nome ou o cartão andou de novo.
 var ErrMoverUnsure = errors.New("não foi possível confirmar quem moveu o cartão")
 
+// ErrBoardUnlinked indica um quadro que não está ligado ao repositório. Um App instalado
+// alcança todos os da organização, e só os ligados são do que a pessoa provou administrar.
+var ErrBoardUnlinked = errors.New("o quadro não está ligado a este repositório no servidor")
+
 // ErrBoardGone indica um quadro apagado, ou que o token deixou de ver.
 var ErrBoardGone = errors.New("o quadro não existe mais ou o token não o alcança")
 
@@ -134,6 +138,8 @@ type TokenReport struct {
 	// Kind é o tipo do token, como o servidor o chama (ex.: "clássico").
 	Kind        string       `json:"kind"`
 	Permissions []Permission `json:"permissions"`
+	// Unchecked é quantos repositórios ficaram sem conferir, por serem muitos.
+	Unchecked int `json:"unchecked,omitempty"`
 }
 
 // Ações conferidas no token.

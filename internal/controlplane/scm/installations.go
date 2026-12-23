@@ -21,6 +21,8 @@ var (
 	ErrBadKey = errors.New("a chave privada não é o arquivo .pem que o servidor gera")
 	// ErrOutside indica um repositório que a instalação não alcança.
 	ErrOutside = errors.New("o repositório não está na instalação do App")
+	// ErrReplaced indica um caminho que não é mais o do repositório pedido pelo número.
+	ErrReplaced = errors.New("o repositório mudou de nome ou de dono")
 )
 
 // Permissions são as permissões de um App: o nome de cada uma e "read", "write" ou "admin".
@@ -59,6 +61,9 @@ type RepoToken struct {
 
 // PersonRepo é um repositório de uma instalação, com o acesso de uma pessoa a ele.
 type PersonRepo struct {
+	// ID é o número do repositório no servidor: ele não muda com o nome, e outro
+	// repositório criado no mesmo caminho tem outro.
+	ID   int64
 	Path string
 	// Admin diz que a pessoa administra o repositório.
 	Admin bool
@@ -96,8 +101,9 @@ type Installations interface {
 	// Installation lê uma instalação do App; um 404 é a que não existe mais.
 	Installation(ctx context.Context, key AppKey, id int64) (Installation, error)
 	// RepoToken pede um token para um repositório da instalação e só com as
-	// permissões dadas. ErrOutside, ela não o alcança.
-	RepoToken(ctx context.Context, key AppKey, id int64, project string, ask Permissions) (RepoToken, error)
+	// permissões dadas. O repositório é o de número repo, que precisa estar em project.
+	// ErrOutside, ela não o alcança; ErrReplaced, ele está em outro caminho.
+	RepoToken(ctx context.Context, key AppKey, id, repo int64, project string, ask Permissions) (RepoToken, error)
 	// RevokeRepoToken encerra o token antes da hora.
 	RevokeRepoToken(ctx context.Context, base, token string) error
 	// PersonInstallations são as instalações do App que a pessoa do token alcança.

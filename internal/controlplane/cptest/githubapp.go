@@ -52,6 +52,7 @@ type AppInstall struct {
 // AppToken é um token que o servidor simulado emitiu para uma instalação.
 type AppToken struct {
 	Repo        string
+	RepoID      int64
 	Permissions scm.Permissions
 
 	value        string
@@ -61,8 +62,13 @@ type AppToken struct {
 
 // githubApp é o App do servidor simulado.
 type githubApp struct {
-	slug     string
-	broken   int
+	slug   string
+	broken int
+	// personBroken é o status de quem lê as próprias instalações, e personReads, quantas
+	// páginas de repositórios as pessoas leram.
+	personBroken, personReads int
+	// ids são os números dos repositórios, dados na primeira vez em que aparecem.
+	ids      map[string]int64
 	installs map[int64]AppInstall
 	tokens   []AppToken
 	revoked  int
@@ -76,6 +82,54 @@ func (s *OAuthServer) InstallApp(id int64, in AppInstall) {
 		s.app.installs = map[int64]AppInstall{}
 	}
 	s.app.installs[id] = in
+	for repo := range in.Repos {
+		if s.app.ids[repo] == 0 {
+			s.numberRepo(repo)
+		}
+	}
+}
+
+func (s *OAuthServer) numberRepo(repo string) {
+	if s.app.ids == nil {
+		s.app.ids = map[string]int64{}
+	}
+	s.seq++
+	s.app.ids[repo] = 9_000_000_000 + int64(s.seq)
+}
+
+// RecreateRepo põe outro repositório no mesmo endereço.
+func (s *OAuthServer) RecreateRepo(repo string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.numberRepo(repo)
+}
+
+// RenameRepo muda o endereço do repositório em todas as instalações.
+func (s *OAuthServer) RenameRepo(from, to string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.app.ids[to] = s.app.ids[from]
+	delete(s.app.ids, from)
+	for _, in := range s.app.installs {
+		if people, ok := in.Repos[from]; ok {
+			in.Repos[to] = people
+			delete(in.Repos, from)
+		}
+	}
+}
+
+// BreakPerson faz a leitura das instalações de uma pessoa responder status; 0 volta ao normal.
+func (s *OAuthServer) BreakPerson(status int) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.app.personBroken = status
+}
+
+// PersonReads é quantas páginas de repositórios as pessoas leram.
+func (s *OAuthServer) PersonReads() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.app.personReads
 }
 
 // UninstallApp tira a instalação, e os tokens dela deixam de valer.
@@ -134,7 +188,7 @@ func (s *OAuthServer) appAnswer(value, repo string) int {
 		return http.StatusUnauthorized
 	case in.Suspended:
 		return http.StatusForbidden
-	case s.app.tokens[i].Repo != repo || in.Repos[repo] == nil:
+	case s.app.tokens[i].RepoID != s.app.ids[repo] || in.Repos[repo] == nil:
 		return http.StatusNotFound
 	}
 	return http.StatusOK
@@ -166,6 +220,9 @@ func (s *OAuthServer) serveApp(r *http.Request, access string, reply func(int, a
 	repo, git := strings.CutSuffix(strings.TrimPrefix(r.URL.Path, "/"), ".git/info/refs")
 	if !s.GitHub || !ours && !git {
 		return false
+	}
+	if s.BeforeApp != nil && strings.HasPrefix(path, "app/") {
+		s.BeforeApp()
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -224,22 +281,24 @@ func (s *OAuthServer) serveSigned(r *http.Request, parts []string, reply func(in
 		refuse(http.StatusForbidden)
 	default:
 		var ask struct {
-			Repositories []string
-			Permissions  scm.Permissions
+			RepositoryIDs []int64 `json:"repository_ids"`
+			Permissions   scm.Permissions
 		}
 		_ = json.NewDecoder(r.Body).Decode(&ask)
 		repo := ""
-		if len(ask.Repositories) == 1 {
-			repo = in.Account + "/" + ask.Repositories[0]
+		for path, number := range s.app.ids {
+			if len(ask.RepositoryIDs) == 1 && number == ask.RepositoryIDs[0] {
+				repo = path
+			}
 		}
 		if in.Repos[repo] == nil {
 			refuse(http.StatusUnprocessableEntity)
 			return
 		}
 		s.seq++
-		t := AppToken{Repo: repo, Permissions: ask.Permissions, value: "ghs_" + strconv.Itoa(s.seq), installation: id, expires: s.Now().Add(time.Hour)}
+		t := AppToken{Repo: repo, RepoID: s.app.ids[repo], Permissions: ask.Permissions, value: "ghs_" + strconv.Itoa(s.seq), installation: id, expires: s.Now().Add(time.Hour)}
 		s.app.tokens = append(s.app.tokens, t)
-		reply(http.StatusCreated, map[string]any{"token": t.value, "expires_at": t.expires, "repositories": []any{map[string]string{"full_name": repo}}})
+		reply(http.StatusCreated, map[string]any{"token": t.value, "expires_at": t.expires, "repositories": []any{map[string]any{"id": t.RepoID, "full_name": repo}}})
 	}
 }
 
@@ -262,6 +321,10 @@ func (s *OAuthServer) servePerson(r *http.Request, username string, parts []stri
 		slices.Sort(out)
 		return out
 	}
+	if s.app.personBroken != 0 {
+		refuse(s.app.personBroken)
+		return
+	}
 	if len(parts) == 2 {
 		list := []any{}
 		for id, in := range s.app.installs {
@@ -272,6 +335,7 @@ func (s *OAuthServer) servePerson(r *http.Request, username string, parts []stri
 		reply(http.StatusOK, map[string]any{"installations": list})
 		return
 	}
+	s.app.personReads++
 	id, _ := strconv.ParseInt(parts[2], 10, 64)
 	in := s.app.installs[id]
 	repos := mine(in)
@@ -284,7 +348,7 @@ func (s *OAuthServer) servePerson(r *http.Request, username string, parts []stri
 	start := min((page-1)*size, len(repos))
 	list := []any{}
 	for _, repo := range repos[start:min(start+size, len(repos))] {
-		list = append(list, map[string]any{"full_name": repo, "permissions": map[string]bool{"admin": in.Repos[repo][username] == "admin"}})
+		list = append(list, map[string]any{"id": s.app.ids[repo], "full_name": repo, "permissions": map[string]bool{"admin": in.Repos[repo][username] == "admin"}})
 	}
 	reply(http.StatusOK, map[string]any{"repositories": list})
 }

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"slices"
 
 	"remote-agents/internal/controlplane/scm"
 )
@@ -149,40 +150,87 @@ func (c *installed) DefaultBranch(ctx context.Context, base, token, project stri
 	return use(ctx, c, token, project, readRepo, func(token string) (string, error) { return c.Client.DefaultBranch(ctx, base, token, project) })
 }
 
-func (c *installed) MoveIssue(ctx context.Context, base, token, project string, iid int, column string) ([]string, error) {
-	return use(ctx, c, token, project, writeBoards, func(token string) ([]string, error) {
-		return c.Client.MoveIssue(ctx, base, token, project, iid, column)
+// onBoard faz a operação no quadro, se ele está ligado ao repositório. A permissão de
+// Projects é da organização: o token do App alcançaria os quadros de todos.
+func onBoard[T any](ctx context.Context, c *installed, base, token, project, board string, access scm.RepoAccess, do func(token string) (T, error)) (T, error) {
+	if !scm.IsRef(token) {
+		return do(token)
+	}
+	return use(ctx, c, token, project, access, func(token string) (T, error) {
+		nodes, err := c.linked(ctx, base, token, project)
+		if err == nil && !isLinked(nodes, board) {
+			err = scm.ErrBoardUnlinked
+		}
+		if err != nil {
+			var none T
+			return none, err
+		}
+		return do(token)
 	})
 }
 
+func isLinked(nodes []projectBoard, board string) bool {
+	return slices.ContainsFunc(nodes, func(b projectBoard) bool { return b.ID == board })
+}
+
+// MoveIssue só mexe nos quadros ligados ao repositório; ver onBoard.
+func (c *installed) MoveIssue(ctx context.Context, base, token, project string, iid int, column string) ([]string, error) {
+	if !scm.IsRef(token) {
+		return c.Client.MoveIssue(ctx, base, token, project, iid, column)
+	}
+	return use(ctx, c, token, project, writeBoards, func(token string) ([]string, error) {
+		nodes, err := c.linked(ctx, base, token, project)
+		if err != nil {
+			return nil, err
+		}
+		items, err := c.projectItems(ctx, base, token, project, iid)
+		if err != nil {
+			return nil, err
+		}
+		all := len(items)
+		items = slices.DeleteFunc(items, func(it projectItem) bool { return !isLinked(nodes, it.Project.ID) })
+		if all > 0 && len(items) == 0 {
+			return nil, scm.ErrBoardUnlinked
+		}
+		return c.moveItems(ctx, base, token, items, column)
+	})
+}
+
+// Boards lista só os quadros ligados ao repositório; ver onBoard.
 func (c *installed) Boards(ctx context.Context, base, token, project string) ([]scm.Board, error) {
-	return use(ctx, c, token, project, readBoards, func(token string) ([]scm.Board, error) { return c.Client.Boards(ctx, base, token, project) })
+	if !scm.IsRef(token) {
+		return c.Client.Boards(ctx, base, token, project)
+	}
+	return use(ctx, c, token, project, readBoards, func(token string) ([]scm.Board, error) {
+		nodes, err := c.linked(ctx, base, token, project)
+		return openBoards(nodes), err
+	})
 }
 
 func (c *installed) Board(ctx context.Context, base, token, project, board string) (scm.Board, error) {
-	return use(ctx, c, token, project, readBoards, func(token string) (scm.Board, error) { return c.Client.Board(ctx, base, token, project, board) })
+	return onBoard(ctx, c, base, token, project, board, readBoards, func(token string) (scm.Board, error) { return c.Client.Board(ctx, base, token, project, board) })
 }
 
 func (c *installed) Cards(ctx context.Context, base, token, project, board, column string) ([]scm.Card, error) {
-	return use(ctx, c, token, project, readBoards, func(token string) ([]scm.Card, error) {
+	return onBoard(ctx, c, base, token, project, board, readBoards, func(token string) ([]scm.Card, error) {
 		return c.Client.Cards(ctx, base, token, project, board, column)
 	})
 }
 
 func (c *installed) Card(ctx context.Context, base, token, project, board string, iid int) (scm.Card, error) {
-	return use(ctx, c, token, project, readBoards, func(token string) (scm.Card, error) {
+	return onBoard(ctx, c, base, token, project, board, readBoards, func(token string) (scm.Card, error) {
 		return c.Client.Card(ctx, base, token, project, board, iid)
 	})
 }
 
 func (c *installed) PlaceCard(ctx context.Context, base, token, project, board string, iid int, column string, reopen bool) (scm.Card, error) {
-	return use(ctx, c, token, project, writeBoards, func(token string) (scm.Card, error) {
+	return onBoard(ctx, c, base, token, project, board, writeBoards, func(token string) (scm.Card, error) {
 		return c.Client.PlaceCard(ctx, base, token, project, board, iid, column, reopen)
 	})
 }
 
 func (c *installed) CardMover(ctx context.Context, base, token, project, board string, iid int, column scm.Column, closed bool) (scm.Mover, error) {
-	return use(ctx, c, token, project, readBoards, func(token string) (scm.Mover, error) {
+	return onBoard(ctx, c, base, token, project, board, readBoards, func(token string) (scm.Mover, error) {
 		return c.Client.CardMover(ctx, base, token, project, board, iid, column, closed)
 	})
 }

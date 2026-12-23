@@ -162,9 +162,11 @@ func (s *Service) CreateApp(ctx context.Context, user cp.User, req AppRequest) (
 		err = s.vault.SetCodeAppKey(ctx, a.ID, req.PrivateKey)
 	}
 	if err != nil {
-		return App{}, fmt.Errorf("%w: %w", cp.ErrSecretsUnavailable, err)
+		err = fmt.Errorf("%w: %w", cp.ErrSecretsUnavailable, err)
+	} else {
+		err = s.store.CreateCodeApp(ctx, a)
 	}
-	if err := s.store.CreateCodeApp(ctx, a); err != nil {
+	if err != nil {
 		if undoErr := s.dropAppSecrets(context.WithoutCancel(ctx), a.ID); undoErr != nil {
 			s.log.WarnContext(ctx, "o segredo de uma aplicação não cadastrada ficou no cofre", "aplicacao", a.ID, "erro", undoErr)
 		}
@@ -202,53 +204,70 @@ func (s *Service) dropAppSecrets(ctx context.Context, id string) error {
 	return errors.Join(s.vault.DeleteCodeAppSecret(ctx, id), s.vault.DeleteCodeAppKey(ctx, id))
 }
 
-// UpdateApp troca o segredo, a chave privada ou o nome do App.
+// UpdateApp troca o segredo, a chave privada ou o nome do App. Tudo é conferido antes de
+// gravar, e a auditoria diz o que foi gravado mesmo que o resto falhe.
 func (s *Service) UpdateApp(ctx context.Context, user cp.User, id string, p AppPatch) (App, error) {
 	a, err := s.app(ctx, user, id)
 	if err != nil {
 		return App{}, err
 	}
-	did := ""
+	var steps []appChange
+	step := func(did string, save func() error) { steps = append(steps, appChange{did, save}) }
+	inVault := func(err error) error {
+		if err != nil {
+			return fmt.Errorf("%w: %w", cp.ErrSecretsUnavailable, err)
+		}
+		return nil
+	}
 	if p.PrivateKey != nil {
 		server, _ := s.scm.ByID(a.Provider)
 		slug, err := s.checkKey(ctx, server, a.CodeApp, *p.PrivateKey)
 		if err != nil {
 			return App{}, err
 		}
-		if err := s.vault.SetCodeAppKey(ctx, id, *p.PrivateKey); err != nil {
-			return App{}, fmt.Errorf("%w: %w", cp.ErrSecretsUnavailable, err)
-		}
-		if err := s.store.SetCodeAppKey(ctx, id, slug); err != nil {
-			return App{}, err
-		}
 		a.HasKey, a.Slug = true, slug
-		did += ", chave privada gravada"
+		step("chave privada gravada", func() error { return inVault(s.vault.SetCodeAppKey(ctx, id, *p.PrivateKey)) })
+		step("", func() error { return s.store.SetCodeAppKey(ctx, id, slug) })
 	}
 	if p.Slug != nil {
 		slug, err := cleanSlug(a.Provider, *p.Slug)
 		if err == nil && a.HasKey && slug != a.Slug {
 			err = fmt.Errorf("%w: o nome vem do servidor, pela chave privada", cp.ErrInvalidInput)
 		}
-		if err == nil {
-			err = s.store.SetCodeAppSlug(ctx, id, slug)
-		}
 		if err != nil {
 			return App{}, err
 		}
-		did += ", nome " + slug
+		step("nome "+slug, func() error { return s.store.SetCodeAppSlug(ctx, id, slug) })
 	}
 	if p.ClientSecret != nil {
 		secret, err := cleanKey("segredo", *p.ClientSecret)
 		if err != nil {
 			return App{}, err
 		}
-		if err := s.vault.SetCodeAppSecret(ctx, id, secret); err != nil {
-			return App{}, fmt.Errorf("%w: %w", cp.ErrSecretsUnavailable, err)
-		}
-		did += ", segredo trocado"
+		step("segredo trocado", func() error { return inVault(s.vault.SetCodeAppSecret(ctx, id, secret)) })
 	}
-	s.audit.Audit(ctx, user, "code_app.update", id, describeApp(a.CodeApp)+did)
+	did := ""
+	for _, change := range steps {
+		if err = change.save(); err != nil {
+			break
+		}
+		if change.did != "" {
+			did += ", " + change.did
+		}
+	}
+	if err == nil || did != "" {
+		s.audit.Audit(ctx, user, "code_app.update", id, describeApp(a.CodeApp)+did)
+	}
+	if err != nil {
+		return App{}, err
+	}
 	return s.app(ctx, user, id)
+}
+
+// appChange é uma gravação de UpdateApp e o que a auditoria diz dela.
+type appChange struct {
+	did  string
+	save func() error
 }
 
 // DeleteApp apaga a aplicação. As contas dela ficam, e pedem para conectar de

@@ -205,6 +205,8 @@ func flowProblem(err error, column scm.Column) string {
 		return fmt.Sprintf("a coluna %q não existe mais no quadro; escolha outra em Acompanhar pelo quadro", column.Name)
 	case errors.Is(err, scm.ErrBoardGone):
 		return scm.ErrBoardGone.Error() + "; escolha outro ou confira o acesso da conta"
+	case errors.Is(err, scm.ErrBoardUnlinked):
+		return scm.ErrBoardUnlinked.Error() + "; ligue-o ao repositório na página do projeto ou escolha outro. A conta do time pelo GitHub App só usa os ligados"
 	case errors.Is(err, scm.ErrBoardTooBig):
 		return scm.ErrBoardTooBig.Error()
 	case errors.Is(err, scm.ErrRateLimited):

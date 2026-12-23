@@ -35,6 +35,8 @@ type OAuthServer struct {
 	Now func() time.Time
 	// BeforeRenew, se houver, roda antes de cada renovação ser atendida.
 	BeforeRenew func()
+	// BeforeApp roda antes de cada pedido assinado pelo App sobre uma instalação; nil, nada.
+	BeforeApp func()
 
 	mu     sync.Mutex
 	status int // responde isto na troca de tokens; 0, atende

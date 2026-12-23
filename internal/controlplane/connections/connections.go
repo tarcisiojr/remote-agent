@@ -383,11 +383,11 @@ func (s *Service) update(ctx context.Context, user cp.User, id string, p Patch, 
 		if c.Username, err = s.checkToken(ctx, server, c.BaseURL, cred.token); err != nil {
 			return cp.Connection{}, err
 		}
-		c.Auth, c.AppID, c.InstallationID, c.Reconnect = cp.AuthToken, "", 0, ""
+		c.Auth, c.AppID, c.InstallationID, c.RepoIDs, c.Reconnect = cp.AuthToken, "", 0, nil, ""
 	case c.BaseURL != old.BaseURL:
 		return cp.Connection{}, fmt.Errorf("%w: para mudar o endereço, informe também um token do servidor novo", cp.ErrInvalidInput)
 	case c.Auth == cp.AuthInstallation && p.Repositories != nil:
-		if err := s.checkAdded(ctx, user, old, c); err != nil {
+		if c.RepoIDs, err = s.checkAdded(ctx, user, old, c); err != nil {
 			return cp.Connection{}, err
 		}
 	}

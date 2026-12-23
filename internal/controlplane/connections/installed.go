@@ -23,7 +23,8 @@ import (
 // pedir outro não gasta nada.
 
 const (
-	// mintLimit é quanto dura um pedido de token, com a conferência da instalação.
+	// mintLimit é quanto dura um pedido de token, com a conferência da instalação,
+	// depois de chegar a vez dele.
 	mintLimit = 30 * time.Second
 	// recheckGap é quanto se espera para conferir de novo a instalação por causa de uma
 	// operação negada: uma issue que não existe também responde 404.
@@ -40,10 +41,12 @@ type installs struct {
 	tokens       map[tokenKey]scm.RepoToken
 	// checked é quando cada operação negada fez conferir a instalação.
 	checked map[tokenKey]time.Time
+	// searched é o que as buscas leram de cada instalação.
+	searched map[searchKey]searched
 }
 
 func newInstalls() *installs {
-	return &installs{refs: map[string]string{}, byConn: map[string]string{}, tokens: map[tokenKey]scm.RepoToken{}, checked: map[tokenKey]time.Time{}}
+	return &installs{refs: map[string]string{}, byConn: map[string]string{}, tokens: map[tokenKey]scm.RepoToken{}, checked: map[tokenKey]time.Time{}, searched: map[searchKey]searched{}}
 }
 
 // tokenKey é a que um token serve.
@@ -102,10 +105,15 @@ func (s *Service) referred(ctx context.Context, ref, project string) (cp.Connect
 	case c.Reconnect != "":
 		return cp.Connection{}, cp.ReconnectNeeded(c)
 	}
+	return c, listed(c, project)
+}
+
+// listed recusa o repositório que não está na lista da conta.
+func listed(c cp.Connection, project string) error {
 	if url := c.BaseURL + "/" + project; !c.Repositories.Allows(url) {
-		return cp.Connection{}, &cp.RepoDeniedError{Level: cp.RepoLevelTeamConnection, Repo: cp.RepoName(url)}
+		return &cp.RepoDeniedError{Level: cp.RepoLevelTeamConnection, Repo: cp.RepoName(url)}
 	}
-	return c, nil
+	return nil
 }
 
 // Resolve é o token do repositório com as permissões da operação. A conta é relida: a
@@ -132,10 +140,15 @@ func (s *Service) minted(key tokenKey) string {
 }
 
 // mint pede um token ao servidor, um de cada vez por conta: quem espera encontra o que
-// saiu. Com refused, o token que o servidor recusou, ele não serve.
+// saiu. Com refused, o token que o servidor recusou, ele não serve. O pedido não é de quem
+// chama: outros esperam por ele, e uma desistência não pode pausar a conta do time.
 func (s *Service) mint(ctx context.Context, seen cp.Connection, use tokenUse, refused string) (string, error) {
+	return detached(ctx, s, func(ctx context.Context) (string, error) { return s.mintNow(ctx, seen, use, refused) })
+}
+
+func (s *Service) mintNow(ctx context.Context, seen cp.Connection, use tokenUse, refused string) (string, error) {
 	defer s.lockGrant(seen.ID)()
-	ctx, cancel := context.WithTimeout(ctx, mintLimit)
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), mintLimit)
 	defer cancel()
 	c, err := s.store.GetConnection(ctx, seen.ID) // o que vale depois de esperar a vez
 	if err != nil {
@@ -146,6 +159,13 @@ func (s *Service) mint(ctx context.Context, seen cp.Connection, use tokenUse, re
 	}
 	if c.Reconnect != "" {
 		return "", cp.ReconnectNeeded(c)
+	}
+	if err := listed(c, use.project); err != nil { // a lista pode ter mudado durante a espera
+		return "", err
+	}
+	repo := c.RepoIDs[strings.ToLower(use.project)]
+	if repo == 0 {
+		return "", cp.RepoReplaced(c, c.BaseURL+"/"+use.project)
 	}
 	key := keyOf(c, use.project, use.access)
 	if token := s.minted(key); token != "" && token != refused {
@@ -160,9 +180,12 @@ func (s *Service) mint(ctx context.Context, seen cp.Connection, use tokenUse, re
 		slices.Sort(missing)
 		return "", &scm.HTTPError{Server: p.Name, Status: http.StatusForbidden, Message: "falta ao App a permissão " + strings.Join(missing, ", ")}
 	}
-	token, err := p.Installations.RepoToken(ctx, app, c.InstallationID, use.project, ask)
+	token, err := p.Installations.RepoToken(ctx, app, c.InstallationID, repo, use.project, ask)
 	if errors.Is(err, scm.ErrOutside) {
 		return "", cp.RepoNotInstalled(c, c.BaseURL+"/"+use.project)
+	}
+	if errors.Is(err, scm.ErrReplaced) {
+		return "", cp.RepoReplaced(c, c.BaseURL+"/"+use.project)
 	}
 	if err != nil {
 		return "", s.appFailed(c.ID, p, err)
@@ -338,7 +361,7 @@ func (s *Service) Report(ctx context.Context, ref string, repos []string) (scm.T
 	s.installs.mu.Lock()
 	id := s.installs.refs[ref]
 	s.installs.mu.Unlock()
-	p, in, err := s.inspected(ctx, id)
+	seen, err := detached(ctx, s, func(ctx context.Context) (inspection, error) { return s.inspected(ctx, id) })
 	if err != nil {
 		return scm.TokenReport{}, err
 	}
@@ -356,15 +379,23 @@ func (s *Service) Report(ctx context.Context, ref string, repos []string) (scm.T
 			return scm.TokenReport{}, err
 		}
 	}
-	return p.Installations.InstallationReport(in, outside), nil
+	report := seen.p.Installations.InstallationReport(seen.in, outside)
+	report.Unchecked = max(0, len(repos)-maxReported)
+	return report, nil
 }
 
-func (s *Service) inspected(ctx context.Context, id string) (scm.Provider, scm.Installation, error) {
+// inspection é uma instalação, com o servidor dela.
+type inspection struct {
+	p  scm.Provider
+	in scm.Installation
+}
+
+func (s *Service) inspected(ctx context.Context, id string) (inspection, error) {
 	defer s.lockGrant(id)()
 	c, err := s.store.GetConnection(ctx, id)
 	if err != nil {
-		return scm.Provider{}, scm.Installation{}, err
+		return inspection{}, err
 	}
 	p, _, in, err := s.inspect(ctx, c)
-	return p, in, err
+	return inspection{p, in}, err
 }

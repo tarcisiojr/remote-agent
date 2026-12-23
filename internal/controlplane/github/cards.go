@@ -18,7 +18,7 @@ const boardFields = `id title url closed field(name: "` + statusField + `") { ..
 // Os projetos ligados ao repositório vêm antes; os outros do dono também podem
 // ter issues dele.
 const linkedBoardsQuery = `query($owner: String!, $name: String!) {
-  repository(owner: $owner, name: $name) { projectsV2(first: 50) { nodes { ` + boardFields + ` } } }
+  repository(owner: $owner, name: $name) { projectsV2(first: 100) { nodes { ` + boardFields + ` } } }
 }`
 
 const ownerBoardsQuery = `query($owner: String!) {
@@ -126,10 +126,8 @@ func (c *Client) Boards(ctx context.Context, base, token, project string) ([]scm
 	if err != nil {
 		return nil, err
 	}
-	var linked struct {
-		Repository *boardNodes `json:"repository"`
-	}
-	if err := c.graphql(ctx, base, token, linkedBoardsQuery, vars, &linked); err != nil {
+	nodes, err := c.linked(ctx, base, token, project)
+	if err != nil {
 		return nil, err
 	}
 	var owned struct {
@@ -137,16 +135,32 @@ func (c *Client) Boards(ctx context.Context, base, token, project string) ([]scm
 	}
 	// Sem alcance aos do dono, sobram os ligados ao repositório.
 	err = c.graphql(ctx, base, token, ownerBoardsQuery, map[string]any{"owner": vars["owner"]}, &owned)
-	var nodes []projectBoard
-	if linked.Repository != nil {
-		nodes = linked.Repository.ProjectsV2.Nodes
-	}
 	if err != nil && len(nodes) == 0 {
 		return nil, err
 	}
 	if owned.Owner != nil {
 		nodes = append(nodes, owned.Owner.ProjectsV2.Nodes...)
 	}
+	return openBoards(nodes), nil
+}
+
+// linked são os projetos ligados ao repositório.
+func (c *Client) linked(ctx context.Context, base, token, project string) ([]projectBoard, error) {
+	vars, err := split(project)
+	if err != nil {
+		return nil, err
+	}
+	var data struct {
+		Repository *boardNodes `json:"repository"`
+	}
+	if err := c.graphql(ctx, base, token, linkedBoardsQuery, vars, &data); err != nil || data.Repository == nil {
+		return nil, err
+	}
+	return data.Repository.ProjectsV2.Nodes, nil
+}
+
+// openBoards são os projetos abertos, sem repetir.
+func openBoards(nodes []projectBoard) []scm.Board {
 	out, seen := []scm.Board{}, map[string]bool{}
 	for _, b := range nodes {
 		if b.ID != "" && !b.Closed && !seen[b.ID] {
@@ -154,7 +168,7 @@ func (c *Client) Boards(ctx context.Context, base, token, project string) ([]scm
 			out = append(out, b.view())
 		}
 	}
-	return out, nil
+	return out
 }
 
 // boardGone troca pelo erro comum o do GitHub para um projeto que não existe.

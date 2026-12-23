@@ -577,6 +577,7 @@ func TestFalhaAoMoverNaoParaATarefa(t *testing.T) {
 		"fora do ar":         {errors.New("conexão recusada em 10.0.0.1"), "não respondeu"},
 		"coluna sumiu":       {&scm.ColumnError{Column: "x"}, "não existe mais no quadro"},
 		"quadro apagado":     {scm.ErrBoardGone, "não existe mais"},
+		"quadro não ligado":  {scm.ErrBoardUnlinked, "ligue-o ao repositório"},
 		"quadro enorme":      {scm.ErrBoardTooBig, "mais de"},
 		"cartão fora dali":   {scm.ErrNoCard, "não está no quadro"},
 		"sem conta":          {&cp.AccountMissingError{}, ""},

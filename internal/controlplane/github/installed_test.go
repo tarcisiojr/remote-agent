@@ -7,9 +7,11 @@ import (
 	"crypto/rand"
 	"crypto/rsa"
 	"crypto/x509"
+	"encoding/json"
 	"encoding/pem"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
@@ -169,15 +171,19 @@ func TestTokenDaInstalacao(t *testing.T) {
 	defer ts.Close()
 	c, key := NewWithHTTP(ts.Client()), scm.AppKey{BaseURL: ts.URL, ClientID: "app", PEM: good}
 	ask := func(project string) (scm.RepoToken, error) {
-		return c.RepoToken(context.Background(), key, 7, project, scm.Permissions{"contents": "read"})
+		return c.RepoToken(context.Background(), key, 7, 5, project, scm.Permissions{"contents": "read"})
 	}
-	answer = `{"token":"ghs_1","expires_at":"2030-01-01T00:00:00Z","repositories":[{"full_name":"Acme/API"}]}`
+	answer = `{"token":"ghs_1","expires_at":"2030-01-01T00:00:00Z","repositories":[{"id":5,"full_name":"Acme/API"}]}`
 	if token, err := ask("acme/api"); err != nil || token.Value != "ghs_1" || token.ExpiresAt.Year() != 2030 {
 		t.Errorf("%+v %v", token, err)
 	}
-	// O pedido leva só o nome: um repositório homônimo, de outro dono, não passa.
-	if _, err := ask("outra/api"); !errors.Is(err, scm.ErrOutside) || revoked != 1 {
-		t.Errorf("de outro dono: %v, %d encerrados", err, revoked)
+	// O número é o do repositório provado: em outro endereço, o token não sai.
+	if _, err := ask("outra/api"); !errors.Is(err, scm.ErrReplaced) || revoked != 1 {
+		t.Errorf("em outro endereço: %v, %d encerrados", err, revoked)
+	}
+	answer = strings.Replace(answer, `"id":5`, `"id":6`, 1)
+	if _, err := ask("acme/api"); !errors.Is(err, scm.ErrOutside) || revoked != 2 {
+		t.Errorf("outro repositório: %v, %d encerrados", err, revoked)
 	}
 	if _, err := ask("acme"); err == nil {
 		t.Error("caminho inválido")
@@ -197,5 +203,89 @@ func TestTokenDaInstalacao(t *testing.T) {
 	key.PEM = "x"
 	if _, err := c.AppSlug(context.Background(), key); !errors.Is(err, scm.ErrBadKey) {
 		t.Errorf("chave que não é uma: %v", err)
+	}
+}
+
+// A permissão de Projects é da organização inteira: a conta por App só vê e mexe nos quadros
+// ligados ao repositório que alguém provou administrar.
+func TestQuadrosDaContaPorInstalacao(t *testing.T) {
+	const board = `"title":"Quadro","field":{"id":"F","options":[{"id":"a","name":"Fila"},{"id":"b","name":"Feito"}]}`
+	const linked, foreign = `{"id":"NOSSO",` + board + `}`, `{"id":"RH",` + board + `}`
+	links, items, writes := linked, `{"id":"I1","project":`+linked+`},{"id":"I2","project":`+foreign+`}`, []string{}
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		raw, _ := io.ReadAll(r.Body)
+		var q struct {
+			Query     string
+			Variables map[string]any
+		}
+		_ = json.Unmarshal(raw, &q)
+		answer := `{}`
+		switch {
+		case strings.Contains(q.Query, "mutation"):
+			writes = append(writes, fmt.Sprint(q.Variables["project"]))
+		case strings.Contains(q.Query, "repositoryOwner"):
+			answer = `{"repositoryOwner":{"projectsV2":{"nodes":[` + linked + "," + foreign + `]}}}`
+		case strings.Contains(q.Query, "projectItems"):
+			answer = `{"repository":{"issue":{"state":"OPEN","projectItems":{"nodes":[` + items + `]}}}}`
+		case strings.Contains(q.Query, "timelineItems"):
+			answer = `{"repository":{"issue":{"timelineItems":{"nodes":[]}}}}`
+		case strings.Contains(q.Query, "repository(owner"):
+			answer = `{"repository":{"projectsV2":{"nodes":[` + links + `]}}}`
+		case strings.Contains(q.Query, "items(first"):
+			answer = `{"node":{"items":{"nodes":[],"pageInfo":{}}}}`
+		case strings.Contains(q.Query, "node(id"):
+			answer = fmt.Sprintf(`{"node":{"id":%q,%s}}`, q.Variables["board"], board)
+		}
+		_, _ = w.Write([]byte(`{"data":` + answer + `}`))
+	}))
+	defer ts.Close()
+	refs := scm.NewReferences()
+	refs.Use(&resolver{})
+	client := NewWithHTTP(ts.Client())
+	c := WithInstallations(Provider(ts.URL, client), client, refs).Client
+	ctx, ref, base, repo := context.Background(), scm.NewRef("x"), ts.URL, "acme/api"
+	if boards, err := c.Boards(ctx, base, ref, repo); err != nil || len(boards) != 1 || boards[0].ID != "NOSSO" {
+		t.Errorf("só os ligados: %+v %v", boards, err)
+	}
+	if boards, err := c.Boards(ctx, base, "ghp_da_pessoa", repo); err != nil || len(boards) != 2 {
+		t.Errorf("a conta de uma pessoa vê os que ela alcança: %+v %v", boards, err)
+	}
+	only := func(_ any, err error) error { return err }
+	calls := map[string]func(token, board string) error{
+		"Board": func(token, board string) error { return only(c.Board(ctx, base, token, repo, board)) },
+		"Cards": func(token, board string) error { return only(c.Cards(ctx, base, token, repo, board, "")) },
+		"Card":  func(token, board string) error { return only(c.Card(ctx, base, token, repo, board, 1)) },
+		"PlaceCard": func(token, board string) error {
+			return only(c.PlaceCard(ctx, base, token, repo, board, 1, "b", false))
+		},
+		"CardMover": func(token, board string) error {
+			return only(c.CardMover(ctx, base, token, repo, board, 1, scm.Column{}, false))
+		},
+	}
+	for name, call := range calls {
+		if err := call(ref, "RH"); !errors.Is(err, scm.ErrBoardUnlinked) {
+			t.Errorf("%s no quadro de outros: %v", name, err)
+		}
+		if err := call(ref, "NOSSO"); err != nil {
+			t.Errorf("%s no quadro ligado: %v", name, err)
+		}
+		if err := call("ghp_da_pessoa", "RH"); err != nil {
+			t.Errorf("%s com a conta de uma pessoa: %v", name, err)
+		}
+	}
+	writes = nil
+	if moved, err := c.MoveIssue(ctx, base, ref, repo, 1, "Feito"); err != nil || len(moved) != 1 || fmt.Sprint(writes) != "[NOSSO]" {
+		t.Errorf("mover só no ligado: %v %v %v", moved, writes, err)
+	}
+	links = ""
+	if _, err := c.MoveIssue(ctx, base, ref, repo, 1, "Feito"); !errors.Is(err, scm.ErrBoardUnlinked) || len(writes) != 1 {
+		t.Errorf("sem quadro ligado: %v %v", writes, err)
+	}
+	items = ""
+	if _, err := c.MoveIssue(ctx, base, ref, repo, 1, "Feito"); !errors.Is(err, scm.ErrNoBoard) {
+		t.Errorf("fora de qualquer quadro: %v", err)
+	}
+	if moved, err := c.MoveIssue(ctx, base, "ghp_da_pessoa", repo, 1, "Feito"); !errors.Is(err, scm.ErrNoBoard) {
+		t.Errorf("a conta de uma pessoa: %v %v", moved, err)
 	}
 }

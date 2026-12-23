@@ -142,6 +142,10 @@ func (c *Client) MoveIssue(ctx context.Context, base, token, project string, num
 	if err != nil {
 		return nil, err
 	}
+	return c.moveItems(ctx, base, token, items, column)
+}
+
+func (c *Client) moveItems(ctx context.Context, base, token string, items []projectItem, column string) ([]string, error) {
 	if len(items) == 0 {
 		return nil, scm.ErrNoBoard
 	}

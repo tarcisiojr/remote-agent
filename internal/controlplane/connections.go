@@ -45,6 +45,9 @@ type Connection struct {
 	AppID string `json:"-"`
 	// InstallationID é a instalação do App no servidor; só com AuthInstallation.
 	InstallationID int64 `json:"installationId,omitempty"`
+	// RepoIDs são os números, no servidor, dos repositórios que alguém provou administrar,
+	// pelo caminho em minúsculas; só com AuthInstallation. O nome pode passar a ser de outro.
+	RepoIDs map[string]int64 `json:"-"`
 	// Reconnect é por que a conta precisa de outra autorização (Reconnect*); vazio,
 	// não precisa.
 	Reconnect string    `json:"reconnect,omitempty"`

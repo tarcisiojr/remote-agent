@@ -226,7 +226,7 @@ func (s *Service) ConnectionToken(ctx context.Context, c cp.Connection) (string,
 	if s.oauth.Now().Before(g.RenewAt) {
 		return g.Access, nil
 	}
-	return s.detached(ctx, func(ctx context.Context) (string, error) { return s.renew(ctx, holding{id: c.ID}, "") })
+	return detached(ctx, s, func(ctx context.Context) (string, error) { return s.renew(ctx, holding{id: c.ID}, "") })
 }
 
 // hold lembra de que conta é o acesso que alguém vai usar.
@@ -238,25 +238,26 @@ func (s *Service) hold(c cp.Connection, access string, use *tokenUse) {
 	s.oauth.held[sha256.Sum256([]byte(access))] = holding{c.ID, identityOf(c), now.Add(holdFor), use}
 }
 
-// detached faz uma renovação que vai até o fim mesmo que quem a pediu desista: o
-// token gasto precisa ser gravado.
-func (s *Service) detached(ctx context.Context, renew func(context.Context) (string, error)) (string, error) {
+// detached faz o que vai até o fim mesmo que quem pediu desista: o token gasto numa
+// renovação precisa ser gravado, e a desistência de um não é uma falha da conta.
+func detached[T any](ctx context.Context, s *Service, do func(context.Context) (T, error)) (T, error) {
 	type result struct {
-		token string
+		value T
 		err   error
 	}
 	done := make(chan result, 1)
 	s.oauth.work.Go(func() {
 		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), renewLimit)
 		defer cancel()
-		token, err := renew(ctx)
-		done <- result{token, err}
+		value, err := do(ctx)
+		done <- result{value, err}
 	})
 	select {
 	case r := <-done:
-		return r.token, r.err
+		return r.value, r.err
 	case <-ctx.Done():
-		return "", ctx.Err()
+		var none T
+		return none, ctx.Err()
 	}
 }
 
@@ -270,7 +271,7 @@ func (s *Service) afterRefusal(ctx context.Context, refused string) (string, err
 	if !ok {
 		return "", nil
 	}
-	token, err := s.detached(ctx, func(ctx context.Context) (string, error) {
+	token, err := detached(ctx, s, func(ctx context.Context) (string, error) {
 		if h.use != nil {
 			return s.mintAgain(ctx, h, refused)
 		}

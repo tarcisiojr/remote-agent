@@ -64,6 +64,9 @@ func run(f *Faulty, method string, op func() error) error {
 }
 
 func query[T any](f *Faulty, method string, op func() (T, error)) (T, error) {
+	if f.Before != nil {
+		f.Before(method)
+	}
 	if f.failing(method) {
 		var zero T
 		return zero, ErrInjected

@@ -127,5 +127,11 @@ func StoppedInstallation(reason string) string {
 // RepoNotInstalled é o erro de quem usa a conta por App num repositório que a
 // instalação deixou de alcançar. Os outros repositórios da conta continuam.
 func RepoNotInstalled(c Connection, repoURL string) error {
-	return &AccountMissingError{c.Provider, AccountOutside, fmt.Sprintf("a instalação do App não alcança mais %s; quem administra o repositório em %s pode incluí-lo de novo nela", RepoName(repoURL), scm.Host(c.BaseURL))}
+	return &AccountMissingError{c.Provider, AccountOutside, fmt.Sprintf("a instalação do App não alcança mais %s; quem administra o repositório em %s pode incluí-lo de novo nela. Se ele foi apagado e criado de novo, quem cuida do time precisa confirmar a instalação em Times", RepoName(repoURL), scm.Host(c.BaseURL))}
+}
+
+// RepoReplaced é o erro de quem usa a conta por App num caminho que não é mais o do
+// repositório que alguém provou administrar.
+func RepoReplaced(c Connection, repoURL string) error {
+	return &AccountMissingError{c.Provider, AccountOutside, fmt.Sprintf("%s mudou de nome ou de dono, ou é outro repositório no mesmo endereço; quem cuida do time precisa confirmar a instalação em Times, provando de novo que o administra", RepoName(repoURL))}
 }

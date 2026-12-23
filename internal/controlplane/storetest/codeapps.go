@@ -114,18 +114,19 @@ func testCodeApps(t *testing.T, s cp.Store) {
 	bot := account("bot", "", hub)
 	bot.TeamID, bot.Username, bot.Repositories = "robos", "acme-agentes[bot]", cp.RepoRule{Only: []string{scm.Host(hub) + "/acme/api"}}
 	bot.Auth, bot.AppID, bot.InstallationID = cp.AuthInstallation, "app-hub", 77
+	bot.RepoIDs = map[string]int64{"acme/api": 9_000_000_001}
 	if err := s.CreateConnection(ctx, bot, 0); err != nil {
 		t.Fatal(err)
 	}
-	if got := get("bot"); got.InstallationID != 77 || got.Auth != cp.AuthInstallation {
+	if got := get("bot"); got.InstallationID != 77 || got.RepoIDs["acme/api"] != 9_000_000_001 || got.Auth != cp.AuthInstallation {
 		t.Errorf("conta por instalação: %+v", got)
 	}
 	if robots, err := s.AppRobots(ctx); err != nil || len(robots) != 1 || robots[0].ID != "bot" || robots[0].BaseURL != hub {
 		t.Errorf("robôs: %+v %v", robots, err)
 	}
 	moved := get("bot")
-	moved.InstallationID = 78
-	if err := s.UpdateConnection(ctx, get("bot"), moved); err != nil || get("bot").InstallationID != 78 {
+	moved.InstallationID, moved.RepoIDs = 78, nil
+	if err := s.UpdateConnection(ctx, get("bot"), moved); err != nil || get("bot").InstallationID != 78 || len(get("bot").RepoIDs) != 0 {
 		t.Errorf("trocar a instalação: %v", err)
 	}
 
