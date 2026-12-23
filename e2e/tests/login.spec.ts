@@ -66,7 +66,22 @@ test("o login avisa antes de vencer, e quem entra de novo volta à mesma sessão
   await expect(page.getByText(/^Seu login acaba às \d\d:\d\d$/)).toBeVisible()
   await terminal.expectText("eco: feito antes")
 
-  await ageLogins(person.email, "started", 5)
+  // Entrar de novo daqui não perde o que se escrevia, nem fecha o terminal.
+  await page.getByRole("button", { name: "Nova sandbox" }).click()
+  const draft = page.getByLabel("Do que se trata")
+  await draft.fill("meia frase")
+  await page.getByRole("button", { name: "Entrar de novo" }).click()
+  const again = page.getByRole("dialog", { name: "Entre de novo para renovar o login" })
+  await again.getByLabel("E-mail").fill(person.email)
+  await again.getByLabel("Senha", { exact: true }).fill(person.password)
+  await again.getByRole("button", { name: "Entrar", exact: true }).click()
+  await expect(again).toHaveCount(0)
+  await expect(draft).toHaveValue("meia frase")
+  await page.keyboard.press("Escape")
+  await terminal.type("feito durante")
+  await terminal.expectText("eco: feito durante")
+
+  await ageLogins(person.email, "started", 12 * 60 + 5)
   await expect(page.getByText("Seu login acabou")).toBeVisible()
   await expect(terminal.screen).toHaveCount(0)
   expect((await page.request.get("/api/v1/me")).status()).toBe(401)
@@ -100,6 +115,11 @@ test("a pessoa vê onde está conectada e sai dos outros navegadores", async ({ 
   await expect(places).toHaveCount(1)
   await expect(other.getByText("Seu login acabou")).toBeVisible()
   expect((await page.request.get("/api/v1/me")).status()).toBe(200)
+
+  await page.getByRole("button", { name: "Sair de todos os navegadores" }).click()
+  await page.getByRole("alertdialog").getByRole("button", { name: "Sair de todos" }).click()
+  await expect(page.getByLabel("E-mail")).toBeVisible()
+  expect((await page.request.get("/api/v1/me")).status()).toBe(401)
 })
 
 test("quem administra encerra os logins de alguém, e a pessoa pode voltar", async ({ page, browser, newPerson }) => {
