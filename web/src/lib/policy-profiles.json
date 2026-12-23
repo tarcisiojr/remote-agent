@@ -1,5 +1,10 @@
 {
-  "sideless": ["authorship.commit", "authorship.mergeRequest", "authorship.comment", "authorship.label"],
+  "sideless": [
+    "authorship.commit",
+    "authorship.mergeRequest",
+    "authorship.comment",
+    "authorship.label"
+  ],
   "standard": {
     "apiTokens": {
       "enabled": false,
@@ -30,6 +35,10 @@
       "protectDefault": "all",
       "protected": [],
       "pushOptions": "tasks"
+    },
+    "login": {
+      "idleSeconds": 0,
+      "maxSeconds": 43200
     },
     "maintainersEdit": false,
     "noWebhooks": false,
@@ -91,6 +100,10 @@
     "git": {
       "protectDefault": "all",
       "pushOptions": "all"
+    },
+    "login": {
+      "idleSeconds": 1800,
+      "maxSeconds": 28800
     },
     "maintainersEdit": false,
     "noWebhooks": true,

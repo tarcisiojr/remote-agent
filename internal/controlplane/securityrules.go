@@ -28,7 +28,7 @@ func (r SecurityRules) Revision() string {
 // Check confere os valores das três partes.
 func (r SecurityRules) Check() error {
 	return cmp.Or(r.Limits.Check(), r.Authorship.Check(), r.Sharing.Check(), r.Git.Check(), r.Blueprints.Check(), r.Review.Check(),
-		r.APITokens.Check(), r.Profiles.Check())
+		r.Fix.Check(), r.Login.Check(), r.APITokens.Check(), r.Profiles.Check())
 }
 
 // Direction diz para que lado uma regra mudou.

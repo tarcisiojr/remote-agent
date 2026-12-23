@@ -8,7 +8,7 @@
 // Exemplo:
 //
 //	p := preview.New(preview.Config{Domain: "preview.localhost:8090", Keys: keys}, relay, check)
-//	link, _ := p.Link("u-ana", "sbx-a5vl", 8090) // http://sbx-a5vl-8090.preview.localhost:8090/__remote-agents/login?...
+//	link, _ := p.Link(preview.Visitor{User: "u-ana", Login: "lgn-1"}, "sbx-a5vl", 8090) // http://sbx-a5vl-8090.preview.localhost:8090/__remote-agents/login?...
 package preview
 
 import (
@@ -49,8 +49,12 @@ type Dialer interface {
 	DialPort(ctx context.Context, sandboxID string, port int) (net.Conn, error)
 }
 
-// Check confere que a sandbox é da pessoa e está ligada.
-type Check func(ctx context.Context, userID, sandboxID string) error
+// Visitor é quem abre um preview, e o login com que o abriu.
+type Visitor struct{ User, Login string }
+
+// Check confere que o login ainda vale (cp.ErrLoginEnded), que a sandbox é da pessoa e
+// que está ligada.
+type Check func(ctx context.Context, v Visitor, sandboxID string) error
 
 // Config define o domínio dos endereços e a chave dos tokens.
 type Config struct {
@@ -81,13 +85,21 @@ type Proxy struct {
 	proxy http.Handler
 
 	mu      sync.Mutex
-	checked map[string]time.Time
+	checked map[visit]time.Time
+	// wake se fecha quando tudo precisa ser conferido de novo, e outro toma o lugar dele.
+	wake chan struct{}
+}
+
+// visit é o que uma conferência respondeu.
+type visit struct {
+	Visitor
+	sandbox string
 }
 
 // New cria o proxy. Sem domínio, Enabled é falso e os links são recusados.
 func New(cfg Config, dial Dialer, check Check) *Proxy {
 	cfg.Domain = strings.ToLower(strings.TrimPrefix(cfg.Domain, "."))
-	p := &Proxy{cfg: cfg, dial: dial, check: check, now: time.Now, after: time.After, checked: map[string]time.Time{}}
+	p := &Proxy{cfg: cfg, dial: dial, check: check, now: time.Now, after: time.After, checked: map[visit]time.Time{}, wake: make(chan struct{})}
 	p.proxy = p.reverseProxy()
 	return p
 }
@@ -101,14 +113,14 @@ func (p *Proxy) Matches(host string) bool {
 }
 
 // Link devolve o endereço que abre a porta no navegador, já com o token de um minuto.
-func (p *Proxy) Link(userID, sandboxID string, port int) (string, error) {
+func (p *Proxy) Link(v Visitor, sandboxID string, port int) (string, error) {
 	if !p.Enabled() {
 		return "", ErrDisabled
 	}
 	if !protocol.ValidID(sandboxID) || !protocol.ValidPort(port) {
 		return "", fmt.Errorf("sandbox ou porta inválida")
 	}
-	t := ticket{Kind: kindLink, User: userID, Sandbox: sandboxID, Port: port, Expires: p.now().Add(linkTTL).Unix()}
+	t := ticket{Kind: kindLink, User: v.User, Login: v.Login, Sandbox: sandboxID, Port: port, Expires: p.now().Add(linkTTL).Unix()}
 	return p.origin(sandboxID, port) + LoginPath + "?t=" + p.sign(t), nil
 }
 
@@ -151,18 +163,36 @@ func (p *Proxy) target(host string) (string, int, bool) {
 	return label[:i], port, true
 }
 
-// allowed confere o dono, com um cache curto só das respostas positivas, e diz até
+// Recheck faz os previews abertos conferirem agora se podem continuar.
+func (p *Proxy) Recheck() {
+	if p == nil {
+		return
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	clear(p.checked)
+	close(p.wake)
+	p.wake = make(chan struct{})
+}
+
+func (p *Proxy) woken() <-chan struct{} {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.wake
+}
+
+// allowed confere o login e o dono, com um cache curto só das respostas positivas, e diz até
 // quando a resposta vale.
-func (p *Proxy) allowed(ctx context.Context, userID, sandboxID string) (time.Time, error) {
-	key := userID + "|" + sandboxID
+func (p *Proxy) allowed(ctx context.Context, key visit) (time.Time, error) {
 	p.mu.Lock()
 	until, ok := p.checked[key]
+	wake := p.wake
 	p.mu.Unlock()
 	now := p.now()
 	if ok && now.Before(until) {
 		return until, nil
 	}
-	if err := p.check(ctx, userID, sandboxID); err != nil {
+	if err := p.check(ctx, key.Visitor, key.sandbox); err != nil {
 		return time.Time{}, err
 	}
 	p.mu.Lock()
@@ -174,7 +204,9 @@ func (p *Proxy) allowed(ctx context.Context, userID, sandboxID string) (time.Tim
 	}
 	// Conta de antes da conferência: ela pode demorar.
 	until = now.Add(checkTTL)
-	p.checked[key] = until
+	if p.wake == wake { // senão, a resposta pode ser de antes de o login acabar
+		p.checked[key] = until
+	}
 	return until, nil
 }
 
@@ -183,21 +215,23 @@ func (p *Proxy) allowed(ctx context.Context, userID, sandboxID string) (time.Tim
 // só o começo dele passa por ServeHTTP. A recusa corta na hora; sem resposta, como
 // no banco fora por instantes, confere mais uma vez antes de cortar. Volta quando ctx
 // acaba.
-func (p *Proxy) watch(ctx context.Context, end context.CancelFunc, until time.Time, userID, sandboxID string) {
+func (p *Proxy) watch(ctx context.Context, end context.CancelFunc, until time.Time, wake <-chan struct{}, key visit) {
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		case <-p.after(until.Sub(p.now())):
+		case <-wake:
+			wake = p.woken()
 		}
 		var err error
-		if until, err = p.recheck(ctx, userID, sandboxID); err != nil && !refused(err) {
+		if until, err = p.recheck(ctx, key); err != nil && !refused(err) {
 			select {
 			case <-ctx.Done():
 				return
 			case <-p.after(retryWait):
 			}
-			until, err = p.recheck(ctx, userID, sandboxID)
+			until, err = p.recheck(ctx, key)
 		}
 		if err != nil {
 			end()
@@ -207,14 +241,14 @@ func (p *Proxy) watch(ctx context.Context, end context.CancelFunc, until time.Ti
 }
 
 // recheck é allowed com prazo: um banco que não responde não mantém a conexão aberta.
-func (p *Proxy) recheck(ctx context.Context, userID, sandboxID string) (time.Time, error) {
+func (p *Proxy) recheck(ctx context.Context, key visit) (time.Time, error) {
 	ctx, cancel := context.WithTimeout(ctx, retryWait)
 	defer cancel()
-	return p.allowed(ctx, userID, sandboxID)
+	return p.allowed(ctx, key)
 }
 
 // refused diz se err é um não da conferência, e não a falta de resposta dela.
 func refused(err error) bool {
 	_, off := errors.AsType[*cp.PreviewOffError](err)
-	return off || errors.Is(err, cp.ErrNotFound) || errors.Is(err, cp.ErrForbidden) || errors.Is(err, cp.ErrConflict)
+	return off || errors.Is(err, cp.ErrNotFound) || errors.Is(err, cp.ErrForbidden) || errors.Is(err, cp.ErrConflict) || errors.Is(err, cp.ErrLoginEnded)
 }

@@ -282,23 +282,6 @@ func (s *Store) GetUser(ctx context.Context, id string) (cp.User, error) {
 	return scanUser(s.pool.QueryRow(ctx, "SELECT "+userCols+" FROM users WHERE id::text = $1", id))
 }
 
-func (s *Store) CreateWebSession(ctx context.Context, token, userID string, expires time.Time) error {
-	_, err := s.pool.Exec(ctx, "INSERT INTO web_sessions (token_hash, user_id, expires_at) VALUES ($1, $2, $3)",
-		hashToken(token), userID, expires)
-	return mapErr(err)
-}
-
-func (s *Store) WebSessionUser(ctx context.Context, token string, now time.Time) (cp.User, error) {
-	return scanUser(s.pool.QueryRow(ctx, `
-		SELECT `+userCols+` FROM users WHERE NOT disabled AND id =
-			(SELECT user_id FROM web_sessions WHERE token_hash = $1 AND expires_at > $2)`, hashToken(token), now))
-}
-
-func (s *Store) DeleteWebSession(ctx context.Context, token string) error {
-	_, err := s.pool.Exec(ctx, "DELETE FROM web_sessions WHERE token_hash = $1", hashToken(token))
-	return err
-}
-
 const sandboxCols = `id, owner_id::text, title, title_by_user, blueprint, repo_url, branch, save_wip, state, provider_ref, last_error, created_at, updated_at, pool, coalesce(team_id, ''), origin_team, connection_id,
 	size, pinned, keep_on_until, keep_on_since, suspended_at, work, agreed_keep, delete_at, notice_at, notice_sent, origin_task, account_team, docker, cpus, memory_mb, image_digest, network_limit, network_limit_exact, browser`
 

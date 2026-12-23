@@ -2,23 +2,37 @@ package access
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"log/slog"
+	"slices"
+	"sync"
 	"time"
 
 	cp "remote-agents/internal/controlplane"
 	"remote-agents/internal/ids"
 )
 
-// SessionTTL é por quanto tempo um login vale.
-const SessionTTL = 12 * time.Hour
+const (
+	// recheckEvery é de quanto em quanto tempo uma conexão aberta confere o login.
+	recheckEvery = 15 * time.Second
+	// recheckPatience é por quanto tempo ela segue sem resposta do banco.
+	recheckPatience = time.Minute
+	// recheckTimeout é o prazo de cada conferência.
+	recheckTimeout = 5 * time.Second
+	// deviceMax é o maior User-Agent lido.
+	deviceMax = 1024
+)
 
 // SessionStore é o que os logins em andamento guardam e consultam.
 type SessionStore interface {
 	cp.WebSessionStore
 	UpsertUser(ctx context.Context, u cp.User) (cp.User, error)
+	GetUser(ctx context.Context, id string) (cp.User, error)
+	Organization(ctx context.Context) (cp.Organization, error)
 }
 
-// Sessions cuida dos logins em andamento no navegador.
+// Sessions cuida dos logins em andamento no navegador (ADR 0045).
 type Sessions struct {
 	store SessionStore
 	audit cp.Auditor
@@ -26,11 +40,17 @@ type Sessions struct {
 	now   func() time.Time
 	// CutOff é como o de Service: o provedor também rebaixa.
 	CutOff func(ctx context.Context, userID string)
+	// Ended avisa quem mantém conexões abertas por fora de Hold que um login acabou.
+	Ended func(ctx context.Context)
+
+	mu sync.Mutex
+	// wake se fecha quando um login acaba, e outro toma o lugar dele.
+	wake chan struct{}
 }
 
 // NewSessions cria o serviço.
 func NewSessions(store SessionStore, audit cp.Auditor, log *slog.Logger) *Sessions {
-	return &Sessions{store: store, audit: audit, log: log, now: time.Now}
+	return &Sessions{store: store, audit: audit, log: log, now: time.Now, wake: make(chan struct{})}
 }
 
 // SignIn registra quem um provedor autenticou. Papel vazio mantém o atual.
@@ -51,22 +71,322 @@ func (s *Sessions) SignIn(ctx context.Context, subject, email, name string, role
 	return user, err
 }
 
-// Start começa um login e devolve o token dele.
-func (s *Sessions) Start(ctx context.Context, user cp.User) (string, error) {
-	token := ids.Hex(32)
-	if err := s.store.CreateWebSession(ctx, token, user.ID, s.now().Add(SessionTTL)); err != nil {
-		return "", err
+func (s *Sessions) policy(ctx context.Context) (cp.LoginPolicy, error) {
+	o, err := s.store.Organization(ctx)
+	return cp.EffectiveLogin(o.Policy.Login), err
+}
+
+// Start começa um login. Devolve o valor do cookie e por quanto tempo ele vale.
+// userAgent é o do navegador; dele só fica o nome do navegador e do sistema.
+func (s *Sessions) Start(ctx context.Context, user cp.User, userAgent string) (token string, ttl time.Duration, err error) {
+	policy, err := s.policy(ctx)
+	if err != nil {
+		return "", 0, err
+	}
+	token, ttl = ids.Hex(32), time.Duration(policy.MaxSeconds.Value)*time.Second
+	now := s.now().UTC()
+	l := cp.WebLogin{ID: ids.New("lgn-"), UserID: user.ID, Device: cp.DeviceName(userAgent[:min(len(userAgent), deviceMax)]), CreatedAt: now, LastSeenAt: now, ExpiresAt: now.Add(ttl)}
+	if err := s.store.CreateWebLogin(ctx, token, l); err != nil {
+		return "", 0, err
 	}
 	s.audit.Audit(ctx, user, "auth.login", user.Email, "")
-	return token, nil
+	return token, ttl, nil
 }
 
 // User devolve a pessoa de um login ainda válido.
 func (s *Sessions) User(ctx context.Context, token string) (cp.User, error) {
-	return s.store.WebSessionUser(ctx, token, s.now())
+	user, _, err := s.Find(ctx, token)
+	return user, err
 }
 
-// End encerra um login.
+// Find devolve a pessoa e o login do cookie. ErrNotFound é um login que não vale: não
+// existe, venceu pelas regras de agora ou é de quem foi bloqueado.
+func (s *Sessions) Find(ctx context.Context, token string) (cp.User, cp.WebLogin, error) {
+	l, err := s.store.FindWebLogin(ctx, token)
+	if err != nil {
+		return cp.User{}, cp.WebLogin{}, err
+	}
+	user, err := s.owner(ctx, l)
+	return user, l, err
+}
+
+func (s *Sessions) owner(ctx context.Context, l cp.WebLogin) (cp.User, error) {
+	policy, err := s.policy(ctx)
+	if err != nil {
+		return cp.User{}, err
+	}
+	if !l.Valid(policy, s.now()) {
+		return cp.User{}, cp.ErrNotFound
+	}
+	user, err := s.store.GetUser(ctx, l.UserID)
+	if err == nil && user.Disabled {
+		err = cp.ErrNotFound
+	}
+	if err != nil {
+		return cp.User{}, err
+	}
+	return user, nil
+}
+
+// Check confere o login da pessoa pelo id, para quem não tem o cookie dela, como o
+// preview. cp.ErrLoginEnded é um login que não vale mais.
+func (s *Sessions) Check(ctx context.Context, userID, id string) error {
+	list, err := s.store.ListWebLogins(ctx, userID)
+	if err != nil {
+		return err
+	}
+	i := slices.IndexFunc(list, func(l cp.WebLogin) bool { return l.ID == id })
+	if i < 0 {
+		return cp.ErrLoginEnded
+	}
+	if _, err = s.owner(ctx, list[i]); errors.Is(err, cp.ErrNotFound) {
+		return cp.ErrLoginEnded
+	}
+	return err
+}
+
+// LoginTime é quanto falta para o login vencer.
+type LoginTime struct {
+	// EndsIn é em quantos segundos ele acaba, use a pessoa ou não.
+	EndsIn int64 `json:"endsIn"`
+	// IdleIn é em quantos segundos ele acaba se ninguém usar; ausente, isso não o limita.
+	IdleIn *int64 `json:"idleIn,omitempty"`
+	// IdleSeconds é o tempo sem uso que a organização deixa; zero não limita.
+	IdleSeconds int64 `json:"idleSeconds"`
+}
+
+// Time diz quanto falta para o login vencer, sem contar como uso.
+func (s *Sessions) Time(ctx context.Context, token string) (LoginTime, error) {
+	l, err := s.store.FindWebLogin(ctx, token)
+	if err != nil {
+		return LoginTime{}, err
+	}
+	return s.timeLeft(ctx, l)
+}
+
+func (s *Sessions) timeLeft(ctx context.Context, l cp.WebLogin) (LoginTime, error) {
+	policy, err := s.policy(ctx)
+	if err != nil {
+		return LoginTime{}, err
+	}
+	now := s.now()
+	end, idle := l.Until(policy)
+	left := LoginTime{EndsIn: int64(end.Sub(now) / time.Second), IdleSeconds: policy.IdleSeconds.Value}
+	if !idle.IsZero() {
+		left.IdleIn = new(int64(idle.Sub(now) / time.Second))
+	}
+	return left, nil
+}
+
+// Used anota que a pessoa usou a plataforma agora. É a única coisa que conta como uso:
+// a interface consulta sozinha, e um pedido não diz se há alguém. O login que já venceu
+// não volta.
+func (s *Sessions) Used(ctx context.Context, token string) (LoginTime, error) {
+	_, l, err := s.Find(ctx, token)
+	if err != nil {
+		return LoginTime{}, err
+	}
+	l.LastSeenAt = s.now().UTC()
+	if err := s.store.TouchWebLogin(ctx, l.ID, l.LastSeenAt); err != nil {
+		return LoginTime{}, err
+	}
+	return s.timeLeft(ctx, l)
+}
+
+// Place é um lugar em que a pessoa está conectada.
+type Place struct {
+	cp.WebLogin
+	// EndsAt é quando ele vence, se a pessoa não parar de usar.
+	EndsAt time.Time `json:"endsAt"`
+	// Current é o login de quem perguntou.
+	Current bool `json:"current"`
+}
+
+// Places lista onde a pessoa está conectada. token é o cookie de quem perguntou.
+func (s *Sessions) Places(ctx context.Context, user cp.User, token string) ([]Place, error) {
+	policy, err := s.policy(ctx)
+	if err != nil {
+		return nil, err
+	}
+	list, err := s.store.ListWebLogins(ctx, user.ID)
+	if err != nil {
+		return nil, err
+	}
+	current, err := s.store.FindWebLogin(ctx, token)
+	if err != nil {
+		return nil, err
+	}
+	out := []Place{}
+	for _, l := range list {
+		if l.Valid(policy, s.now()) {
+			end, _ := l.Until(policy)
+			out = append(out, Place{l, end, l.ID == current.ID})
+		}
+	}
+	return out, nil
+}
+
+// End encerra o login do cookie, porque a pessoa saiu.
 func (s *Sessions) End(ctx context.Context, token string) error {
-	return s.store.DeleteWebSession(ctx, token)
+	l, err := s.store.FindWebLogin(ctx, token)
+	if errors.Is(err, cp.ErrNotFound) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	_, err = s.drop(ctx, l.UserID, []string{l.ID})
+	return err
+}
+
+// EndPlace encerra um login da própria pessoa.
+func (s *Sessions) EndPlace(ctx context.Context, user cp.User, id string) error {
+	n, err := s.drop(ctx, user.ID, []string{id})
+	if err == nil && n == 0 {
+		return cp.ErrNotFound
+	}
+	if err == nil {
+		s.audit.Audit(ctx, user, "auth.logout_place", user.Email, places(n))
+	}
+	return err
+}
+
+// EndPlaces encerra os logins da própria pessoa. keep é o cookie do que continua; vazio,
+// nenhum.
+func (s *Sessions) EndPlaces(ctx context.Context, user cp.User, keep string) error {
+	var kept cp.WebLogin
+	if keep != "" {
+		var err error
+		if kept, err = s.store.FindWebLogin(ctx, keep); err != nil {
+			return err
+		}
+	}
+	n, err := s.dropAll(ctx, user.ID, kept.ID)
+	if err == nil {
+		s.audit.Audit(ctx, user, "auth.logout_place", user.Email, places(n))
+	}
+	return err
+}
+
+// EndPerson encerra os logins de alguém, a pedido de quem administra, e diz quantos eram.
+// A pessoa pode entrar de novo: para impedir, bloqueia-se o acesso dela.
+func (s *Sessions) EndPerson(ctx context.Context, actor cp.User, userID string) (int, error) {
+	if err := cp.Authorize(actor, cp.ManageAccess, cp.OrgWide); err != nil {
+		return 0, err
+	}
+	u, err := s.store.GetUser(ctx, userID)
+	if err != nil {
+		return 0, err
+	}
+	n, err := s.dropAll(ctx, u.ID, "")
+	if err == nil {
+		s.audit.Audit(ctx, actor, "person.logins_end", u.Email, places(n))
+	}
+	return n, err
+}
+
+func places(n int) string {
+	if n == 1 {
+		return "1 login encerrado"
+	}
+	return fmt.Sprintf("%d logins encerrados", n)
+}
+
+func (s *Sessions) dropAll(ctx context.Context, userID, except string) (int, error) {
+	list, err := s.store.ListWebLogins(ctx, userID)
+	if err != nil {
+		return 0, err
+	}
+	var gone []string
+	for _, l := range list {
+		if l.ID != except {
+			gone = append(gone, l.ID)
+		}
+	}
+	return s.drop(ctx, userID, gone)
+}
+
+// drop apaga os logins e só então derruba as conexões deles: a que abrir no meio confere
+// de novo e não acha o login.
+func (s *Sessions) drop(ctx context.Context, userID string, gone []string) (int, error) {
+	n, err := s.store.DeleteWebLogins(ctx, userID, gone)
+	if err == nil && n > 0 {
+		s.Recheck(ctx)
+	}
+	return n, err
+}
+
+// Recheck faz as conexões abertas conferirem o login agora. Chame depois de acabar com um
+// por fora daqui, como na troca de senha.
+func (s *Sessions) Recheck(ctx context.Context) {
+	s.mu.Lock()
+	close(s.wake)
+	s.wake = make(chan struct{})
+	s.mu.Unlock()
+	if s.Ended != nil {
+		s.Ended(context.WithoutCancel(ctx))
+	}
+}
+
+func (s *Sessions) woken() <-chan struct{} {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.wake
+}
+
+// Hold devolve um contexto que acaba quando o login do cookie não vale mais, para uma
+// conexão que fica aberta. release precisa ser chamado no fim dela.
+func (s *Sessions) Hold(ctx context.Context, token string) (held context.Context, release func()) {
+	held, cancel := context.WithCancel(ctx)
+	// Lido antes de voltar: o que acabar daqui em diante acorda a conferência.
+	wake := s.woken()
+	var watching sync.WaitGroup
+	watching.Go(func() {
+		defer cancel()
+		confirmed := s.now()
+		for {
+			check, done := context.WithTimeout(held, recheckTimeout)
+			_, err := s.User(check, token)
+			done()
+			switch {
+			case held.Err() != nil, errors.Is(err, cp.ErrNotFound):
+				return
+			case err == nil:
+				confirmed = s.now()
+			case s.now().Sub(confirmed) > recheckPatience:
+				s.log.WarnContext(ctx, "conexão encerrada: não foi possível conferir o login", "erro", err)
+				return
+			}
+			tick := time.NewTimer(recheckEvery)
+			select {
+			case <-held.Done():
+			case <-tick.C:
+			case <-wake:
+				wake = s.woken()
+			}
+			tick.Stop()
+		}
+	})
+	return held, func() { cancel(); watching.Wait() }
+}
+
+// Sweep apaga de vez em quando os logins vencidos, até ctx acabar. Sem isso, aumentar o
+// tempo sem uso reviveria um que já tinha caído.
+func (s *Sessions) Sweep(ctx context.Context, every time.Duration) {
+	tick := time.NewTicker(every)
+	defer tick.Stop()
+	for {
+		policy, err := s.policy(ctx)
+		if err == nil {
+			err = s.store.SweepWebLogins(ctx, policy, s.now())
+		}
+		if err != nil && ctx.Err() == nil {
+			s.log.WarnContext(ctx, "os logins vencidos não foram apagados", "erro", err)
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-tick.C:
+		}
+	}
 }

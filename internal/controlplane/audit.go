@@ -26,7 +26,7 @@ var openDetails = []string{
 	"schedule.create", "schedule.update", "schedule.delete", "schedule.run",
 	"trigger.create", "trigger.delete", "trigger.users", "trigger.listen", "trigger.agent", "trigger.warm", "trigger.review", "trigger.fix", "review.publish",
 	"task.start", "task.issue", "task.done", "task.rejected", "task.move_sandbox", "task.wait", "task.ci", "task.ci_stopped",
-	"person.create", "person.access", "person.last_admin", "person.password_reset", "login.password_change", "login.provider_create", "login.provider_update", "login.provider_delete",
+	"person.create", "person.access", "person.last_admin", "person.password_reset", "person.logins_end", "auth.logout_place", "login.password_change", "login.provider_create", "login.provider_update", "login.provider_delete",
 	"organization.update", "organization.policy_apply", "organization.repositories", "team.repositories", "team.create", "team.update", "team.delete", "team.member_add", "team.member_role", "team.member_remove",
 	"team.variable_put", "team.variable_delete",
 	"platform.key_changed", "images.cleanup", "images.cleanup_mode", "images.compact", "limits.update", "agents.update", "agents.save", "network.allow", "network.block", "network.remove", "network.identity",

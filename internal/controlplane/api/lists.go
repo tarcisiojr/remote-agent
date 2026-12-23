@@ -120,6 +120,11 @@ var (
 		sort: []string{"name", "email", "createdAt"},
 	}
 
+	placeList = listSpec{
+		filters: map[string]fieldKind{"device": textField, "createdAt": timeField, "lastSeenAt": timeField},
+		sort:    []string{"lastSeenAt", "createdAt"},
+	}
+
 	webhookList = listSpec{
 		filters: map[string]fieldKind{
 			"name": textField, "scope": textField, "ownerId": textField, "teamId": textField, "host": textField, "state": textField, "createdAt": timeField,

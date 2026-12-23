@@ -26,6 +26,10 @@
       "protectDefault": "all",
       "pushOptions": "all"
     },
+    "login": {
+      "idleSeconds": 1800,
+      "maxSeconds": 28800
+    },
     "maintainersEdit": false,
     "noWebhooks": true,
     "profiles": {

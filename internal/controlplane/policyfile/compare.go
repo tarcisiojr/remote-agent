@@ -31,7 +31,7 @@ type Comparison struct {
 	Revision string `json:"revision"`
 	// Changes são as regras que mudam.
 	Changes []Change `json:"changes"`
-	// Kept são as que o arquivo não traz: ficam como estão.
+	// Kept são as que o arquivo não traz, ou que o perfil Restrito afrouxaria: ficam como estão.
 	Kept []Value `json:"kept"`
 	// Same é quantas o arquivo traz com o valor que já vale.
 	Same int `json:"same"`
@@ -69,6 +69,8 @@ func Compare(now cp.SecurityRules, f File) (cp.SecurityRules, Comparison, error)
 			out.Kept = append(out.Kept, Value{name, plain(before[name])})
 		case string(to) == string(before[name]):
 			out.Same++
+		case f.onlyCloses && loosens(now, name, to):
+			out.Kept = append(out.Kept, Value{name, plain(before[name])})
 		default:
 			changed[name] = to
 			out.Changes = append(out.Changes, Change{Rule: name, From: plain(before[name]), To: plain(to)})
@@ -85,6 +87,15 @@ func Compare(now cp.SecurityRules, f File) (cp.SecurityRules, Comparison, error)
 		out.Changes[i].Direction = cp.DirectionOf(c.Rule, now, next)
 	}
 	return next, out, nil
+}
+
+// loosens diz se trocar só esta regra a deixaria mais aberta.
+func loosens(now cp.SecurityRules, name string, to json.RawMessage) bool {
+	next, err := clone(now)
+	if err == nil {
+		err = set(&next, values{name: to})
+	}
+	return err == nil && cp.DirectionOf(name, now, next) == cp.Loosened
 }
 
 // clone copia as regras, para que gravar num ponteiro da cópia não mude as de agora.
@@ -124,5 +135,6 @@ var Profiles = sync.OnceValue(func() map[string]File {
 			panic("perfil " + name + ": " + err.Error())
 		}
 	}
+	out[Restricted] = File{values: out[Restricted].values, onlyCloses: true}
 	return out
 })

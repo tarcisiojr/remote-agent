@@ -206,9 +206,13 @@ func (s *Server) User(next http.HandlerFunc) http.Handler {
 			writeError(w, http.StatusUnauthorized, "unauthenticated", "faça login para continuar")
 			return
 		}
-		user, ok := s.sessionUser(r)
-		if !ok {
+		user, _, err := s.sessionLogin(r)
+		if errors.Is(err, cp.ErrLoginEnded) {
 			writeError(w, http.StatusUnauthorized, "unauthenticated", "sessão expirada; faça login de novo")
+			return
+		}
+		if err != nil { // sem o banco não se sabe: um 401 tiraria a pessoa da tela
+			writeDomainError(w, err)
 			return
 		}
 		if !safeMethod(r.Method) && r.Header.Get(csrfHeader) == "" {
@@ -223,14 +227,18 @@ func (s *Server) User(next http.HandlerFunc) http.Handler {
 	})
 }
 
-// sessionUser devolve a pessoa da sessão do pedido, se houver uma válida.
-func (s *Server) sessionUser(r *http.Request) (cp.User, bool) {
+// sessionLogin devolve a pessoa e o login do pedido; cp.ErrLoginEnded, se ele não tem um
+// que valha.
+func (s *Server) sessionLogin(r *http.Request) (cp.User, cp.WebLogin, error) {
 	c, err := r.Cookie(sessionCookie)
 	if _, token := platformToken(r); err != nil || token {
-		return cp.User{}, false
+		return cp.User{}, cp.WebLogin{}, cp.ErrLoginEnded
 	}
-	user, err := s.sessions.User(r.Context(), c.Value)
-	return user, err == nil
+	user, login, err := s.sessions.Find(r.Context(), c.Value)
+	if errors.Is(err, cp.ErrNotFound) {
+		err = cp.ErrLoginEnded
+	}
+	return user, login, err
 }
 
 func safeMethod(m string) bool { return m == http.MethodGet || m == http.MethodHead }
@@ -325,11 +333,11 @@ func (s *Server) handleCallback(w http.ResponseWriter, r *http.Request) {
 
 // startSession registra o login e entrega o cookie da sessão.
 func (s *Server) startSession(w http.ResponseWriter, r *http.Request, user cp.User) error {
-	token, err := s.sessions.Start(r.Context(), user)
+	token, ttl, err := s.sessions.Start(r.Context(), user, r.UserAgent())
 	if err != nil {
 		return err
 	}
-	s.setCookie(w, sessionCookie, token, access.SessionTTL)
+	s.setCookie(w, sessionCookie, token, ttl)
 	return nil
 }
 
@@ -352,7 +360,10 @@ func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request) {
 		if s.auth != nil && (err != nil || toPersonView(user).Origin == "sso") {
 			logoutURL = s.auth.LogoutURL(s.cfg.PublicURL)
 		}
-		_ = s.sessions.End(r.Context(), c.Value)
+		if err := s.sessions.End(r.Context(), c.Value); err != nil {
+			writeDomainError(w, err) // o login continua valendo: dizer que saiu seria mentira
+			return
+		}
 	}
 	s.setCookie(w, sessionCookie, "", -1)
 	writeJSON(w, http.StatusOK, map[string]string{"logoutUrl": logoutURL})
@@ -635,6 +646,12 @@ func (s *Server) relayed(action string) http.HandlerFunc {
 				detail = name
 			}
 			s.svc.Audit(r.Context(), user, action, sb.ID, detail)
+		}
+		if c, err := r.Cookie(sessionCookie); err == nil && isWebSocket(r) {
+			// O terminal fica aberto por horas: ele acaba com o login.
+			held, release := s.sessions.Hold(r.Context(), c.Value)
+			defer release()
+			r = r.WithContext(held)
 		}
 		s.relay.ServeHTTP(w, r)
 	}

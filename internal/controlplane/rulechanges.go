@@ -207,6 +207,18 @@ var ruleLoosens = map[string]loosens{
 	},
 	"fix.maxAttempts": fixGrows(func(r FixRules) *int64 { return r.MaxAttempts }, func(p FixPolicy) Setting { return p.MaxAttempts }),
 	"fix.logKB":       fixGrows(func(r FixRules) *int64 { return r.LogKB }, func(p FixPolicy) Setting { return p.LogKB }),
+	"login.maxSeconds": func(from, to TeamPolicy, _ bool) bool {
+		return EffectiveLogin(to.Login).MaxSeconds.Value > EffectiveLogin(from.Login).MaxSeconds.Value
+	},
+	"login.idleSeconds": func(from, to TeamPolicy, _ bool) bool {
+		size := func(p TeamPolicy) int64 {
+			if v := EffectiveLogin(p.Login).IdleSeconds.Value; v > 0 {
+				return v
+			}
+			return math.MaxInt64 // não limita
+		}
+		return size(to) > size(from)
+	},
 }
 
 // reviewGrows é o limite do revisor que abre ao crescer. No time, não escolher é o maior.

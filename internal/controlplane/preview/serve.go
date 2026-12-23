@@ -42,7 +42,14 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		p.login(w, r, sandboxID, port)
 		return
 	}
-	user, ok := p.cookieUser(r, sandboxID, port)
+	visitor, ok := p.cookieVisitor(r, sandboxID, port)
+	wake, key := p.woken(), visit{visitor, sandboxID} // antes de conferir: o que mudar depois acorda watch
+	var until time.Time
+	var err error
+	if ok {
+		until, err = p.allowed(r.Context(), key)
+		ok = !errors.Is(err, cp.ErrLoginEnded)
+	}
 	if !ok && p.navigation(r) {
 		http.Redirect(w, r, strings.TrimRight(p.cfg.Platform, "/")+fmt.Sprintf(OpenPath, sandboxID, port), http.StatusSeeOther)
 		return
@@ -51,7 +58,6 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		Page(w, http.StatusUnauthorized, "Abra este endereço pela plataforma, no botão da porta na sandbox.")
 		return
 	}
-	until, err := p.allowed(r.Context(), user, sandboxID)
 	var off *cp.PreviewOffError
 	if errors.As(err, &off) {
 		Page(w, http.StatusForbidden, "Aqui, "+off.Error()+".")
@@ -63,7 +69,7 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, end := context.WithCancel(context.WithValue(r.Context(), targetKey{}, dest{sandboxID, port}))
 	var watching sync.WaitGroup
-	watching.Go(func() { p.watch(ctx, end, until, user, sandboxID) })
+	watching.Go(func() { p.watch(ctx, end, until, wake, key) })
 	defer watching.Wait()
 	defer end()
 	p.proxy.ServeHTTP(w, r.WithContext(ctx))
@@ -98,16 +104,16 @@ func (p *Proxy) login(w http.ResponseWriter, r *http.Request, sandboxID string, 
 	http.Redirect(w, r, "/", http.StatusSeeOther)
 }
 
-// cookieUser procura, entre os cookies do preview, um válido para este endereço.
+// cookieVisitor procura, entre os cookies do preview, um válido para este endereço.
 // Pode haver vários: outro endereço de preview pode plantar um no domínio pai,
 // mas ele diz outra sandbox ou porta e não passa.
-func (p *Proxy) cookieUser(r *http.Request, sandboxID string, port int) (string, bool) {
+func (p *Proxy) cookieVisitor(r *http.Request, sandboxID string, port int) (Visitor, bool) {
 	for _, c := range r.CookiesNamed(cookieName) {
 		if t, ok := p.open(c.Value, kindCookie, sandboxID, port); ok {
-			return t.User, true
+			return Visitor{t.User, t.Login}, true
 		}
 	}
-	return "", false
+	return Visitor{}, false
 }
 
 // reverseProxy repassa à porta como se o pedido viesse do próprio notebook:

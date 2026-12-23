@@ -61,6 +61,61 @@
           "loginDays"
         ]
       },
+      "AccessLoginTime": {
+        "type": "object",
+        "properties": {
+          "endsIn": {
+            "type": "integer"
+          },
+          "idleIn": {
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "idleSeconds": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "endsIn",
+          "idleSeconds"
+        ]
+      },
+      "AccessPlace": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "device": {
+            "type": "string"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "lastSeenAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "endsAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "current": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "device",
+          "createdAt",
+          "lastSeenAt",
+          "endsAt",
+          "current"
+        ]
+      },
       "AccessView": {
         "type": "object",
         "properties": {
@@ -2663,6 +2718,17 @@
           "sandboxes"
         ]
       },
+      "EndedLogins": {
+        "type": "object",
+        "properties": {
+          "ended": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "ended"
+        ]
+      },
       "ErrorBody": {
         "type": "object",
         "properties": {
@@ -3928,6 +3994,21 @@
         },
         "additionalProperties": false
       },
+      "LoginPolicy": {
+        "type": "object",
+        "properties": {
+          "maxSeconds": {
+            "$ref": "#/components/schemas/Setting"
+          },
+          "idleSeconds": {
+            "$ref": "#/components/schemas/Setting"
+          }
+        },
+        "required": [
+          "maxSeconds",
+          "idleSeconds"
+        ]
+      },
       "LoginProvider": {
         "type": "object",
         "properties": {
@@ -3969,6 +4050,41 @@
           "adminRole",
           "enabled"
         ]
+      },
+      "LoginRules": {
+        "type": "object",
+        "properties": {
+          "maxSeconds": {
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "idleSeconds": {
+            "type": [
+              "null",
+              "integer"
+            ]
+          }
+        }
+      },
+      "LoginRulesInput": {
+        "type": "object",
+        "properties": {
+          "maxSeconds": {
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "idleSeconds": {
+            "type": [
+              "null",
+              "integer"
+            ]
+          }
+        },
+        "additionalProperties": false
       },
       "MeView": {
         "type": "object",
@@ -5120,6 +5236,9 @@
           "fix": {
             "$ref": "#/components/schemas/FixPolicy"
           },
+          "login": {
+            "$ref": "#/components/schemas/LoginPolicy"
+          },
           "budget": {
             "anyOf": [
               {
@@ -5153,7 +5272,8 @@
           "sharing",
           "blueprints",
           "review",
-          "fix"
+          "fix",
+          "login"
         ]
       },
       "PolicyfileChange": {
@@ -8286,6 +8406,9 @@
           },
           "fix": {
             "$ref": "#/components/schemas/FixRules"
+          },
+          "login": {
+            "$ref": "#/components/schemas/LoginRules"
           }
         },
         "required": [
@@ -8474,6 +8597,16 @@
             "anyOf": [
               {
                 "$ref": "#/components/schemas/FixRulesInput"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "login": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LoginRulesInput"
               },
               {
                 "type": "null"
@@ -10200,6 +10333,49 @@
           }
         ],
         "summary": "Muda o papel e o bloqueio",
+        "tags": [
+          "access"
+        ]
+      }
+    },
+    "/api/v1/access/people/{id}/logins": {
+      "delete": {
+        "description": "O terminal e os previews abertos dela caem na hora. Ela pode entrar de novo; para impedir, bloqueie o acesso. Os tokens de API continuam.\n\nSó pelo navegador: não aceita token de API.",
+        "operationId": "deleteAccessPeopleByIdLogins",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EndedLogins"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Encerra os logins de uma pessoa no navegador",
         "tags": [
           "access"
         ]
@@ -15468,6 +15644,368 @@
           }
         ],
         "summary": "Quem está usando a plataforma",
+        "tags": [
+          "me"
+        ]
+      }
+    },
+    "/api/v1/me/login": {
+      "get": {
+        "description": "Consultar não conta como uso.\n\nSó pelo navegador: não aceita token de API.",
+        "operationId": "getMeLogin",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccessLoginTime"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Diz quanto falta para o seu login vencer",
+        "tags": [
+          "me"
+        ]
+      }
+    },
+    "/api/v1/me/login/activity": {
+      "post": {
+        "description": "É só isto que conta como uso.\n\nSó pelo navegador: não aceita token de API.",
+        "operationId": "postMeLoginActivity",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccessLoginTime"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Avisa que você está usando a plataforma",
+        "tags": [
+          "me"
+        ]
+      }
+    },
+    "/api/v1/me/logins": {
+      "delete": {
+        "description": "Só pelo navegador: não aceita token de API.",
+        "operationId": "deleteMeLogins",
+        "parameters": [
+          {
+            "description": "Com true, este login continua.",
+            "in": "query",
+            "name": "others",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Sai de todos os lugares",
+        "tags": [
+          "me"
+        ]
+      },
+      "get": {
+        "description": "Só pelo navegador: não aceita token de API.",
+        "operationId": "getMeLogins",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Limit"
+          },
+          {
+            "$ref": "#/components/parameters/Cursor"
+          },
+          {
+            "$ref": "#/components/parameters/Fields"
+          },
+          {
+            "description": "Ordem, como campo:asc ou campo:desc. Campos: lastSeenAt, createdAt",
+            "in": "query",
+            "name": "_sort",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Igual a",
+            "in": "query",
+            "name": "createdAt",
+            "schema": {
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Maior que",
+            "in": "query",
+            "name": "createdAt__gt",
+            "schema": {
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Maior ou igual a",
+            "in": "query",
+            "name": "createdAt__gte",
+            "schema": {
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Um destes, separados por vírgula",
+            "explode": false,
+            "in": "query",
+            "name": "createdAt__in",
+            "schema": {
+              "items": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "maxItems": 50,
+              "type": "array"
+            }
+          },
+          {
+            "description": "Menor que",
+            "in": "query",
+            "name": "createdAt__lt",
+            "schema": {
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Menor ou igual a",
+            "in": "query",
+            "name": "createdAt__lte",
+            "schema": {
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Igual a",
+            "in": "query",
+            "name": "device",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Um destes, separados por vírgula",
+            "explode": false,
+            "in": "query",
+            "name": "device__in",
+            "schema": {
+              "items": {
+                "type": "string"
+              },
+              "maxItems": 50,
+              "type": "array"
+            }
+          },
+          {
+            "description": "Contém o texto",
+            "in": "query",
+            "name": "device__like",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Igual a",
+            "in": "query",
+            "name": "lastSeenAt",
+            "schema": {
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Maior que",
+            "in": "query",
+            "name": "lastSeenAt__gt",
+            "schema": {
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Maior ou igual a",
+            "in": "query",
+            "name": "lastSeenAt__gte",
+            "schema": {
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Um destes, separados por vírgula",
+            "explode": false,
+            "in": "query",
+            "name": "lastSeenAt__in",
+            "schema": {
+              "items": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "maxItems": 50,
+              "type": "array"
+            }
+          },
+          {
+            "description": "Menor que",
+            "in": "query",
+            "name": "lastSeenAt__lt",
+            "schema": {
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Menor ou igual a",
+            "in": "query",
+            "name": "lastSeenAt__lte",
+            "schema": {
+              "format": "date-time",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "meta": {
+                      "$ref": "#/components/schemas/ListMeta"
+                    },
+                    "results": {
+                      "type": "array",
+                      "items": {
+                        "anyOf": [
+                          {
+                            "$ref": "#/components/schemas/AccessPlace"
+                          },
+                          {
+                            "type": "object",
+                            "description": "Com `_fields`: só os campos pedidos e o identificador",
+                            "required": [
+                              "id"
+                            ]
+                          }
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "results",
+                    "meta"
+                  ]
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Lista onde você está conectado",
+        "tags": [
+          "me"
+        ]
+      }
+    },
+    "/api/v1/me/logins/{id}": {
+      "delete": {
+        "description": "Só pelo navegador: não aceita token de API.",
+        "operationId": "deleteMeLoginsById",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Sai de um lugar",
         "tags": [
           "me"
         ]

@@ -33,6 +33,10 @@
       "protected": [],
       "pushOptions": "tasks"
     },
+    "login": {
+      "idleSeconds": 0,
+      "maxSeconds": 43200
+    },
     "maintainersEdit": false,
     "noWebhooks": false,
     "profiles": {

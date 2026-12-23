@@ -211,6 +211,12 @@ Endereços relativos a `/api/v1`.
 |---|---|
 | `GET /me` | Quem está logado, com `can` e `teams` (`id`, `name`, `role`, `can`) |
 | `PUT /me/password` | Troca a própria senha; `revokeTokens` apaga também os tokens de API |
+| `GET /me/logins` | Onde a pessoa está conectada: navegador e sistema, quando entrou, o último uso e quando vence |
+| `DELETE /me/logins/{id}` | Sai de um lugar: o terminal e os previews abertos nele caem na hora |
+| `DELETE /me/logins` | Sai de todos os lugares; com `?others=true`, este login continua |
+| `GET /me/login` | Quanto falta para o login vencer. Consultar não conta como uso |
+| `POST /me/login/activity` | Avisa que a pessoa está usando a plataforma. É só isto que conta como uso |
+| `DELETE /access/people/{id}/logins` | Encerra os logins de alguém no navegador. A pessoa pode entrar de novo; os tokens de API dela continuam |
 | `GET /openapi.json` | Esta API em OpenAPI 3.1; aceita login ou qualquer token |
 | `GET /tokens` | Tokens de API da pessoa, sem o valor. `expired` diz se venceu; `expiresAt` já conta a validade máxima da organização |
 | `POST /tokens` | Cria: `name`, `scopes` e `expiresInDays` (30, se faltar). O valor vem só aqui, em `secret`. 409 se a organização desligou os tokens, se o nome se repete ou no limite de 20 |

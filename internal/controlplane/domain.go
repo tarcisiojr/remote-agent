@@ -26,6 +26,8 @@ var (
 	ErrInvalidInput      = errors.New("entrada inválida")
 	ErrInvalidTransition = errors.New("transição de estado inválida")
 
+	// ErrLoginEnded indica que o login no navegador venceu ou foi encerrado.
+	ErrLoginEnded = errors.New("o login acabou; entre de novo")
 	// ErrLastAdmin e ErrNotInTeam detalham os erros acima.
 	ErrLastAdmin = fmt.Errorf("%w: a plataforma ficaria sem nenhum administrador com acesso", ErrConflict)
 	ErrNotInTeam = fmt.Errorf("%w: esse time não existe ou a pessoa não faz parte dele", ErrInvalidInput)

@@ -78,9 +78,18 @@ type LoginStore interface {
 
 // WebSessionStore guarda os logins em andamento.
 type WebSessionStore interface {
-	CreateWebSession(ctx context.Context, token, userID string, expires time.Time) error
-	WebSessionUser(ctx context.Context, token string, now time.Time) (User, error)
-	DeleteWebSession(ctx context.Context, token string) error
+	CreateWebLogin(ctx context.Context, token string, l WebLogin) error
+	// FindWebLogin acha o login pelo valor do cookie, valha ele ou não. Quem confere os
+	// prazos é o pacote access.
+	FindWebLogin(ctx context.Context, token string) (WebLogin, error)
+	// ListWebLogins traz os da pessoa, do usado por último ao mais antigo.
+	ListWebLogins(ctx context.Context, userID string) ([]WebLogin, error)
+	// TouchWebLogin anota o uso; a data nunca volta.
+	TouchWebLogin(ctx context.Context, id string, at time.Time) error
+	// DeleteWebLogins encerra os da pessoa que têm um dos ids, e devolve quantos eram.
+	DeleteWebLogins(ctx context.Context, userID string, ids []string) (int, error)
+	// SweepWebLogins apaga os que as regras não deixam mais valer, de todos.
+	SweepWebLogins(ctx context.Context, p LoginPolicy, now time.Time) error
 }
 
 // SandboxStore guarda as sandboxes.

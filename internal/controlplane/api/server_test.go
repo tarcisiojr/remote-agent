@@ -69,7 +69,8 @@ type fakeRelay struct {
 	mu      sync.Mutex
 	paths   []string
 	created []string
-	answer  int // o status do que é repassado; zero é um que só o teste usa
+	serve   http.HandlerFunc // atende no lugar da resposta de sempre
+	answer  int              // o status do que é repassado; zero é um que só o teste usa
 	// watch abre a tela para quem acompanha; nil é o Relay fora do ar.
 	watch func(ctx context.Context, sandboxID, session string) (*websocket.Conn, error)
 }
@@ -110,6 +111,10 @@ func (f *fakeRelay) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	f.mu.Lock()
 	f.paths = append(f.paths, r.Method+" "+r.URL.Path)
 	f.mu.Unlock()
+	if f.serve != nil {
+		f.serve(w, r)
+		return
+	}
 	w.WriteHeader(cmp.Or(f.answer, http.StatusTeapot))
 }
 
@@ -179,6 +184,8 @@ func newHarnessLive(t *testing.T, cfg Config, live cp.LiveSource) harness {
 	t.Cleanup(ts.Close)
 	cutOff := func(ctx context.Context, id string) { services.Sharing.Recheck(ctx); svc.CutOffPerson(ctx, id) }
 	logins.Logins.CutOff, services.Sessions.CutOff = cutOff, cutOff
+	logins.Logins.LoginsEnded = services.Sessions.Recheck
+	services.Sessions.Ended = func(ctx context.Context) { cfg.Preview.Recheck(); services.Sharing.Recheck(ctx) }
 	h := harness{sharing: services.Sharing, logins: logins, ts: ts, svc: svc, blueprints: services.Blueprints, memories: services.Memories, store: store, relay: relay, authn: authn}
 	egressSync(t, h, relayToken, `{"base":["pypi.org"],"identifies":true}`)
 	return h
@@ -479,21 +486,6 @@ func TestLogout(t *testing.T) {
 	status, _ = do(t, c, http.MethodGet, h.ts.URL+"/api/v1/me", "", nil)
 	if status != http.StatusUnauthorized {
 		t.Fatalf("depois do logout: %d", status)
-	}
-}
-
-func TestSessaoExpira(t *testing.T) {
-	h := newHarness(t)
-	c := h.login(t, ana)
-	u, _ := url.Parse(h.ts.URL)
-	var token string
-	for _, ck := range c.Jar.Cookies(u) {
-		if ck.Name == sessionCookie {
-			token = ck.Value
-		}
-	}
-	if _, err := h.store.WebSessionUser(context.Background(), token, time.Now().Add(13*time.Hour)); err == nil {
-		t.Fatal("sessão deveria expirar em 12 h")
 	}
 }
 

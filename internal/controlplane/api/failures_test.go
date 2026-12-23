@@ -232,7 +232,7 @@ func TestBancoForaDoArRespondeErroSemVazarDetalhes(t *testing.T) {
 	if status, allow := egressSync(t, h.harness, relayToken, `{"base":["pypi.org"]}`); status != http.StatusInternalServerError || allow != nil {
 		t.Errorf("%s: %d %v", protocol.EgressPolicyPath, status, allow)
 	}
-	for _, method := range []string{"UpsertUser", "CreateWebSession"} {
+	for _, method := range []string{"UpsertUser", "CreateWebLogin"} {
 		h.db.Fail(method)
 		if status, _ := do(t, c, http.MethodGet, h.ts.URL+"/api/auth/login", "", nil); status != http.StatusInternalServerError {
 			t.Errorf("login com falha em %s: %d", method, status)

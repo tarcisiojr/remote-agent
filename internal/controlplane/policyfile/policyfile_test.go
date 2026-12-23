@@ -125,6 +125,7 @@ func samples() []cp.SecurityRules {
 		Blueprints: cp.BlueprintRules{BlockFrom: new(cp.SeverityNever)},
 		Review:     cp.ReviewRules{ForkLogin: new(true), MaxDiffKB: new(int64(2048))},
 		Authorship: cp.Authorship{Label: new("robô"), TeamsChange: true, Commit: new(false)},
+		Login:      cp.LoginRules{MaxSeconds: new(int64(cp.MaxLoginSeconds))},
 	}
 	open.APITokens = cp.APITokenPolicy{Enabled: true, MaxDays: 365}
 	open.Profiles.Commands = true
@@ -136,6 +137,7 @@ func samples() []cp.SecurityRules {
 		Sandbox:    cp.SandboxRules{Docker: new(false), Preview: new(false), Browser: new(false), TeamVariables: new(false)},
 		Blueprints: cp.BlueprintRules{BlockFrom: new(cp.SeverityMedium), Unfixed: new(true), Unverified: new(true)},
 		Review:     cp.ReviewRules{Enabled: new(false), MaxDiffKB: new(int64(1)), MaxMinutes: new(int64(1)), MaxComments: new(int64(1))},
+		Login:      cp.LoginRules{MaxSeconds: new(int64(cp.MinLoginSeconds)), IdleSeconds: new(int64(cp.MinIdleSeconds))},
 	}
 	closed.APITokens = cp.APITokenPolicy{MaxDays: 1, LoginDays: 1}
 	closed.Profiles = cp.ProfilePolicy{MaxFileKB: 16, MaxFiles: 1, MaxSkills: 1, MaxLevelKB: 64}
@@ -177,7 +179,12 @@ func TestRestritoNuncaAfrouxa(t *testing.T) {
 		if err := next.Check(); err != nil {
 			t.Errorf("de %d: %v", i, err)
 		}
-		if len(c.Kept) != len(keptByRestricted) {
+		// Quem já escolheu um prazo menor fica com ele.
+		already := 0
+		if cp.EffectiveLogin(now.Login).MaxSeconds.Value == cp.MinLoginSeconds {
+			already = 2
+		}
+		if len(c.Kept) != len(keptByRestricted)+already {
 			t.Errorf("de %d: mantém %+v", i, c.Kept)
 		}
 	}

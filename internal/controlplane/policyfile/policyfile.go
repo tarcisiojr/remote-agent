@@ -76,11 +76,19 @@ type Document struct {
 type values map[string]json.RawMessage
 
 // File é um arquivo lido e conferido.
-type File struct{ values values }
+type File struct {
+	values values
+	// onlyCloses deixa como está a regra que o arquivo afrouxaria: é o do perfil Restrito,
+	// que não sabe se a organização já escolheu um prazo menor que o dele.
+	onlyCloses bool
+}
 
 // digest resume as regras do arquivo, sem depender de como ele foi escrito.
 func (f File) digest() string {
 	data, _ := json.Marshal(f.values) // já é JSON, e os nomes saem em ordem
+	if f.onlyCloses {
+		data = append(data, "só fecha"...)
+	}
 	return fmt.Sprintf("%x", sha256.Sum256(data))
 }
 
@@ -112,7 +120,7 @@ func Parse(data []byte) (File, error) {
 	if err := header(found); err != nil {
 		return File{}, err
 	}
-	out := File{values{}}
+	out := File{values: values{}}
 	for _, path := range sorted(found) {
 		name, ok := strings.CutPrefix(path, "rules.")
 		switch {
@@ -305,7 +313,7 @@ func inForce(r cp.SecurityRules) values {
 
 // Export escreve a política, com o valor de todas as regras: também o das que
 // ninguém escolheu, que em outra instalação podem estar diferentes.
-func Export(r cp.SecurityRules) Document { return File{inForce(r)}.Document() }
+func Export(r cp.SecurityRules) Document { return File{values: inForce(r)}.Document() }
 
 // Document é o arquivo para escrever.
 func (f File) Document() Document { return Document{Format, Version, Organization, nest(f.values)} }

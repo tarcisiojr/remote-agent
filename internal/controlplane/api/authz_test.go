@@ -294,11 +294,12 @@ var editorRoutes = []string{
 // adminRoutes recebem o id de algo da organização: 403 para quem não administra.
 var adminRoutes = []string{
 	"PUT /agents/custom/{id}", "DELETE /agents/custom/{id}", "PUT /access/providers/{id}", "DELETE /access/providers/{id}",
-	"PUT /access/people/{id}", "POST /access/people/{id}/password", "DELETE /network/hosts/{host}", "POST /network/requests/{id}/approve", "POST /network/requests/{id}/reject", "DELETE /network/grants/{blueprint}/{host}", "DELETE /teams/{id}/network/{host}", "DELETE /themes/{id}", "DELETE /image-exceptions/{id}",
+	"PUT /access/people/{id}", "POST /access/people/{id}/password", "DELETE /access/people/{id}/logins", "DELETE /network/hosts/{host}", "POST /network/requests/{id}/approve", "POST /network/requests/{id}/reject", "DELETE /network/grants/{blueprint}/{host}", "DELETE /teams/{id}/network/{host}", "DELETE /themes/{id}", "DELETE /image-exceptions/{id}",
 }
 
 // otherRoutes não têm quem as recuse por pessoa, ou são testadas à parte.
 var otherRoutes = map[string]string{
+	"DELETE /me/logins/{id}":              "o login é procurado só entre os da pessoa; ver TestOndeEstouConectado",
 	"DELETE /network/requests/{id}":       "o pedido é procurado só entre os de quem pede; ver TestPedidoDeDestinoPelaAPI",
 	"PUT /secrets/{name}":                 "o nome é procurado só entre as variáveis de quem pede",
 	"DELETE /secrets/{name}":              "o nome é procurado só entre as variáveis de quem pede",
@@ -368,6 +369,10 @@ var organizationRoutes = map[string]struct {
 var openRoutes = map[string]string{
 	"GET /me":                           "a própria pessoa",
 	"PUT /me/password":                  "a própria pessoa",
+	"GET /me/logins":                    "só os da própria pessoa; ver TestOndeEstouConectado",
+	"DELETE /me/logins":                 "só os da própria pessoa",
+	"GET /me/login":                     "o login do pedido",
+	"POST /me/login/activity":           "o login do pedido",
 	"GET /sandboxes":                    "só as que a pessoa alcança; ver TestListasPorPessoa",
 	"GET /triggers":                     "só os que a pessoa alcança; ver TestListasPorPessoa",
 	"GET /schedules":                    "só os que a pessoa alcança; ver TestListasPorPessoa",

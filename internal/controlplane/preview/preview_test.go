@@ -52,9 +52,9 @@ func newHarness(t *testing.T, app http.Handler) *harness {
 	backend := httptest.NewServer(app)
 	t.Cleanup(backend.Close)
 	h := &harness{relay: &fakeRelay{addr: strings.TrimPrefix(backend.URL, "http://")}, now: time.Unix(1_800_000_000, 0)}
-	h.p = New(Config{Domain: ".Preview.localhost:8090", Keys: agenttoken.Keys{Current: []byte("chave")}}, h.relay, func(_ context.Context, user, sandbox string) error {
+	h.p = New(Config{Domain: ".Preview.localhost:8090", Keys: agenttoken.Keys{Current: []byte("chave")}}, h.relay, func(_ context.Context, v Visitor, sandbox string) error {
 		h.checks++
-		if user != "u-ana" || sandbox != "sbx-a" {
+		if v != (Visitor{"u-ana", "lgn-1"}) || sandbox != "sbx-a" {
 			return errors.New("não é dela")
 		}
 		return h.deny
@@ -78,7 +78,7 @@ func (h *harness) do(t *testing.T, target string, cookies ...*http.Cookie) *http
 // enter segue o link e devolve o cookie do preview.
 func (h *harness) enter(t *testing.T, user, sandbox string, port int) *http.Cookie {
 	t.Helper()
-	link, err := h.p.Link(user, sandbox, port)
+	link, err := h.p.Link(Visitor{user, "lgn-1"}, sandbox, port)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -95,25 +95,25 @@ func (h *harness) enter(t *testing.T, user, sandbox string, port int) *http.Cook
 
 func TestLinkEEndereco(t *testing.T) {
 	h := newHarness(t, http.NotFoundHandler())
-	link, err := h.p.Link("u-ana", "sbx-a", 8090)
+	link, err := h.p.Link(Visitor{"u-ana", "lgn-1"}, "sbx-a", 8090)
 	if err != nil || !strings.HasPrefix(link, "http://sbx-a-8090.preview.localhost:8090"+LoginPath+"?t=") {
 		t.Fatalf("link: %s %v", link, err)
 	}
 	if !h.p.Matches("SBX-A-8090.preview.localhost:8090") || h.p.Matches("localhost:8090") || h.p.Matches("preview.localhost:8090") {
 		t.Fatal("Matches")
 	}
-	if _, err := h.p.Link("u-ana", "../x", 80); err == nil {
+	if _, err := h.p.Link(Visitor{"u-ana", "lgn-1"}, "../x", 80); err == nil {
 		t.Fatal("sandbox inválida")
 	}
-	if _, err := h.p.Link("u-ana", "sbx-a", 0); err == nil {
+	if _, err := h.p.Link(Visitor{"u-ana", "lgn-1"}, "sbx-a", 0); err == nil {
 		t.Fatal("porta inválida")
 	}
 	off := New(Config{}, nil, nil)
-	if _, err := off.Link("u", "sbx-a", 80); !errors.Is(err, ErrDisabled) || off.Matches("sbx-a-80.") {
+	if _, err := off.Link(Visitor{"u", "lgn-1"}, "sbx-a", 80); !errors.Is(err, ErrDisabled) || off.Matches("sbx-a-80.") {
 		t.Fatal("sem domínio, o preview fica desligado")
 	}
 	secure := New(Config{Domain: "preview.empresa.dev", Keys: agenttoken.Keys{Current: []byte("k")}, Secure: true}, nil, nil)
-	if link, _ := secure.Link("u", "sbx-a", 80); !strings.HasPrefix(link, "https://sbx-a-80.preview.empresa.dev/") {
+	if link, _ := secure.Link(Visitor{"u", "lgn-1"}, "sbx-a", 80); !strings.HasPrefix(link, "https://sbx-a-80.preview.empresa.dev/") {
 		t.Fatalf("https: %s", link)
 	}
 }
@@ -200,7 +200,7 @@ func TestCookiePlantadoPorOutraSandboxNaoServe(t *testing.T) {
 
 func TestValidadeDoLinkEDoCookie(t *testing.T) {
 	h := newHarness(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {}))
-	link, _ := h.p.Link("u-ana", "sbx-a", 8090)
+	link, _ := h.p.Link(Visitor{"u-ana", "lgn-1"}, "sbx-a", 8090)
 	h.now = h.now.Add(linkTTL)
 	if resp := h.do(t, link); resp.StatusCode != http.StatusUnauthorized {
 		t.Fatalf("link vencido: %d", resp.StatusCode)
@@ -403,6 +403,7 @@ func TestWebSocketAbertoCaiQuandoAPermissaoAcaba(t *testing.T) {
 		"regra":           &cp.PreviewOffError{Origin: cp.FromOrganization},
 		"não é mais dela": cp.ErrNotFound,
 		"sem permissão":   cp.ErrForbidden,
+		"o login acabou":  cp.ErrLoginEnded,
 		"desligada":       fmt.Errorf("%w: a sandbox está suspensa", cp.ErrConflict),
 		"banco fora":      errDown,
 		"a pessoa fechou": nil,
@@ -508,5 +509,82 @@ func TestWebSocketAbertoCaiQuandoAPermissaoAcaba(t *testing.T) {
 				t.Errorf("continuou aberto: %v", err)
 			}
 		})
+	}
+}
+
+// O preview não vale mais que o login: quem saiu volta à plataforma para entrar de novo,
+// e a conferência guardada não segura ninguém.
+func TestPreviewAcabaComOLogin(t *testing.T) {
+	h := newHarness(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusTeapot) }))
+	h.p.cfg.Platform = "http://plataforma"
+	cookie := h.enter(t, "u-ana", "sbx-a", 8090)
+	open := func(accept string) *http.Response {
+		r := httptest.NewRequest(http.MethodGet, "http://sbx-a-8090.preview.localhost:8090/", nil)
+		r.Header.Set("Accept", accept)
+		r.AddCookie(cookie)
+		w := httptest.NewRecorder()
+		h.p.ServeHTTP(w, r)
+		return w.Result()
+	}
+	if got := open("text/html").StatusCode; got != http.StatusTeapot {
+		t.Fatalf("com o login: %d", got)
+	}
+	h.deny = cp.ErrLoginEnded
+	if got := open("text/html").StatusCode; got != http.StatusTeapot {
+		t.Fatalf("a conferência é guardada: %d", got)
+	}
+	h.p.Recheck()
+	if resp := open("text/html"); resp.StatusCode != http.StatusSeeOther || !strings.HasPrefix(resp.Header.Get("Location"), "http://plataforma/") {
+		t.Errorf("a página volta à plataforma: %d %s", resp.StatusCode, resp.Header.Get("Location"))
+	}
+	if got := open("*/*").StatusCode; got != http.StatusUnauthorized {
+		t.Errorf("os outros pedidos são recusados: %d", got)
+	}
+}
+
+// Um cookie de antes de o preview saber do login não abre nada.
+func TestCookieSemLoginNaoVale(t *testing.T) {
+	h := newHarness(t, http.NotFoundHandler())
+	old := h.p.sign(ticket{Kind: kindCookie, User: "u-ana", Sandbox: "sbx-a", Port: 8090, Expires: h.now.Add(time.Hour).Unix()})
+	resp := h.do(t, "http://sbx-a-8090.preview.localhost:8090/", &http.Cookie{Name: cookieName, Value: old})
+	if resp.StatusCode != http.StatusUnauthorized || h.checks != 0 {
+		t.Errorf("%d, %d conferências", resp.StatusCode, h.checks)
+	}
+}
+
+// Uma resposta dada antes de Recheck, e que chega depois dele, não fica guardada.
+func TestRespostaAtrasadaNaoFicaGuardada(t *testing.T) {
+	h := newHarness(t, http.NotFoundHandler())
+	first := true
+	h.p.check = func(context.Context, Visitor, string) error {
+		if first {
+			first = false
+			h.p.Recheck()
+			return nil
+		}
+		return cp.ErrLoginEnded
+	}
+	key := visit{Visitor{"u-ana", "lgn-1"}, "sbx-a"}
+	if _, err := h.p.allowed(context.Background(), key); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.p.allowed(context.Background(), key); !errors.Is(err, cp.ErrLoginEnded) {
+		t.Errorf("a resposta velha ficou: %v", err)
+	}
+}
+
+// Quem tem um WebSocket aberto cai na hora em que o login é encerrado.
+func TestRecheckAcordaAConexaoAberta(t *testing.T) {
+	h := newHarness(t, http.NotFoundHandler())
+	h.deny = cp.ErrLoginEnded
+	h.p.after = func(time.Duration) <-chan time.Time { return nil }
+	ctx, end := context.WithTimeout(context.Background(), 5*time.Second)
+	defer end()
+	cut := false
+	wake := h.p.woken()
+	h.p.Recheck()
+	h.p.watch(ctx, func() { cut = true }, h.now.Add(checkTTL), wake, visit{Visitor{"u-ana", "lgn-1"}, "sbx-a"})
+	if !cut {
+		t.Error("continuou aberto")
 	}
 }

@@ -94,7 +94,7 @@ func (s *Store) SetUserAccess(_ context.Context, userID string, role cp.Role, di
 
 func (s *Store) dropSessions(userID string) {
 	for token, ws := range s.sessions {
-		if ws.userID == userID {
+		if ws.UserID == userID {
 			delete(s.sessions, token)
 		}
 	}

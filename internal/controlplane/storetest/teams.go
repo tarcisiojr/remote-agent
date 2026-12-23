@@ -5,7 +5,6 @@ import (
 	"reflect"
 	"slices"
 	"testing"
-	"time"
 
 	cp "remote-agents/internal/controlplane"
 )
@@ -101,11 +100,9 @@ func testTeams(t *testing.T, s cp.Store) {
 		{TeamID: "team-a", Name: "Dados", Role: cp.TeamMember},
 		{TeamID: "team-b", Name: "Web", Role: cp.TeamMaintainer, Team: cp.Unrestricted},
 	}
-	must(s.CreateWebSession(ctx, "tk-times", ana.ID, time.Now().Add(time.Hour)))
 	byID, _ := s.GetUser(ctx, ana.ID)
-	bySession, _ := s.WebSessionUser(ctx, "tk-times", time.Now())
 	byLogin, _ := s.UpsertUser(ctx, cp.User{Subject: "kc|t1", Email: "ana@x.com", Name: "Ana", Role: cp.RoleAdmin})
-	for how, u := range map[string]cp.User{"id": byID, "sessão": bySession, "login": byLogin} {
+	for how, u := range map[string]cp.User{"id": byID, "login": byLogin} {
 		check("times da pessoa pelo "+how, reflect.DeepEqual(u.Teams, want))
 	}
 

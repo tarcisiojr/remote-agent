@@ -15,18 +15,13 @@ import (
 	"remote-agents/internal/ids"
 )
 
-type webSession struct {
-	userID  string
-	expires time.Time
-}
-
 // Store guarda tudo em mapas protegidos por mutex.
 type Store struct {
 	repoBlueprints map[string]string
 	repoBases      []cp.RepoBase
 	mu             sync.Mutex
 	users          map[string]cp.User
-	sessions       map[string]webSession
+	sessions       map[string]cp.WebLogin
 	sandboxes      map[string]cp.Sandbox
 	blueprints     map[string]cp.Blueprint
 	proposals      map[string]cp.BlueprintProposal // por sandbox
@@ -104,7 +99,7 @@ func New() *Store {
 		flowCards:     map[cardKey]cp.FlowCard{},
 		reviews:       map[string]cp.Review{},
 		fixes:         map[string]cp.ChangeFix{},
-		sessions:      map[string]webSession{},
+		sessions:      map[string]cp.WebLogin{},
 		sandboxes:     map[string]cp.Sandbox{},
 		blueprints:    map[string]cp.Blueprint{},
 		proposals:     map[string]cp.BlueprintProposal{},
@@ -179,34 +174,6 @@ func (s *Store) GetUser(_ context.Context, id string) (cp.User, error) {
 		return cp.User{}, cp.ErrNotFound
 	}
 	return s.withTeams(u), nil
-}
-
-func (s *Store) CreateWebSession(_ context.Context, token, userID string, expires time.Time) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.sessions[token] = webSession{userID: userID, expires: expires}
-	return nil
-}
-
-func (s *Store) WebSessionUser(_ context.Context, token string, now time.Time) (cp.User, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	ws, ok := s.sessions[token]
-	if !ok || !now.Before(ws.expires) {
-		return cp.User{}, cp.ErrNotFound
-	}
-	u, ok := s.users[ws.userID]
-	if !ok || u.Disabled {
-		return cp.User{}, cp.ErrNotFound
-	}
-	return s.withTeams(u), nil
-}
-
-func (s *Store) DeleteWebSession(_ context.Context, token string) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	delete(s.sessions, token)
-	return nil
 }
 
 func (s *Store) CreateSandbox(_ context.Context, sb cp.Sandbox, quota cp.Quota) error {

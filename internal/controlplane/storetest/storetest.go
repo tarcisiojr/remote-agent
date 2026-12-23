@@ -21,7 +21,7 @@ func Run(t *testing.T, newStore func(t *testing.T) cp.Store) {
 	t.Run("usuarios", func(t *testing.T) { testUsers(t, newStore(t)) })
 	t.Run("times", func(t *testing.T) { testTeams(t, newStore(t)) })
 	t.Run("formas de login", func(t *testing.T) { testLogins(t, newStore(t)) })
-	t.Run("sessoes web", func(t *testing.T) { testWebSessions(t, newStore(t)) })
+	t.Run("sessoes web", func(t *testing.T) { testWebLogins(t, newStore(t)) })
 	t.Run("tokens de api", func(t *testing.T) { testAPITokens(t, newStore(t)) })
 	t.Run("sandboxes", func(t *testing.T) { testSandboxes(t, newStore(t)) })
 	t.Run("convites das sessões", func(t *testing.T) { testShares(t, newStore(t)) })
@@ -99,11 +99,11 @@ func testLogins(t *testing.T, s cp.Store) {
 	check("conta do SSO não tem senha", errors.Is(err, cp.ErrNotFound))
 
 	session := func(token string) bool {
-		_, err := s.WebSessionUser(ctx, token, time.Now())
+		_, err := s.FindWebLogin(ctx, token)
 		return err == nil
 	}
-	_ = s.CreateWebSession(ctx, "t-ana", u.ID, time.Now().Add(time.Hour))
-	_ = s.CreateWebSession(ctx, "t-ze", sso.ID, time.Now().Add(time.Hour))
+	_ = s.CreateWebLogin(ctx, "t-ana", cp.WebLogin{ID: "lgn-ana", UserID: u.ID})
+	_ = s.CreateWebLogin(ctx, "t-ze", cp.WebLogin{ID: "lgn-ze", UserID: sso.ID})
 	_, err = s.SetPassword(ctx, u.ID, "h3", false, false)
 	check("troca de senha", err == nil)
 	got, hash, _ = s.LocalUser(ctx, u.Subject)
@@ -112,8 +112,6 @@ func testLogins(t *testing.T, s cp.Store) {
 	_, err = s.SetPassword(ctx, sso.ID, "h", false, true)
 	check("SSO não ganha senha", errors.Is(err, cp.ErrNotFound))
 	check("bloquear", s.SetUserAccess(ctx, sso.ID, cp.RoleAdmin, true) == nil && !session("t-ze"))
-	_ = s.CreateWebSession(ctx, "t-ze2", sso.ID, time.Now().Add(time.Hour))
-	check("bloqueado não entra", !session("t-ze2"))
 	check("acesso de quem não existe", errors.Is(s.SetUserAccess(ctx, "nao", cp.RoleDev, false), cp.ErrNotFound))
 	people, err := s.ListUsers(ctx)
 	check("pessoas por nome", err == nil && len(people) == 3 && people[0].Name == "Ana" && people[2].Disabled)
@@ -391,24 +389,79 @@ func testUsers(t *testing.T, s cp.Store) {
 	}
 }
 
-func testWebSessions(t *testing.T, s cp.Store) {
-	u, _ := s.UpsertUser(ctx, cp.User{Subject: "kc|2", Email: "b@x.com", Name: "Bia", Role: cp.RoleDev})
-	now := time.Now().UTC()
-	if err := s.CreateWebSession(ctx, "tok-1", u.ID, now.Add(time.Hour)); err != nil {
+func testWebLogins(t *testing.T, s cp.Store) {
+	bia, _ := s.UpsertUser(ctx, cp.User{Subject: "kc|2", Email: "b@x.com", Name: "Bia", Role: cp.RoleDev})
+	leo, _ := s.UpsertUser(ctx, cp.User{Subject: "kc|2b", Email: "l@x.com", Name: "Leo", Role: cp.RoleDev})
+	now := time.Now().UTC().Truncate(time.Second)
+	login := func(id, userID string, seen time.Time) cp.WebLogin {
+		return cp.WebLogin{ID: id, UserID: userID, Device: "Firefox no Linux", CreatedAt: now.Add(-time.Hour), LastSeenAt: seen, ExpiresAt: now.Add(time.Hour)}
+	}
+	first, second, other := login("lgn-1", bia.ID, now.Add(-time.Minute)), login("lgn-2", bia.ID, now), login("lgn-3", leo.ID, now)
+	for token, l := range map[string]cp.WebLogin{"tok-1": first, "tok-2": second, "tok-3": other} {
+		if err := s.CreateWebLogin(ctx, token, l); err != nil {
+			t.Fatal(err)
+		}
+	}
+	same := func(a, b cp.WebLogin) bool {
+		return a.ID == b.ID && a.UserID == b.UserID && a.Device == b.Device && a.CreatedAt.Equal(b.CreatedAt) && a.LastSeenAt.Equal(b.LastSeenAt) && a.ExpiresAt.Equal(b.ExpiresAt)
+	}
+	list := func(want ...cp.WebLogin) {
+		t.Helper()
+		got, err := s.ListWebLogins(ctx, bia.ID)
+		if err != nil || !slices.EqualFunc(got, want, same) {
+			t.Fatalf("logins: %+v %v, esperado %+v", got, err, want)
+		}
+	}
+	if got, err := s.FindWebLogin(ctx, "tok-1"); err != nil || !same(got, first) {
+		t.Fatalf("FindWebLogin: %+v %v", got, err)
+	}
+	if _, err := s.FindWebLogin(ctx, "nao"); !errors.Is(err, cp.ErrNotFound) {
+		t.Fatalf("login desconhecido: %v", err)
+	}
+	list(second, first)
+	// O uso só anda para a frente: um aviso atrasado não encurta o login.
+	first.LastSeenAt = now.Add(time.Minute)
+	if err := errors.Join(s.TouchWebLogin(ctx, "lgn-1", first.LastSeenAt), s.TouchWebLogin(ctx, "lgn-1", now)); err != nil {
 		t.Fatal(err)
 	}
-	got, err := s.WebSessionUser(ctx, "tok-1", now)
-	if err != nil || got.ID != u.ID {
-		t.Fatalf("WebSessionUser: %+v %v", got, err)
+	list(first, second)
+	if err := s.TouchWebLogin(ctx, "nao", now); !errors.Is(err, cp.ErrNotFound) {
+		t.Fatalf("uso de um login que não existe: %v", err)
 	}
-	if _, err := s.WebSessionUser(ctx, "tok-1", now.Add(2*time.Hour)); !errors.Is(err, cp.ErrNotFound) {
-		t.Fatalf("sessão expirada deveria ser recusada: %v", err)
+	// Ninguém encerra o de outra pessoa pelo id.
+	if n, err := s.DeleteWebLogins(ctx, bia.ID, []string{"lgn-1", "lgn-3", "nao"}); err != nil || n != 1 {
+		t.Fatalf("encerrados: %d %v", n, err)
 	}
-	if err := s.DeleteWebSession(ctx, "tok-1"); err != nil {
-		t.Fatal(err)
+	list(second)
+	if _, err := s.FindWebLogin(ctx, "tok-3"); err != nil {
+		t.Fatalf("o login de outra pessoa: %v", err)
 	}
-	if _, err := s.WebSessionUser(ctx, "tok-1", now); !errors.Is(err, cp.ErrNotFound) {
-		t.Fatalf("sessão removida: %v", err)
+	// A limpeza apaga exatamente o que não vale: pelo prazo de quando entrou, pela
+	// validade de agora e pela falta de uso.
+	hour := func(n int64) int64 { return n * 3600 }
+	for name, c := range map[string]struct {
+		login     cp.WebLogin
+		max, idle int64
+	}{
+		"vale":                {cp.WebLogin{CreatedAt: now.Add(-time.Hour), LastSeenAt: now.Add(-time.Hour), ExpiresAt: now.Add(time.Hour)}, hour(2), 0},
+		"venceu":              {cp.WebLogin{CreatedAt: now.Add(-time.Hour), LastSeenAt: now, ExpiresAt: now}, hour(2), 0},
+		"a validade diminuiu": {cp.WebLogin{CreatedAt: now.Add(-3 * time.Hour), LastSeenAt: now, ExpiresAt: now.Add(time.Hour)}, hour(2), 0},
+		"ninguém usou":        {cp.WebLogin{CreatedAt: now.Add(-time.Hour), LastSeenAt: now.Add(-30 * time.Minute), ExpiresAt: now.Add(time.Hour)}, hour(2), 1800},
+		"alguém usou":         {cp.WebLogin{CreatedAt: now.Add(-time.Hour), LastSeenAt: now.Add(-29 * time.Minute), ExpiresAt: now.Add(time.Hour)}, hour(2), 1800},
+	} {
+		c.login.ID, c.login.UserID = "lgn-varrer", leo.ID
+		if err := s.CreateWebLogin(ctx, "tok-varrer", c.login); err != nil {
+			t.Fatal(name, err)
+		}
+		p := cp.LoginPolicy{MaxSeconds: cp.Setting{Value: c.max}, IdleSeconds: cp.Setting{Value: c.idle}}
+		if err := s.SweepWebLogins(ctx, p, now); err != nil {
+			t.Fatal(name, err)
+		}
+		_, err := s.FindWebLogin(ctx, "tok-varrer")
+		if kept := err == nil; kept != c.login.Valid(p, now) {
+			t.Errorf("%s: ficou=%v", name, kept)
+		}
+		_, _ = s.DeleteWebLogins(ctx, leo.ID, []string{"lgn-varrer"})
 	}
 }
 

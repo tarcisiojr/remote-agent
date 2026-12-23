@@ -49,6 +49,8 @@ SEMPRE = [
     # A cópia traria de volta um token de API revogado depois dela, talvez porque
     # vazou, e nada no banco diria isso. Quem ainda usa um cria outro.
     ("api_tokens", "token_hash", "DELETE FROM public.api_tokens"),
+    # E um login no navegador que a pessoa ou quem administra encerrou depois. Todos entram de novo.
+    ("web_sessions", "token_hash", "DELETE FROM public.web_sessions"),
     # Pela mesma razão, um convite para acompanhar uma sessão, que pode ter sido
     # revogado. E a sessão de agora pode não ser a que o dono compartilhou.
     ("session_shares", "session", "DELETE FROM public.session_shares"),

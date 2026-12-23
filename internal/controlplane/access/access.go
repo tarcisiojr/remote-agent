@@ -53,7 +53,11 @@ type Service struct {
 	LocalRequired bool
 	// CutOff corta o acesso das sandboxes de quem perdeu o direito de usá-las;
 	// nil espera os tokens delas vencerem.
-	CutOff  func(ctx context.Context, userID string)
+	CutOff func(ctx context.Context, userID string)
+	// LoginsEnded avisa que a troca de senha ou o bloqueio acabou com logins no
+	// navegador; nil espera as conexões abertas conferirem sozinhas.
+	LoginsEnded func(ctx context.Context)
+
 	now     func() time.Time
 	hashing chan struct{} // limita a memória gasta por quem tenta senhas
 
@@ -169,6 +173,7 @@ func (l *Service) replacePassword(ctx context.Context, user cp.User, current, ne
 		return err
 	}
 	l.audit.Audit(ctx, user, "login.password_change", user.Email, droppedTokens(dropped))
+	l.loginsEnded(ctx)
 	return nil
 }
 
@@ -302,7 +307,14 @@ func (l *Service) ResetPassword(ctx context.Context, actor cp.User, userID strin
 	}
 	l.forget(u.Subject)
 	l.audit.Audit(ctx, actor, "person.password_reset", u.Email, droppedTokens(dropped))
+	l.loginsEnded(ctx)
 	return password, nil
+}
+
+func (l *Service) loginsEnded(ctx context.Context) {
+	if l.LoginsEnded != nil {
+		l.LoginsEnded(ctx)
+	}
 }
 
 // SetAccess muda o papel de uma pessoa ou bloqueia o acesso dela.
@@ -328,6 +340,9 @@ func (l *Service) SetAccess(ctx context.Context, actor cp.User, userID string, r
 		detail += ", bloqueado"
 	}
 	l.audit.Audit(ctx, actor, "person.access", u.Email, detail)
+	if disabled {
+		l.loginsEnded(ctx)
+	}
 	if u.Role, u.Disabled = role, disabled; l.CutOff != nil && cp.CheckOperator(u) != nil {
 		l.CutOff(ctx, userID)
 	}

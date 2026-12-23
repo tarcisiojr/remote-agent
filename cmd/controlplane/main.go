@@ -288,6 +288,8 @@ func run(log *slog.Logger) error {
 		svc.CutOffPerson(ctx, userID)
 	}
 	logins.CutOff, sessions.CutOff = cutOff, cutOff
+	logins.LoginsEnded = sessions.Recheck
+	go sessions.Sweep(ctx, time.Minute)
 	if authn == nil {
 		logins.LocalRequired = true
 		if err := logins.EnsureAdmin(ctx, must("CP_ADMIN_EMAIL"), must("ADMIN_PASSWORD")); err != nil {
@@ -312,17 +314,24 @@ func run(log *slog.Logger) error {
 		log.Warn("reconciliação das tarefas falhou", "erro", err)
 	}
 	go automation.Watch(ctx, 20*time.Second)
+	previews := preview.New(preview.Config{
+		Domain:   os.Getenv("CP_PREVIEW_DOMAIN"),
+		Secure:   os.Getenv("CP_SECURE_COOKIES") == "true",
+		Keys:     cfg.AgentKeys,
+		Platform: publicURL,
+	}, relay, func(ctx context.Context, v preview.Visitor, sandboxID string) error {
+		if err := sessions.Check(ctx, v.User, v.Login); err != nil {
+			return err
+		}
+		return svc.CheckPreview(ctx, v.User, sandboxID)
+	})
+	sessions.Ended = func(ctx context.Context) { previews.Recheck(); shares.Recheck(ctx) }
 	srv := api.New(api.Config{
 		Observe:        reg.HTTP(),
 		PublicURL:      publicURL,
 		AllowedOrigins: split(os.Getenv("CP_ALLOWED_ORIGINS")),
 		SecureCookies:  os.Getenv("CP_SECURE_COOKIES") == "true",
-		Preview: preview.New(preview.Config{
-			Domain:   os.Getenv("CP_PREVIEW_DOMAIN"),
-			Secure:   os.Getenv("CP_SECURE_COOKIES") == "true",
-			Keys:     cfg.AgentKeys,
-			Platform: publicURL,
-		}, relay, svc.CheckPreview),
+		Preview:        previews,
 	}, api.Services{Sandboxes: svc, Blueprints: blueprints, Memories: memory.New(store, svc), Profiles: profiles, Sessions: sessions, Themes: themes.New(store, svc, log), Teams: people, Sharing: shares, Tokens: tokens.New(store, svc, log), Webhooks: hooks}, authn, relay, log,
 		api.HealthRoutes{Checker: sources.Health},
 		&api.Integrations{Secrets: userSecrets, Connections: accounts},

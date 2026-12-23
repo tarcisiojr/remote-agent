@@ -19,6 +19,7 @@ const (
 type ticket struct {
 	Kind    string `json:"k"`
 	User    string `json:"u"`
+	Login   string `json:"l"` // o login no navegador: o acesso acaba com ele
 	Sandbox string `json:"s"`
 	Port    int    `json:"p"`
 	Expires int64  `json:"e"` // segundos Unix
@@ -55,7 +56,7 @@ func (p *Proxy) open(value, kind, sandboxID string, port int) (ticket, bool) {
 	if err != nil || json.Unmarshal(raw, &t) != nil {
 		return ticket{}, false
 	}
-	if t.Kind != kind || t.User == "" || t.Sandbox != sandboxID || t.Port != port || p.now().Unix() >= t.Expires {
+	if t.Kind != kind || t.User == "" || t.Login == "" || t.Sandbox != sandboxID || t.Port != port || p.now().Unix() >= t.Expires {
 		return ticket{}, false
 	}
 	return t, true

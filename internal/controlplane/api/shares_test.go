@@ -233,7 +233,6 @@ func TestOQueFechaATelaAberta(t *testing.T) {
 			if status, body := do(s.t, s.bia, "POST", s.ts.URL+"/api/auth/logout", "", csrf); status >= 300 {
 				s.t.Fatalf("sair: %d %s", status, body)
 			}
-			s.sharing.Recheck(context.Background())
 		}, closeAccessEnded, sharing.SignedOut},
 	} {
 		t.Run(name, func(t *testing.T) {

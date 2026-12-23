@@ -234,8 +234,28 @@ func (f *Faulty) GetUser(ctx context.Context, id string) (cp.User, error) {
 	return query(f, "GetUser", func() (cp.User, error) { return f.Store.GetUser(ctx, id) })
 }
 
-func (f *Faulty) CreateWebSession(ctx context.Context, token, userID string, expires time.Time) error {
-	return run(f, "CreateWebSession", func() error { return f.Store.CreateWebSession(ctx, token, userID, expires) })
+func (f *Faulty) CreateWebLogin(ctx context.Context, token string, l cp.WebLogin) error {
+	return run(f, "CreateWebLogin", func() error { return f.Store.CreateWebLogin(ctx, token, l) })
+}
+
+func (f *Faulty) FindWebLogin(ctx context.Context, token string) (cp.WebLogin, error) {
+	return query(f, "FindWebLogin", func() (cp.WebLogin, error) { return f.Store.FindWebLogin(ctx, token) })
+}
+
+func (f *Faulty) ListWebLogins(ctx context.Context, userID string) ([]cp.WebLogin, error) {
+	return query(f, "ListWebLogins", func() ([]cp.WebLogin, error) { return f.Store.ListWebLogins(ctx, userID) })
+}
+
+func (f *Faulty) TouchWebLogin(ctx context.Context, id string, at time.Time) error {
+	return run(f, "TouchWebLogin", func() error { return f.Store.TouchWebLogin(ctx, id, at) })
+}
+
+func (f *Faulty) SweepWebLogins(ctx context.Context, p cp.LoginPolicy, now time.Time) error {
+	return run(f, "SweepWebLogins", func() error { return f.Store.SweepWebLogins(ctx, p, now) })
+}
+
+func (f *Faulty) DeleteWebLogins(ctx context.Context, userID string, ids []string) (int, error) {
+	return query(f, "DeleteWebLogins", func() (int, error) { return f.Store.DeleteWebLogins(ctx, userID, ids) })
 }
 
 func (f *Faulty) CreateSandbox(ctx context.Context, s cp.Sandbox, quota cp.Quota) error {

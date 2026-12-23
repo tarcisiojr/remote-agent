@@ -52,6 +52,18 @@ func (l *LoginRoutes) Register(mux *http.ServeMux, s *Server) {
 		},
 		route{pattern: "PUT /api/v1/access/people/{id}", summary: "Muda o papel e o bloqueio", handler: l.handleSetAccess, action: cp.ManageAccess, body: personAccess{}, needs: []string{"role"}},
 		route{pattern: "POST /api/v1/access/people/{id}/password", summary: "Gera outra senha provisória", note: "Encerra os logins e apaga os tokens de API da pessoa.", handler: l.handleResetPassword, action: cp.ManageAccess, out: newPassword{}},
+		route{
+			pattern: "DELETE /api/v1/access/people/{id}/logins", summary: "Encerra os logins de uma pessoa no navegador", handler: s.handleEndPerson, action: cp.ManageAccess,
+			note: "O terminal e os previews abertos dela caem na hora. Ela pode entrar de novo; para impedir, bloqueie o acesso. Os tokens de API continuam.", status: http.StatusOK, out: endedLogins{},
+		},
+		route{pattern: "GET /api/v1/me/logins", summary: "Lista onde você está conectado", handler: s.handlePlaces, list: &placeList, out: access.Place{}},
+		route{
+			pattern: "DELETE /api/v1/me/logins", summary: "Sai de todos os lugares", handler: s.handleEndPlaces,
+			query: []param{{name: "others", about: "Com true, este login continua."}},
+		},
+		route{pattern: "DELETE /api/v1/me/logins/{id}", summary: "Sai de um lugar", handler: s.handleEndPlace},
+		route{pattern: "GET /api/v1/me/login", summary: "Diz quanto falta para o seu login vencer", note: "Consultar não conta como uso.", handler: s.handleLoginTime, out: access.LoginTime{}},
+		route{pattern: "POST /api/v1/me/login/activity", summary: "Avisa que você está usando a plataforma", note: "É só isto que conta como uso.", handler: s.handleLoginUsed, status: http.StatusOK, out: access.LoginTime{}},
 	)
 }
 

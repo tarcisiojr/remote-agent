@@ -32,7 +32,12 @@ func (s *Server) handlePreview(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	link, err := s.previewLink(r.Context(), user, sb, req.Port)
+	_, login, err := s.sessionLogin(r)
+	if err != nil {
+		writeDomainError(w, err)
+		return
+	}
+	link, err := s.previewLink(r.Context(), user, login, sb, req.Port)
 	var off *cp.PreviewOffError
 	switch {
 	case errors.As(err, &off):
@@ -50,9 +55,14 @@ func (s *Server) handlePreview(w http.ResponseWriter, r *http.Request) {
 // para cá quem chega sem o cookie dele. Responde páginas, não JSON, porque é o
 // navegador que abre.
 func (s *Server) handleOpenPreview(w http.ResponseWriter, r *http.Request) {
-	user, ok := s.sessionUser(r)
-	if !ok {
+	user, login, err := s.sessionLogin(r)
+	if errors.Is(err, cp.ErrLoginEnded) {
 		http.Redirect(w, r, s.cfg.PublicURL, http.StatusSeeOther) // entra e abre de novo
+		return
+	}
+	if err != nil {
+		s.log.ErrorContext(r.Context(), "não foi possível conferir o login", "erro", err)
+		preview.Page(w, http.StatusInternalServerError, "A plataforma não respondeu. Tente de novo em instantes.")
 		return
 	}
 	port, err := strconv.Atoi(r.PathValue("port"))
@@ -65,7 +75,7 @@ func (s *Server) handleOpenPreview(w http.ResponseWriter, r *http.Request) {
 		preview.Page(w, http.StatusConflict, "A sandbox não está ligada. Retome-a pela plataforma e abra de novo.")
 		return
 	}
-	link, err := s.previewLink(r.Context(), user, sb, port)
+	link, err := s.previewLink(r.Context(), user, login, sb, port)
 	var off *cp.PreviewOffError
 	if errors.As(err, &off) {
 		preview.Page(w, http.StatusForbidden, "Aqui, "+err.Error()+".")
@@ -80,11 +90,11 @@ func (s *Server) handleOpenPreview(w http.ResponseWriter, r *http.Request) {
 }
 
 // previewLink gera o link de um minuto e registra a abertura na auditoria.
-func (s *Server) previewLink(ctx context.Context, user cp.User, sb cp.Sandbox, port int) (string, error) {
+func (s *Server) previewLink(ctx context.Context, user cp.User, login cp.WebLogin, sb cp.Sandbox, port int) (string, error) {
 	if err := s.svc.AllowPreview(ctx, sb); err != nil {
 		return "", err
 	}
-	link, err := s.cfg.Preview.Link(user.ID, sb.ID, port)
+	link, err := s.cfg.Preview.Link(preview.Visitor{User: user.ID, Login: login.ID}, sb.ID, port)
 	if err == nil {
 		s.svc.Audit(ctx, user, "sandbox.preview", sb.ID, "porta "+strconv.Itoa(port))
 	}

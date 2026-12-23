@@ -22,7 +22,7 @@ func (noPorts) DialPort(context.Context, string, int) (net.Conn, error) {
 
 func TestPreviewSoParaODonoComASandboxLigada(t *testing.T) {
 	proxy := preview.New(preview.Config{Domain: "preview.localhost", Keys: agenttoken.Keys{Current: testKey}}, noPorts{},
-		func(context.Context, string, string) error { return nil })
+		func(context.Context, preview.Visitor, string) error { return nil })
 	h := newHarnessWith(t, Config{PublicURL: "/", Preview: proxy})
 	anaC := h.login(t, ana)
 	_, body := do(t, anaC, http.MethodPost, h.ts.URL+"/api/v1/sandboxes", `{"blueprint":"linux-claude"}`, csrf)
@@ -105,7 +105,7 @@ func noRedirect(c *http.Client) *http.Client {
 func TestEnderecoFixoPassaPelaPlataforma(t *testing.T) {
 	var id string
 	proxy := preview.New(preview.Config{Domain: "preview.localhost", Keys: agenttoken.Keys{Current: testKey}, Platform: "http://plataforma"}, noPorts{},
-		func(context.Context, string, string) error { return nil })
+		func(context.Context, preview.Visitor, string) error { return nil })
 	h := newHarnessLive(t, Config{PublicURL: "/entrar", Preview: proxy}, openPorts{&id, []int{5173, 70000}})
 	anaC := h.login(t, ana)
 	sb := newSandbox(t, h, anaC)
@@ -164,7 +164,7 @@ func TestEnderecoFixoPassaPelaPlataforma(t *testing.T) {
 // agente fica sabendo por quê.
 func TestPreviewDesligadoPelaRegra(t *testing.T) {
 	proxy := preview.New(preview.Config{Domain: "preview.localhost", Keys: agenttoken.Keys{Current: testKey}, Platform: "http://plataforma"}, noPorts{},
-		func(context.Context, string, string) error { return nil })
+		func(context.Context, preview.Visitor, string) error { return nil })
 	var id string
 	h := newHarnessLive(t, Config{PublicURL: "/entrar", Preview: proxy}, openPorts{&id, []int{5173}})
 	anaC := h.login(t, ana)
