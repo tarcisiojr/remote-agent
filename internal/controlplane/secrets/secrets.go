@@ -433,6 +433,24 @@ func (s *Store) DeleteCodeAppSecret(ctx context.Context, id string) error {
 	return s.kv.Delete(ctx, codeAppPath(id))
 }
 
+func codeAppKeyPath(id string) string { return "code-app-keys/" + id }
+
+// CodeAppKey devolve a chave privada do GitHub App; vazia se não há uma.
+func (s *Store) CodeAppKey(ctx context.Context, id string) (string, error) {
+	data, err := s.kv.Read(ctx, codeAppKeyPath(id))
+	return data["privateKey"], err
+}
+
+// SetCodeAppKey grava a chave privada do GitHub App.
+func (s *Store) SetCodeAppKey(ctx context.Context, id, key string) error {
+	return s.kv.Write(ctx, codeAppKeyPath(id), map[string]string{"privateKey": key})
+}
+
+// DeleteCodeAppKey apaga a chave privada do GitHub App.
+func (s *Store) DeleteCodeAppKey(ctx context.Context, id string) error {
+	return s.kv.Delete(ctx, codeAppKeyPath(id))
+}
+
 // SetConnectionToken grava o token da conta.
 func (s *Store) SetConnectionToken(ctx context.Context, c cp.Connection, token string) error {
 	return s.kv.Write(ctx, connectionPath(c.ID), map[string]string{"token": token, "baseUrl": c.BaseURL, "username": c.Username})

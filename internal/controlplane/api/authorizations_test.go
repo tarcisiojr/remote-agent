@@ -16,6 +16,7 @@ import (
 	"remote-agents/internal/controlplane/auth"
 	"remote-agents/internal/controlplane/connections"
 	"remote-agents/internal/controlplane/cptest"
+	"remote-agents/internal/controlplane/github"
 	"remote-agents/internal/controlplane/gitlab"
 	"remote-agents/internal/controlplane/memstore"
 	"remote-agents/internal/controlplane/scm"
@@ -25,15 +26,27 @@ import (
 // oauthHarness é a API com um GitLab simulado que autoriza contas.
 func oauthHarness(t *testing.T) (harness, *cptest.OAuthServer, *strings.Builder) {
 	t.Helper()
+	return codeHarness(t, false)
+}
+
+func codeHarness(t *testing.T, onGitHub bool) (harness, *cptest.OAuthServer, *strings.Builder) {
+	t.Helper()
 	logs := &strings.Builder{}
 	log := slog.New(slog.NewTextHandler(logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
-	server, store, vault := cptest.NewOAuthServer(t, false), memstore.New(), secrets.NewStore(secrets.NewMemory())
+	server, store, vault := cptest.NewOAuthServer(t, onGitHub), memstore.New(), secrets.NewStore(secrets.NewMemory())
+	refs := scm.NewReferences()
 	registry := scm.Registry{gitlab.Provider(server.URL, gitlab.NewWithHTTP(server.Client()))}
+	if onGitHub {
+		hub := github.NewWithHTTP(server.Client())
+		registry = scm.Registry{github.WithInstallations(github.Provider(server.URL, hub), hub, refs)}
+	}
 	services := testServices(cp.Config{AgentKeys: agenttoken.Keys{Current: testKey}, SCM: registry}, store, liveStore{store: store}, vault)
 	accounts := connections.New(store, vault, registry, services.Sandboxes, log)
+	accounts.UseReferences(refs)
+	services.Sandboxes.UseConnectionTokens(accounts)
 	accounts.UseOAuth(connections.OAuthDeps{Callback: cptest.OAuthCallback, Rotations: scm.NewRotations(), Notify: func(string, string) {}, Now: time.Now})
 	authn := auth.NewDev("/api/auth/callback")
-	srv := New(Config{PublicURL: "/"}, services, authn, &fakeRelay{}, log, &Integrations{Secrets: vault, Connections: accounts})
+	srv := New(Config{PublicURL: "/", GitTransport: server.Client().Transport}, services, authn, &fakeRelay{}, log, &Integrations{Secrets: vault, Connections: accounts}, AgentTools{Token: relayToken})
 	ts := httptest.NewServer(handler(t, srv))
 	t.Cleanup(ts.Close)
 	return harness{ts: ts, svc: services.Sandboxes, store: store, authn: authn}, server, logs

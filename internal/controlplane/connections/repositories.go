@@ -73,6 +73,9 @@ func (s *Service) Repositories(ctx context.Context, user cp.User, id string, q R
 	if q.Page < 1 || q.Page > maxSearchPage {
 		return RepoResults{}, fmt.Errorf("%w: a página vai de 1 a %d", cp.ErrInvalidInput, maxSearchPage)
 	}
+	if c.Auth == cp.AuthInstallation {
+		return s.installedRepositories(ctx, user, c, q)
+	}
 	p, token, err := s.token(ctx, c)
 	if err != nil {
 		return RepoResults{}, err

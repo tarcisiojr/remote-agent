@@ -186,8 +186,8 @@ type Commanders struct {
 	Users []string
 	// Ignored são os liberados que não comandam, por serem contas de um time.
 	Ignored []string
-	// Robots são as contas do time no servidor: o que elas escrevem não é um
-	// comando nem um aviso de quem foi recusado.
+	// Robots são as contas do time no servidor e as de App instalado, de qualquer time:
+	// o que elas escrevem não é um comando nem um aviso de quem foi recusado.
 	Robots []string
 	// Owner indica que o dono do gatilho tem uma conta pessoal no servidor.
 	Owner bool
@@ -231,7 +231,11 @@ func (a *Accounts) Commanders(ctx context.Context, t Trigger, c Connection) (Com
 	if err != nil {
 		return Commanders{}, err
 	}
-	out := Commanders{Robots: usernamesAt(ofTeam, c.BaseURL)}
+	apps, err := a.store.AppRobots(ctx)
+	if err != nil {
+		return Commanders{}, err
+	}
+	out := Commanders{Robots: append(usernamesAt(ofTeam, c.BaseURL), usernamesAt(apps, c.BaseURL)...)}
 	for _, name := range usernamesAt(mine, c.BaseURL) {
 		if !out.IsRobot(name) && !out.Allows(name) {
 			out.Users = append(out.Users, name)
@@ -249,19 +253,27 @@ func (a *Accounts) Commanders(ctx context.Context, t Trigger, c Connection) (Com
 	return out, nil
 }
 
-// besideRobots é quem comanda o gatilho com a conta pessoal c. Se ele é de um
-// time, os robôs do time também não comandam: um deles move cartões e comenta no
-// mesmo lugar, a mando de outro gatilho. A própria conta c fica: é a pessoa.
+// besideRobots é quem comanda o gatilho com a conta pessoal c. Os robôs do time dele e os
+// de App instalado também não comandam: um deles move cartões e comenta no mesmo lugar, a
+// mando de outro gatilho. A própria conta c fica: é a pessoa.
 func (a *Accounts) besideRobots(ctx context.Context, t Trigger, c Connection) (Commanders, error) {
 	out := PersonalCommanders(t, c)
-	if t.TeamID == "" || c.Username == "" {
+	if c.Username == "" {
 		return out, nil
 	}
-	ofTeam, err := a.store.TeamConnections(ctx, t.TeamID)
+	apps, err := a.store.AppRobots(ctx)
 	if err != nil {
 		return Commanders{}, err
 	}
-	out.Robots = slices.DeleteFunc(usernamesAt(ofTeam, c.BaseURL), func(name string) bool { return strings.EqualFold(name, c.Username) })
+	robots := usernamesAt(apps, c.BaseURL)
+	if t.TeamID != "" {
+		ofTeam, err := a.store.TeamConnections(ctx, t.TeamID)
+		if err != nil {
+			return Commanders{}, err
+		}
+		robots = append(robots, usernamesAt(ofTeam, c.BaseURL)...)
+	}
+	out.Robots = slices.DeleteFunc(robots, func(name string) bool { return strings.EqualFold(name, c.Username) })
 	out.Users = slices.DeleteFunc(out.Users, func(name string) bool {
 		robot := out.IsRobot(name)
 		if robot {
@@ -305,11 +317,11 @@ func CheckBoardOwner(account GitAccount) error {
 }
 
 // AccountLost diz se err é a perda da conta com que um recurso trabalha: ela
-// sumiu, ou alguém deixou de permiti-la. A falta de uma, num repositório que pode
+// sumiu, ou alguém deixou de permiti-la ou tirou o repositório da instalação dela. A falta de uma, num repositório que pode
 // ser público, não é.
 func AccountLost(err error) bool {
 	var missing *AccountMissingError
-	return RepoDenied(err) || errors.As(err, &missing) && (missing.Reason == AccountGone || missing.Reason == AccountUncommanded)
+	return RepoDenied(err) || errors.As(err, &missing) && (missing.Reason == AccountGone || missing.Reason == AccountUncommanded || missing.Reason == AccountOutside)
 }
 
 // CheckTrigger diz se o gatilho ainda pode trabalhar; ver GitAccounts.
@@ -344,6 +356,10 @@ func (a *Accounts) TriggerStates(ctx context.Context, list []Trigger) ([]Trigger
 		if err == nil {
 			if c.TeamID != "" {
 				out[i].TeamAccount = c.Username
+			}
+			if c.Auth == AuthInstallation && c.Reconnect != "" {
+				out[i].Blocked = ReconnectNeeded(c).Error()
+				continue
 			}
 			if out[i].Commanders, err = once.Commanders(ctx, t, c); err == nil {
 				err = CheckCommanders(t, c, out[i].Commanders)

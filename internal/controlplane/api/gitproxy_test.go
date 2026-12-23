@@ -495,6 +495,7 @@ func TestTokenDoTimeRecusadoDizQuemResolve(t *testing.T) {
 		"confira o token em Configurações": {},
 		"avise quem cuida do time":         {TeamID: "web"},
 		"repita o comando":                 {Auth: cp.AuthOAuth},
+		"avise quem cuida do time\n":       {TeamID: "web", Auth: cp.AuthInstallation},
 	} {
 		resp := &http.Response{StatusCode: http.StatusUnauthorized, Header: http.Header{}, Body: http.NoBody}
 		if err := explainUnauthorized(resp, true, c); err != nil {

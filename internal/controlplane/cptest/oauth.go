@@ -23,8 +23,8 @@ const (
 	OAuthCallback     = "https://agentes.example.com/api/auth/connection"
 )
 
-// OAuthServer é um GitLab ou GitHub simulado, só com o OAuth e o usuário do
-// token. Como os de verdade, cada código e cada token de renovação valem uma vez,
+// OAuthServer é um GitLab ou GitHub simulado, só com o OAuth, o usuário do
+// token e, no GitHub, o App instalado. Como os de verdade, cada código e cada token de renovação valem uma vez,
 // e renovar derruba na hora o acesso anterior.
 type OAuthServer struct {
 	*httptest.Server
@@ -46,6 +46,7 @@ type OAuthServer struct {
 	asked int
 	// Renewals conta as renovações aceitas.
 	renewals int
+	app      githubApp
 }
 
 type oauthCode struct{ username, challenge string }
@@ -58,7 +59,7 @@ type oauthGrant struct {
 // NewOAuthServer sobe o servidor simulado.
 func NewOAuthServer(t *testing.T, github bool) *OAuthServer {
 	t.Helper()
-	s := &OAuthServer{GitHub: github, Life: 2 * time.Hour, Now: time.Now, secret: OAuthClientSecret, codes: map[string]oauthCode{}}
+	s := &OAuthServer{GitHub: github, Life: 2 * time.Hour, Now: time.Now, secret: OAuthClientSecret, codes: map[string]oauthCode{}, app: githubApp{slug: "acme-agentes"}}
 	s.Server = httptest.NewTLSServer(http.HandlerFunc(s.serve))
 	t.Cleanup(s.Close)
 	return s
@@ -168,6 +169,9 @@ func (s *OAuthServer) serve(w http.ResponseWriter, r *http.Request) {
 		_ = json.NewEncoder(w).Encode(v)
 	}
 	access := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
+	if s.serveApp(r, access, reply) {
+		return
+	}
 	switch r.Method + " " + r.URL.Path {
 	case "GET /api/v4/user", "GET /api/v3/user":
 		s.mu.Lock()

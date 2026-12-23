@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	cp "remote-agents/internal/controlplane"
+	"remote-agents/internal/controlplane/scm"
 )
 
 func testCodeApps(t *testing.T, s cp.Store) {
@@ -96,9 +97,41 @@ func testCodeApps(t *testing.T, s cp.Store) {
 		t.Errorf("conectar de novo tira a marca: %v", err)
 	}
 
+	// A chave marca a aplicação, que passa a ter o nome que o servidor disse.
+	if err := s.SetCodeAppKey(ctx, "app-hub", "acme-agentes"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetCodeAppKey(ctx, "nada", "x"); !errors.Is(err, cp.ErrNotFound) {
+		t.Errorf("chave da que não existe: %v", err)
+	}
+	if list, err := s.CodeApps(ctx); err != nil || !list[0].HasKey || list[0].Slug != "acme-agentes" || list[1].HasKey {
+		t.Errorf("com a chave: %+v %v", list, err)
+	}
+	// A conta de um App instalado é de um time, e o robô dela é conhecido em todo lugar.
+	if err := s.CreateTeam(ctx, cp.Team{ID: "robos", Name: "Robôs"}); err != nil {
+		t.Fatal(err)
+	}
+	bot := account("bot", "", hub)
+	bot.TeamID, bot.Username, bot.Repositories = "robos", "acme-agentes[bot]", cp.RepoRule{Only: []string{scm.Host(hub) + "/acme/api"}}
+	bot.Auth, bot.AppID, bot.InstallationID = cp.AuthInstallation, "app-hub", 77
+	if err := s.CreateConnection(ctx, bot, 0); err != nil {
+		t.Fatal(err)
+	}
+	if got := get("bot"); got.InstallationID != 77 || got.Auth != cp.AuthInstallation {
+		t.Errorf("conta por instalação: %+v", got)
+	}
+	if robots, err := s.AppRobots(ctx); err != nil || len(robots) != 1 || robots[0].ID != "bot" || robots[0].BaseURL != hub {
+		t.Errorf("robôs: %+v %v", robots, err)
+	}
+	moved := get("bot")
+	moved.InstallationID = 78
+	if err := s.UpdateConnection(ctx, get("bot"), moved); err != nil || get("bot").InstallationID != 78 {
+		t.Errorf("trocar a instalação: %v", err)
+	}
+
 	// Apagada a aplicação, a conta fica e pede outra autorização.
-	if owners, err := s.DeleteCodeApp(ctx, "app-lab"); err != nil || len(owners) != 1 || owners[0] != ana.ID {
-		t.Errorf("apagar: %v %v", owners, err)
+	if conns, err := s.DeleteCodeApp(ctx, "app-lab"); err != nil || len(conns) != 1 || conns[0].OwnerID != ana.ID || conns[0].Reconnect != cp.ReconnectAppGone {
+		t.Errorf("apagar: %v %v", conns, err)
 	}
 	if got := get("a"); got.Reconnect != cp.ReconnectAppGone || get("b").Reconnect != "" {
 		t.Errorf("contas da aplicação apagada: %+v", got)

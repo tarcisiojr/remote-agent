@@ -47,6 +47,9 @@ type AppRequest struct {
 	ClientSecret string `json:"clientSecret"`
 	// Slug é o nome do GitHub App no endereço dele, para o link de instalação.
 	Slug string `json:"slug"`
+	// PrivateKey é a chave privada do GitHub App, em PEM: com ela, os times usam a
+	// instalação dele como robô.
+	PrivateKey string `json:"privateKey"`
 }
 
 // AppPatch traz só o que muda. O servidor e o id não mudam: os tokens que as
@@ -54,6 +57,7 @@ type AppRequest struct {
 type AppPatch struct {
 	ClientSecret *string `json:"clientSecret"`
 	Slug         *string `json:"slug"`
+	PrivateKey   *string `json:"privateKey"`
 }
 
 // AppOption é um servidor em que a pessoa conecta a conta sem colar um token.
@@ -84,9 +88,13 @@ func (s *Service) Options(ctx context.Context) (Options, error) {
 	}
 	out := Options{Items: s.Servers(), Apps: []AppOption{}, TokensOff: !cp.EffectiveRules(org.Policy, nil).PersonalTokens.Value}
 	for _, a := range apps {
-		out.Apps = append(out.Apps, AppOption{ID: a.ID, Provider: a.Provider, BaseURL: a.BaseURL, InstallURL: a.InstallURL()})
+		out.Apps = append(out.Apps, optionOf(a))
 	}
 	return out, nil
+}
+
+func optionOf(a cp.CodeApp) AppOption {
+	return AppOption{ID: a.ID, Provider: a.Provider, BaseURL: a.BaseURL, InstallURL: a.InstallURL()}
 }
 
 // Apps lista as aplicações.
@@ -142,12 +150,22 @@ func (s *Service) CreateApp(ctx context.Context, user cp.User, req AppRequest) (
 	if err != nil {
 		return App{}, err
 	}
-	// O segredo primeiro: uma aplicação sem ele recusaria todo mundo.
-	if err := s.vault.SetCodeAppSecret(ctx, a.ID, secret); err != nil {
+	if req.PrivateKey != "" {
+		if a.Slug, err = s.checkKey(ctx, p, a, req.PrivateKey); err != nil {
+			return App{}, err
+		}
+		a.HasKey = true
+	}
+	// Os segredos primeiro: uma aplicação sem eles recusaria todo mundo.
+	err = s.vault.SetCodeAppSecret(ctx, a.ID, secret)
+	if err == nil && a.HasKey {
+		err = s.vault.SetCodeAppKey(ctx, a.ID, req.PrivateKey)
+	}
+	if err != nil {
 		return App{}, fmt.Errorf("%w: %w", cp.ErrSecretsUnavailable, err)
 	}
 	if err := s.store.CreateCodeApp(ctx, a); err != nil {
-		if undoErr := s.vault.DeleteCodeAppSecret(context.WithoutCancel(ctx), a.ID); undoErr != nil {
+		if undoErr := s.dropAppSecrets(context.WithoutCancel(ctx), a.ID); undoErr != nil {
 			s.log.WarnContext(ctx, "o segredo de uma aplicação não cadastrada ficou no cofre", "aplicacao", a.ID, "erro", undoErr)
 		}
 		if errors.Is(err, cp.ErrConflict) {
@@ -159,15 +177,58 @@ func (s *Service) CreateApp(ctx context.Context, user cp.User, req AppRequest) (
 	return s.app(ctx, user, a.ID)
 }
 
-// UpdateApp troca o segredo ou o nome do App.
+// maxPEM é o tamanho da chave privada; a do GitHub tem menos de 2 KB.
+const maxPEM = 16 << 10
+
+// checkKey confere a chave com o servidor, que diz o nome do App dela.
+func (s *Service) checkKey(ctx context.Context, p scm.Provider, a cp.CodeApp, key string) (slug string, err error) {
+	if p.Installations == nil {
+		return "", fmt.Errorf("%w: só o GitHub App tem chave privada; no %s, use um token de acesso de projeto ou de grupo", cp.ErrInvalidInput, p.Name)
+	}
+	if len(key) > maxPEM {
+		return "", fmt.Errorf("%w: %w", cp.ErrInvalidInput, scm.ErrBadKey)
+	}
+	if slug, err = p.Installations.AppSlug(ctx, scm.AppKey{BaseURL: a.BaseURL, ClientID: a.ClientID, PEM: key}); err != nil {
+		return "", s.keyRejected(p, err)
+	}
+	if !slugPattern.MatchString(slug) {
+		return "", rejected(p, errors.New("ele não disse o nome do App"))
+	}
+	return slug, nil
+}
+
+// dropAppSecrets apaga do cofre o segredo e a chave da aplicação.
+func (s *Service) dropAppSecrets(ctx context.Context, id string) error {
+	return errors.Join(s.vault.DeleteCodeAppSecret(ctx, id), s.vault.DeleteCodeAppKey(ctx, id))
+}
+
+// UpdateApp troca o segredo, a chave privada ou o nome do App.
 func (s *Service) UpdateApp(ctx context.Context, user cp.User, id string, p AppPatch) (App, error) {
 	a, err := s.app(ctx, user, id)
 	if err != nil {
 		return App{}, err
 	}
 	did := ""
+	if p.PrivateKey != nil {
+		server, _ := s.scm.ByID(a.Provider)
+		slug, err := s.checkKey(ctx, server, a.CodeApp, *p.PrivateKey)
+		if err != nil {
+			return App{}, err
+		}
+		if err := s.vault.SetCodeAppKey(ctx, id, *p.PrivateKey); err != nil {
+			return App{}, fmt.Errorf("%w: %w", cp.ErrSecretsUnavailable, err)
+		}
+		if err := s.store.SetCodeAppKey(ctx, id, slug); err != nil {
+			return App{}, err
+		}
+		a.HasKey, a.Slug = true, slug
+		did += ", chave privada gravada"
+	}
 	if p.Slug != nil {
 		slug, err := cleanSlug(a.Provider, *p.Slug)
+		if err == nil && a.HasKey && slug != a.Slug {
+			err = fmt.Errorf("%w: o nome vem do servidor, pela chave privada", cp.ErrInvalidInput)
+		}
 		if err == nil {
 			err = s.store.SetCodeAppSlug(ctx, id, slug)
 		}
@@ -197,17 +258,21 @@ func (s *Service) DeleteApp(ctx context.Context, user cp.User, id string) error 
 	if err != nil {
 		return err
 	}
-	if err := s.vault.DeleteCodeAppSecret(ctx, id); err != nil {
+	if err := s.dropAppSecrets(ctx, id); err != nil {
 		return fmt.Errorf("%w: %w", cp.ErrSecretsUnavailable, err)
 	}
-	owners, err := s.store.DeleteCodeApp(ctx, id)
+	conns, err := s.store.DeleteCodeApp(ctx, id)
 	if err != nil {
 		return err
 	}
-	s.audit.Audit(ctx, user, "code_app.delete", id, fmt.Sprintf("%s, contas a conectar de novo=%d", describeApp(a.CodeApp), len(owners)))
-	slices.Sort(owners)
-	for _, owner := range slices.Compact(owners) {
-		s.tellReconnect(owner, a.BaseURL)
+	s.audit.Audit(ctx, user, "code_app.delete", id, fmt.Sprintf("%s, contas a conectar de novo=%d", describeApp(a.CodeApp), len(conns)))
+	told := map[string]bool{}
+	for _, c := range conns {
+		s.dropTokens(ctx, c)
+		if !told[c.Holder()] {
+			told[c.Holder()] = true
+			s.tellReconnect(ctx, c)
+		}
 	}
 	return nil
 }

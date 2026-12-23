@@ -7,6 +7,7 @@ import (
 	"net/http/httputil"
 	"net/url"
 	"regexp"
+	"slices"
 	"strings"
 
 	cp "remote-agents/internal/controlplane"
@@ -18,6 +19,9 @@ import (
 // gitServices são as únicas chamadas do protocolo git aceitas. Outras rotas do
 // servidor, como a API REST, aceitariam a mesma credencial.
 var gitServices = regexp.MustCompile(`^(.+)/(info/refs|git-upload-pack|git-receive-pack)$`)
+
+// gitDenials são as respostas de um servidor que nega o repositório.
+var gitDenials = []int{http.StatusUnauthorized, http.StatusForbidden, http.StatusNotFound}
 
 // gitHeaders são os cabeçalhos do git que seguem ao servidor.
 var gitHeaders = []string{"Accept", "Accept-Encoding", "Content-Type", "Content-Encoding", "Git-Protocol", "User-Agent"}
@@ -98,6 +102,13 @@ func (s *Server) gitProxy() http.Handler {
 				return
 			}
 		}
+		token := ""
+		if call.own {
+			if token, err = s.svc.GitToken(r.Context(), access, call.push); err != nil {
+				gitRefuse(w, http.StatusForbidden, s.agentError(r.Context(), access.SandboxID, err).Error())
+				return
+			}
+		}
 		proxy := &httputil.ReverseProxy{
 			Transport: s.cfg.GitTransport,
 			Rewrite: func(p *httputil.ProxyRequest) {
@@ -109,10 +120,18 @@ func (s *Server) gitProxy() http.Handler {
 					}
 				}
 				if call.own {
-					p.Out.SetBasicAuth(access.Username, access.Token)
+					p.Out.SetBasicAuth(access.Username, token)
 				}
 			},
-			ModifyResponse: func(resp *http.Response) error { return explainUnauthorized(resp, call.own, access.Connection) },
+			ModifyResponse: func(resp *http.Response) error {
+				if call.own && access.Connection.Auth == cp.AuthInstallation && slices.Contains(gitDenials, resp.StatusCode) {
+					if err := s.svc.GitRefused(r.Context(), access, call.push); err != nil {
+						_ = resp.Body.Close()
+						return &scm.StoppedError{Err: err}
+					}
+				}
+				return explainUnauthorized(resp, call.own, access.Connection)
+			},
 			ErrorHandler: func(w http.ResponseWriter, _ *http.Request, err error) {
 				var stopped *scm.StoppedError
 				if errors.As(err, &stopped) { // o acesso acabou no meio do caminho
@@ -137,6 +156,8 @@ func explainUnauthorized(resp *http.Response, own bool, c cp.Connection) error {
 	_ = resp.Body.Close()
 	message := "repositório privado ou inexistente; esta sandbox só tem acesso ao repositório dela\n"
 	switch {
+	case own && c.Auth == cp.AuthInstallation:
+		message = "o servidor recusou o acesso da conta do time; repita o comando e, se continuar, avise quem cuida do time\n"
 	case own && c.TeamID != "":
 		message = "a conta de código do time não tem acesso a este repositório, ou o token dela venceu; avise quem cuida do time\n"
 	case own && c.Auth == cp.AuthOAuth:

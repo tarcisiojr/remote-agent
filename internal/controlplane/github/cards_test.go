@@ -193,6 +193,7 @@ func TestQuemMoveuNoGitHub(t *testing.T) {
 	}{
 		"o último movimento":          {timeline(moved("eva", "Fila", "PVT_1", false), moved("ana", "Fila", "PVT_1", false), closed), false, "ana"},
 		"outro quadro não conta":      {timeline(moved("ana", "Fila", "PVT_1", false), moved("eva", "Fila", "PVT_2", false)), false, "ana"},
+		"um App":                      {timeline(`{"__typename":"ProjectV2ItemStatusChangedEvent","actor":{"__typename":"Bot","login":"acme-agentes"},"status":"Fila","project":{"id":"PVT_1"}}`), false, "acme-agentes[bot]"},
 		"automação do quadro":         {timeline(moved("github-project-automation", "Fila", "PVT_1", true)), false, ""},
 		"conta apagada":               {timeline(`{"__typename":"ProjectV2ItemStatusChangedEvent","actor":null,"status":"Fila","project":{"id":"PVT_1"}}`), false, ""},
 		"quem fechou":                 {timeline(closed, moved("ana", "Fila", "PVT_1", false)), true, "bia"},

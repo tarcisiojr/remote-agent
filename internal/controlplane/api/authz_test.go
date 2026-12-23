@@ -296,6 +296,10 @@ var routeAccess = map[string]struct {
 	"GET /teams/{id}/connections/{connectionId}/permissions":          {"", []string{"maintainer", "admin"}},
 	"GET /teams/{id}/connections/{connectionId}/usage":                {"", []string{"maintainer", "admin"}},
 	"GET /teams/{id}/connections/{connectionId}/repositories":         {"", []string{"dona", "membro", "maintainer", "admin"}},
+	"GET /teams/{id}/installations":                                   {"", []string{"maintainer", "admin"}},
+	"GET /teams/{id}/installations/{installationId}/repositories":     {"", []string{"maintainer", "admin"}},
+	"POST /teams/{id}/installations":                                  {`{"appId":"x","installationId":1,"repositories":{"all":false,"only":["acme/api"]}}`, []string{"maintainer", "admin"}},
+	"PUT /teams/{id}/connections/{connectionId}/installation":         {`{"appId":"x","installationId":1,"repositories":{"all":false,"only":["acme/api"],"previous":{"all":false,"only":[]}}}`, []string{"maintainer", "admin"}},
 	"POST /teams/{id}/connections/{connectionId}/repositories/impact": {`{"all":false,"only":[]}`, []string{"maintainer", "admin"}},
 }
 
@@ -531,7 +535,7 @@ func checkRoutes(t *testing.T, edit bool) {
 					path = strings.NewReplacer("{id}", id, "{level}", id).Replace(path)
 				}
 			}
-			path = strings.NewReplacer("{name}", "s1", "{file}", "a.txt", "{run}", ids["{run}"], "{print}", ids["{print}"], "{n}", "0", "{deliveryId}", "whd-1", "{connectionId}", fmt.Sprintf("bot-%d", s.n), "{variableId}", fmt.Sprintf("var-%d", s.n), "{shareId}", ids["{shareId}"], "{suggestionId}", ids["{suggestionId}"], "{userId}", s.users["membro"].ID).Replace(path)
+			path = strings.NewReplacer("{name}", "s1", "{file}", "a.txt", "{run}", ids["{run}"], "{print}", ids["{print}"], "{n}", "0", "{deliveryId}", "whd-1", "{installationId}", "1", "{connectionId}", fmt.Sprintf("bot-%d", s.n), "{variableId}", fmt.Sprintf("var-%d", s.n), "{shareId}", ids["{shareId}"], "{suggestionId}", ids["{suggestionId}"], "{userId}", s.users["membro"].ID).Replace(path)
 			status, body := call(name, path, strings.NewReplacer("{team}", ids["/teams/"], "{share}", ids["{shareId}"]).Replace(rule.body), who)
 			// A convidada é de fora do time: a política recusa o controle, e a rota, não.
 			// E as permissões do convite, que nascem desligadas, respondem que ele não as tem.

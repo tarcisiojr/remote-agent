@@ -209,17 +209,18 @@ func run(log *slog.Logger) error {
 	if err != nil {
 		return err
 	}
-	rotations := scm.NewRotations()
+	rotations, references := scm.NewRotations(), scm.NewReferences()
 	codeClient := func(provider string) *http.Client {
 		client := measures.HTTPClient(provider)
 		client.Transport = rotations.Transport(client.Transport)
 		return client
 	}
+	hub := github.NewWithHTTP(codeClient(scm.GitHub))
 	cfg := cp.Config{
 		// O primeiro vale quando não se sabe de qual servidor é um repositório.
 		SCM: scm.Registry{
 			gitlab.Provider(env("CP_GITLAB_URL", gitlab.PublicURL), gitlab.NewWithHTTP(codeClient(scm.GitLab))),
-			github.Provider(env("CP_GITHUB_URL", github.PublicURL), github.NewWithHTTP(codeClient(scm.GitHub))),
+			github.WithInstallations(github.Provider(env("CP_GITHUB_URL", github.PublicURL), hub), hub, references),
 		},
 		AgentKeys:     keys,
 		AgentTokenTTL: tokenTTL,
@@ -246,6 +247,7 @@ func run(log *slog.Logger) error {
 	accounts.UseOAuth(connections.OAuthDeps{
 		Callback: strings.TrimRight(publicURL, "/") + api.ConnectionReturnPath, Rotations: rotations, Notify: svc.Notify, Now: time.Now,
 	})
+	accounts.UseReferences(references)
 	svc.UseConnectionTokens(accounts)
 	svc.UseMeter(measures)
 	svc.UseEnv(relay) // variável salva chega às sandboxes ligadas

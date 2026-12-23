@@ -648,8 +648,16 @@ func (f *Faulty) SetCodeAppSlug(ctx context.Context, id, slug string) error {
 	return run(f, "SetCodeAppSlug", func() error { return f.Store.SetCodeAppSlug(ctx, id, slug) })
 }
 
-func (f *Faulty) DeleteCodeApp(ctx context.Context, id string) ([]string, error) {
-	return query(f, "DeleteCodeApp", func() ([]string, error) { return f.Store.DeleteCodeApp(ctx, id) })
+func (f *Faulty) SetCodeAppKey(ctx context.Context, id, slug string) error {
+	return run(f, "SetCodeAppKey", func() error { return f.Store.SetCodeAppKey(ctx, id, slug) })
+}
+
+func (f *Faulty) AppRobots(ctx context.Context) ([]cp.Connection, error) {
+	return query(f, "AppRobots", func() ([]cp.Connection, error) { return f.Store.AppRobots(ctx) })
+}
+
+func (f *Faulty) DeleteCodeApp(ctx context.Context, id string) ([]cp.Connection, error) {
+	return query(f, "DeleteCodeApp", func() ([]cp.Connection, error) { return f.Store.DeleteCodeApp(ctx, id) })
 }
 
 func (f *Faulty) CodeAppUses(ctx context.Context) (map[string]int, error) {

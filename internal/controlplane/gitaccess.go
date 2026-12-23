@@ -32,7 +32,8 @@ type GitAccess struct {
 	// Connection é a conta, da pessoa ou do time.
 	Connection Connection
 	Username   string
-	Token      string
+	// Token pode ser só a referência de uma conta por App: o git usa o de GitToken.
+	Token string
 	// ReadOnly recusa o push: as sandboxes de teste e de revisor só leem o repositório.
 	ReadOnly bool
 }
@@ -65,6 +66,35 @@ func (s *Service) AgentGit(ctx context.Context, sandboxID string) (GitAccess, er
 		return GitAccess{}, err
 	}
 	return GitAccess{SandboxID: sb.ID, TeamID: sb.TeamID, Owner: owner, RepoURL: sb.RepoURL, BaseURL: account.BaseURL, Connection: account.Connection, Username: p.GitUser, Token: account.Token, ReadOnly: sb.Locked()}, nil
+}
+
+// GitToken é o token com que o git lê ou publica no repositório da sandbox: o da conta
+// ou, numa por App instalado, um só deste repositório e desta operação.
+func (s *Service) GitToken(ctx context.Context, access GitAccess, push bool) (string, error) {
+	p, project, err := s.gitProject(access)
+	if err != nil {
+		return "", err
+	}
+	return p.ResolveGit(ctx, access.Token, project, push)
+}
+
+// GitRefused diz por que o servidor negou o git, se o motivo é a instalação do App da conta.
+func (s *Service) GitRefused(ctx context.Context, access GitAccess, push bool) error {
+	p, project, err := s.gitProject(access)
+	if err != nil {
+		return err
+	}
+	return p.GitRefused(ctx, access.Token, project, push)
+}
+
+// gitProject são o servidor e o caminho do repositório da sandbox.
+func (s *Service) gitProject(access GitAccess) (scm.Provider, string, error) {
+	p, ok := s.cfg.SCM.ByID(access.Connection.Provider)
+	if !ok {
+		return scm.Provider{}, "", fmt.Errorf("%w: servidor %q", ErrNotFound, access.Connection.Provider)
+	}
+	project, err := scm.ProjectPath(access.RepoURL, access.BaseURL)
+	return p, project, err
 }
 
 // CheckGitRead diz se o git da sandbox pode ler, sem credencial, outro

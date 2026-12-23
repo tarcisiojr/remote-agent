@@ -39,7 +39,30 @@ func (s *Store) SetCodeAppSlug(_ context.Context, id, slug string) error {
 	return nil
 }
 
-func (s *Store) DeleteCodeApp(_ context.Context, id string) ([]string, error) {
+func (s *Store) SetCodeAppKey(_ context.Context, id, slug string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	i := slices.IndexFunc(s.codeApps, func(a cp.CodeApp) bool { return a.ID == id })
+	if i < 0 {
+		return cp.ErrNotFound
+	}
+	s.codeApps[i].HasKey, s.codeApps[i].Slug, s.codeApps[i].UpdatedAt = true, slug, time.Now().UTC()
+	return nil
+}
+
+func (s *Store) AppRobots(context.Context) ([]cp.Connection, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := []cp.Connection{}
+	for _, c := range s.connections {
+		if c.Auth == cp.AuthInstallation {
+			out = append(out, c)
+		}
+	}
+	return out, nil
+}
+
+func (s *Store) DeleteCodeApp(_ context.Context, id string) ([]cp.Connection, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	i := slices.IndexFunc(s.codeApps, func(a cp.CodeApp) bool { return a.ID == id })
@@ -47,15 +70,15 @@ func (s *Store) DeleteCodeApp(_ context.Context, id string) ([]string, error) {
 		return nil, cp.ErrNotFound
 	}
 	s.codeApps = slices.Delete(s.codeApps, i, i+1)
-	owners := []string{}
+	conns := []cp.Connection{}
 	for key, c := range s.connections {
 		if c.AppID == id {
 			c.Reconnect, c.UpdatedAt = cp.ReconnectAppGone, time.Now().UTC()
 			s.connections[key] = c
-			owners = append(owners, c.OwnerID)
+			conns = append(conns, c)
 		}
 	}
-	return owners, nil
+	return conns, nil
 }
 
 func (s *Store) CodeAppUses(context.Context) (map[string]int, error) {

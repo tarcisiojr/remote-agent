@@ -249,6 +249,12 @@ func TestORoboNaoComandaOQuadroDeUmGatilhoPessoal(t *testing.T) {
 		if _, err := accounts.Commanders(ctx, tr, cp.Connection{Provider: tr.Provider, BaseURL: tr.RepoURL, Username: "ana"}); !errors.Is(err, storetest.ErrInjected) {
 			t.Errorf("sem saber quem é robô: %v", err)
 		}
+		f.db.Fail("AppRobots")
+		for _, account := range []cp.Connection{{Provider: tr.Provider, BaseURL: tr.RepoURL, Username: "ana"}, {TeamID: "web", Provider: tr.Provider, BaseURL: tr.RepoURL, Username: "acme-bot"}} {
+			if _, err := accounts.Commanders(ctx, tr, account); !errors.Is(err, storetest.ErrInjected) {
+				t.Errorf("sem saber quais são os Apps: %v", err)
+			}
+		}
 	})
 }
 
@@ -260,5 +266,53 @@ func TestAContaPessoalIgualADoTimeComanda(t *testing.T) {
 	ok(t, err)
 	if !who.Allows("acme-bot") || who.IsRobot("acme-bot") {
 		t.Errorf("%+v", who)
+	}
+}
+
+// O App instalado escreve em vários times: ele não comanda nem o gatilho de outro time, nem
+// o de uma pessoa sem time, mesmo que alguém o tenha liberado.
+func TestOAppInstaladoNaoComandaNinguem(t *testing.T) {
+	a, _, _ := robotTeam(t)
+	ctx := context.Background()
+	const hub, robot = "https://github.com", "acme-agentes[bot]"
+	ok(t, a.Store.CreateConnection(ctx, cp.Connection{
+		ID: "app", TeamID: "dados", Name: "App", Provider: cp.ProviderGitHub, BaseURL: hub, Username: robot,
+		Auth: cp.AuthInstallation, AppID: "app-hub", InstallationID: 77, Repositories: cp.RepoRule{Only: []string{"github.com/acme/api"}},
+	}, 0))
+	accounts := cp.NewAccounts(a.Store, tokens{}, cptest.SCM(a.Commenter))
+	for name, team := range map[string]string{"outro time": "web", "sem time": ""} {
+		tr := cp.Trigger{OwnerID: a.Ana.ID, TeamID: team, Provider: cp.ProviderGitHub, RepoURL: hub + "/acme/api", AllowedUsers: []string{robot, "caio"}}
+		who, err := accounts.Commanders(ctx, tr, cp.Connection{Provider: cp.ProviderGitHub, BaseURL: hub, Username: "ana"})
+		ok(t, err)
+		if who.Allows(robot) || !who.IsRobot(robot) || !who.Allows("caio") || !who.Allows("ana") {
+			t.Errorf("%s: %+v", name, who)
+		}
+	}
+}
+
+// Na tela, o gatilho diz que a conta do time parou, e por quê.
+func TestGatilhoDizQueAContaDoTimeParou(t *testing.T) {
+	a, _, _ := robotTeam(t)
+	ctx := context.Background()
+	ok(t, a.Store.CreateConnection(ctx, cp.Connection{
+		ID: "app", TeamID: "web", Name: "App", Provider: cp.ProviderGitHub, BaseURL: "https://github.com", Username: "acme-agentes[bot]",
+		Auth: cp.AuthInstallation, AppID: "app-hub", InstallationID: 77, Repositories: cp.RepoRule{Only: []string{"github.com/acme/api"}},
+	}, 0))
+	tr := cp.Trigger{ID: "trg", OwnerID: a.Ana.ID, TeamID: "web", ConnectionID: "app", Provider: cp.ProviderGitHub, RepoURL: "https://github.com/acme/api", AllowedUsers: []string{"caio"}}
+	accounts := cp.NewAccounts(a.Store, tokens{}, cptest.SCM(a.Commenter))
+	for reason, want := range map[string]string{
+		cp.ReconnectSuspended: "suspensa", cp.ReconnectRemoved: "desinstalado", cp.ReconnectRenamed: "mudou de nome",
+		cp.ReconnectAppGone: "apagada", cp.ReconnectRestored: "backup", "outro": "não vale mais",
+	} {
+		c, err := a.Store.GetConnection(ctx, "app")
+		ok(t, err)
+		next := c
+		next.Reconnect = reason
+		ok(t, a.Store.UpdateConnection(ctx, c, next))
+		states, err := accounts.TriggerStates(ctx, []cp.Trigger{tr})
+		ok(t, err)
+		if got := states[0]; got.TeamAccount != "acme-agentes[bot]" || !strings.Contains(got.Blocked, want) || !strings.Contains(got.Blocked, "Times") {
+			t.Errorf("%s: %+v", reason, got)
+		}
 	}
 }

@@ -75,6 +75,12 @@ type Provider struct {
 	Client Client
 	// OAuth conecta uma conta sem a pessoa colar um token.
 	OAuth OAuth
+	// Installations são as contas por App instalado; nil, o servidor não as tem.
+	Installations Installations
+	// GitAccess diz o que o git precisa numa leitura ou num push com uma conta por
+	// App, e References acha o token. Ver ResolveGit.
+	GitAccess  func(push bool) RepoAccess
+	References *References
 	// Images publica imagens nos MRs; nil, o servidor não tem uma API documentada para
 	// isso, e NoImages diz à pessoa por quê e o que fazer.
 	Images   ImageClient
@@ -92,6 +98,23 @@ type Provider struct {
 // Hosts informa se o repositório fica no endereço sugerido ou no público.
 func (p Provider) Hosts(repoURL string) bool {
 	return SameHost(repoURL, p.BaseURL) || SameHost(repoURL, p.PublicURL)
+}
+
+// ResolveGit devolve o token que o git usa no projeto: o próprio, ou o do
+// repositório, se ele é a referência de uma conta por App.
+func (p Provider) ResolveGit(ctx context.Context, token, project string, push bool) (string, error) {
+	if p.References == nil {
+		return token, nil
+	}
+	return p.References.Resolve(ctx, token, project, p.GitAccess(push))
+}
+
+// GitRefused confere a conta por App depois de o servidor negar uma chamada do git.
+func (p Provider) GitRefused(ctx context.Context, token, project string, push bool) error {
+	if p.References == nil {
+		return nil
+	}
+	return p.References.Refused(ctx, token, project, p.GitAccess(push))
 }
 
 // Registry são os servidores conhecidos. O primeiro vale na dúvida.

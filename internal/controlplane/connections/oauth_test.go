@@ -29,6 +29,8 @@ type oauthEnv struct {
 	app       connections.App
 	rotations *scm.Rotations
 	client    scm.Client // como a plataforma chama o servidor
+	provider  scm.Provider
+	refs      *scm.References
 	mu        sync.Mutex
 	now       time.Time
 	notices   []string
@@ -46,10 +48,12 @@ func (e *oauthEnv) start() {
 	client.Transport = e.rotations.Transport(client.Transport)
 	provider := gitlab.Provider(e.server.URL, gitlab.NewWithHTTP(&client))
 	if e.server.GitHub {
-		provider = github.Provider(e.server.URL, github.NewWithHTTP(&client))
+		hub := github.NewWithHTTP(&client)
+		provider = github.WithInstallations(github.Provider(e.server.URL, hub), hub, e.refs)
 	}
-	e.client = provider.Client
+	e.provider, e.client = provider, provider.Client
 	e.conns = connections.New(e.db, e.sec, scm.Registry{provider}, e.Svc, slog.New(slog.NewTextHandler(e.logs, nil)))
+	e.conns.UseReferences(e.refs)
 	e.conns.UseOAuth(connections.OAuthDeps{Callback: cptest.OAuthCallback, Rotations: e.rotations, Now: e.clock, Notify: func(userID, text string) {
 		e.mu.Lock()
 		defer e.mu.Unlock()
@@ -59,7 +63,7 @@ func (e *oauthEnv) start() {
 
 func setupOAuth(t *testing.T, onGitHub bool) *oauthEnv {
 	t.Helper()
-	e := &oauthEnv{server: cptest.NewOAuthServer(t, onGitHub), now: time.Now(), rotations: scm.NewRotations()}
+	e := &oauthEnv{server: cptest.NewOAuthServer(t, onGitHub), now: time.Now(), rotations: scm.NewRotations(), refs: scm.NewReferences()}
 	e.server.Now = e.clock
 	e.env = env{Env: cptest.Setup(t, nil, nil), vault: &vault{KV: secrets.NewMemory()}, logs: &bytes.Buffer{}}
 	e.db, e.sec = storetest.NewFaulty(e.Store), secrets.NewStore(e.vault)

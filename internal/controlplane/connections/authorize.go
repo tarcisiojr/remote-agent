@@ -64,10 +64,29 @@ type Authorization struct {
 	Connection *cp.Connection `json:"connection,omitempty"`
 }
 
-// authorized é o que o servidor devolveu depois de a pessoa autorizar.
+// authorized é o que o servidor devolveu depois de a pessoa autorizar ou, com
+// installation, a instalação de um App que ela provou administrar.
 type authorized struct {
 	grant          cp.CodeGrant
 	base, username string
+	appID          string
+	installation   int64
+}
+
+// credential é o que guardar na conta.
+func (a *authorized) credential() credential {
+	if a.installation != 0 {
+		return credential{installation: a.installation}
+	}
+	return credential{grant: &a.grant}
+}
+
+// fill faz a conta agir com o que foi autorizado.
+func (a *authorized) fill(c *cp.Connection) {
+	c.Username, c.Auth, c.AppID, c.InstallationID, c.Reconnect = a.username, cp.AuthOAuth, a.appID, a.installation, ""
+	if a.installation != 0 {
+		c.Auth = cp.AuthInstallation
+	}
 }
 
 // flow é uma autorização em andamento. O estado que vai ao servidor só fica como hash.
@@ -313,7 +332,7 @@ func (s *Service) exchange(ctx context.Context, f *flow, code string) (*authoriz
 		s.revokeLater(ctx, cp.Connection{}, grant)
 		return nil, rejected(p, err)
 	}
-	return &authorized{grant, app.BaseURL, username}, nil
+	return &authorized{grant: grant, base: app.BaseURL, username: username, appID: grant.AppID}, nil
 }
 
 // complete grava a conta. Se ela passaria a ser de outro usuário, a autorização
@@ -339,8 +358,8 @@ func (s *Service) apply(ctx context.Context, user cp.User, f *flow, given *autho
 	if err != nil {
 		return cp.Connection{}, err
 	}
-	c.Username, c.Auth, c.AppID = given.username, cp.AuthOAuth, given.grant.AppID
-	return s.create(ctx, user, c, limit, credential{grant: &given.grant}, f.request())
+	given.fill(&c)
+	return s.create(ctx, user, c, limit, given.credential(), f.request())
 }
 
 // settle guarda o resultado. Se a autorização foi descartada enquanto isso, o que

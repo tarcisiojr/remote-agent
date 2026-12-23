@@ -44,6 +44,9 @@ type Vault interface {
 	CodeAppSecret(ctx context.Context, id string) (string, error)
 	SetCodeAppSecret(ctx context.Context, id, secret string) error
 	DeleteCodeAppSecret(ctx context.Context, id string) error
+	CodeAppKey(ctx context.Context, id string) (string, error)
+	SetCodeAppKey(ctx context.Context, id, key string) error
+	DeleteCodeAppKey(ctx context.Context, id string) error
 	// LegacyAccount e DeleteLegacyAccount são da conta única que cada pessoa
 	// tinha por servidor; ver Import.
 	LegacyAccount(ctx context.Context, userID, provider string) (cp.GitAccount, error)
@@ -93,11 +96,12 @@ type Service struct {
 	holders  *sync.Map // por titular: uma mudança de cada vez, no banco e no cofre
 	teamID   string    // vazio, as contas são de quem pede
 	oauth    *oauth
+	installs *installs
 }
 
 // New cria o serviço.
 func New(store Store, vault Vault, registry scm.Registry, audit cp.Auditor, log *slog.Logger) *Service {
-	s := &Service{store: store, vault: vault, scm: registry, audit: audit, log: log, holders: &sync.Map{}, oauth: newOAuth()}
+	s := &Service{store: store, vault: vault, scm: registry, audit: audit, log: log, holders: &sync.Map{}, oauth: newOAuth(), installs: newInstalls()}
 	s.accounts = cp.NewAccounts(store, s, registry)
 	return s
 }
@@ -365,8 +369,8 @@ func (s *Service) update(ctx context.Context, user cp.User, id string, p Patch, 
 		if c.BaseURL != given.base { // o token só vai ao servidor que o emitiu
 			return cp.Connection{}, fmt.Errorf("%w: a conta mudou de servidor enquanto você autorizava; comece de novo", cp.ErrConflict)
 		}
-		cred.grant = &given.grant
-		c.Username, c.Auth, c.AppID, c.Reconnect = given.username, cp.AuthOAuth, given.grant.AppID, ""
+		cred = given.credential()
+		given.fill(&c)
 	case p.Token != nil:
 		if err := s.checkTokensAllowed(ctx); err != nil {
 			return cp.Connection{}, err
@@ -379,9 +383,13 @@ func (s *Service) update(ctx context.Context, user cp.User, id string, p Patch, 
 		if c.Username, err = s.checkToken(ctx, server, c.BaseURL, cred.token); err != nil {
 			return cp.Connection{}, err
 		}
-		c.Auth, c.AppID, c.Reconnect = cp.AuthToken, "", ""
+		c.Auth, c.AppID, c.InstallationID, c.Reconnect = cp.AuthToken, "", 0, ""
 	case c.BaseURL != old.BaseURL:
 		return cp.Connection{}, fmt.Errorf("%w: para mudar o endereço, informe também um token do servidor novo", cp.ErrInvalidInput)
+	case c.Auth == cp.AuthInstallation && p.Repositories != nil:
+		if err := s.checkAdded(ctx, user, old, c); err != nil {
+			return cp.Connection{}, err
+		}
 	}
 	if !p.Confirm && (c.BaseURL != old.BaseURL || !strings.EqualFold(c.Username, old.Username)) {
 		// Antes da troca: a mesma confirmação vale para as duas, e o aviso de que
@@ -412,6 +420,9 @@ func (s *Service) replace(ctx context.Context, old, c cp.Connection, cred creden
 	err := s.store.UpdateConnection(ctx, old, c)
 	if errors.Is(err, cp.ErrConflict) {
 		return fmt.Errorf("%w: a conta mudou enquanto você editava; abra de novo", cp.ErrConflict)
+	}
+	if err == nil && (!cred.empty() || !c.Repositories.Equal(old.Repositories)) {
+		s.dropTokens(ctx, old)
 	}
 	if err != nil || cred.empty() {
 		return err
@@ -459,6 +470,8 @@ func (s *Service) Delete(ctx context.Context, user cp.User, id string) (Disconne
 	if err := s.store.DeleteConnection(ctx, id); err != nil {
 		return Disconnected{}, err
 	}
+	s.dropTokens(ctx, c)
+	s.forgetRef(id)
 	out := Disconnected{Revocation: RevocationManual}
 	if c.Auth == cp.AuthOAuth {
 		out.Revocation = RevocationDone
@@ -509,6 +522,13 @@ func (s *Service) Permissions(ctx context.Context, user cp.User, id string) (scm
 	for i, use := range uses {
 		if path := scm.RepoPath(use.RepoURL); refusals[i] == "" && !slices.Contains(repos, path) {
 			repos = append(repos, path)
+		}
+	}
+	if c.Auth == cp.AuthInstallation { // a lista dela é de repositórios: confere também os que ninguém usa ainda
+		for _, entry := range c.Repositories.Only {
+			if path := entryPath(entry); !slices.Contains(repos, path) {
+				repos = append(repos, path)
+			}
 		}
 	}
 	report, err := p.Client.Permissions(ctx, c.BaseURL, token, repos)

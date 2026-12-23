@@ -50,13 +50,19 @@ func TestAgenteLeAPropriaIssueSabendoQuemInstrui(t *testing.T) {
 // Numa conta conectada sem token não há token a trocar: a mensagem diz o que é, e a
 // conta que para durante o pedido fala por si, também no gatilho.
 func TestContaSemTokenNaoMandaTrocarOToken(t *testing.T) {
+	for auth, parada := range map[string]string{cp.AuthOAuth: "conectada de novo", cp.AuthInstallation: "suspensa"} {
+		t.Run(auth, func(t *testing.T) { semToken(t, auth, parada) })
+	}
+}
+
+func semToken(t *testing.T, auth, parada string) {
 	ctx := context.Background()
-	a := cptest.SetupAuto(t, cptest.Accounts{Username: "ana", Auth: cp.AuthOAuth})
+	a := cptest.SetupAuto(t, cptest.Accounts{Username: "ana", Auth: auth})
 	tr := cptest.StartedTask(t, a)
 	task, _ := a.Store.FindTaskByIssue(ctx, tr.ID, 7)
 	for want, err := range map[string]error{
-		"App":               scm.ErrUnauthorized,
-		"conectada de novo": cp.ReconnectNeeded(cp.Connection{BaseURL: "https://gitlab.com", Reconnect: cp.ReconnectRefused}),
+		"App":  scm.ErrUnauthorized,
+		parada: cp.ReconnectNeeded(cp.Connection{BaseURL: "https://gitlab.com", Auth: auth, Reconnect: map[string]string{cp.AuthOAuth: cp.ReconnectRefused, cp.AuthInstallation: cp.ReconnectSuspended}[auth]}),
 	} {
 		a.Commenter.Err = err
 		_, read := a.Auto.ReadIssue(ctx, task.SandboxID)

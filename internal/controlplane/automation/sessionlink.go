@@ -64,6 +64,14 @@ func (a *Service) commentFailed(ctx context.Context, t cp.Trigger, account cp.Gi
 		if account.TeamID != "" {
 			fix = "o token da conta do time não deixa o agente comentar; quem cuida do time pode incluir " + needIssues + " e trocá-lo em Times"
 		}
+		if account.Auth == cp.AuthInstallation {
+			why := "o servidor recusou o acesso"
+			if refused, ok := errors.AsType[*scm.HTTPError](err); ok {
+				why += " (" + refused.Message + ")"
+			}
+			err = errors.New(why)
+			fix = "a conta do time, por um GitHub App, não deixa o agente comentar; quem administra o App pode dar a ele " + needIssues
+		}
 		a.RecordEvent(ctx, t.ID, "atenção: "+fix+". Motivo: "+err.Error())
 	}
 }

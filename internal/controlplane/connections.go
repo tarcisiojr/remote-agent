@@ -38,11 +38,13 @@ type Connection struct {
 	Repositories RepoRule `json:"repositories"`
 	// Default é a conta usada no servidor quando nenhum alcance decide.
 	Default bool `json:"default"`
-	// Auth é de onde vem a credencial: AuthToken ou AuthOAuth. Quem usa a conta não
+	// Auth é de onde vem a credencial: AuthToken, AuthOAuth ou AuthInstallation. Quem usa a conta não
 	// precisa saber.
 	Auth string `json:"auth"`
-	// AppID é a aplicação que autorizou a conta; só com AuthOAuth.
+	// AppID é a aplicação que autorizou a conta; vazio com AuthToken.
 	AppID string `json:"-"`
+	// InstallationID é a instalação do App no servidor; só com AuthInstallation.
+	InstallationID int64 `json:"installationId,omitempty"`
 	// Reconnect é por que a conta precisa de outra autorização (Reconnect*); vazio,
 	// não precisa.
 	Reconnect string    `json:"reconnect,omitempty"`
@@ -105,6 +107,8 @@ const (
 	// AccountUncommanded indica um gatilho com a conta de um time e ninguém que
 	// possa comandar o agente.
 	AccountUncommanded = "connection_without_commander"
+	// AccountOutside indica que a instalação do App da conta não alcança o repositório.
+	AccountOutside = "repository_not_installed"
 	// AccountRefused indica que as contas do servidor não estão liberadas para o
 	// repositório (RepoDeniedError).
 	AccountRefused = "repository_not_allowed"
@@ -206,10 +210,12 @@ type AccountStore interface {
 	GetTrigger(ctx context.Context, id string) (Trigger, error)
 	SetSandboxConnection(ctx context.Context, id, from, to string) error
 	SetTriggerConnection(ctx context.Context, id, from, to string) error
+	AppRobots(ctx context.Context) ([]Connection, error)
 }
 
 // ConnectionTokens lê o token de uma conta, já renovado se ele vence; vazio se
-// não houver um para o mesmo servidor e usuário. O erro de uma conta que precisa
+// não houver um para o mesmo servidor e usuário. O de uma conta por App instalado é uma
+// referência, que o conector troca pelo token do repositório a cada operação (scm.References). O erro de uma conta que precisa
 // de outra autorização é um AccountMissingError, e o do servidor, um RenewError.
 type ConnectionTokens interface {
 	ConnectionToken(ctx context.Context, c Connection) (string, error)

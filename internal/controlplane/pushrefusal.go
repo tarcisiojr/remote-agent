@@ -6,7 +6,6 @@ import (
 	"strings"
 
 	"remote-agents/internal/controlplane/gitpush"
-	"remote-agents/internal/controlplane/scm"
 )
 
 // PushRefusal é por que um push não segue ao servidor de código.
@@ -102,11 +101,7 @@ func zeros(id string) bool { return strings.Trim(id, "0") == "" }
 
 // defaultBranch pergunta ao servidor de código, com a conta da sandbox.
 func (s *Service) defaultBranch(ctx context.Context, access GitAccess) (string, error) {
-	p, ok := s.cfg.SCM.ByID(access.Connection.Provider)
-	if !ok {
-		return "", fmt.Errorf("%w: servidor %q", ErrNotFound, access.Connection.Provider)
-	}
-	project, err := scm.ProjectPath(access.RepoURL, access.BaseURL)
+	p, project, err := s.gitProject(access)
 	if err != nil {
 		return "", err
 	}

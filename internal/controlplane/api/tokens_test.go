@@ -138,6 +138,9 @@ var browserRoutes = []string{
 	"PATCH /teams/{id}/connections/{connectionId}", "DELETE /teams/{id}/connections/{connectionId}",
 	"GET /teams/{id}/connections/{connectionId}/permissions", "GET /teams/{id}/connections/{connectionId}/usage",
 	"GET /teams/{id}/connections/{connectionId}/repositories", "POST /teams/{id}/connections/{connectionId}/repositories/impact",
+	// Escolher uma instalação lê, com a conta da pessoa, o que ela administra.
+	"GET /teams/{id}/installations", "GET /teams/{id}/installations/{installationId}/repositories",
+	"POST /teams/{id}/installations", "PUT /teams/{id}/connections/{connectionId}/installation",
 	"GET /teams/{id}/repositories", "PUT /teams/{id}/repositories", "POST /teams/{id}/repositories/impact",
 	"GET /me", "PUT /me/password", "GET /me/logins", "DELETE /me/logins", "DELETE /me/logins/{id}", "GET /me/login", "POST /me/login/activity", "GET /triggers/{id}/webhook", "GET /print-audience",
 	"GET /tokens", "POST /tokens", "DELETE /tokens/{id}", "GET /token-policy", "PUT /token-policy", "GET /access/tokens",

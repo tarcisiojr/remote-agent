@@ -50,8 +50,8 @@ var moverQuery = `query($owner: String!, $name: String!, $number: Int!) {
   repository(owner: $owner, name: $name) { issue(number: $number) {
     timelineItems(last: ` + strconv.Itoa(moverEvents) + `, itemTypes: [PROJECT_V2_ITEM_STATUS_CHANGED_EVENT, CLOSED_EVENT]) { nodes {
       __typename
-      ... on ProjectV2ItemStatusChangedEvent { actor { login } status wasAutomated project { id } }
-      ... on ClosedEvent { actor { login } }
+      ... on ProjectV2ItemStatusChangedEvent { actor { __typename login } status wasAutomated project { id } }
+      ... on ClosedEvent { actor { __typename login } }
     } }
   } }
 }`
@@ -280,6 +280,15 @@ func (c *Client) PlaceCard(ctx context.Context, base, token, project, board stri
 	return card, nil
 }
 
+// loginOf escreve o login como nos webhooks e na API REST, que põem "[bot]" no de um
+// App. A GraphQL não põe, e o robô passaria por uma pessoa de mesmo nome.
+func loginOf(kind, login string) string {
+	if kind == "Bot" && !strings.HasSuffix(login, scm.BotSuffix) {
+		return login + scm.BotSuffix
+	}
+	return login
+}
+
 // CardMover procura na linha do tempo da issue o último movimento. Um servidor
 // que ainda não tem esse evento recusa a consulta: aí não há como saber quem foi.
 func (c *Client) CardMover(ctx context.Context, base, token, project, board string, iid int, column scm.Column, closed bool) (scm.Mover, error) {
@@ -289,6 +298,7 @@ func (c *Client) CardMover(ctx context.Context, base, token, project, board stri
 	}
 	vars["number"] = iid
 	type actor struct {
+		Type  string `json:"__typename"`
 		Login string `json:"login"`
 	}
 	var data struct {
@@ -329,7 +339,7 @@ func (c *Client) CardMover(ctx context.Context, base, token, project, board stri
 		if e.Actor == nil || e.WasAutomated {
 			return scm.Mover{}, nil
 		}
-		return scm.Mover{Login: e.Actor.Login}, nil
+		return scm.Mover{Login: loginOf(e.Actor.Type, e.Actor.Login)}, nil
 	}
 	if len(nodes) == moverEvents { // pode estar entre os mais antigos
 		return scm.Mover{}, scm.ErrMoverUnsure

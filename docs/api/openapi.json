@@ -2291,6 +2291,9 @@
           "auth": {
             "type": "string"
           },
+          "installationId": {
+            "type": "integer"
+          },
           "reconnect": {
             "type": "string"
           },
@@ -2317,6 +2320,24 @@
           "updatedAt"
         ]
       },
+      "ConnectionsAdministeredRepos": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "more": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "items",
+          "more"
+        ]
+      },
       "ConnectionsApp": {
         "type": "object",
         "properties": {
@@ -2334,6 +2355,9 @@
           },
           "slug": {
             "type": "string"
+          },
+          "hasKey": {
+            "type": "boolean"
           },
           "createdAt": {
             "type": "string",
@@ -2356,9 +2380,43 @@
           "baseUrl",
           "clientId",
           "slug",
+          "hasKey",
           "createdAt",
           "updatedAt",
           "accounts"
+        ]
+      },
+      "ConnectionsAppInstallations": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "provider": {
+            "type": "string"
+          },
+          "baseUrl": {
+            "type": "string"
+          },
+          "installUrl": {
+            "type": "string"
+          },
+          "connected": {
+            "type": "boolean"
+          },
+          "installations": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ConnectionsInstalledHere"
+            }
+          }
+        },
+        "required": [
+          "id",
+          "provider",
+          "baseUrl",
+          "connected",
+          "installations"
         ]
       },
       "ConnectionsAppOption": {
@@ -2397,6 +2455,12 @@
               "null",
               "string"
             ]
+          },
+          "privateKey": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         },
         "additionalProperties": false
@@ -2417,6 +2481,9 @@
             "type": "string"
           },
           "slug": {
+            "type": "string"
+          },
+          "privateKey": {
             "type": "string"
           }
         },
@@ -2489,6 +2556,59 @@
         },
         "required": [
           "revocation"
+        ]
+      },
+      "ConnectionsInstallRequestInput": {
+        "type": "object",
+        "properties": {
+          "appId": {
+            "type": "string"
+          },
+          "installationId": {
+            "type": "integer"
+          },
+          "name": {
+            "type": "string"
+          },
+          "scopes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "default": {
+            "type": "boolean"
+          },
+          "repositories": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RepoRuleInput"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "ConnectionsInstalledHere": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer"
+          },
+          "account": {
+            "type": "string"
+          },
+          "suspended": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "account",
+          "suspended"
         ]
       },
       "ConnectionsMatch": {
@@ -2574,6 +2694,31 @@
               "null",
               "boolean"
             ]
+          },
+          "repositories": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RepoRuleChangeInput"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "confirm": {
+            "type": "boolean"
+          }
+        },
+        "additionalProperties": false
+      },
+      "ConnectionsReinstallRequestInput": {
+        "type": "object",
+        "properties": {
+          "appId": {
+            "type": "string"
+          },
+          "installationId": {
+            "type": "integer"
           },
           "repositories": {
             "anyOf": [
@@ -2758,6 +2903,9 @@
           },
           "auth": {
             "type": "string"
+          },
+          "installationId": {
+            "type": "integer"
           },
           "reconnect": {
             "type": "string"
@@ -4038,6 +4186,20 @@
         "required": [
           "scanner",
           "base"
+        ]
+      },
+      "InstallationsView": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ConnectionsAppInstallations"
+            }
+          }
+        },
+        "required": [
+          "items"
         ]
       },
       "InstalledTheme": {
@@ -15519,7 +15681,7 @@
         ]
       },
       "post": {
-        "description": "O segredo vai para o cofre e não volta.\n\nSó pelo navegador: não aceita token de API.",
+        "description": "O segredo e a chave privada (`privateKey`, só no GitHub App) vão para o cofre e não voltam. A chave é conferida com o servidor.\n\nSó pelo navegador: não aceita token de API.",
         "operationId": "postCodeApps",
         "requestBody": {
           "content": {
@@ -15652,7 +15814,7 @@
             "session": []
           }
         ],
-        "summary": "Troca o segredo ou o nome da aplicação",
+        "summary": "Troca o segredo, a chave privada ou o nome da aplicação",
         "tags": [
           "code-apps"
         ]
@@ -27672,6 +27834,78 @@
         ]
       }
     },
+    "/api/v1/teams/{id}/connections/{connectionId}/installation": {
+      "put": {
+        "description": "A conta continua a mesma para sandboxes e gatilhos. Se ela passaria a ser de outro usuário, a resposta é 409 (`identity_change`) até vir `confirm`.\n\nSó pelo navegador: não aceita token de API.",
+        "operationId": "putTeamsByIdConnectionsByConnectionIdInstallation",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "connectionId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "allOf": [
+                  {
+                    "$ref": "#/components/schemas/ConnectionsReinstallRequestInput"
+                  },
+                  {
+                    "required": [
+                      "appId",
+                      "installationId",
+                      "repositories"
+                    ]
+                  }
+                ]
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Connection"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Passa a conta do time para um GitHub App instalado, ou confirma o que ela usa",
+        "tags": [
+          "teams"
+        ]
+      }
+    },
     "/api/v1/teams/{id}/connections/{connectionId}/permissions": {
       "get": {
         "description": "Só pelo navegador: não aceita token de API.",
@@ -27909,6 +28143,171 @@
           }
         ],
         "summary": "Mostra o que usa a conta do time",
+        "tags": [
+          "teams"
+        ]
+      }
+    },
+    "/api/v1/teams/{id}/installations": {
+      "get": {
+        "description": "Só as aplicações com chave privada. `connected` falso: a pessoa precisa conectar a própria conta por essa aplicação, para provar o que administra.\n\nSó pelo navegador: não aceita token de API.",
+        "operationId": "getTeamsByIdInstallations",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InstallationsView"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Lista onde a pessoa pode usar um GitHub App como conta do time",
+        "tags": [
+          "teams"
+        ]
+      },
+      "post": {
+        "description": "Quem pede precisa administrar cada repositório da lista. Ela é de repositórios um a um, sem grupos.\n\nSó pelo navegador: não aceita token de API.",
+        "operationId": "postTeamsByIdInstallations",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "allOf": [
+                  {
+                    "$ref": "#/components/schemas/ConnectionsInstallRequestInput"
+                  },
+                  {
+                    "required": [
+                      "appId",
+                      "installationId",
+                      "repositories"
+                    ]
+                  }
+                ]
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Connection"
+                }
+              }
+            },
+            "description": "Created"
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Cadastra no time a conta de um GitHub App instalado",
+        "tags": [
+          "teams"
+        ]
+      }
+    },
+    "/api/v1/teams/{id}/installations/{installationId}/repositories": {
+      "get": {
+        "description": "Só pelo navegador: não aceita token de API.",
+        "operationId": "getTeamsByIdInstallationsByInstallationIdRepositories",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "installationId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "A aplicação",
+            "in": "query",
+            "name": "appId",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConnectionsAdministeredRepos"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Lista os repositórios da instalação que a pessoa administra",
         "tags": [
           "teams"
         ]

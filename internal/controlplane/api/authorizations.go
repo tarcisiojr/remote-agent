@@ -42,11 +42,11 @@ func (in *Integrations) authorizationRoutes(s *Server, mux *http.ServeMux) {
 		route{pattern: "GET /api/v1/code-apps", summary: "Lista as aplicações dos servidores de código", handler: in.listCodeApps, action: cp.ManageAccess, out: codeAppsView{}},
 		route{
 			pattern: "POST /api/v1/code-apps", summary: "Cadastra a aplicação de um servidor de código", handler: in.createCodeApp, action: cp.ManageAccess,
-			note: "O segredo vai para o cofre e não volta.",
+			note: "O segredo e a chave privada (`privateKey`, só no GitHub App) vão para o cofre e não voltam. A chave é conferida com o servidor.",
 			body: connections.AppRequest{}, needs: []string{"provider", "clientId", "clientSecret"}, status: http.StatusCreated, out: connections.App{},
 		},
 		route{
-			pattern: "PATCH /api/v1/code-apps/{id}", summary: "Troca o segredo ou o nome da aplicação", handler: in.patchCodeApp, action: cp.ManageAccess,
+			pattern: "PATCH /api/v1/code-apps/{id}", summary: "Troca o segredo, a chave privada ou o nome da aplicação", handler: in.patchCodeApp, action: cp.ManageAccess,
 			body: connections.AppPatch{}, out: connections.App{},
 		},
 		route{

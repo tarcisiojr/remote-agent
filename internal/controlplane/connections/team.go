@@ -220,7 +220,14 @@ func (s *Service) DropTeam(ctx context.Context, teamID string, then func() error
 			return fmt.Errorf("%w: %w", cp.ErrSecretsUnavailable, err)
 		}
 	}
-	return then()
+	if err := then(); err != nil {
+		return err
+	}
+	for _, c := range conns {
+		s.dropTokens(ctx, c)
+		s.forgetRef(c.ID)
+	}
+	return nil
 }
 
 // describeList é a lista como a auditoria a guarda. A do time vai por extenso:

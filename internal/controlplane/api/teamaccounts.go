@@ -1,7 +1,9 @@
 package api
 
 import (
+	"fmt"
 	"net/http"
+	"strconv"
 
 	cp "remote-agents/internal/controlplane"
 	"remote-agents/internal/controlplane/connections"
@@ -20,6 +22,24 @@ func (in *Integrations) teamAccountRoutes(s *Server, mux *http.ServeMux) {
 			pattern: "POST /api/v1/teams/{id}/connections", summary: "Cadastra uma conta de código no time", handler: in.createTeamAccount,
 			note: "Se alguém já usa a conta como pessoal, a resposta é 409 (`personal_account`) até vir `confirm`.",
 			body: connections.Request{}, needs: []string{"provider", "token", "repositories"}, status: http.StatusCreated, out: cp.Connection{},
+		},
+		route{
+			pattern: "GET /api/v1/teams/{id}/installations", summary: "Lista onde a pessoa pode usar um GitHub App como conta do time", handler: in.listInstallations,
+			note: "Só as aplicações com chave privada. `connected` falso: a pessoa precisa conectar a própria conta por essa aplicação, para provar o que administra.", out: installationsView{},
+		},
+		route{
+			pattern: "GET /api/v1/teams/{id}/installations/{installationId}/repositories", summary: "Lista os repositórios da instalação que a pessoa administra", handler: in.installationRepositories,
+			query: []param{{name: "appId", about: "A aplicação"}}, out: connections.AdministeredRepos{},
+		},
+		route{
+			pattern: "POST /api/v1/teams/{id}/installations", summary: "Cadastra no time a conta de um GitHub App instalado", handler: in.installTeamAccount,
+			note: "Quem pede precisa administrar cada repositório da lista. Ela é de repositórios um a um, sem grupos.",
+			body: connections.InstallRequest{}, needs: []string{"appId", "installationId", "repositories"}, status: http.StatusCreated, out: cp.Connection{},
+		},
+		route{
+			pattern: "PUT /api/v1/teams/{id}/connections/{connectionId}/installation", summary: "Passa a conta do time para um GitHub App instalado, ou confirma o que ela usa", handler: in.reinstallTeamAccount,
+			note: "A conta continua a mesma para sandboxes e gatilhos. Se ela passaria a ser de outro usuário, a resposta é 409 (`identity_change`) até vir `confirm`.",
+			body: connections.ReinstallRequest{}, needs: []string{"appId", "installationId", "repositories"}, out: cp.Connection{},
 		},
 		route{pattern: "PATCH /api/v1/teams/{id}/connections/{connectionId}", summary: "Muda uma conta de código do time", handler: in.patchTeamAccount, body: connections.Patch{}, out: cp.Connection{}},
 		route{pattern: "DELETE /api/v1/teams/{id}/connections/{connectionId}", summary: "Apaga uma conta de código do time", handler: in.deleteTeamAccount},
@@ -84,5 +104,37 @@ func (in *Integrations) teamAccountImpact(w http.ResponseWriter, r *http.Request
 	var rule cp.RepoRule
 	if DecodeJSON(w, r, &rule) {
 		respond(w, http.StatusOK)(in.team(r).Impact(r.Context(), UserFrom(r), r.PathValue("connectionId"), rule))
+	}
+}
+
+type installationsView struct {
+	Items []connections.AppInstallations `json:"items"`
+}
+
+func (in *Integrations) listInstallations(w http.ResponseWriter, r *http.Request) {
+	list, err := in.team(r).Installations(r.Context(), UserFrom(r))
+	respond(w, http.StatusOK)(installationsView{list}, err)
+}
+
+func (in *Integrations) installationRepositories(w http.ResponseWriter, r *http.Request) {
+	id, err := strconv.ParseInt(r.PathValue("installationId"), 10, 64)
+	if err != nil {
+		writeDomainError(w, fmt.Errorf("%w: a instalação é um número", cp.ErrInvalidInput))
+		return
+	}
+	respond(w, http.StatusOK)(in.team(r).InstallationRepositories(r.Context(), UserFrom(r), r.URL.Query().Get("appId"), id))
+}
+
+func (in *Integrations) installTeamAccount(w http.ResponseWriter, r *http.Request) {
+	var req connections.InstallRequest
+	if DecodeJSON(w, r, &req) {
+		respond(w, http.StatusCreated)(in.team(r).Install(r.Context(), UserFrom(r), req))
+	}
+}
+
+func (in *Integrations) reinstallTeamAccount(w http.ResponseWriter, r *http.Request) {
+	var req connections.ReinstallRequest
+	if DecodeJSON(w, r, &req) {
+		respond(w, http.StatusOK)(in.team(r).Reinstall(r.Context(), UserFrom(r), r.PathValue("connectionId"), req))
 	}
 }

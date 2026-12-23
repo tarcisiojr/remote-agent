@@ -118,6 +118,9 @@ const (
 // tokenRefused explica ao agente que o token da conta não permite a ação, e
 // quem pode resolver.
 func tokenRefused(account cp.GitAccount, what, need string) error {
+	if account.Auth == cp.AuthInstallation {
+		return fmt.Errorf("%w: a conta do time, por um GitHub App, não permite %s; quem administra o App pode dar a ele %s, e quem administra a organização aceita a mudança na instalação", cp.ErrConflict, what, need)
+	}
 	if account.TeamID != "" {
 		return fmt.Errorf("%w: o token da conta do time não permite %s; peça a quem cuida do time para incluir %s e trocar o token em Times", cp.ErrConflict, what, need)
 	}

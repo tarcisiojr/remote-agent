@@ -56,19 +56,15 @@ var appKeys = []struct{ key, name, label string }{
 // appReport diz o que o App pode onde foi instalado e quais dos repositórios da
 // pessoa ficaram fora da instalação.
 func (c *Client) appReport(ctx context.Context, base, token string, repos []string) (scm.TokenReport, error) {
-	var found struct {
-		Installations []struct {
-			Account struct {
-				Login string `json:"login"`
-				Type  string `json:"type"`
-			} `json:"account"`
-			Permissions map[string]string `json:"permissions"`
-		} `json:"installations"`
-	}
-	if err := c.do(ctx, base, token, http.MethodGet, "/user/installations?per_page=100", nil, &found); err != nil {
+	installations, err := c.PersonInstallations(ctx, base, token)
+	if err != nil {
 		return scm.TokenReport{}, err
 	}
-	outside := c.outside(ctx, base, token, repos)
+	return reportOf(installations, c.outside(ctx, base, token, repos)), nil
+}
+
+// reportOf junta o que o App pode em cada instalação.
+func reportOf(installations []scm.Installation, outside []string) scm.TokenReport {
 	perms := []scm.Permission{}
 	for _, k := range appKeys {
 		p := scm.Permission{Key: k.key, State: scm.PermissionGranted, Detail: k.label + ", nas contas em que o App está instalado."}
@@ -77,29 +73,29 @@ func (c *Client) appReport(ctx context.Context, base, token string, repos []stri
 		if k.key == scm.KeyActions { // só para ler o CI que falhou
 			access = "leitura"
 		}
-		for _, in := range found.Installations {
+		for _, in := range installations {
 			// Projects é da organização: numa conta pessoal, o App não tem como tê-la.
-			if k.key == scm.KeyBoards && in.Account.Type == "User" {
+			if k.key == scm.KeyBoards && in.Personal {
 				personal++
 				continue
 			}
 			if level := in.Permissions[k.name]; level != "write" && level != "admin" && (k.key != scm.KeyActions || level != "read") {
-				lacking = append(lacking, in.Account.Login)
+				lacking = append(lacking, in.Account)
 			}
 		}
 		switch {
-		case len(found.Installations) == 0:
+		case len(installations) == 0:
 			p.State, p.Detail = scm.PermissionMissing, "O App não está instalado em nenhuma conta sua. Instale-o e escolha os repositórios."
 		case len(lacking) > 0:
 			p.State, p.Detail = scm.PermissionMissing, fmt.Sprintf("Falta %s de %s em %s: peça a quem cuida do App.", k.label, access, strings.Join(lacking, ", "))
-		case personal > 0 && personal == len(found.Installations):
+		case personal > 0 && personal == len(installations):
 			p.State, p.Detail = scm.PermissionMissing, "O GitHub não deixa um App mexer em projetos de conta pessoal: para o quadro de uma, use um token clássico."
 		case k.key == scm.KeyContents && len(outside) > 0:
 			p.State, p.Detail = scm.PermissionMissing, fmt.Sprintf("O App não alcança %s: inclua na instalação dele.", strings.Join(outside, ", "))
 		}
 		perms = append(perms, p)
 	}
-	return scm.TokenReport{Kind: "GitHub App", Permissions: perms}, nil
+	return scm.TokenReport{Kind: "GitHub App", Permissions: perms}
 }
 
 // outside são os repositórios que o App não alcança.

@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"errors"
+	"fmt"
 	"maps"
 	"slices"
 	"strings"
@@ -113,6 +114,8 @@ type holding struct {
 	id    string
 	of    identity
 	until time.Time
+	// use é para que era o token de uma conta por App instalado; nil nas outras.
+	use *tokenUse
 }
 
 type pause struct {
@@ -145,18 +148,23 @@ func (s *Service) Close() {
 	s.oauth.work.Wait()
 }
 
-// credential é o que dá acesso à conta: um token pessoal ou uma autorização.
+// credential é o que dá acesso à conta: um token pessoal, uma autorização ou a
+// instalação de um App, que não tem segredo a guardar.
 type credential struct {
-	token string
-	grant *cp.CodeGrant
+	token        string
+	grant        *cp.CodeGrant
+	installation int64
 }
 
-func (c credential) empty() bool { return c.token == "" && c.grant == nil }
+func (c credential) empty() bool { return c.token == "" && c.grant == nil && c.installation == 0 }
 
 // how diz, na auditoria, de onde veio a credencial.
 func (c credential) how() string {
 	if c.grant != nil {
 		return ", pela aplicação do servidor"
+	}
+	if c.installation != 0 {
+		return fmt.Sprintf(", pela instalação %d do App", c.installation)
 	}
 	return ""
 }
@@ -165,6 +173,9 @@ func (c credential) how() string {
 func (s *Service) keep(ctx context.Context, c cp.Connection, cred credential) error {
 	if cred.grant != nil {
 		return s.vault.SetConnectionGrant(ctx, c, *cred.grant)
+	}
+	if cred.installation != 0 { // o token que ela usava antes não fica para trás
+		return s.vault.DeleteConnectionToken(ctx, c.ID)
 	}
 	return s.vault.SetConnectionToken(ctx, c, cred.token)
 }
@@ -197,7 +208,11 @@ func (s *Service) grant(ctx context.Context, c cp.Connection) (cp.CodeGrant, err
 // ConnectionToken é o token da conta, renovado antes se está para vencer. É por
 // aqui que tudo que usa uma conta passa (ver cp.ConnectionTokens).
 func (s *Service) ConnectionToken(ctx context.Context, c cp.Connection) (string, error) {
-	if c.Auth != cp.AuthOAuth {
+	switch c.Auth {
+	case cp.AuthInstallation:
+		return s.reference(c)
+	case cp.AuthOAuth:
+	default:
 		return s.vault.ConnectionToken(ctx, c)
 	}
 	if c.Reconnect != "" {
@@ -207,7 +222,7 @@ func (s *Service) ConnectionToken(ctx context.Context, c cp.Connection) (string,
 	if err != nil || g.Access == "" {
 		return "", err
 	}
-	s.hold(c, g.Access)
+	s.hold(c, g.Access, nil)
 	if s.oauth.Now().Before(g.RenewAt) {
 		return g.Access, nil
 	}
@@ -215,12 +230,12 @@ func (s *Service) ConnectionToken(ctx context.Context, c cp.Connection) (string,
 }
 
 // hold lembra de que conta é o acesso que alguém vai usar.
-func (s *Service) hold(c cp.Connection, access string) {
+func (s *Service) hold(c cp.Connection, access string, use *tokenUse) {
 	now := s.oauth.Now()
 	s.oauth.mu.Lock()
 	defer s.oauth.mu.Unlock()
 	maps.DeleteFunc(s.oauth.held, func(_ [32]byte, h holding) bool { return now.After(h.until) })
-	s.oauth.held[sha256.Sum256([]byte(access))] = holding{c.ID, identityOf(c), now.Add(holdFor)}
+	s.oauth.held[sha256.Sum256([]byte(access))] = holding{c.ID, identityOf(c), now.Add(holdFor), use}
 }
 
 // detached faz uma renovação que vai até o fim mesmo que quem a pediu desista: o
@@ -255,7 +270,12 @@ func (s *Service) afterRefusal(ctx context.Context, refused string) (string, err
 	if !ok {
 		return "", nil
 	}
-	token, err := s.detached(ctx, func(ctx context.Context) (string, error) { return s.renew(ctx, h, refused) })
+	token, err := s.detached(ctx, func(ctx context.Context) (string, error) {
+		if h.use != nil {
+			return s.mintAgain(ctx, h, refused)
+		}
+		return s.renew(ctx, h, refused)
+	})
 	var missing *cp.AccountMissingError
 	switch {
 	case errors.As(err, &missing):
@@ -302,7 +322,7 @@ func (s *Service) renew(ctx context.Context, h holding, refused string) (string,
 		return "", err
 	}
 	if g.Access != refused && s.oauth.Now().Before(g.RenewAt) {
-		s.hold(c, g.Access)
+		s.hold(c, g.Access, nil)
 		return g.Access, nil
 	}
 	if err := s.pausedBy(id); err != nil {
@@ -335,7 +355,7 @@ func (s *Service) renew(ctx context.Context, h holding, refused string) (string,
 		return s.later(id, g, &cp.RenewError{Server: p.Name, Err: err})
 	}
 	next := s.granted(c.AppID, got)
-	s.hold(c, next.Access)
+	s.hold(c, next.Access, nil)
 	s.adopt(ctx, c, next)
 	return next.Access, nil
 }
@@ -437,13 +457,28 @@ func (s *Service) disconnected(ctx context.Context, c cp.Connection, reason stri
 	}
 	if changed {
 		s.log.WarnContext(ctx, "conta de código precisa ser conectada de novo", "conexao", c.ID, "motivo", reason)
-		s.tellReconnect(c.OwnerID, c.BaseURL)
+		s.dropTokens(ctx, c)
+		s.tellReconnect(ctx, c)
 	}
 	return cp.ReconnectNeeded(c)
 }
 
-func (s *Service) tellReconnect(ownerID, base string) {
-	s.oauth.Notify(ownerID, "A sua conta de código em "+scm.Host(base)+" precisa ser conectada de novo. Até lá, as sandboxes e os gatilhos que a usam não alcançam o git. Abra Configurações → Contas de código.")
+// tellReconnect avisa quem pode pôr a conta para funcionar: o dono ou, na de um time, quem
+// o mantém.
+func (s *Service) tellReconnect(ctx context.Context, c cp.Connection) {
+	if c.TeamID != "" {
+		members, err := s.store.ListMembers(ctx, c.TeamID)
+		if err != nil {
+			s.log.ErrorContext(ctx, "quem mantém o time não foi avisado da conta parada", "conexao", c.ID, "erro", err)
+		}
+		for _, m := range members {
+			if m.Role == cp.TeamMaintainer {
+				s.oauth.Notify(m.UserID, "A conta do time em "+scm.Host(c.BaseURL)+" parou: "+cp.StoppedInstallation(c.Reconnect)+". Até alguém a retomar, as sandboxes e os gatilhos que a usam não alcançam o git. Abra Configurações → Times.")
+			}
+		}
+		return
+	}
+	s.oauth.Notify(c.OwnerID, "A sua conta de código em "+scm.Host(c.BaseURL)+" precisa ser conectada de novo. Até lá, as sandboxes e os gatilhos que a usam não alcançam o git. Abra Configurações → Contas de código.")
 }
 
 // credentials são o servidor e o segredo de uma aplicação; ErrNotFound se ela
