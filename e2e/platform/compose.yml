@@ -108,6 +108,7 @@ services:
     volumes:
       - ../../e2e/platform/rede_interna.py:/scm/rede_interna.py:ro
       - ../../e2e/platform/scm.py:/scm/server.py:ro
+      - ../../e2e/platform/oauth.py:/scm/oauth.py:ro
       - ../../e2e/platform/quadros.py:/scm/quadros.py:ro
       - ../../e2e/platform/revisoes.py:/scm/revisoes.py:ro
       - ../../e2e/platform/pipelines.py:/scm/pipelines.py:ro

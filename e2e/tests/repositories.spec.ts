@@ -82,7 +82,7 @@ test("a conta só trabalha nos repositórios escolhidos, e retirar um vale na ho
     await openAccounts(app)
     await app.getByRole("button", { name: /^Repositórios de/ }).click()
     await list.getByLabel("Repositórios em que os agentes trabalham").click()
-    await app.getByRole("option", { name: "Todos os que o token alcança" }).click()
+    await app.getByRole("option", { name: "Todos os que a conta alcança" }).click()
     await save()
     await reopen()
     await terminal.type("buscar")
