@@ -14,9 +14,16 @@ SEMPRE = [
     ("tasks", "state", """UPDATE public.tasks SET state = 'failed', updated_at = now(),
         detail = 'a plataforma foi restaurada de um backup antes de o agente começar; acione de novo' WHERE state IN ('starting', 'waiting')"""),
     ("tasks", "pending", "UPDATE public.tasks SET pending = '', waiting_since = NULL"),
-    # A sandbox de teste não tem o trabalho de ninguém, e sem o pool ela apareceria
-    # entre as da pessoa. Vem antes da linha que o esvazia.
-    ("sandboxes", "pool", "DELETE FROM public.sandboxes WHERE pool LIKE 'test:%'"),
+    # A sandbox de teste e a de um revisor não têm o trabalho de ninguém, e sem o pool
+    # elas apareceriam entre as da pessoa, com permissão de publicar. Vem antes da linha que o esvazia.
+    ("sandboxes", "pool", "DELETE FROM public.sandboxes WHERE pool LIKE 'test:%' OR pool LIKE 'review:%'"),
+    # A revisão pode ter terminado depois da cópia: retomá-la comentaria de novo. As
+    # notas já publicadas ficam, para a próxima revisão as atualizar.
+    ("reviews", "state", """UPDATE public.reviews SET state = 'failed', sandbox_id = '', deadline = NULL, updated_at = now(),
+        data = (data - '{next,nextBy,change,files,result}'::text[]) || '{"detail": "a plataforma foi restaurada de um backup antes de a revisão terminar"}'
+        WHERE state NOT IN ('done', 'failed')"""),
+    # O revisor pode ter sido desligado depois da cópia: quem cuida do gatilho o liga de novo.
+    ("triggers", "review", "UPDATE public.triggers SET review = NULL"),
     # A reserva pode já ter dono: seria entregue a outra tarefa, ou apagada.
     ("sandboxes", "pool", "UPDATE public.sandboxes SET pool = '' WHERE pool <> ''"),
     # Sem a referência, retomar criaria a sandbox de novo e copiaria o blueprint

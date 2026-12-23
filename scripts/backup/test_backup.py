@@ -290,7 +290,12 @@ class EstadoAntigo(Caso):
               ('suspensa', '{ANA}', 'linux', 'suspended', 'c1', '', {VELHO}), ('ligada', '{ANA}', 'linux', 'running', 'c2', '', {VELHO}),
               ('apagando', '{ANA}', 'linux', 'deleting', 'c3', '', {VELHO}), ('criando', '{ANA}', 'linux', 'provisioning', '', '', {VELHO}),
               ('falhou', '{ANA}', 'linux', 'failed', '', '', {VELHO}), ('reserva', '{ANA}', 'linux', 'suspended', 'c4', 'trg-issue', {VELHO}),
-              ('teste', '{ANA}', 'linux', 'running', 'c5', 'test:run-1', {VELHO});
+              ('teste', '{ANA}', 'linux', 'running', 'c5', 'test:run-1', {VELHO}),
+              ('revisor', '{ANA}', 'linux', 'running', 'c6', 'review:rev-1', {VELHO}), ('de-fork', '{ANA}', 'linux', 'running', 'c7', 'review:fork:rev-3', {VELHO});
+            UPDATE triggers SET review = '{{"everyPush": true}}' WHERE id = 'trg-issue';
+            INSERT INTO reviews (id, repo, iid, trigger_id, state, head, reviewed, sandbox_id, deadline, version, data, updated_at) VALUES
+              ('rev-1', 'git.example.com/acme/api', 1, 'trg-issue', 'running', 'b', 'a', 'revisor', {VELHO}, 3, '{{"note": "9", "next": "c", "change": {{}}}}', {VELHO}),
+              ('rev-2', 'git.example.com/acme/api', 2, 'trg-issue', 'done', 'a', 'a', '', NULL, 5, '{{"note": "8"}}', {VELHO});
             INSERT INTO blueprint_versions (blueprint_id, version, devcontainer, status, needs_test) VALUES
               ('linux', 1, '{{}}', 'ready', true), ('linux', 2, '{{}}', 'testing', true);
             INSERT INTO blueprint_runs (id, blueprint_id, kind, reason, state, state_at, responsible_id, created_at, finished_at) VALUES
@@ -349,6 +354,10 @@ class EstadoAntigo(Caso):
         # O aviso e o "tudo enviado" são de antes da cópia: o dono é avisado de novo.
         self.assertEqual(sql("destino", "SELECT work, agreed_keep, keep_on_since IS NULL, delete_at IS NULL, notice_at IS NULL, notice_sent, suspended_at > now() - interval '1 hour', pinned FROM sandboxes WHERE id = 'suspensa'"),
                          ["unknown|0|t|t|t|f|t|t"])
+        # A revisão em curso não continua, e o resumo já publicado será atualizado. O revisor é ligado de novo por alguém.
+        self.assertEqual(sql("destino", "SELECT id, state, sandbox_id, deadline IS NULL, data->>'note', data ? 'next', data ? 'change', data->>'detail' <> '' FROM reviews ORDER BY id"),
+                         ["rev-1|failed||t|9|f|f|t", "rev-2|done||t|8|f|f|"])
+        self.assertEqual([sql(b, "SELECT count(*) FROM triggers WHERE review IS NOT NULL") for b in ("origem", "destino")], [["1"], ["0"]])
         self.assertEqual(sql("destino", "SELECT count(*) FROM repo_bases"), ["0"])
         # Um token de API revogado depois da cópia não volta a valer.
         self.assertEqual(sql("destino", "SELECT count(*) FROM api_tokens"), ["0"])

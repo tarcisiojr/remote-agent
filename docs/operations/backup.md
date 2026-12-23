@@ -204,6 +204,8 @@ O banco volta ao instante da cópia, e os containers e workspaces não. Ao ligar
 | Sandbox avisada de que seria apagada, ou com tudo enviado | Sem data, e com o trabalho como não conferido; o dono é avisado de novo | Seria apagada pelo aviso antigo, com o trabalho feito depois da cópia |
 | Reserva de um gatilho | Sandbox comum, que conta no limite da pessoa; o gatilho cria outra | Seria entregue a outra tarefa, com os arquivos da anterior |
 | Versão de blueprint em teste, e a sandbox do teste | A versão não vale, e a sandbox sai do banco; salve a versão de novo | A rodada continuaria à espera de uma sandbox que pode não existir |
+| [Revisão de MR ou PR](revisor-de-codigo.md) em curso, e a sandbox dela | A revisão não termina, e a sandbox sai do banco; comente no MR ou PR para pedir outra | A plataforma comentaria de novo o que já comentou |
+| Revisor ligado num gatilho | Desligado. Ligue-o de novo em **Configurações > Automação** | Voltaria a comentar, mesmo desligado depois da cópia |
 | Bases de repositório (volumes `ra-base-…`) | Esquecidas; são refeitas | A primeira sandbox de cada repositório poderia falhar |
 
 **Isso não substitui a sua conferência.** A sandbox de uma tarefa que a cópia dá como concluída continua com prazo: suspensa, é apagada depois do tempo de **Configurações > Tempos e limites** (7 dias por padrão), com um aviso ao dono pelo menos 7 dias antes, mesmo que alguém a tenha usado depois da cópia. Com a plataforma ainda desligada, compare as duas listas e [copie os workspaces](#copiar-o-workspace-de-uma-sandbox) que importam:
