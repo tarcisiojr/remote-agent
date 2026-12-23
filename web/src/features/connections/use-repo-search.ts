@@ -26,6 +26,8 @@ export interface RepoSearchState {
   loadMore: () => void
   /** Só falta tentar de novo as que falharam. */
   onlyFailures: boolean
+  /** Uma conta tem repositórios demais, e alguns não foram procurados. */
+  cut: boolean
 }
 
 /** Procura em todas as contas de uma vez: quem digita não precisa saber em qual delas está. */
@@ -50,7 +52,12 @@ export function useRepoSearch(
       const answers = await Promise.allSettled(
         asked.map((c) => api.searchRepositories(c.id, { term, page: pageParam[c.id], teamId }, c.teamId))
       )
-      const page = { found: [] as RepoFound[], failures: [] as RepoSearchState["failures"], next: {} as Pages }
+      const page = {
+        found: [] as RepoFound[],
+        failures: [] as RepoSearchState["failures"],
+        next: {} as Pages,
+        cut: false,
+      }
       answers.forEach((answer, i) => {
         const { id, name } = asked[i]
         if (answer.status === "rejected") {
@@ -59,6 +66,7 @@ export function useRepoSearch(
           return
         }
         page.found.push(...answer.value.items)
+        page.cut ||= !!answer.value.more
         if (answer.value.nextPage) page.next[id] = answer.value.nextPage
       })
       return page
@@ -79,6 +87,7 @@ export function useRepoSearch(
     found: [...found.values()],
     failures: last?.failures ?? [],
     onlyFailures: !!last && last.failures.length === Object.keys(last.next).length,
+    cut: pages.some((p) => p.cut),
     hasMore: query.hasNextPage,
     loadingMore: query.isFetchingNextPage,
     loadMore: () => void query.fetchNextPage(),

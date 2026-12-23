@@ -35,6 +35,9 @@ export function useTeamApp(teamId: string | undefined, provider: ScmProvider, ur
   })
   return {
     pending: query.isPending && query.fetchStatus !== "idle",
+    // Sem resposta nenhuma: não dá para dizer que falta o App, nem para supor que é por token.
+    error: query.data ? null : query.error,
+    retry: () => void query.refetch(),
     app: query.data?.items.find((a) => a.provider === provider && hostOf(a.baseUrl) === hostOf(url)),
   }
 }
@@ -54,8 +57,16 @@ export function useInstallation(teamId: string, app: AppInstallations | undefine
     staleTime: 0,
   })
   const host = hostOf(app?.baseUrl ?? "") ?? ""
-  const items = repos.data?.items ?? []
+  const found = repos.data?.items ?? []
   const rule = current?.repositories.only ?? []
+  // A lista cortada não diz que a pessoa não administra o que faltou: o repositório da conta
+  // fica, e o servidor confere cada um ao salvar. Um grupo não vale numa conta por App.
+  const unseen = repos.data?.more
+    ? rule
+        .filter((entry) => entry.split("/").length === 3 && !found.some((path) => covers(entry, `${host}/${path}`)))
+        .map((entry) => entry.slice(host.length + 1))
+    : []
+  const items = [...unseen, ...found]
   // O que a conta já alcança vem marcado; um grupo vira os repositórios dele.
   const selected = chosen ?? items.filter((path) => rule.some((entry) => covers(entry, `${host}/${path}`)))
   return {
@@ -66,6 +77,8 @@ export function useInstallation(teamId: string, app: AppInstallations | undefine
       setChosen(null)
     },
     repos,
+    items,
+    unseen,
     selected,
     toggle: (path: string) =>
       setChosen(selected.includes(path) ? selected.filter((p) => p !== path) : [...selected, path]),
@@ -75,7 +88,7 @@ export function useInstallation(teamId: string, app: AppInstallations | undefine
           .filter((entry) => !items.some((path) => covers(entry, `${host}/${path}`)))
           .map((e) => e.slice(host.length + 1))
       : [],
-    ready: !!installationId && selected.length > 0,
+    ready: !app?.problem && !!installationId && selected.length > 0,
     choice: { appId: app?.id ?? "", installationId: installationId ?? 0 },
     only: selected.map((path) => `${host}/${path}`),
   }
@@ -84,9 +97,18 @@ export function useInstallation(teamId: string, app: AppInstallations | undefine
 type Installing = ReturnType<typeof useInstallation>
 
 /** Onde o App está instalado e em quais repositórios o time o usa. */
-export function InstallationFields({ id, installing }: { id: string; installing: Installing }) {
+export function InstallationFields({
+  id,
+  installing,
+  retry,
+}: {
+  id: string
+  installing: Installing
+  retry: () => void
+}) {
   const { app, installationId, repos } = installing
   if (!app) return null
+  if (app.problem) return <LoadError what="as instalações do App" error={new Error(app.problem)} onRetry={retry} />
   const host = <span className="font-mono">{hostOf(app.baseUrl)}</span>
   if (!app.connected) {
     return (
@@ -145,9 +167,8 @@ function InstallLink({ url }: { url?: string }) {
 }
 
 function RepoChecklist({ id, installing }: { id: string; installing: Installing }) {
-  const { repos, selected, toggle, lost } = installing
+  const { repos, items, unseen, selected, toggle, lost } = installing
   const [filter, setFilter] = useState("")
-  const items = repos.data?.items ?? []
   const shown = items.filter((path) => path.toLowerCase().includes(filter.trim().toLowerCase()))
   if (items.length === 0) {
     return (
@@ -197,6 +218,12 @@ function RepoChecklist({ id, installing }: { id: string; installing: Installing 
             : `${selected.length} escolhidos.`}
         {repos.data?.more && " A lista é longa e nem todos aparecem."}
       </p>
+      {unseen.length > 0 && (
+        <p className="text-sm">
+          Já eram da conta e não apareceram na lista. Os marcados continuam nela, depois de conferidos ao salvar:{" "}
+          <span className="font-mono text-xs wrap-anywhere">{unseen.join(", ")}</span>
+        </p>
+      )}
       {lost.length > 0 && (
         <p className="text-sm">
           Saem da lista, porque você não os administra ou o App não está neles:{" "}
@@ -211,7 +238,7 @@ function RepoChecklist({ id, installing }: { id: string; installing: Installing 
 export function InstallationForm({ connection: c, onDone }: { connection: Connection; onDone: () => void }) {
   const teamId = c.teamId ?? ""
   const queryClient = useQueryClient()
-  const { pending, app } = useTeamApp(teamId, c.provider, c.baseUrl)
+  const { pending, app, error, retry } = useTeamApp(teamId, c.provider, c.baseUrl)
   const installing = useInstallation(teamId, app, c)
   const [identity, setIdentity] = useState("")
   const save = useMutation({
@@ -259,8 +286,10 @@ export function InstallationForm({ connection: c, onDone }: { connection: Connec
         </p>
         {pending ? (
           <Skeleton className="h-20 w-full" />
+        ) : error ? (
+          <LoadError what="as instalações do App" error={error} onRetry={retry} />
         ) : app ? (
-          <InstallationFields id={`${c.id}-app`} installing={installing} />
+          <InstallationFields id={`${c.id}-app`} installing={installing} retry={retry} />
         ) : (
           <p role="status" className="text-sm">
             O GitHub App deste servidor não tem a chave privada cadastrada. Peça a quem administra a plataforma, em

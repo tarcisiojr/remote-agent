@@ -20,6 +20,7 @@ import { hostOf, parseScopes, SCM, type ScmProvider } from "@/lib/scm"
 import { toastError } from "@/lib/toast-error"
 import type { ConnectionDraft } from "../duplicate/drafts"
 import { AppAccess, AuthorizeButton } from "./connect-with-app"
+import { LoadError } from "../load-error"
 import { ConfirmIdentity } from "./confirm-identity"
 import { ALL_LABEL } from "./connection-repos"
 import { InstallationFields, InstallationForm, useInstallation, useTeamApp } from "./installation"
@@ -108,6 +109,8 @@ export function NewConnectionForm({
   const robot = useTeamApp(team?.id, provider, baseUrl.trim() || suggested)
   const installing = useInstallation(team?.id ?? "", byToken ? undefined : robot.app)
   const byInstallation = !!installing.app
+  // Sem saber do App, a pessoa tenta de novo ou escolhe o token: ele não entra em silêncio.
+  const unknownApp = !byToken && robot.error
   const app = team ? undefined : appAt(options.data, provider, baseUrl.trim() || suggested)
   const tokensOff = !team && !!options.data?.tokensOff
   const withApp = tokensOff || !byToken ? app : undefined
@@ -163,7 +166,10 @@ export function NewConnectionForm({
   })
   const pending = connect.isPending || authorize.isPending
   const ready =
-    !pending && (byInstallation ? installing.ready : !!withApp || (!tokensOff && !robot.pending && token.trim() !== ""))
+    !pending &&
+    (byInstallation
+      ? installing.ready
+      : !!withApp || (!tokensOff && !robot.pending && !unknownApp && token.trim() !== ""))
   const nameField = (
     <NameField
       id="connection-name"
@@ -206,13 +212,18 @@ export function NewConnectionForm({
         />
         {byInstallation ? (
           <>
-            <InstallationFields id="connection-app" installing={installing} />
+            <InstallationFields id="connection-app" installing={installing} retry={robot.retry} />
             <div>
               <SwitchAccess onClick={() => setByToken(true)}>Usar um token no lugar do App</SwitchAccess>
             </div>
           </>
         ) : (!team && options.isPending) || robot.pending ? (
           <Skeleton className="h-20 w-full" />
+        ) : unknownApp ? (
+          <div className="flex flex-col items-start gap-1">
+            <LoadError what="as instalações do App" error={unknownApp} onRetry={robot.retry} />
+            <SwitchAccess onClick={() => setByToken(true)}>Usar um token no lugar do App</SwitchAccess>
+          </div>
         ) : withApp ? (
           <div className="flex flex-col items-start gap-1">
             <AppAccess app={withApp} />
@@ -230,7 +241,9 @@ export function NewConnectionForm({
               onChange={setToken}
               help={team ? TEAM_TOKEN_HELP[provider] : TOKENS[provider].help}
             />
-            {robot.app && <SwitchAccess onClick={() => setByToken(false)}>Usar o GitHub App instalado</SwitchAccess>}
+            {(robot.app || robot.error) && (
+              <SwitchAccess onClick={() => setByToken(false)}>Usar o GitHub App instalado</SwitchAccess>
+            )}
             {app && (
               <SwitchAccess onClick={() => setByToken(false)}>
                 Autorizar no {SCM[provider].name}, sem token
@@ -429,6 +442,9 @@ export function EditConnectionForm({ connection: c, accounts, onChooseRepos, onD
               salvou se perde.
             </FieldDescription>
           </Field>
+        )}
+        {robot.error && !installed && !moved && (
+          <LoadError what="as instalações do App" error={robot.error} onRetry={robot.retry} />
         )}
         {(installed || robot.app) && !moved && (
           <Field>

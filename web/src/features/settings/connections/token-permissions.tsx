@@ -78,6 +78,14 @@ export function TokenPermissions({ connection: { id, teamId, provider, auth } }:
           ))}
         </ul>
       )}
+      {!!report.data?.unchecked && (
+        <p className="max-w-[65ch] text-sm text-muted-foreground">
+          {report.data.unchecked === 1
+            ? "1 repositório das automações não foi conferido"
+            : `${report.data.unchecked} repositórios das automações não foram conferidos`}
+          : são muitos para conferir de uma vez.
+        </p>
+      )}
     </section>
   )
 }

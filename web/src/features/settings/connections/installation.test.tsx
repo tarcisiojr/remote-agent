@@ -269,3 +269,90 @@ it("sem a chave do App, diz a quem pedir; e mostra a recusa do servidor", async 
   await user.click(screen.getByRole("button", { name: "Confirmar instalação" }))
   await waitFor(() => expect(toast.error).toHaveBeenCalled())
 })
+
+// Não ler o App não é o mesmo que não haver um: a tela não muda para o token sozinha.
+it("sem saber do App, tenta de novo, e o token só entra se a pessoa pedir", async () => {
+  api.listTeamInstallations.mockRejectedValue(new Error("sem resposta"))
+  const user = userEvent.setup()
+  const form = await openNew(user)
+  expect(await form.findByText(/Não foi possível carregar as instalações do App: sem resposta/)).toBeInTheDocument()
+  expect(form.queryByLabelText(/Token de acesso/)).toBeNull()
+  expect(form.getByRole("button", { name: "Cadastrar conta" })).toBeDisabled()
+  await user.click(form.getByRole("button", { name: "Usar um token no lugar do App" }))
+  expect(form.getByLabelText(/Token de acesso/)).toBeInTheDocument()
+  await user.click(form.getByRole("button", { name: "Usar o GitHub App instalado" }))
+  apps(APP)
+  await user.click(await form.findByRole("button", { name: "Tentar de novo" }))
+  expect(await form.findByRole("checkbox", { name: "acme/api" })).toBeInTheDocument()
+})
+
+it("a falha de uma aplicação aparece com o motivo, e não como falta de instalação", async () => {
+  apps({ ...APP, installations: [], problem: "github.com respondeu 502" })
+  const user = userEvent.setup()
+  const form = await openNew(user)
+  expect(await form.findByText(/github.com respondeu 502/)).toBeInTheDocument()
+  expect(form.queryByText(/ainda não está instalado/)).toBeNull()
+  apps(APP)
+  await user.click(form.getByRole("button", { name: "Tentar de novo" }))
+  expect(await form.findByRole("checkbox", { name: "acme/api" })).toBeInTheDocument()
+})
+
+it("na conta parada, a falha não diz que falta a chave; na de token, não some a opção", async () => {
+  answer([{ ...byApp, reconnect: "suspended" }])
+  api.listTeamInstallations.mockRejectedValue(new Error("sem resposta"))
+  const user = userEvent.setup()
+  const view = renderWithQuery(<TeamAccounts team={team()} links={links} />)
+  await user.click(await screen.findByRole("button", { name: "Confirmar a instalação" }))
+  expect(await screen.findByText(/as instalações do App: sem resposta/)).toBeInTheDocument()
+  expect(screen.queryByText(/não tem a chave privada/)).toBeNull()
+  expect(screen.getByRole("button", { name: "Confirmar instalação" })).toBeDisabled()
+  view.unmount()
+
+  answer([byToken])
+  renderWithQuery(<TeamAccounts team={team()} links={links} />)
+  await user.click(await screen.findByRole("button", { name: "Editar Robô da Web" }))
+  expect(await screen.findByText(/as instalações do App: sem resposta/)).toBeInTheDocument()
+})
+
+it("com a lista cortada, o que a conta já tinha continua, e a pessoa pode tirar", async () => {
+  answer([
+    {
+      ...byApp,
+      repositories: { all: false, only: ["github.com/acme/site", "github.com/acme/outro", "github.com/grupo"] },
+    },
+  ])
+  api.listInstallationRepositories.mockResolvedValue({ items: ["acme/api", "acme/site"], more: true })
+  const user = userEvent.setup()
+  renderWithQuery(<TeamAccounts team={team()} links={links} />)
+  await user.click(await screen.findByRole("button", { name: "Editar Robô da Web" }))
+  await user.click(await screen.findByRole("button", { name: "Trocar ou confirmar a instalação" }))
+  const form = within(await screen.findByRole("form", { name: "GitHub App de Robô da Web" }))
+  expect(await form.findByRole("checkbox", { name: "acme/outro" })).toBeChecked()
+  expect(form.getByText(/não apareceram na lista/)).toBeInTheDocument()
+  expect(form.getByText("grupo")).toBeInTheDocument() // um grupo sai: não vale numa conta por App
+  await user.click(form.getByRole("button", { name: "Salvar" }))
+  await waitFor(() => expect(api.reinstallTeamAccount).toHaveBeenCalled())
+  expect(api.reinstallTeamAccount.mock.calls[0][2].repositories.only).toEqual([
+    "github.com/acme/outro",
+    "github.com/acme/site",
+  ])
+})
+
+it("as permissões dizem quantos repositórios ficaram sem conferir", async () => {
+  answer([byApp])
+  api.getConnectionPermissions.mockResolvedValue({ kind: "GitHub App", permissions: [], unchecked: 3 })
+  const user = userEvent.setup()
+  renderWithQuery(<TeamAccounts team={team()} links={links} />)
+  await user.click(await screen.findByRole("button", { name: /Permissões/ }))
+  expect(await screen.findByText(/3 repositórios das automações não foram conferidos/)).toBeInTheDocument()
+})
+
+it("a busca avisa quando a instalação tem repositórios demais", async () => {
+  answer([byApp])
+  api.searchRepositories.mockResolvedValue({ items: [], nextPage: null, more: true })
+  const user = userEvent.setup()
+  renderWithQuery(<TeamAccounts team={team()} links={links} />)
+  await user.click(await screen.findByRole("button", { name: "Repositórios de Robô da Web" }))
+  await user.type(await screen.findByLabelText("Adicionar repositório"), "zzz")
+  expect(await screen.findByText(/primeiros mil repositórios/)).toBeInTheDocument()
+})

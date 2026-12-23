@@ -1155,6 +1155,8 @@ export interface RepoResults {
   items: RepoFound[]
   /** Nulo quando não há mais. */
   nextPage: number | null
+  /** A instalação do App tem repositórios demais: faltam alguns aqui. */
+  more?: boolean
 }
 
 /** Servidor de código em que dá para conectar uma conta. */
@@ -1179,6 +1181,8 @@ export interface AppInstallations extends AppOption {
   /** A pessoa tem a própria conta conectada por ela: é o que prova o que administra. */
   connected: boolean
   installations: { id: number; account: string; suspended: boolean }[]
+  /** Por que as instalações desta aplicação não foram lidas; as outras não são afetadas. */
+  problem?: string
 }
 
 /** Os repositórios de uma instalação que a pessoa administra, como "acme/api". */
@@ -1367,6 +1371,8 @@ export interface TokenReport {
   /** Tipo do token, como o servidor o chama: "clássico", "fine-grained", "pessoal". */
   kind: string
   permissions: TokenPermission[]
+  /** Quantos repositórios ficaram sem conferir, por serem muitos. */
+  unchecked?: number
 }
 
 /**

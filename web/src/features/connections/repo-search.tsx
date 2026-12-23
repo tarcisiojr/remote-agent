@@ -156,7 +156,7 @@ export function RepoPath({ path }: { path: string }) {
 
 /** `partial`: a conta de um time mostra só parte do que alcança, e não avisa do resto. */
 function SearchStatus({ search, empty, partial }: { search: RepoSearchState; empty: boolean; partial: boolean }) {
-  const { pending, failures, hasMore } = search
+  const { pending, failures, hasMore, cut } = search
   const none = empty && failures.length === 0 && !pending
   const hint = partial && !empty && !pending
   return (
@@ -175,8 +175,15 @@ function SearchStatus({ search, empty, partial }: { search: RepoSearchState; emp
         </span>
       )}
       {none &&
-        (hasMore ? "Nada nesta parte da lista." : "Nenhum repositório encontrado. Você pode digitar o endereço.")}
-      {hint && "Não está na lista? Cole o endereço do repositório."}
+        (hasMore
+          ? "Nada nesta parte da lista."
+          : cut
+            ? "Nada entre os primeiros mil repositórios da instalação. Cole o endereço do repositório."
+            : "Nenhum repositório encontrado. Você pode digitar o endereço.")}
+      {hint &&
+        (cut
+          ? "A instalação tem repositórios demais, e nem todos aparecem. Cole o endereço do que falta."
+          : "Não está na lista? Cole o endereço do repositório.")}
       {!pending &&
         failures.map((f, i) => (
           <span key={i} className="block break-words">
