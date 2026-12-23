@@ -77,6 +77,18 @@ func TestCustoNoUso(t *testing.T) {
 	}
 }
 
+// O arquivo corta os centavos incompletos, como a tela: os dois dizem o mesmo valor.
+func TestCustoDoArquivoNaoArredonda(t *testing.T) {
+	for cost, want := range map[int64]string{0: "0.00", 9_999: "0.00", 1_239_999: "1.23", 1_004_375_000: "1004.37", 1<<53 - 1: "9007199254.74"} {
+		view := cp.UsageView{Scope: cp.UsageMine, Currency: "BRL"}
+		view.Totals.Cost = &cost
+		rows, err := csv.NewReader(strings.NewReader(string(usageCSV(view)))).ReadAll()
+		if err != nil || rows[1][len(usageColumns)] != want {
+			t.Errorf("%d: %v %v, esperado %s", cost, rows, err, want)
+		}
+	}
+}
+
 func TestPrecoEOrcamentoPelaAPI(t *testing.T) {
 	h := newUsageHarness(t)
 	admin := h.login(t, ops)

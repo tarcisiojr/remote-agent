@@ -24,6 +24,13 @@ describe("dinheiro", () => {
     expect(budgetPercent(999.999 * UNIT, 1000 * UNIT)).toBe(99)
   })
 
+  it("dá o porcento exato, sem perder um ponto na conta", () => {
+    for (let percent = 0; percent <= 200; percent++) {
+      expect(budgetPercent(percent * UNIT, 100 * UNIT)).toBe(percent)
+    }
+    expect(budgetPercent(MAX_MONEY - 1, MAX_MONEY)).toBe(99)
+  })
+
   it("um preço mostra o que vale menos de um centavo", () => {
     expect(formatPrice(25_000)).toBe("0,025")
     expect(formatPrice(0.1 * UNIT)).toBe("0,10")

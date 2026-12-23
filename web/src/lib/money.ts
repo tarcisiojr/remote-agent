@@ -41,7 +41,7 @@ export function parseMoney(text: string): number | undefined {
 }
 
 /** Quanto do orçamento já foi, em porcento inteiro: só chega a 100 quando o gasto chega. */
-export const budgetPercent = (spent: number, amount: number) => Math.floor((spent / amount) * 100)
+export const budgetPercent = (spent: number, amount: number) => Math.floor((spent * 100) / amount)
 
 const MONTH = new Intl.DateTimeFormat("pt-BR", { month: "long", timeZone: "UTC" })
 

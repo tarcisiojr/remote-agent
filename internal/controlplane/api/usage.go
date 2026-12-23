@@ -3,6 +3,7 @@ package api
 import (
 	"bytes"
 	"errors"
+	"fmt"
 	"net/http"
 	"slices"
 	"strconv"
@@ -123,12 +124,15 @@ func usageCSV(view cp.UsageView) []byte {
 			hours(row.RunSeconds), hours(row.ByKind.Person), hours(row.ByKind.Task), hours(row.ByKind.Reserve), hours(row.CPUSeconds), gbHours(row.MemoryMBSeconds),
 		}
 		if row.Cost != nil {
-			cells = append(cells, strconv.FormatFloat(float64(*row.Cost)/1e6, 'f', 2, 64), plainCell(view.Currency))
+			cells = append(cells, costCell(*row.Cost), plainCell(view.Currency))
 		}
 		writeCSV(&out, cells)
 	}
 	return out.Bytes()
 }
+
+// costCell corta os centavos incompletos, como a tela.
+func costCell(cost int64) string { return fmt.Sprintf("%d.%02d", cost/1e6, cost%1e6/1e4) }
 
 // writeCSV escreve uma linha com aspas em todos os campos. O encoding/csv só as põe
 // quando há vírgula ou aspas: uma planilha que separa por ponto e vírgula, como a em
