@@ -137,21 +137,21 @@ export function ConnectionRow({
               />
             </Button>
             {!c.reconnect && (
-            <Button
-              variant="ghost"
-              size="sm"
-              className="pointer-coarse:h-11"
-              aria-expanded={showing}
-              aria-controls={permissions}
-              aria-label={`Permissões de ${c.name}`}
-              onClick={() => setShowing(!showing)}
-            >
-              Permissões
-              <ChevronDownIcon
-                data-icon="inline-end"
-                className={cn("motion-safe:transition-transform", showing && "rotate-180")}
-              />
-            </Button>
+              <Button
+                variant="ghost"
+                size="sm"
+                className="pointer-coarse:h-11"
+                aria-expanded={showing}
+                aria-controls={permissions}
+                aria-label={`Permissões de ${c.name}`}
+                onClick={() => setShowing(!showing)}
+              >
+                Permissões
+                <ChevronDownIcon
+                  data-icon="inline-end"
+                  className={cn("motion-safe:transition-transform", showing && "rotate-180")}
+                />
+              </Button>
             )}
             <Button
               variant="ghost"
