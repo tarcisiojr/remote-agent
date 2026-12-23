@@ -67,8 +67,9 @@ func TestCadaDecisaoEAvisada(t *testing.T) {
 		}
 		time.Sleep(5 * time.Millisecond)
 	}
-	// As outras duas dependem do control plane: TestCadaSandboxComASuaLista.
-	if len(want)+2 != len(Decisions) {
+	// Duas dependem do control plane (TestCadaSandboxComASuaLista), e uma, do endereço do
+	// destino (TestNomeLiberadoQueApontaParaDentro).
+	if len(want)+3 != len(Decisions) {
 		t.Error("Decisions precisa ter todas")
 	}
 }

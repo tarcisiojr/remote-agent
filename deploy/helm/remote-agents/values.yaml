@@ -202,7 +202,8 @@ egress:
     # que publicam pelo mesmo endereço (rubygems.org): servem para vazar dados.
   # O proxy não alcança a rede interna, mesmo que um domínio liberado aponte para ela.
   blockedCIDRs: [10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 100.64.0.0/10, 169.254.0.0/16]
-  # Exceções, ex.: ["10.1.2.3/32"] para um GitLab ou GitHub Enterprise interno.
+  # Exceções, ex.: ["10.1.2.3/32"] para um GitLab ou GitHub Enterprise interno. O
+  # proxy também as confere: a maior é /8 em IPv4 e /48 em IPv6.
   allowedCIDRs: []
 
 ingress:

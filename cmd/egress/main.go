@@ -5,6 +5,9 @@
 //	EGRESS_ADDR        endereço de escuta (padrão ":3128")
 //	EGRESS_ALLOW       domínios da instalação, separados por vírgula;
 //	                   ".dominio.com" aceita também subdomínios (obrigatório)
+//	EGRESS_ALLOWED_CIDRS  faixas da rede interna a que um destino liberado por
+//	                   curinga também pode levar, separadas por vírgula; um
+//	                   liberado pelo nome exato não precisa (padrão: nenhuma)
 //	EGRESS_POLICY_URL  control plane (ex.: http://controlplane:8090). Com ela,
 //	                   vale a lista de Configurações > Rede, que parte de
 //	                   EGRESS_ALLOW; sem ela, só EGRESS_ALLOW
@@ -55,7 +58,13 @@ func main() {
 	if addr == "" {
 		addr = ":3128"
 	}
+	declared, err := egress.ParseRanges(os.Getenv(egress.AllowedCIDRsEnv))
+	if err != nil {
+		log.Error("egress não iniciado", "erro", err)
+		os.Exit(1)
+	}
 	proxy := egress.New(egress.ParseAllowlist(raw), log)
+	proxy.Declared = declared
 	reg := metrics.New("egress", version)
 	decisions := reg.Counter("egress_connections_total", "Pedidos de saída das sandboxes, por decisão.",
 		metrics.Label{Name: "decision", Values: egress.Decisions})
@@ -97,6 +106,7 @@ func main() {
 	if scanAddr := os.Getenv("EGRESS_SCAN_ADDR"); scanAddr != "" {
 		// Lista fixa: a de Configurações > Rede é das sandboxes.
 		scan := egress.New(egress.ParseAllowlist(cmp.Or(os.Getenv("EGRESS_SCAN_ALLOW"), egress.DefaultScanHosts)), log)
+		scan.Declared = declared
 		go func() {
 			// Sem ela, só a base de falhas envelhece: as sandboxes não podem ficar sem rede.
 			if err := serve(scanAddr, scan); err != nil && err != http.ErrServerClosed {

@@ -15,6 +15,7 @@ spec:
           env:
             {{- include "ra.observabilityEnv" (dict "root" . "prefix" "EGRESS") | nindent 12 }}
             - { name: EGRESS_ALLOW, value: {{ join "," (ternary (concat .Values.egress.allow .Values.sandboxes.docker.allow) .Values.egress.allow .Values.sandboxes.docker.enabled) | quote }} }
+            - { name: EGRESS_ALLOWED_CIDRS, value: {{ join "," .Values.egress.allowedCIDRs | quote }} }
             # O administrador libera ou desliga destinos em Configurações > Rede.
             - { name: EGRESS_POLICY_URL, value: "http://controlplane.{{ .Release.Namespace }}.svc:8090" }
             {{- if include "ra.scan" . }}

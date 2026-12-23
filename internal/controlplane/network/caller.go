@@ -136,7 +136,7 @@ func (s *Service) Caller(ctx context.Context, ip string) (protocol.EgressCaller,
 	if err != nil {
 		return protocol.EgressCaller{}, err
 	}
-	out.Allow, out.Layers = r.hosts(), r.layers()
+	out.Allow, out.Granted, out.Layers = r.hosts(), r.granted(), r.layers()
 	return out, nil
 }
 

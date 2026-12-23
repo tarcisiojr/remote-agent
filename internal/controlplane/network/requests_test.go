@@ -128,6 +128,10 @@ func TestPedirAprovarEEncerrar(t *testing.T) {
 	// Vale só para o blueprint do pedido.
 	o.reaches(t, "10.0.0.1", "repo.example.com", true)
 	o.reaches(t, "10.0.0.2", "repo.example.com", false)
+	// O proxy precisa saber que foi pelo nome exato, mesmo que um curinga o cubra depois.
+	if who, err := o.Caller(t.Context(), "10.0.0.1"); err != nil || !slices.Equal(who.Granted, []string{"repo.example.com"}) {
+		t.Fatalf("liberados ao blueprint: %v %v", who.Granted, err)
+	}
 	grants, err := o.Grants(t.Context(), o.caio)
 	if err != nil || len(grants) != 1 || grants[0].Blueprint != "API" || grants[0].Reason != why || !grants[0].ExpiresAt.Equal(now.AddDate(0, 0, 90)) {
 		t.Fatalf("liberações: %+v %v", grants, err)
@@ -442,6 +446,8 @@ func TestRecusadosDaSandbox(t *testing.T) {
 	var blocked []protocol.EgressBlock
 	for _, b := range [][3]string{
 		{"sbx-livre", "a.example.com", ""}, {"sbx-livre", "b.example.com", ""},
+		// Liberado, mas aponta para dentro; e o que deixou de estar liberado depois.
+		{"sbx-livre", "pypi.org", protocol.CauseAddress}, {"sbx-livre", "z.example.com", protocol.CauseAddress},
 		{"sbx-lista", "ghcr.io", protocol.CauseBlueprint}, {"sbx-lista", "novo.example.com", ""},
 		{"sbx-ana", "ghcr.io", protocol.CauseBlueprint}, {"sbx-ana", "github.com", protocol.CauseLimit}, {"sbx-ana", "a.example.com", ""},
 		{"", "sem-dono.example.com", ""}, {"sbx-apagada", "c.example.com", ""},
@@ -470,7 +476,7 @@ func TestRecusadosDaSandbox(t *testing.T) {
 			t.Errorf("%s: %q, esperado %q", id, got, want)
 		}
 	}
-	see(o.bia, "sbx-livre", "a.example.com organization request", "b.example.com organization pending")
+	see(o.bia, "sbx-livre", "a.example.com organization request", "b.example.com organization pending", "pypi.org address none", "z.example.com organization request")
 	see(o.bia, "sbx-lista", "ghcr.io blueprint ask", "novo.example.com organization request")
 	see(o.ana, "sbx-ana", "a.example.com organization request", "ghcr.io blueprint include", "github.com limit none")
 	for _, who := range []cp.User{o.ana, o.caio} {
@@ -492,11 +498,11 @@ func TestRecusadosDaSandbox(t *testing.T) {
 		t.Fatalf("recusados da organização: %v %v", got, err)
 	}
 
-	// Liberado, some da tela.
+	// Liberado, some da tela; menos o que aponta para dentro, que a liberação não resolve.
 	if _, err := o.Allow(ctx, o.caio, ".example.com"); err != nil {
 		t.Fatal(err)
 	}
-	see(o.bia, "sbx-livre")
+	see(o.bia, "sbx-livre", "pypi.org address none", "z.example.com address none")
 	// Quem perdeu o acesso ao blueprint não pede por ele.
 	o.Blueprints = func(context.Context, cp.User, string) (cp.Blueprint, error) {
 		return cp.Blueprint{}, cp.ErrInvalidInput
@@ -504,7 +510,7 @@ func TestRecusadosDaSandbox(t *testing.T) {
 	if _, err := o.CloseNetworkHost(ctx, ".example.com"); err != nil {
 		t.Fatal(err)
 	}
-	see(o.bia, "sbx-livre", "a.example.com organization none", "b.example.com organization none")
+	see(o.bia, "sbx-livre", "a.example.com organization none", "b.example.com organization none", "pypi.org address none", "z.example.com organization none")
 }
 
 // CloseNetworkHost fecha direto no banco, sem o que o serviço faz em volta.

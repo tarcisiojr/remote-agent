@@ -126,6 +126,9 @@ services:
         repo1.maven.org,repo.maven.apache.org,api.nuget.org,repo.packagist.org,
         go.dev,dl.google.com,mise.jdx.dev,mise-versions.jdx.dev,mise-java.jdx.dev,api.adoptium.net,sh.rustup.rs,
         security.debian.org,registry.yarnpkg.com,services.gradle.org,plugins.gradle.org,releases.astral.sh,dl.deno.land,pub.dev
+      # Faixas da rede interna a que um destino liberado por curinga também pode levar
+      # (docs/operations/rede.md). Um liberado pelo nome exato não precisa.
+      EGRESS_ALLOWED_CIDRS: ${EGRESS_ALLOWED_CIDRS:-}
       # O administrador libera ou desliga destinos em Configurações > Rede.
       EGRESS_POLICY_URL: http://controlplane:8090
       # A base de falhas das imagens. Este nome só existe na rede scan: as sandboxes

@@ -55,6 +55,9 @@ type EgressCaller struct {
 	Sandbox string `json:"sandbox,omitempty"`
 	// Allow são os destinos de quem chama, já calculados.
 	Allow []string `json:"allow"`
+	// Granted são os destinos liberados só ao blueprint de quem chama. Allow junta o que
+	// se repete, e um curinga esconderia que o nome exato também foi liberado.
+	Granted []string `json:"granted,omitempty"`
 	// Layers são as listas de que Allow saiu, na ordem: a primeira que não tem o
 	// destino é a causa da recusa. Servem só para explicar.
 	Layers []EgressLayer `json:"layers,omitempty"`
@@ -74,4 +77,6 @@ const (
 	CauseBlueprint = "blueprint"
 	// CauseLimit: a sandbox guarda o alcance que tinha antes de trocar de blueprint.
 	CauseLimit = "limit"
+	// CauseAddress: o destino está liberado, mas o nome aponta para a rede interna.
+	CauseAddress = "address"
 )

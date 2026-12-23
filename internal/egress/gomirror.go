@@ -52,6 +52,10 @@ func (p *Proxy) handleGo(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	resp, err := p.goClient.Do(out)
+	if inside, ok := errors.AsType[*addressError](err); ok {
+		p.denyAddress(w, r, v, inside)
+		return
+	}
 	if err != nil {
 		p.decided(DecisionUpstreamError)
 		p.Log.Warn("egress: falha no espelho de módulos Go", "caminho", file, "erro", err)

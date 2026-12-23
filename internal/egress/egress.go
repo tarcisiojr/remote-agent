@@ -16,6 +16,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"remote-agents/internal/netguard"
 	"remote-agents/internal/protocol"
 )
 
@@ -60,6 +61,11 @@ func (a Allowlist) Allowed(host string) bool {
 	return false
 }
 
+// named informa se o host está na lista pelo nome inteiro, e não por um curinga.
+func (a Allowlist) named(host string) bool {
+	return a.exact[strings.TrimSuffix(strings.ToLower(host), ".")]
+}
+
 // Decisões do proxy. Nenhuma diz o destino: ele fica só nos registros.
 const (
 	DecisionAllowed = "allowed"
@@ -71,6 +77,8 @@ const (
 	DecisionDeniedCaller = "denied_unknown_caller"
 	// DecisionDeniedPort: IP literal ou outra porta, que nenhuma lista libera.
 	DecisionDeniedPort = "denied_ip_or_port"
+	// DecisionDeniedAddress: o domínio está liberado, mas aponta para a rede interna.
+	DecisionDeniedAddress = "denied_internal_address"
 	// DecisionDeniedTLSName: o nome no TLS não é o do destino pedido.
 	DecisionDeniedTLSName = "denied_tls_name"
 	// DecisionUpstreamError: o destino é permitido, mas não respondeu.
@@ -78,7 +86,7 @@ const (
 )
 
 // Decisions são todas as decisões.
-var Decisions = []string{DecisionAllowed, DecisionDeniedHost, DecisionDeniedBlueprint, DecisionDeniedCaller, DecisionDeniedPort, DecisionDeniedTLSName, DecisionUpstreamError}
+var Decisions = []string{DecisionAllowed, DecisionDeniedHost, DecisionDeniedBlueprint, DecisionDeniedCaller, DecisionDeniedPort, DecisionDeniedAddress, DecisionDeniedTLSName, DecisionUpstreamError}
 
 func (p *Proxy) decided(decision string) {
 	if p.Decided != nil {
@@ -94,9 +102,13 @@ var allowedPorts = map[string]bool{"80": true, "443": true}
 
 // Proxy é o servidor HTTP do proxy de egress.
 type Proxy struct {
-	Log     *slog.Logger
+	Log *slog.Logger
+	// Dial troca a conexão com o destino, para os testes: o endereço não é conferido. nil é
+	// a de verdade.
 	Dial    func(ctx context.Context, network, addr string) (net.Conn, error)
 	Timeout time.Duration
+	// Declared são as faixas da rede interna que a instalação declara.
+	Declared netguard.Ranges
 	// Decided recebe cada decisão (as constantes Decision*), e Synced, o fim de
 	// cada consulta ao control plane. Servem às métricas; nil não mede.
 	Decided func(decision string)
@@ -106,6 +118,8 @@ type Proxy struct {
 	LookedUp func(result string)
 	Cut      func(reason string)
 
+	dialer   net.Dialer // o Control dele roda depois da conferência do endereço
+	networks func() (netguard.Ranges, error)
 	goClient *http.Client
 	policy   atomic.Pointer[policy]
 	callers  atomic.Pointer[callers] // nil sem control plane: a lista é uma só
@@ -124,11 +138,13 @@ type policy struct {
 
 // New cria o proxy com o discador padrão.
 func New(allow Allowlist, log *slog.Logger) *Proxy {
-	d := &net.Dialer{Timeout: 10 * time.Second}
-	p := &Proxy{Log: log, Dial: d.DialContext, Timeout: 30 * time.Second}
+	p := &Proxy{Log: log, Timeout: 30 * time.Second, dialer: net.Dialer{Timeout: 10 * time.Second}, networks: ownNetworks}
 	p.SetAllowlist(allow)
 	p.goClient = &http.Client{CheckRedirect: checkGoRedirect, Transport: &http.Transport{
-		DialContext:           func(ctx context.Context, network, addr string) (net.Conn, error) { return p.Dial(ctx, network, addr) },
+		// Os dois destinos do espelho são da internet: nenhum conta como nome exato.
+		DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
+			return p.connect(ctx, network, addr, false)
+		},
 		ResponseHeaderTimeout: p.Timeout,
 	}}
 	return p
@@ -165,6 +181,8 @@ type verdict struct {
 	addr, host, ip string
 	// owner é de quem é a conexão; vazio, não foi preciso saber, ou não se soube.
 	owner string
+	// exact diz que quem administra liberou o destino pelo nome inteiro.
+	exact bool
 	// denied é a decisão que recusou, ou vazio, e cause, qual lista não tem o destino.
 	denied, cause string
 	policy        *policy
@@ -185,23 +203,18 @@ func (p *Proxy) decide(ctx context.Context, remote, hostport, defaultPort string
 		return v
 	}
 	v.addr = net.JoinHostPort(host, port)
-	allowed := v.policy.allow.Allowed(host)
-	who := p.callers.Load()
-	if !v.policy.narrowed && allowed {
+	// A lista do blueprint não conta: com ela, quem cuida dele faria de um curinga da
+	// organização um nome exato.
+	v.exact = v.policy.allow.named(host)
+	if !v.policy.narrowed && v.policy.allow.Allowed(host) {
 		return v
 	}
-	var caller protocol.EgressCaller
-	if who != nil {
-		wait := callerWait
-		if !v.policy.narrowed { // já está recusada
-			wait = reportWait
-		}
-		caller, err = who.find(ctx, v.ip, callerAge, wait)
-		if err != nil {
-			p.Log.Warn("egress: não se soube de quem é a conexão", "origem", remote, "erro", err)
-		}
-		v.owner = ownerOf(caller)
+	wait := callerWait
+	if !v.policy.narrowed { // já está recusada
+		wait = reportWait
 	}
+	caller := p.caller(ctx, v.ip, wait)
+	v.owner = ownerOf(caller)
 	switch {
 	case !v.policy.narrowed:
 		v.denied, v.cause = DecisionDeniedHost, protocol.CauseOrganization
@@ -209,6 +222,7 @@ func (p *Proxy) decide(ctx context.Context, remote, hostport, defaultPort string
 		v.denied = DecisionDeniedCaller
 		return v
 	case parseHosts(caller.Allow).Allowed(host):
+		v.exact = v.exact || parseHosts(caller.Granted).named(host)
 		return v
 	default:
 		v.denied, v.cause = DecisionDeniedHost, causeOf(caller, host)
@@ -220,21 +234,36 @@ func (p *Proxy) decide(ctx context.Context, remote, hostport, defaultPort string
 	return v
 }
 
+// caller diz de quem é o endereço; vazio, não se soube.
+func (p *Proxy) caller(ctx context.Context, ip string, wait time.Duration) protocol.EgressCaller {
+	who := p.callers.Load()
+	if who == nil {
+		return protocol.EgressCaller{}
+	}
+	caller, err := who.find(ctx, ip, callerAge, wait)
+	if err != nil {
+		p.Log.Warn("egress: não se soube de quem é a conexão", "origem", ip, "erro", err)
+	}
+	return caller
+}
+
 // reasons é o que a recusa diz a quem está no terminal.
 var reasons = map[string]string{
 	protocol.CauseOrganization: "%s não está liberado pela organização. Peça na sandbox, em Destinos recusados.",
 	protocol.CauseBlueprint:    "%s está fora da lista do blueprint desta sandbox. Quem cuida dele pode incluir.",
 	protocol.CauseLimit:        "%s está fora do alcance desta sandbox: ela veio de um blueprint mais restrito. Uma sandbox nova usa a rede do blueprint atual.",
+	protocol.CauseAddress:      "%s está liberado, mas aponta para um endereço da rede interna, que as sandboxes não alcançam. Pedir liberação não resolve: fale com quem administra.",
 }
 
-func (p *Proxy) deny(w http.ResponseWriter, r *http.Request, v verdict) {
+// deny responde a recusa. details vão só para os registros.
+func (p *Proxy) deny(w http.ResponseWriter, r *http.Request, v verdict, details ...any) {
 	p.decided(v.denied)
-	p.Log.Warn("egress bloqueado", "destino", v.host, "origem", r.RemoteAddr, "metodo", r.Method, "decisao", v.denied)
+	p.Log.Warn("egress bloqueado", append([]any{"destino", v.host, "origem", r.RemoteAddr, "metodo", r.Method, "decisao", v.denied}, details...)...)
 	text := "a plataforma só deixa sair por nome de domínio, nas portas 80 e 443."
 	switch v.denied {
 	case DecisionDeniedCaller:
 		text = "A plataforma não reconheceu esta conexão. Tente de novo; se continuar, avise quem administra."
-	case DecisionDeniedHost, DecisionDeniedBlueprint:
+	case DecisionDeniedHost, DecisionDeniedBlueprint, DecisionDeniedAddress:
 		text = fmt.Sprintf(reasons[v.cause], v.host)
 	}
 	http.Error(w, text, http.StatusForbidden)
@@ -249,7 +278,11 @@ func (p *Proxy) handleConnect(w http.ResponseWriter, r *http.Request) {
 	addr := v.addr
 	f, done := p.start(r.Context(), v)
 	defer done()
-	upstream, err := p.Dial(r.Context(), "tcp", addr)
+	upstream, err := p.connect(r.Context(), "tcp", addr, v.exact)
+	if inside, ok := errors.AsType[*addressError](err); ok {
+		p.denyAddress(w, r, v, inside)
+		return
+	}
 	if err != nil {
 		p.decided(DecisionUpstreamError)
 		p.Log.Warn("egress: falha ao conectar", "destino", addr, "erro", err)
@@ -341,11 +374,15 @@ func (p *Proxy) handleHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	transport := &http.Transport{
 		DialContext: func(ctx context.Context, network, _ string) (net.Conn, error) {
-			return p.Dial(ctx, network, addr)
+			return p.connect(ctx, network, addr, v.exact)
 		},
 		ResponseHeaderTimeout: p.Timeout,
 	}
 	resp, err := transport.RoundTrip(out)
+	if inside, ok := errors.AsType[*addressError](err); ok {
+		p.denyAddress(w, r, v, inside)
+		return
+	}
 	if err != nil {
 		p.decided(DecisionUpstreamError)
 		p.Log.Warn("egress: falha na requisição", "destino", addr, "erro", err)

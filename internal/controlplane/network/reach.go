@@ -115,7 +115,12 @@ func (s *Service) blueprintReach(ctx context.Context, blueprintID string) (reach
 
 // ceiling é o máximo do blueprint: nenhuma lista passa daqui.
 func (r reach) ceiling() []string {
-	out := slices.Clone(r.org.hosts)
+	return slices.Concat(r.org.hosts, r.granted())
+}
+
+// granted são os destinos liberados só ao blueprint.
+func (r reach) granted() []string {
+	var out []string
 	for _, g := range r.grants {
 		out = append(out, g.Host)
 	}

@@ -25,14 +25,15 @@ const (
 	NextInclude = "include"
 	// NextAsk: falar com quem cuida do blueprint.
 	NextAsk = "ask"
-	// NextNone: nada muda esta sandbox. O limite de uma troca só some com ela.
+	// NextNone: nada muda esta sandbox. O limite de uma troca só some com ela, e um nome que
+	// aponta para a rede interna não se resolve com uma liberação.
 	NextNone = "none"
 )
 
 // SandboxBlock é um destino recusado à sandbox que continua fora do alcance dela.
 type SandboxBlock struct {
 	Host string `json:"host"`
-	// Cause é organization, blueprint ou limit.
+	// Cause é organization, blueprint, limit ou address.
 	Cause string `json:"cause"`
 	// Next é o que a pessoa pode fazer: request, pending, include, ask ou none.
 	Next           string    `json:"next"`
@@ -87,10 +88,15 @@ func (s *Service) Sandbox(ctx context.Context, user cp.User, id string) (Sandbox
 	}
 	reached := r.hosts()
 	for _, blocked := range blocks {
-		if cp.HostWithin(reached, blocked.Host) {
-			continue // liberado depois da recusa
-		}
 		item := SandboxBlock{Host: blocked.Host, Count: blocked.Count, LastAt: blocked.LastAt, AcceptsUploads: AcceptsUploads(blocked.Host)}
+		if cp.HostWithin(reached, blocked.Host) {
+			if blocked.Cause != protocol.CauseAddress {
+				continue // liberado depois da recusa
+			}
+			item.Cause, item.Next = protocol.CauseAddress, NextNone
+			out.Blocks = append(out.Blocks, item)
+			continue
+		}
 		item.Cause, item.Next = r.next(blocked.Host, edits, asks, cp.HostWithin(waiting, blocked.Host))
 		out.Blocks = append(out.Blocks, item)
 	}
