@@ -59,8 +59,8 @@ test("a pessoa escreve um playbook, confere o pedido e a primeira sessão começ
     await expect(saved).toHaveCount(0)
   })
 
-  const { results } = await person.api.send<{ results: { uses: number }[] }>("GET", "/api/v1/playbooks")
-  expect(results).toMatchObject([{ uses: 1 }])
+  const { playbooks } = await person.api.send<{ playbooks: { uses: number }[] }>("GET", "/api/v1/playbooks")
+  expect(playbooks).toMatchObject([{ uses: 1 }])
 })
 
 test("o gatilho segue a versão que o dono aceitou, e o texto da issue chega marcado", async ({ app, person }) => {

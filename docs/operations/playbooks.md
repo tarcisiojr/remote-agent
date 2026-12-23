@@ -31,6 +31,7 @@ Cada `{{campo}}` do texto ganha um rótulo, um tipo (**texto** ou **escolha** nu
 | Limite | Valor |
 |---|---|
 | Pedido, antes e depois de preenchido | 8.000 caracteres |
+| Pedido preenchido, num gatilho ou agendamento | 3.000 caracteres |
 | Campos | 20 |
 | Opções de uma escolha | 30 |
 | Valor de um campo | 4.000 caracteres |

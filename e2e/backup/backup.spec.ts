@@ -196,7 +196,7 @@ test("tudo volta em outra plataforma, com a credencial usável", async ({ person
   expect(await ana.send("GET", "/api/v1/profiles/me")).toMatchObject({
     instructions: { version: 1, files: { "instructions.md": "Escreva em português." } },
   })
-  expect(await ana.send("GET", "/api/v1/playbooks")).toMatchObject({ results: [{ id: playbook.id, version: 1 }] })
+  expect(await ana.send("GET", "/api/v1/playbooks")).toMatchObject({ playbooks: [{ id: playbook.id, version: 1 }] })
   expect(await ana.send("GET", "/api/v1/triggers")).toMatchObject({
     results: [{ instructions: "Corrija o carrinho.", playbook: { id: playbook.id, version: 1 } }],
   })
