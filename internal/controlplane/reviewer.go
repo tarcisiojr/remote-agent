@@ -174,29 +174,48 @@ func carriesSecret(text, secret string) bool {
 }
 
 // ReviewerRoom diz se cabe a sandbox de um revisor, com a mesma conta de quando ela é
-// criada: precisa sobrar uma vaga além dela. Sem vaga, NoRoom reconhece o erro.
-func (s *Service) ReviewerRoom(ctx context.Context, ownerID string) error {
+// criada: o time, que pode ser vazio, precisa ter verba, e precisa sobrar uma vaga além
+// dela, da pessoa e do time. Sem lugar, NoRoom reconhece o erro. sure é como em Room.
+func (s *Service) ReviewerRoom(ctx context.Context, ownerID, teamID string, sure bool) error {
+	if err := s.checkTeamBudget(ctx, teamID, sure); err != nil {
+		return err
+	}
 	limits, err := s.Limits(ctx)
 	if err != nil {
 		return err
 	}
+	quota := limits.quota(0)
+	quota.Reserve = true
 	list, err := s.store.ListSandboxes(ctx, OwnedBy(ownerID))
 	if err != nil {
 		return err
 	}
-	on, reserves := 0, 0
+	if err := quota.Check(len(list), countOn(list), countReserves(list)); err != nil {
+		return err
+	}
+	b, err := s.teamBudget(ctx, teamID)
+	if err != nil || b.Running == 0 {
+		return err
+	}
+	if list, err = s.store.ListSandboxes(ctx, sharedWith(teamID)); err != nil {
+		return err
+	}
+	team, err := s.store.GetTeam(ctx, teamID)
+	if err != nil {
+		return err
+	}
+	return quota.CheckTeam(team.Name, b.Running, countOn(list), countReserves(list))
+}
+
+// countReserves conta as ligadas que cedem a vaga.
+func countReserves(list []Sandbox) int {
+	n := 0
 	for _, sb := range list {
-		switch {
-		case !sb.State.On():
-		case sb.Pool != "":
-			reserves++
-		default:
-			on++
+		if sb.State.On() && sb.Pool != "" {
+			n++
 		}
 	}
-	quota := limits.quota(0)
-	quota.Reserve = true
-	return quota.Check(len(list), on, reserves)
+	return n
 }
 
 // Reviewers são as sandboxes de revisores que existem agora.

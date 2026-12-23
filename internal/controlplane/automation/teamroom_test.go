@@ -25,6 +25,7 @@ type spent struct {
 
 	mu      sync.Mutex
 	reasons []string // de cada espera
+	sums    int      // quantas vezes o gasto foi somado
 }
 
 func (s *spent) WaitTask(ctx context.Context, id string, w cp.Wait) error {
@@ -35,6 +36,9 @@ func (s *spent) WaitTask(ctx context.Context, id string, w cp.Wait) error {
 }
 
 func (s *spent) TeamsTime(context.Context, time.Time, time.Time) (map[string]cp.UsageTime, error) {
+	s.mu.Lock()
+	s.sums++
+	s.mu.Unlock()
 	if s.fail {
 		return nil, storetest.ErrInjected
 	}

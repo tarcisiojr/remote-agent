@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	cp "remote-agents/internal/controlplane"
@@ -76,8 +77,9 @@ func hopeless(err error) bool {
 		errors.Is(err, scm.ErrUnauthorized) && scm.Refused(err) || scm.StatusOf(err) == 404
 }
 
-// startReview começa a revisão que espera, se houver vaga.
-func (a *Service) startReview(ctx context.Context, id string) {
+// startReview começa a revisão que espera, se houver lugar. known é o que a rodada já
+// sabe das vagas.
+func (a *Service) startReview(ctx context.Context, id string, known *reviewRooms) {
 	defer a.lockTask(id)()
 	r, err := a.store.GetReview(ctx, id)
 	if err != nil || r.State != cp.ReviewWaiting || !due(r) {
@@ -85,14 +87,14 @@ func (a *Service) startReview(ctx context.Context, id string) {
 	}
 	j, err := a.reviewJob(ctx, r)
 	if err == nil {
-		err = a.prepareReview(ctx, &j)
+		err = a.prepareReview(ctx, &j, known)
 	}
 	var wait *waitError
 	switch {
 	case err == nil:
 		a.runReview(ctx, j)
 	case errors.As(err, &wait):
-		a.holdReview(ctx, r, wait.reason)
+		a.holdReview(ctx, r, wait)
 	case errors.Is(err, errReviewEnded):
 	case gaveUp(r, err):
 		a.giveUp(ctx, j, "não foi possível ler a mudança no servidor de código", err.Error(), err)
@@ -102,36 +104,75 @@ func (a *Service) startReview(ctx context.Context, id string) {
 }
 
 // waitError é a revisão que continua na fila.
-type waitError struct{ reason string }
+type waitError struct {
+	reason string
+	budget bool // falta verba no time
+}
 
 func (e *waitError) Error() string { return e.reason }
 
-func (a *Service) holdReview(ctx context.Context, r cp.Review, reason string) {
-	if r.Detail == reason {
+func (a *Service) holdReview(ctx context.Context, r cp.Review, wait *waitError) {
+	if r.Detail == wait.reason && r.NoBudget == wait.budget {
 		return
+	}
+	if wait.budget && !r.NoBudget {
+		a.svc.BudgetBlocked()
 	}
 	a.noteReview(ctx, r.ID, func(r *cp.Review) error {
 		if r.State != cp.ReviewWaiting {
 			return errUnchanged
 		}
-		r.Detail = reason
+		r.Detail, r.NoBudget = wait.reason, wait.budget
 		return nil
 	})
 }
 
-// noRoom é o motivo da espera por vaga. Com o limite em um, ela não acaba sozinha.
+// noRoom é o motivo da espera por lugar. Com um limite em um, ela não acaba sozinha.
 func noRoom(err error) *waitError {
 	var full *cp.RunningLimitError
-	if errors.As(err, &full) && full.Limit == 1 {
-		return &waitError{"o limite é de uma sandbox ligada por pessoa, e o revisor precisa de uma vaga além da que fica livre para o dono. Quem administra pode aumentá-lo em Tempos e limites"}
+	var team *cp.TeamRunningLimitError
+	var budget *cp.TeamBudgetError
+	switch {
+	case errors.As(err, &budget):
+		return &waitError{reason: waitDetail(err), budget: true}
+	case errors.As(err, &team) && team.Limit == 1:
+		return &waitError{reason: "o limite do time é de uma sandbox ligada, e o revisor precisa de uma vaga além da que fica livre para as pessoas. Quem administra pode aumentá-lo em Uso"}
+	case errors.As(err, &team):
+		return &waitError{reason: waitDetail(err) + ", e o revisor só começa se ainda sobrar uma livre"}
+	case errors.As(err, &full) && full.Limit == 1:
+		return &waitError{reason: "o limite é de uma sandbox ligada por pessoa, e o revisor precisa de uma vaga além da que fica livre para o dono. Quem administra pode aumentá-lo em Tempos e limites"}
 	}
-	return &waitError{"esperando uma vaga: o revisor só começa se ainda sobrar uma livre para o dono do gatilho"}
+	return &waitError{reason: "esperando uma vaga: o revisor só começa se ainda sobrar uma livre para o dono do gatilho"}
+}
+
+// reviewRooms guarda, numa rodada, a falta de lugar: somar o gasto do time para cada
+// revisão da fila custaria caro. Que há lugar não é guardado, porque a primeira o ocupa.
+type reviewRooms struct {
+	mu   sync.Mutex
+	full rooms
+}
+
+func (a *Service) reviewerRoom(ctx context.Context, j *reviewJob, known *reviewRooms) error {
+	known.mu.Lock()
+	defer known.mu.Unlock()
+	key := roomKey{j.owner.ID, j.trigger.TeamID, j.NoBudget}
+	if err := known.full[key]; err != nil {
+		return err
+	}
+	err := a.svc.ReviewerRoom(ctx, key.owner, key.team, key.sure)
+	if err != nil {
+		known.full[key] = err
+	}
+	return err
 }
 
 // prepareReview confere a vaga e o limite, lê a mudança e marca a revisão como começada.
-func (a *Service) prepareReview(ctx context.Context, j *reviewJob) error {
-	if err := a.svc.ReviewerRoom(ctx, j.owner.ID); cp.NoRoom(err) {
+func (a *Service) prepareReview(ctx context.Context, j *reviewJob, known *reviewRooms) error {
+	if err := a.reviewerRoom(ctx, j, known); cp.NoRoom(err) {
 		return noRoom(err)
+	} else if err != nil && j.NoBudget { // sem saber o gasto, continua como está
+		a.log.WarnContext(ctx, "não foi possível conferir se a revisão já pode começar", "revisao", j.ID, "erro", err)
+		return &waitError{reason: j.Detail, budget: true}
 	} else if err != nil {
 		return err
 	}
@@ -160,7 +201,7 @@ func (a *Service) prepareReview(ctx context.Context, j *reviewJob) error {
 		return err
 	}
 	if now.Head != change.Head {
-		return &waitError{"a mudança recebeu commits durante a leitura"}
+		return &waitError{reason: "a mudança recebeu commits durante a leitura"}
 	}
 	j.Change, j.Files = &change, cleanFiles(files)
 	if !reviewable(j.Files) {
@@ -226,7 +267,7 @@ func (a *Service) beginReview(ctx context.Context, j *reviewJob) error {
 		if r.Next == j.Head {
 			r.Next = ""
 		}
-		r.State, r.Starts, r.Detail, r.RetryAt, r.Unready = cp.ReviewStarting, starts, "", nil, 0
+		r.State, r.Starts, r.Detail, r.NoBudget, r.RetryAt, r.Unready = cp.ReviewStarting, starts, "", false, nil, 0
 		r.Head, r.Title, r.URL, r.Change, r.Files = j.Head, j.Title, j.URL, j.Change, j.Files
 		return nil
 	})
@@ -280,7 +321,7 @@ func (a *Service) reviewRate(ctx context.Context, t cp.Trigger) error {
 		}
 	}
 	if started >= limits.EventsPerHour {
-		return &waitError{fmt.Sprintf("o gatilho chegou ao limite de %d revisões por hora", limits.EventsPerHour)}
+		return &waitError{reason: fmt.Sprintf("o gatilho chegou ao limite de %d revisões por hora", limits.EventsPerHour)}
 	}
 	return nil
 }
@@ -395,8 +436,9 @@ func (a *Service) Reviews(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	known := &reviewRooms{full: rooms{}}
 	for _, r := range open {
-		a.followReview(ctx, r)
+		a.followReview(ctx, r, known)
 	}
 	for _, sb := range sandboxes {
 		if r, err := a.store.GetReview(ctx, sb.ReviewID()); err == nil && r.Open() && (r.SandboxID == sb.ID || r.State == cp.ReviewStarting) || err != nil && !errors.Is(err, cp.ErrNotFound) {
@@ -407,14 +449,14 @@ func (a *Service) Reviews(ctx context.Context) error {
 	return nil
 }
 
-func (a *Service) followReview(ctx context.Context, r cp.Review) {
+func (a *Service) followReview(ctx context.Context, r cp.Review, known *reviewRooms) {
 	if !due(r) {
 		return
 	}
 	now := time.Now()
 	switch r.State {
 	case cp.ReviewWaiting:
-		a.inBackground(func(ctx context.Context) { a.startReview(ctx, r.ID) })
+		a.inBackground(func(ctx context.Context) { a.startReview(ctx, r.ID, known) })
 	case cp.ReviewStarting:
 		if now.Sub(r.UpdatedAt) > a.ReadyTimeout+2*time.Minute {
 			a.dropReviewer(ctx, r.SandboxID)

@@ -125,7 +125,7 @@ func (a *Service) endReview(ctx context.Context, j reviewJob, state, detail stri
 	}
 	a.dropReviewer(ctx, sandboxID)
 	if r.State == cp.ReviewWaiting {
-		a.inBackground(func(ctx context.Context) { a.startReview(ctx, r.ID) })
+		a.inBackground(func(ctx context.Context) { a.startReview(ctx, r.ID, &reviewRooms{full: rooms{}}) })
 	}
 	return errReviewEnded
 }

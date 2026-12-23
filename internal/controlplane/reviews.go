@@ -116,6 +116,8 @@ type ReviewData struct {
 	Tries int `json:"tries,omitempty"`
 	// RetryAt é quando tentar de novo; vazio, já.
 	RetryAt *time.Time `json:"retryAt,omitempty"`
+	// NoBudget diz que ela espera a verba do time: só sai da fila sabendo que há.
+	NoBudget bool `json:"noBudget,omitempty"`
 	// Unready conta as esperas pelo diff que o servidor ainda calcula.
 	Unready int `json:"unready,omitempty"`
 	// Starts são os inícios da última hora, para o limite do gatilho.

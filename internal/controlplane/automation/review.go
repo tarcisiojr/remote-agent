@@ -125,7 +125,7 @@ func (a *Service) queueReview(ctx context.Context, t cp.Trigger, iid int, head, 
 			return Outcome{}, err
 		}
 		if r.State == cp.ReviewWaiting {
-			a.inBackground(func(ctx context.Context) { a.startReview(ctx, r.ID) })
+			a.inBackground(func(ctx context.Context) { a.startReview(ctx, r.ID, &reviewRooms{full: rooms{}}) })
 		}
 		return done("ok: revisão na fila")
 	}
