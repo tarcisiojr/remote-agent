@@ -174,10 +174,13 @@ func TestTesteRecusaWorkspaceQueNaoAtualiza(t *testing.T) {
 		"igual":      {copyOf(func(string) {}), bare, ""},
 		"outro repo": {copyOf(func(string) {}), bare + "-outro", "não é deste repositório"},
 		"sem marca":  {copyOf(func(dir string) { _ = os.Remove(filepath.Join(dir, ".git", "remote-agents-sandbox")) }), bare + "-outro", "não é deste repositório"},
+		"token na remota": {copyOf(func(dir string) {
+			_, _ = git(ctx, dir, nil, "remote", "set-url", "origin", "https://ana:segredo@git.example.com/acme/api.git")
+		}), "https://git.example.com/acme/outro.git", "não é deste repositório"},
 		"mudança pendente": {copyOf(func(dir string) {
 			_ = os.WriteFile(filepath.Join(dir, "README.md"), []byte("mudou"), 0o600)
 			_, _ = git(ctx, dir, nil, "add", "-A")
-		}), bare, "não commitadas"},
+		}), bare, ""},
 	} {
 		t.Run(name, func(t *testing.T) {
 			b := Bootstrap{Workdir: c.dir, SandboxID: "sbx-teste", RepoURL: c.repo, ContextPath: filepath.Join(t.TempDir(), "x"), Git: git, Trial: true}

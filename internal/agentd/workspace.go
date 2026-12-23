@@ -55,6 +55,9 @@ type Workspace struct {
 	Dir string
 	// Activity dá o diário dos agentes; nil, só o git.
 	Activity func() []Activity
+	// Offline impede o git de falar com qualquer servidor: a configuração do repositório
+	// pode ser de qualquer um.
+	Offline bool
 }
 
 // Answer responde ao pedido: o resumo (path vazio) ou o diff do arquivo.
@@ -91,6 +94,9 @@ func (w Workspace) git(ctx context.Context, args ...string) ([]byte, error) {
 	}
 	cmd := exec.CommandContext(ctx, "git", append(safe, args...)...)
 	cmd.Env = append(os.Environ(), "GIT_OPTIONAL_LOCKS=0", "GIT_TERMINAL_PROMPT=0", "LC_ALL=C")
+	if w.Offline {
+		cmd.Env = append(cmd.Env, "GIT_ALLOW_PROTOCOL=", "GIT_NO_LAZY_FETCH=1")
+	}
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	out, err := cmd.Output()

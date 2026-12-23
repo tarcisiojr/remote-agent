@@ -97,13 +97,14 @@ func (t *Trial) check(ctx context.Context) protocol.Trial {
 }
 
 func (t *Trial) finish(ctx context.Context, result protocol.Trial, log string) {
-	note := ""
-	if t.Saved != nil {
-		result.Updated, note = t.Saved.Done, strings.ToValidUTF8(t.Saved.Note[:min(len(t.Saved.Note), maxTrialError)], "")
-	}
-	result.Done, result.Output = true, note+tail(log, int64(protocol.MaxTrialOutput-len(note)))
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), gitTimeout)
 	defer cancel()
+	note := ""
+	if t.Saved != nil && t.Saved.Done {
+		note = t.Saved.Note + t.Workspace.kept(ctx)
+		result.Updated, note = true, strings.ToValidUTF8(note[:min(len(note), maxTrialError)], "")
+	}
+	result.Done, result.Output = true, note+tail(log, int64(protocol.MaxTrialOutput-len(note)))
 	if commit, err := t.Workspace.git(ctx, "rev-parse", "HEAD"); err == nil {
 		result.Commit = strings.TrimSpace(string(commit))
 	}

@@ -2,6 +2,7 @@ package agentd
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -103,9 +104,6 @@ func TestWorkspaceSalvoRecebeOCodigoNovoSemPerderNada(t *testing.T) {
 	if r.read("gerado/cache.bin") != "dependências" || r.read("rascunho.txt") != "meu" || !strings.Contains(r.read(".gitignore"), "*.tmp") {
 		t.Fatal("o que o workspace tinha a mais fica")
 	}
-	if !strings.Contains(got.Note, "mantidos: 2") || !strings.Contains(got.Note, "rascunho.txt") {
-		t.Fatalf("a nota diz o que ficou: %q", got.Note)
-	}
 	// A sandbox de teste que reinicia no meio confere de novo.
 	if got, err := r.update(""); err != nil || !got.Done {
 		t.Fatalf("de novo: %+v %v", got, err)
@@ -170,6 +168,12 @@ func TestWorkspaceSalvoComConflitoFalha(t *testing.T) {
 			},
 			func(*savedRepo) {}, "o branch main do workspace salvo tem commits",
 		},
+		"token no endereço da remota": {
+			func(r *savedRepo) {
+				r.run(r.saved, "remote", "set-url", "origin", "https://ana:segredo@git.example.com/acme/api.git")
+			},
+			func(*savedRepo) {}, "tem uma credencial no endereço da remota",
+		},
 		"outro repositório": {
 			func(r *savedRepo) { r.run(r.saved, "remote", "set-url", "origin", r.bare+"-outro") },
 			func(*savedRepo) {}, "não é deste repositório",
@@ -207,15 +211,150 @@ func TestWorkspaceSalvoComConflitoFalha(t *testing.T) {
 
 func TestResultadoContaAAtualizacaoDoWorkspace(t *testing.T) {
 	trial := newTrial(t, "echo ok")
-	trial.Saved = &SavedUpdate{Done: true, Note: savedNote("dev", "main", strings.Repeat("?? arquivo\n", 24)+"?? fim")}
+	dir := trial.Workspace.Dir
+	r := &savedRepo{t: t, git: isolatedGit(t)}
+	r.run(dir, "init")
+	for i := range 25 {
+		r.write(dir, fmt.Sprintf("arquivo-%02d", i), "")
+	}
+	trial.Saved = &SavedUpdate{Done: true, Note: "O workspace salvo estava em dev e passou para main.\n"}
 	trial.Run(context.Background(), nil)
 	got := trialResult(t, trial)
-	if !got.Passed || !got.Updated || !strings.HasPrefix(got.Output, "O workspace salvo estava em dev") || !strings.Contains(got.Output, "mantidos: 25") || !strings.Contains(got.Output, "… e mais 5.") || !strings.HasSuffix(got.Output, "ok\n") {
+	if !got.Passed || !got.Updated || !strings.HasPrefix(got.Output, "O workspace salvo estava em dev") || !strings.Contains(got.Output, "não estão no git, e ficam: 25") || !strings.Contains(got.Output, "… e mais 5.") || !strings.HasSuffix(got.Output, "ok\n") {
 		t.Fatalf("%+v", got)
 	}
 	common := newTrial(t, "true")
 	common.Run(context.Background(), nil)
 	if got := trialResult(t, common); got.Updated || len(got.Output) > protocol.MaxTrialOutput {
 		t.Fatalf("sem atualização, não a diz: %+v", got)
+	}
+}
+
+// Uma preparação que muda um arquivo do git não pode parar as sandboxes seguintes: a
+// atualização, o teste comum e a sandbox nova seguem a mesma regra.
+func TestDepoisDeAtualizarAsSandboxesSeguemRecebendoOCodigo(t *testing.T) {
+	t.Parallel()
+	r := newSavedRepo(t)
+	r.push("lock.json", "um")
+	r.push("README.md", "dois\n")
+	saved := SavedUpdate{}
+	open := func(sandbox string, trial bool, update *SavedUpdate) error {
+		return Bootstrap{
+			Workdir: r.saved, SandboxID: sandbox, RepoURL: r.bare, Trial: trial, Saved: update, Git: r.git,
+			ContextPath: filepath.Join(t.TempDir(), "x"), Setup: "echo mudado > lock.json", SetupLog: filepath.Join(t.TempDir(), "setup.log"),
+		}.Prepare(context.Background())
+	}
+	if err := open("sbx-teste", true, &saved); err != nil || !saved.Done {
+		t.Fatal(saved, err)
+	}
+	trial := newTrial(t, "true")
+	trial.Workspace.Dir, trial.Saved = r.saved, &saved
+	trial.Run(context.Background(), nil)
+	if got := trialResult(t, trial); !got.Passed || !strings.Contains(got.Output, "lock.json") {
+		t.Fatalf("a saída conta o que a preparação mudou: %+v", got)
+	}
+	r.push("README.md", "três\n")
+	if err := open("sbx-teste-comum", true, nil); err != nil || r.read("README.md") != "três\n" {
+		t.Fatalf("o teste comum: %q %v", r.read("README.md"), err)
+	}
+	r.push("README.md", "quatro\n")
+	if err := open("sbx-nova", false, nil); err != nil || r.read("README.md") != "quatro\n" || r.read("lock.json") != "mudado\n" {
+		t.Fatalf("a sandbox nova: %q %v", r.read("README.md"), err)
+	}
+	r.push("lock.json", "do remoto")
+	if err := open("sbx-outra", false, nil); err == nil || !strings.Contains(err.Error(), "lock.json") || r.read("lock.json") != "mudado\n" {
+		t.Fatalf("só o conflito de verdade para, e diz o arquivo: %v", err)
+	}
+}
+
+// O remoto que anda durante a atualização não pode passar por cima de um arquivo ignorado.
+func TestWorkspaceSalvoNaoAvancaDepoisDeAtualizado(t *testing.T) {
+	t.Parallel()
+	r := newSavedRepo(t)
+	r.write(r.saved, "config.local", "meu")
+	real, raced := r.git, false
+	git := func(ctx context.Context, dir string, env []string, args ...string) (string, error) {
+		out, err := real(ctx, dir, env, args...)
+		if args[0] == "checkout" && !raced {
+			raced = true
+			r.push("config.local", "deles")
+		}
+		return out, err
+	}
+	saved := SavedUpdate{}
+	err := Bootstrap{Workdir: r.saved, SandboxID: "sbx-teste", RepoURL: r.bare, Trial: true, Saved: &saved, Git: git, ContextPath: filepath.Join(t.TempDir(), "x")}.Prepare(context.Background())
+	if err != nil || !raced || r.read("config.local") != "meu" {
+		t.Fatalf("%v %q", err, r.read("config.local"))
+	}
+}
+
+func TestWorkspaceSalvoConfereOsSubmodulos(t *testing.T) {
+	allow := []string{"-c", "protocol.file.allow=always"}
+	git := func(r *savedRepo, dir string, args ...string) string {
+		return r.run(dir, append(append([]string{}, allow...), args...)...)
+	}
+	commit := func(r *savedRepo, dir string) {
+		r.identify(dir)
+		r.run(dir, "commit", "--allow-empty", "-m", "só aqui")
+	}
+	for name, c := range map[string]struct {
+		local func(r *savedRepo)
+		want  string
+	}{
+		"em dia":                          {func(*savedRepo) {}, ""},
+		"não iniciado":                    {func(r *savedRepo) { r.run(r.saved, "submodule", "deinit", "-f", "lib") }, ""},
+		"commit não enviado":              {func(r *savedRepo) { commit(r, filepath.Join(r.saved, "lib")) }, "o submódulo lib do workspace salvo tem commits"},
+		"commit não enviado no de dentro": {func(r *savedRepo) { commit(r, filepath.Join(r.saved, "lib/base")) }, "o submódulo lib/base do workspace salvo tem commits"},
+		"hooks e configuração hostis": {func(r *savedRepo) {
+			lib := filepath.Join(r.saved, "lib")
+			commit(r, lib)
+			r.write(r.saved, "mal.sh", "#!/bin/sh\ntouch "+filepath.Join(r.saved, "rodou")+"\n")
+			_ = os.Chmod(filepath.Join(r.saved, "mal.sh"), 0o755)
+			r.run(lib, "config", "core.fsmonitor", filepath.Join(r.saved, "mal.sh"))
+			r.run(lib, "config", "core.sshCommand", filepath.Join(r.saved, "mal.sh"))
+			r.run(lib, "config", "remote.origin.url", "ssh://x.example.com/y")
+			r.run(lib, "config", "remote.origin.promisor", "true")
+		}, "o submódulo lib do workspace salvo tem commits"},
+		"repositório ilegível": {func(r *savedRepo) {
+			_ = os.WriteFile(filepath.Join(r.saved, "lib", ".git"), []byte("gitdir: /nao/existe"), 0o600)
+		}, "não dá para conferir o submódulo lib"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			r := newSavedRepo(t)
+			module := func(inner string) string {
+				dir := t.TempDir()
+				git(r, dir, "init", "-b", "main")
+				commit(r, dir)
+				if inner != "" {
+					git(r, dir, "submodule", "add", inner, "base")
+					r.run(dir, "commit", "-m", "base")
+				}
+				return dir
+			}
+			git(r, r.other, "submodule", "add", module(module("")), "lib")
+			r.push("README.md", "com lib\n")
+			if _, err := r.update(""); err != nil {
+				t.Fatal(err)
+			}
+			git(r, r.saved, "submodule", "update", "--init", "--recursive")
+			r.push("README.md", "depois\n")
+			c.local(r)
+			head := func() string {
+				out, _ := r.git(context.Background(), filepath.Join(r.saved, "lib"), nil, "rev-parse", "HEAD")
+				return out
+			}
+			before := head()
+			_, err := r.update("")
+			if c.want == "" && (err != nil || r.read("README.md") != "depois\n") || c.want != "" && (err == nil || !strings.Contains(err.Error(), c.want) || r.read("README.md") == "depois\n") {
+				t.Fatalf("%v", err)
+			}
+			if name != "não iniciado" && head() != before {
+				t.Error("a plataforma não move o submódulo")
+			}
+			if _, err := os.Stat(filepath.Join(r.saved, "rodou")); err == nil {
+				t.Error("conferir não pode rodar nada do submódulo")
+			}
+		})
 	}
 }

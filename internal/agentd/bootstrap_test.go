@@ -323,8 +323,8 @@ func TestWorkspaceDeBlueprintNasceAtualizado(t *testing.T) {
 
 	dirty := copyOf()
 	_ = os.WriteFile(filepath.Join(dirty, "README.md"), []byte("mudou\n"), 0o644)
-	if err := prepare(dirty, "sbx-nova", ""); err == nil || run(dirty, "branch", "--show-current") != "agent/issue-1" {
-		t.Fatalf("mudanças não commitadas ficam como estão: %v", err)
+	if err := prepare(dirty, "sbx-nova", ""); err != nil || run(dirty, "branch", "--show-current") != "main" || run(dirty, "status", "--porcelain") != "M README.md" {
+		t.Fatalf("mudanças não commitadas ficam, sobre o código atual: %v", err)
 	}
 	// A cópia feita pela plataforma volta ao commit, mesmo com algo a mais.
 	base := copyOf()

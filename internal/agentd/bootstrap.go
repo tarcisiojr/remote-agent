@@ -121,7 +121,7 @@ func (b Bootstrap) Prepare(ctx context.Context) error {
 		if err := b.File.Add(cloneFailureNote(err)); err != nil {
 			errs = append(errs, err)
 		}
-	} else if existing {
+	} else if existing && b.Saved == nil { // a atualização já deixou o workspace salvo na ponta
 		// Sem a nota: o código que o agente já tinha continua no lugar.
 		if err := b.catchUp(ctx); err != nil {
 			errs = append(errs, err)
@@ -391,7 +391,8 @@ func (b Bootstrap) markWorkspace() error {
 
 // refreshCopy traz o código atual quando o workspace veio de um blueprint: a
 // cópia está no commit e no branch em que a outra sandbox parou. Só age no
-// primeiro início e nunca descarta mudanças que tenham vindo junto.
+// primeiro início, e as mudanças que vieram junto ficam: só um conflito com o remoto a
+// mantém no commit em que estava.
 func (b Bootstrap) refreshCopy(ctx context.Context) error {
 	owner, err := os.ReadFile(b.workspaceMark())
 	if b.SandboxID == "" || string(owner) == b.SandboxID {
@@ -404,7 +405,7 @@ func (b Bootstrap) refreshCopy(ctx context.Context) error {
 		return b.markWorkspace()
 	}
 	origin, err := b.Git(ctx, b.Workdir, nil, "config", "--get", "remote.origin.url")
-	if err != nil || !b.RepoBase && repoName(origin) != repoName(b.RepoURL) {
+	if err != nil || !b.RepoBase && !sameRepo(origin, b.RepoURL) {
 		if b.Trial {
 			return errors.New("o workspace salvo no blueprint não é deste repositório")
 		}
@@ -426,17 +427,23 @@ func (b Bootstrap) refreshCopy(ctx context.Context) error {
 				return err
 			}
 		}
-	} else if changed, err := b.Git(ctx, b.Workdir, nil, "status", "--porcelain", "--untracked-files=no"); err != nil || changed != "" {
-		return errors.Join(err, errors.New("o workspace do blueprint tem mudanças não commitadas: o branch dele foi mantido"))
 	}
 	branch, err := b.targetBranch(ctx)
 	if err != nil {
 		return err
 	}
-	if _, err := b.Git(ctx, b.Workdir, nil, "checkout", "-B", branch, "origin/"+branch); err != nil {
+	if err := b.switchKeeping(ctx, branch); err != nil {
 		return fmt.Errorf("trocando o workspace do blueprint para %s: %w", branch, err)
 	}
 	return nil
+}
+
+// switchKeeping leva o workspace que veio de um blueprint à ponta de branch, com o que ele
+// tem a mais. Recusa se o remoto mudou os mesmos arquivos, inclusive os ignorados. Os
+// submódulos ficam no commit em que estão: quem os move é a preparação.
+func (b Bootstrap) switchKeeping(ctx context.Context, branch string) error {
+	_, err := b.Git(ctx, b.Workdir, nil, "checkout", "--no-overwrite-ignore", "--no-recurse-submodules", "-B", branch, "origin/"+branch)
+	return err
 }
 
 // targetBranch é o branch pedido ou, sem um, o padrão do remoto.
@@ -473,6 +480,18 @@ func (b Bootstrap) catchUp(ctx context.Context) error {
 		return fmt.Errorf("avançando o workspace para o remoto: %w", err)
 	}
 	return nil
+}
+
+// sameRepo compara dois endereços, sem o usuário e a senha que possam ter.
+func sameRepo(a, b string) bool { return repoName(withoutUser(a)) == repoName(withoutUser(b)) }
+
+func withoutUser(raw string) string {
+	u, err := url.Parse(raw)
+	if err != nil || u.User == nil {
+		return raw
+	}
+	u.User = nil
+	return u.String()
 }
 
 // repoName iguala as formas de escrever a mesma URL.
