@@ -134,7 +134,7 @@ async function buildWeb() {
 
 /**
  * A base da imagem da sandbox demora e muda pouco: fica no Docker entre as
- * execuções, com o resumo do que a compõe no nome. É a única sobra, de propósito.
+ * execuções, com o resumo do que a compõe no nome. Ela e o navegador são as únicas sobras, de propósito.
  */
 async function buildSandboxBase(): Promise<string> {
   const certs = readdirSync(join(ROOT, "deploy/certs")).filter((f) => f.endsWith(".crt"))
@@ -147,6 +147,15 @@ async function buildSandboxBase(): Promise<string> {
   await docker(["build", "--target", "base", "-t", tag, "-f", "deploy/images/sandbox.Dockerfile", "."], {
     log: "sandbox-base.log",
   })
+  return tag
+}
+
+/** O navegador das sandboxes, que também fica entre as execuções. */
+async function buildBrowser(): Promise<string> {
+  const hash = createHash("sha256")
+  for (const file of ["browser.Dockerfile", "browser-pack.sh"]) hash.update(readFileSync(join(ROOT, "deploy/images", file)))
+  const tag = `${IMAGES}/browser:${hash.digest("hex").slice(0, 12)}`
+  if (!(await docker(["images", "-q", tag]))) await docker(["build", "-t", tag, "-f", "deploy/images/browser.Dockerfile", "."], { log: "browser.log" })
   return tag
 }
 
@@ -310,8 +319,10 @@ async function main(playwrightArgs: string[]) {
     throw new StepError("make e2e precisa do Docker, e DOCKER_HOST ou o contexto atual aponta para o Podman")
   }
   await removeDead()
-  const [base] = await together([
+  const backup = playwrightArgs.includes("backup.config.ts")
+  const [base, browser] = await together([
     step("base da sandbox", buildSandboxBase),
+    backup ? Promise.resolve("") : step("navegador das sandboxes", buildBrowser),
     step("binários", () => buildBinaries(arch)),
     step("interface", buildWeb),
     step("navegador", () => run("pnpm", ["--dir", "e2e", "exec", "playwright", "install", "--only-shell", "chromium"], { log: "navegador.log" })),
@@ -328,8 +339,9 @@ async function main(playwrightArgs: string[]) {
     WEB_PORT: port,
     E2E_DIR: platformDir,
     SANDBOX_IMAGE: image,
+    BROWSER_IMAGE: browser,
     METRICS_PORT: 9464,
-    ...(playwrightArgs.includes("backup.config.ts") ? {} : ROUTINES),
+    ...(backup ? {} : ROUTINES),
     LOG_FORMAT: "json",
     LOG_LEVEL: "debug",
   })
