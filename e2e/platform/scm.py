@@ -25,9 +25,9 @@ import revisoes
 
 ROOT = "/repos"
 REPOS = ("acme/api", "ana/site")
-# Só dos cenários do quadro, que mandam os próprios webhooks: um em subgrupo, no
-# GitLab, e um no GitHub.
-BOARD_REPOS = ("acme/apps/loja", "acme/portal")
+# Só dos cenários do quadro e da fila, que mandam os próprios webhooks: dois em
+# subgrupo, no GitLab, e um no GitHub.
+BOARD_REPOS = ("acme/apps/loja", "acme/apps/fila", "acme/portal")
 MAX_BODY = 32 << 20
 received = []
 reads = []

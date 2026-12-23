@@ -88,7 +88,7 @@ def issue_url(issue):
 def github_issue(issue):
     return {
         "number": issue["iid"], "title": issue["title"], "body": issue["body"], "html_url": issue_url(issue),
-        "state": issue["state"], "user": {"login": issue["author"]}, "labels": [], "comments": len(issue["notes"]),
+        "state": issue["state"], "closed_at": issue["closed_at"], "user": {"login": issue["author"]}, "labels": [], "comments": len(issue["notes"]),
     }
 
 
@@ -131,6 +131,8 @@ def update_issue(issue, by, add=(), remove=(), state=None):
     before, was = list(issue["labels"]), issue["state"]
     issue["labels"] = [name for name in before if name not in remove] + [name for name in add if name not in before]
     issue["state"] = state or was
+    if issue["state"] != was:
+        issue["closed_at"] = now() if issue["state"] == "closed" else None
     action = "update" if issue["state"] == was else "close" if state == "closed" else "reopen"
     track(issue, by)
     if action != "update" or before != issue["labels"]:
@@ -162,7 +164,7 @@ def open_change(project, by, branch):
     iid = number()
     path = "pull" if is_github(project) else "-/merge_requests"
     url = f"{GITHUB if is_github(project) else GITLAB}/{project}/{path}/{iid}"
-    changes[project, iid] = {"iid": iid, "project": project, "branch": branch, "author": by, "notes": [], "url": url}
+    changes[project, iid] = {"iid": iid, "project": project, "branch": branch, "author": by, "notes": [], "url": url, "at": now(), "open": True}
     return changes[project, iid]
 
 
@@ -180,7 +182,7 @@ def new_issue(data):
     issue = {
         "iid": iid, "project": project, "board": data["board"], "title": data["title"], "body": data["body"], "author": by, "notes": [],
         "state": "open" if github else "opened", "labels": [] if github or not data.get("column") else [data["column"]],
-        "status": data.get("column"), "moves": [], "path": [],
+        "closed_at": None, "status": data.get("column"), "moves": [], "path": [],
     }
     issues[project, iid] = issue
     track(issue, by)
@@ -204,9 +206,15 @@ def drag(data):
     return {}
 
 
+def closing(project, iid):
+    """Os MRs ou PRs abertos que fecham a issue: os do branch que termina no número dela."""
+    return [c for c in changes.values() if c["project"] == project and c["open"] and c["branch"].endswith(f"-{iid}")]
+
+
 def merge(data):
     project, by = data["project"], data["by"]
     change = changes[project, data["iid"]]
+    change["open"] = False
     if is_github(project):
         # Como um PR com "Closes #N": o merge fecha a issue, e o cartão não anda.
         issue = issues.get((project, int(change["branch"].rpartition("-")[2])))
@@ -274,7 +282,7 @@ def gitlab_board(board):
 def gitlab_view(issue):
     return {
         "iid": issue["iid"], "title": issue["title"], "description": issue["body"], "state": issue["state"], "labels": issue["labels"],
-        "author": {"username": issue["author"]}, "web_url": issue_url(issue),
+        "author": {"username": issue["author"]}, "web_url": issue_url(issue), "closed_at": issue["closed_at"],
     }
 
 
@@ -282,13 +290,15 @@ def gitlab(method, path, query, data, by):
     """Responde (código, corpo), ou None se o pedido não é de um quadro."""
     if path == "/personal_access_tokens/self":
         return 200, {"scopes": ["api"]}
-    found = re.fullmatch(r"/projects/([^/]+)(?:/(boards|issues|merge_requests)(?:/(\d+)(/notes)?)?)?", path)
+    found = re.fullmatch(r"/projects/([^/]+)(?:/(boards|issues|merge_requests)(?:/(\d+)(/notes|/closed_by)?)?)?", path)
     if not found:
         return None
     project, kind, iid = unquote(found[1]), found[2], int(found[3] or 0)
     if project not in hooks:
         return None
     issue, change = issues.get((project, iid)), changes.get((project, iid))
+    if found[4] == "/closed_by":
+        return 200, [{"iid": c["iid"], "web_url": c["url"], "state": "opened", "created_at": c["at"]} for c in closing(project, iid)]
     match method, kind, bool(iid), bool(found[4]):
         case "GET", None, _, _:
             return 200, {"default_branch": "main"}
@@ -389,6 +399,9 @@ def graphql(query, given, by):
     issue = issues.get((f"{given['owner']}/{given['name']}", given["number"]))
     if not issue:
         return {"repository": {"issue": None}}
+    if "closedByPullRequestsReferences" in query:
+        nodes = [{"number": c["iid"], "url": c["url"], "state": "OPEN", "createdAt": c["at"]} for c in closing(issue["project"], issue["iid"])]
+        return {"repository": {"issue": {"closedByPullRequestsReferences": {"nodes": nodes}}}}
     if "timelineItems" in query:
         nodes = [
             {"__typename": "ClosedEvent", "actor": {"login": m["by"]}} if m.get("closed") else

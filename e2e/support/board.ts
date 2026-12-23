@@ -16,6 +16,8 @@ interface Server {
 export const SERVERS = {
   /** Um projeto em subgrupo. */
   gitlab: { provider: "gitlab", url: "https://git.example.com", project: "acme/apps/loja" },
+  /** O da fila de espera. */
+  queue: { provider: "gitlab", url: "https://git.example.com", project: "acme/apps/fila" },
   /** Um GitHub Enterprise, com o projeto da organização. */
   github: { provider: "github", url: "https://github.example.com", project: "acme/portal" },
 } satisfies Record<string, Server>
@@ -31,6 +33,8 @@ interface Task {
   id: string
   issueIid: number
   state: string
+  detail?: string
+  sandboxId?: string
   board?: { stage: string; board: string }
 }
 
@@ -53,7 +57,7 @@ export class Board {
     this.triggerId = triggerId
   }
 
-  static async create(owner: Person, server: Server, name: string): Promise<Board> {
+  static async create(owner: Person, server: Server, name: string, teamId?: string): Promise<Board> {
     await owner.api.send("POST", "/api/v1/connections", {
       provider: server.provider,
       baseUrl: server.url,
@@ -64,6 +68,7 @@ export class Board {
       repoUrl: `${server.url}/${server.project}.git`,
       label: "agent",
       blueprint: "linux-claude",
+      teamId,
     })
     const { project, provider } = server
     await askScm("quadros/gancho", { project, server: provider, secret: trigger.secret, path: new URL(trigger.webhookUrl).pathname })

@@ -103,6 +103,21 @@ test("tudo volta em outra plataforma, com a credencial usável", async ({ person
     blueprint: "linux-claude",
   })
 
+  // Uma tarefa espera uma vaga. Aberta a vaga, ela continua na fila: o servidor simulado
+  // não conhece a issue 11, e a conferência antes de começar tenta de novo depois.
+  const boss = await Api.login(platform.admin.email, adminPassword)
+  const { limits } = await boss.send<{ limits: object }>("GET", "/api/v1/limits")
+  await boss.send("PUT", "/api/v1/limits", { ...limits, runningPerUser: 1 })
+  const queue = async (api: Api) => (await api.send<{ results: { id: string; title: string; reason: string }[] }>("GET", "/api/v1/queue")).results
+  const waits = await person.api.http.post(new URL(trigger.webhookUrl).pathname, {
+    headers: { "X-Gitlab-Token": trigger.secret },
+    data: issue(11, "Trocar a biblioteca de datas"),
+  })
+  expect(waits.ok(), await waits.text()).toBe(true)
+  await expect.poll(async () => (await queue(person.api)).map((i) => i.reason), { timeout: 30_000 }).toEqual(["limit"])
+  await boss.send("PUT", "/api/v1/limits", limits)
+  await boss.close()
+
   // Na cópia, a sandbox está suspensa; depois dela, a pessoa volta a trabalhar.
   const change = async (action: string, state: string) => {
     await person.api.send("POST", `/api/v1/sandboxes/${sandbox.id}/${action}`)
@@ -177,6 +192,14 @@ test("tudo volta em outra plataforma, com a credencial usável", async ({ person
   })
   expect(await ana.send("GET", `/api/v1/triggers/${trigger.id}/webhook`)).toMatchObject({ secret: trigger.secret })
 
+  // A tarefa que esperava pode ter sido feita depois da cópia: só começa se uma pessoa
+  // confirmar, e sai da fila sem repetir nada na issue.
+  const [waiting, ...more] = await queue(ana)
+  expect(more).toEqual([])
+  expect(waiting).toMatchObject({ title: "Trocar a biblioteca de datas", reason: "restored" })
+  await ana.send("POST", `/api/v1/tasks/${waiting.id}/cancel`)
+  expect(await queue(ana)).toEqual([])
+
   // A issue chega pelo webhook antigo; clonar e comentar usam a credencial do cofre.
   const outside = await Api.anonymous(url)
   const hook = new URL(trigger.webhookUrl).pathname
@@ -195,6 +218,8 @@ test("tudo volta em outra plataforma, com a credencial usável", async ({ person
     .toContain("repositório da acme")
   // O segredo da pessoa chega ao ambiente da sandbox nova.
   expect(await docker("exec", cloned.trim(), "env")).toContain(SECRET)
+
+  expect((await receivedByScm(SECOND)).filter((r) => r.path.includes("/issues/11"))).toEqual([])
 
   // No Docker da segunda só existe a sandbox da tarefa: a restaurada aparece como faltando.
   const listed = await docker("ps", "-a", "--filter", `label=remote-agents.instance=${SECOND}`, "--format", '{{.Label "remote-agents.sandbox"}}')
