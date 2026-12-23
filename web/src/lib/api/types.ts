@@ -1388,8 +1388,11 @@ export interface NetworkApproval {
 /** Destino recusado a uma sandbox. */
 export interface SandboxBlock {
   host: string
-  /** "limit": a sandbox guarda o alcance de antes de trocar de blueprint. */
-  cause: "organization" | "blueprint" | "limit"
+  /**
+   * "limit": a sandbox guarda o alcance de antes de trocar de blueprint. "address": está
+   * liberado, mas o nome aponta para a rede interna.
+   */
+  cause: "organization" | "blueprint" | "limit" | "address"
   /** O que a pessoa pode fazer. */
   next: "request" | "pending" | "include" | "ask" | "none"
   count: number

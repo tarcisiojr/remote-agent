@@ -123,6 +123,8 @@ function explain(block: SandboxBlock, blueprint: string): string {
     case "request":
       return "A organização não libera este destino."
     case "none":
+      if (block.cause === "address")
+        return "Este nome aponta para a rede interna, que as sandboxes não alcançam. Pedir liberação não resolve: fale com quem administra."
       return block.cause === "limit"
         ? "Esta sandbox veio de outro blueprint e guarda o alcance que tinha lá. Para usar este destino, crie uma sandbox nova."
         : "A organização não libera este destino, e você não usa mais o blueprint desta sandbox."

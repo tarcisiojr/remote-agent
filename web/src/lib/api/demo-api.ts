@@ -19,6 +19,7 @@ import {
   type NetworkGrant,
   type NetworkHost,
   type NetworkRequest,
+  type SandboxBlock,
   type OrgTheme,
   type RepoImpact,
   type RepoRule,
@@ -1003,6 +1004,8 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
   }
   /** O que o agente das sandboxes da demonstração tentou. */
   const refusedHosts = ["download.oracle.com", "uploads.example.net", "registry.yarnpkg.com"]
+  /** Liberado, mas o nome aponta para a rede interna. */
+  const insideHost = "artefatos.example.com"
   const networkLists = new Map<string, { hosts: string[]; revision: number }>()
   const networkOf = (id: string): BlueprintNetwork => {
     const list = networkLists.get(id)
@@ -1532,8 +1535,9 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
               next,
               count: i * 2 + 1,
               lastAt: minutesAgo(9 + i * 40),
-            }
-          }),
+            } as SandboxBlock
+          })
+          .concat({ host: insideHost, cause: "address", next: "none", count: 1, lastAt: minutesAgo(3) }),
       }
     },
     async getAccess() {

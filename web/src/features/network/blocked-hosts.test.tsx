@@ -65,13 +65,15 @@ it("diz o próximo passo de cada destino", async () => {
     block("a.example.com", "ask", "blueprint"),
     block("b.example.com", "pending"),
     block("c.example.com", "none", "limit"),
-    block("d.example.com", "none")
+    block("d.example.com", "none"),
+    block("e.example.com", "none", "address")
   )
   const { dialog } = await open()
   expect(await dialog.findByText(/Fale com quem cuida dele/)).toBeTruthy()
   expect(dialog.getByText(/Aguardando quem administra/)).toBeTruthy()
   expect(dialog.getByText(/crie uma sandbox nova/)).toBeTruthy()
   expect(dialog.getByText(/não usa mais o blueprint/)).toBeTruthy()
+  expect(dialog.getByText(/aponta para a rede interna.*fale com quem administra/)).toBeTruthy()
   expect(dialog.queryByRole("button", { name: /Pedir|Incluir/ })).toBeNull()
 })
 
