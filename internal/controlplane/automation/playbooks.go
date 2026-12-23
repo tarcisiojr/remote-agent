@@ -124,8 +124,10 @@ const (
 	maxEventBody  = 1500
 	maxEventLine  = 300
 	maxEventBytes = 3000
-	// maxStartPrompt deixa espaço para o comando do agente em protocol.MaxCommandSize.
-	maxStartPrompt = 14 << 10
+	// maxPrompt deixa espaço para o comando do agente em protocol.MaxCommandSize, e
+	// maxStartPrompt, para o que se soma à primeira mensagem de uma tarefa que esperou.
+	maxPrompt      = 15 << 10
+	maxStartPrompt = 12 << 10
 )
 
 // eventText é o que um evento trouxe.
@@ -137,18 +139,19 @@ type eventText struct {
 
 const emptyText = "(vazio)"
 
-// withOutsideData monta a mensagem com o que o playbook pede do evento, no fim. build
-// recebe quantos bytes o texto do evento cede a isso.
-func withOutsideData(t cp.Trigger, ev eventText, build func(reserved int) string) string {
+// withOutsideData monta a mensagem com o que o playbook pede do evento, depois dela, e
+// tail no fim. build recebe quantos bytes o texto do evento cede a isso.
+func withOutsideData(t cp.Trigger, ev eventText, tail string, build func(reserved int) string) string {
 	data := outsideData(t, ev, maxEventBytes)
 	prompt := build(len(data))
-	if over := len(shell.Message(prompt+data)) - maxStartPrompt; over > 0 {
+	limit := min(maxStartPrompt+len(tail), maxPrompt)
+	if over := len(shell.Message(prompt+data+tail)) - limit; over > 0 {
 		prompt = build(len(data) + over)
 	}
-	if room := maxStartPrompt - len(shell.Message(prompt)); data != "" && len(shell.Message(data)) > room {
+	if room := limit - len(shell.Message(prompt+tail)); data != "" && len(shell.Message(data)) > room {
 		data = outsideData(t, ev, max(room, 0))
 	}
-	return prompt + data
+	return prompt + data + tail
 }
 
 // outsideData traz as partes do evento que algum campo do playbook usa, uma vez cada. São

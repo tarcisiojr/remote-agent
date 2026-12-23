@@ -11,6 +11,7 @@ import (
 
 	cp "remote-agents/internal/controlplane"
 	"remote-agents/internal/controlplane/scm"
+	"remote-agents/internal/shell"
 )
 
 // Este arquivo confere, na hora de começar, se uma tarefa que esperou ainda faz sentido: a
@@ -89,7 +90,7 @@ func (a *Service) checkIssue(ctx context.Context, t cp.Trigger, task cp.Task) (n
 		}
 	}
 	if task.IssueSum != "" && task.IssueSum != cp.IssueSum(issue.Title, issue.Body) {
-		return changedIssue(issue), nil
+		return changedIssue(t, issue, task.Pending), nil
 	}
 	return "", nil
 }
@@ -194,14 +195,23 @@ func (a *Service) stillOpen(ctx context.Context, t cp.Trigger, account cp.GitAcc
 	return nil
 }
 
-// changedIssue leva ao agente o texto de agora. Quem mudou a issue pode não ser quem pediu.
-func changedIssue(issue scm.Issue) string {
-	body := strings.TrimSpace(issue.Body)
-	if len(body) > maxDescription/2 {
-		body = strings.ToValidUTF8(body[:maxDescription/2], "") + "\n[descrição truncada; leia a issue completa com get_ticket]"
+// changedIssue leva ao agente o texto de agora, no espaço que a mensagem guardada deixa.
+// Quem mudou a issue pode não ser quem pediu.
+func changedIssue(t cp.Trigger, issue scm.Issue, pending string) string {
+	above := "dos de cima"
+	if t.Playbook != nil && len(t.Playbook.Event) > 0 {
+		above += ", também em dados_de_terceiros"
 	}
-	return "\n\nA issue mudou enquanto esta tarefa esperava na fila. O título e o texto de agora, que valem no lugar dos de cima:\n\n" +
-		outsiderText(strings.TrimSpace(issue.Title+"\n\n"+body))
+	news := func(limit int) string {
+		body := truncated(strings.TrimSpace(issue.Body), limit, "[descrição truncada; leia a issue completa com get_ticket]")
+		return "\n\nA issue mudou enquanto esta tarefa esperava na fila. O título e o texto de agora, que valem no lugar " + above + ":\n\n" +
+			outsiderText(strings.TrimSpace(issue.Title+"\n\n"+body))
+	}
+	text := news(maxDescription / 2)
+	if over := len(shell.Message(pending+text)) - maxPrompt; over > 0 {
+		text = news(maxDescription/2 - over)
+	}
+	return text
 }
 
 // waitCheck é a conferência que falhou por um motivo passageiro.

@@ -89,11 +89,16 @@ func (a *Service) notePrompt(t cp.Trigger, in NoteInput, task cp.Task, text stri
 
 // startPrompt monta a primeira mensagem da tarefa de uma issue.
 func startPrompt(t cp.Trigger, task cp.Task, in IssueInput, note string) string {
+	return startPromptWith(t, task, in, note, "")
+}
+
+// startPromptWith termina com tail, que conta no limite da mensagem.
+func startPromptWith(t cp.Trigger, task cp.Task, in IssueInput, note, tail string) string {
 	ev := eventText{title: in.Title, body: in.Description, url: in.URL}
 	if in.Partial {
 		ev.noBody = "não veio nesta mensagem; leia com get_ticket"
 	}
-	return withOutsideData(t, ev, func(reserved int) string {
+	return withOutsideData(t, ev, tail, func(reserved int) string {
 		return issueStart(t, task, in, note, reserved)
 	})
 }
@@ -161,20 +166,20 @@ func continueBranch(branch string) string {
 
 // RestartPrompt recomeça uma tarefa cuja conversa se perdeu com a sandbox.
 func RestartPrompt(t cp.Trigger, task cp.Task, issue IssueInput, note string) string {
-	prompt := fmt.Sprintf("Você continua a tarefa \"%s\" do projeto %s. %s", task.Title, task.Project, unattended)
-	if task.IssueIID > 0 {
-		prompt = startPrompt(t, task, issue, "")
-	}
+	tail := ""
 	if task.SandboxID != "" || task.IssueIID == 0 { // a que saiu da fila sem começar não tem uma
-		prompt += "\n\nEsta tarefa já tinha começado em outra sandbox, que foi apagada com a conversa."
+		tail = "\n\nEsta tarefa já tinha começado em outra sandbox, que foi apagada com a conversa."
 	}
 	if task.IssueIID == 0 && task.Branch != "" {
-		prompt += " " + continueBranch(task.Branch)
+		tail += " " + continueBranch(task.Branch)
 	}
 	if note != "" {
-		prompt += " O que motivou a retomada, e vale mais que os passos acima:\n\n" + note
+		tail += " O que motivou a retomada, e vale mais que os passos acima:\n\n" + note
 	}
-	return prompt
+	if task.IssueIID > 0 {
+		return startPromptWith(t, task, issue, "", tail)
+	}
+	return fmt.Sprintf("Você continua a tarefa \"%s\" do projeto %s. %s", task.Title, task.Project, unattended) + tail
 }
 
 // resumePrompt retoma a tarefa num agente que não guarda a conversa pelo id:
@@ -226,7 +231,7 @@ O que fazer, nas palavras de quem agendou:
 // EventPrompt monta a tarefa de um evento. O conteúdo vem de fora: entra como
 // dado, entre marcas, e as instruções do dono valem mais que ele.
 func EventPrompt(t cp.Trigger, ev toolhook.Event, branch string) string {
-	return withOutsideData(t, eventText{title: ev.Title, body: ev.Body, url: ev.URL}, func(reserved int) string {
+	return withOutsideData(t, eventText{title: ev.Title, body: ev.Body, url: ev.URL}, "", func(reserved int) string {
 		return eventStart(t, ev, branch, reserved)
 	})
 }

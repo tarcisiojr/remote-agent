@@ -11,6 +11,7 @@ import (
 	"remote-agents/internal/controlplane/automation"
 	"remote-agents/internal/controlplane/cptest"
 	"remote-agents/internal/controlplane/profiles"
+	"remote-agents/internal/controlplane/scm"
 	"remote-agents/internal/controlplane/toolhook"
 	"remote-agents/internal/protocol"
 )
@@ -426,5 +427,44 @@ func TestRevisorContaOUsoDoPlaybook(t *testing.T) {
 	e.open("c1111111aaaa")
 	if n := uses(t, e.AutoEnv, p.ID); n != 1 {
 		t.Errorf("usos: %d", n)
+	}
+}
+
+// Quem esperou na fila recebe também o texto novo da issue, e a soma ainda cabe.
+func TestIssueQueMudouNaFilaCabeNaMensagem(t *testing.T) {
+	ctx := context.Background()
+	a, tr, busy := full(t)
+	s := profiles.New(a.Store, a.Svc, a.Blueprints.Library, nil, cptest.QuietLog())
+	b := playbookOf(strings.Repeat("é", 2500) + " {{alerta}} {{foco}}")
+	b.Fields[1].Initial = ""
+	p, err := s.CreatePlaybook(ctx, a.Ana, profiles.RefOf(a.Ana, profiles.Mine), b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if tr, err = a.Auto.UpdateTrigger(ctx, a.Ana, tr.ID, automation.TriggerPatch{Playbook: &automation.PlaybookChoice{
+		ID: p.ID, Version: 1, Event: map[string]string{"alerta": cp.FromBody, "foco": cp.FromTitle},
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	in := automation.IssueInput{Project: "grupo/api", IID: 1, Title: "Bug", Description: strings.Repeat("\n🔥", 4000), Author: "ana", How: cp.AskedByComment}
+	if _, err := a.Auto.StartIssueTask(ctx, tr, in); err != nil {
+		t.Fatal(err)
+	}
+	if task := settled(t, a, tr, 1); task.State != cp.TaskWaiting {
+		t.Fatalf("deveria esperar: %+v", task)
+	}
+	edit(a, func(issue *scm.Issue) error {
+		issue.Body = "agora é outra coisa" + strings.Repeat("\n'", 4000)
+		return nil
+	})
+	suspend(t, a, busy.ID)
+	next(t, a)
+	next(t, a)
+	if got := settled(t, a, tr, 1); got.State != cp.TaskRunning {
+		t.Fatalf("deveria começar: %+v", got)
+	}
+	cmd := a.Sessions.Created[len(a.Sessions.Created)-1]
+	if len(cmd) > protocol.MaxCommandSize || !strings.Contains(cmd, "também em dados_de_terceiros") || !strings.Contains(cmd, "agora é outra coisa") {
+		t.Errorf("%d bytes: %s", len(cmd), cmd)
 	}
 }
