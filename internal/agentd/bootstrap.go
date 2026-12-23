@@ -109,9 +109,15 @@ func (b Bootstrap) Prepare(ctx context.Context) error {
 	if err := b.configureDocker(); err != nil {
 		errs = append(errs, err)
 	}
-	if err := b.clone(ctx); err != nil {
+	existing, err := b.clone(ctx)
+	if err != nil {
 		errs = append(errs, err)
 		if err := b.File.Add(cloneFailureNote(err)); err != nil {
+			errs = append(errs, err)
+		}
+	} else if existing {
+		// Sem a nota: o código que o agente já tinha continua no lugar.
+		if err := b.catchUp(ctx); err != nil {
 			errs = append(errs, err)
 		}
 	}
@@ -283,24 +289,22 @@ func (b Bootstrap) configureGit(ctx context.Context) error {
 	return nil
 }
 
-func (b Bootstrap) clone(ctx context.Context) error {
+// clone deixa no workspace o código pedido. existing diz que o repositório já estava lá.
+func (b Bootstrap) clone(ctx context.Context) (existing bool, err error) {
 	if b.RepoURL == "" {
-		return nil
+		return false, nil
 	}
 	if isRepo(b.Workdir) {
 		_ = os.Remove(filepath.Join(b.Workdir, clonedDir)) // vazia, se a sandbox caiu logo depois do clone
-		if err := b.refreshCopy(ctx); err != nil {
-			return err
-		}
-		return b.catchUp(ctx)
+		return true, b.refreshCopy(ctx)
 	}
 	if done, err := b.finishClone(); done || err != nil {
-		return err
+		return false, err
 	}
 	// Discos formatados em ext4 nascem com esta pasta. Só sai se estiver vazia.
 	_ = os.Remove(filepath.Join(b.Workdir, "lost+found"))
 	if !isEmptyDir(b.Workdir) {
-		return fmt.Errorf("workspace não está vazio e não é um repositório: clone ignorado")
+		return false, fmt.Errorf("workspace não está vazio e não é um repositório: clone ignorado")
 	}
 	// Arquivos grandes de versões antigas só descem se alguém precisar deles.
 	args := []string{"clone", "--filter=blob:limit=1m"}
@@ -310,13 +314,13 @@ func (b Bootstrap) clone(ctx context.Context) error {
 	args = append(args, b.RepoURL, cloningDir)
 	if _, err := b.Git(ctx, b.Workdir, nil, args...); err != nil {
 		_ = os.RemoveAll(filepath.Join(b.Workdir, cloningDir))
-		return fmt.Errorf("clonando %s: %w", b.RepoURL, err)
+		return false, fmt.Errorf("clonando %s: %w", b.RepoURL, err)
 	}
 	if err := os.Rename(filepath.Join(b.Workdir, cloningDir), filepath.Join(b.Workdir, clonedDir)); err != nil {
-		return err
+		return false, err
 	}
-	_, err := b.finishClone()
-	return err
+	_, err = b.finishClone()
+	return false, err
 }
 
 // O clone nasce numa pasta à parte: se a sandbox cai no meio, um repositório pela

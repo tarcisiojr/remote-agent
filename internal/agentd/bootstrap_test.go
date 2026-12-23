@@ -483,6 +483,30 @@ func TestSandboxIntocadaVoltaComOCodigoNovo(t *testing.T) {
 	if err := prepare(workdir); err != nil {
 		t.Fatal(err)
 	}
+	// Uma falha ao atualizar fica no registro. O código continua no lugar, e o agente
+	// não é mandado parar e esperar.
+	run(workdir, "checkout", "-q", "dev")
+	other := t.TempDir()
+	run(other, "clone", bare, ".")
+	run(other, "push", "origin", "--delete", "dev") // mesclado e apagado
+	note := filepath.Join(t.TempDir(), "CONTEXTO.md")
+	quiet := func(what string, git Git) {
+		t.Helper()
+		err := Bootstrap{Workdir: workdir, SandboxID: "sbx-1", RepoURL: bare, GitName: "Ana", GitEmail: "a@x.com", ContextPath: note, Context: "regras", Git: git}.Prepare(ctx)
+		if err == nil {
+			t.Errorf("%s: deveria ficar no registro", what)
+		}
+		if text, err := os.ReadFile(note); err != nil || strings.Contains(string(text), "Repositório incompleto") {
+			t.Errorf("%s: o agente leu que falta código: %q %v", what, text, err)
+		}
+	}
+	quiet("queda passageira", func(ctx context.Context, dir string, env []string, args ...string) (string, error) {
+		if args[0] == "fetch" {
+			return "", errors.New("sem rede")
+		}
+		return git(ctx, dir, env, args...)
+	})
+	quiet("branch apagado", git)
 	// Remoto fora do ar: avisa.
 	run(workdir, "checkout", "-q", "main")
 	run(workdir, "reset", "-q", "--hard", "origin/main")
@@ -528,7 +552,7 @@ func TestCloneInterrompidoRecomeca(t *testing.T) {
 			crash(t, dir)
 			b := Bootstrap{Workdir: dir, SandboxID: "sbx-1", RepoURL: bare, Branch: "dev", Git: git}
 			for range 2 { // o segundo início não muda nada
-				if err := b.clone(ctx); err != nil {
+				if _, err := b.clone(ctx); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -552,7 +576,7 @@ func TestCloneInterrompidoRecomeca(t *testing.T) {
 		_ = os.Mkdir(filepath.Join(dir, cloningDir), 0o755)
 		return "", errors.New("signal: killed")
 	}}
-	if err := b.clone(ctx); err == nil || !isEmptyDir(dir) {
+	if _, err := b.clone(ctx); err == nil || !isEmptyDir(dir) {
 		t.Fatalf("clone cancelado: %v", err)
 	}
 }
