@@ -21,6 +21,7 @@
 //	AGENTD_AGENTS           agentes cadastrados da sandbox, em JSON, para as conversas voltarem com o agente certo
 //	AGENTD_SETUP            script do blueprint, executado a cada início (opcional)
 //	AGENTD_TRIAL            "true" numa sandbox de teste: confere, conta o resultado e nada mais
+//	AGENTD_TRIAL_SAVED      "true" quando o workspace salvo no blueprint será salvo de novo: traz o código atual sem descartar nada
 //	AGENTD_CHECKS           comandos que a sandbox de teste roda depois da preparação, em JSON
 //	AGENTD_REPO_URL         repositório a clonar no workspace (opcional)
 //	AGENTD_REPO_BRANCH      branch do clone (opcional)
@@ -267,6 +268,9 @@ func run(log *slog.Logger) error {
 		SetupLog:         setupLog,
 		Trial:            trial != nil,
 	}
+	if trial != nil {
+		boot.Saved = trial.Saved
+	}
 	applied := make(chan struct{})
 	go func() {
 		defer close(applied)
@@ -326,7 +330,11 @@ func trialOf(workspace agentd.Workspace, setupLog string) (*agentd.Trial, error)
 	if err != nil {
 		return nil, err
 	}
-	return &agentd.Trial{Workspace: workspace, Checks: checks, SetupLog: setupLog, Log: filepath.Join(filepath.Dir(setupLog), "teste.log")}, nil
+	trial := &agentd.Trial{Workspace: workspace, Checks: checks, SetupLog: setupLog, Log: filepath.Join(filepath.Dir(setupLog), "teste.log")}
+	if os.Getenv("AGENTD_TRIAL_SAVED") == "true" {
+		trial.Saved = &agentd.SavedUpdate{}
+	}
+	return trial, nil
 }
 
 // self é o caminho deste executável.

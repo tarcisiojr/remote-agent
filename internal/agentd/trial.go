@@ -30,6 +30,8 @@ type Trial struct {
 	// SetupLog é a saída da preparação; Log, a dos comandos.
 	SetupLog, Log string
 	Timeout       time.Duration
+	// Saved é a atualização do workspace salvo, se a sandbox testa uma.
+	Saved *SavedUpdate
 
 	mu     sync.Mutex
 	result protocol.Trial
@@ -95,7 +97,11 @@ func (t *Trial) check(ctx context.Context) protocol.Trial {
 }
 
 func (t *Trial) finish(ctx context.Context, result protocol.Trial, log string) {
-	result.Done, result.Output = true, tail(log, protocol.MaxTrialOutput)
+	note := ""
+	if t.Saved != nil {
+		result.Updated, note = t.Saved.Done, strings.ToValidUTF8(t.Saved.Note[:min(len(t.Saved.Note), maxTrialError)], "")
+	}
+	result.Done, result.Output = true, note+tail(log, int64(protocol.MaxTrialOutput-len(note)))
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), gitTimeout)
 	defer cancel()
 	if commit, err := t.Workspace.git(ctx, "rev-parse", "HEAD"); err == nil {

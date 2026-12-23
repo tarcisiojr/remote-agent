@@ -87,6 +87,9 @@ type Bootstrap struct {
 	// Trial é a sandbox de teste: o workspace salvo que não dá para atualizar é um
 	// erro, e não algo que se mantém calado.
 	Trial bool
+	// Saved, numa sandbox de teste, pede que o workspace salvo seja levado ao código de
+	// agora e recebe o resultado.
+	Saved *SavedUpdate
 }
 
 // Prepare grava o contexto, configura o git, clona o repositório e roda a
@@ -299,7 +302,13 @@ func (b Bootstrap) clone(ctx context.Context) (existing bool, err error) {
 	}
 	if isRepo(b.Workdir) {
 		_ = os.Remove(filepath.Join(b.Workdir, clonedDir)) // vazia, se a sandbox caiu logo depois do clone
+		if b.Saved != nil {
+			return true, b.updateSaved(ctx)
+		}
 		return true, b.refreshCopy(ctx)
+	}
+	if b.Saved != nil {
+		return false, errors.New("o workspace salvo no blueprint não é um repositório")
 	}
 	if done, err := b.finishClone(); done || err != nil {
 		return false, err
@@ -420,18 +429,26 @@ func (b Bootstrap) refreshCopy(ctx context.Context) error {
 	} else if changed, err := b.Git(ctx, b.Workdir, nil, "status", "--porcelain", "--untracked-files=no"); err != nil || changed != "" {
 		return errors.Join(err, errors.New("o workspace do blueprint tem mudanças não commitadas: o branch dele foi mantido"))
 	}
-	branch := b.Branch
-	if branch == "" {
-		head, err := b.Git(ctx, b.Workdir, nil, "rev-parse", "--abbrev-ref", "origin/HEAD")
-		if err != nil {
-			return fmt.Errorf("descobrindo o branch padrão: %w", err)
-		}
-		branch = strings.TrimPrefix(head, "origin/")
+	branch, err := b.targetBranch(ctx)
+	if err != nil {
+		return err
 	}
 	if _, err := b.Git(ctx, b.Workdir, nil, "checkout", "-B", branch, "origin/"+branch); err != nil {
 		return fmt.Errorf("trocando o workspace do blueprint para %s: %w", branch, err)
 	}
 	return nil
+}
+
+// targetBranch é o branch pedido ou, sem um, o padrão do remoto.
+func (b Bootstrap) targetBranch(ctx context.Context) (string, error) {
+	if b.Branch != "" {
+		return b.Branch, nil
+	}
+	head, err := b.Git(ctx, b.Workdir, nil, "rev-parse", "--abbrev-ref", "origin/HEAD")
+	if err != nil {
+		return "", fmt.Errorf("descobrindo o branch padrão: %w", err)
+	}
+	return strings.TrimPrefix(head, "origin/"), nil
 }
 
 // catchUp traz o código novo do remoto quando a sandbox volta intocada: sem

@@ -30,6 +30,9 @@ type Trial struct {
 	TimedOut bool   `json:"timedOut,omitempty"`
 	// Error é o motivo de uma preparação que falhou.
 	Error string `json:"error,omitempty"`
+	// Updated diz que o workspace salvo foi levado ao código do remoto, quando pedido. Um
+	// agentd anterior ao recurso nunca o diz, e o workspace dele não é salvo.
+	Updated bool `json:"updated,omitempty"`
 	// Commit é o do repositório testado, se havia um.
 	Commit string `json:"commit,omitempty"`
 	Output string `json:"output,omitempty"`
