@@ -57,6 +57,10 @@ func (s *Store) AcceptHandoff(ctx context.Context, id string, now time.Time, sb 
 		if err := lockOwner(ctx, tx, sb.OwnerID); err != nil {
 			return err
 		}
+		// Sair do time trava o membro e depois apaga a oferta. Aqui também, nesta ordem.
+		if _, err := tx.Exec(ctx, "SELECT 1 FROM team_members WHERE team_id = $1 AND user_id::text = $2 FOR KEY SHARE", sb.TeamID, sb.OwnerID); err != nil {
+			return err
+		}
 		var found string
 		err := tx.QueryRow(ctx, "DELETE FROM handoffs WHERE id = $1 AND user_id::text = $2 AND expires_at > $3 RETURNING id", id, sb.OwnerID, now).Scan(&found)
 		if errors.Is(err, pgx.ErrNoRows) {
