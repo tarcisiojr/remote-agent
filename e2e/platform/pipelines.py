@@ -94,6 +94,9 @@ def gitlab(method, path, query, data, by):
     if method != "GET" or not found or unquote(found[1]) not in REPOS:
         return None
     project, rest, given = unquote(found[1]), found[2], parse_qs(query)
+    if rest == "merge_requests":
+        opened = [c for (repo, _), c in quadros.changes.items() if repo == project and c["branch"] == given["source_branch"][0]]
+        return 200, [merge_request(c) for c in opened]
     if found := re.fullmatch(r"merge_requests/(\d+)", rest):
         change = quadros.changes.get((project, int(found[1])))
         return change and (200, merge_request(change))

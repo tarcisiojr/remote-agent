@@ -98,7 +98,7 @@ test.describe("prints no MR", () => {
 
   test("o agente publica no MR só o que o gatilho deixa, e o dono, o que escolher", async ({ app, person, admin }) => {
     test.setTimeout(300_000)
-    const options = { blueprint: await browserBlueprint(person), prints: { max: 1 } }
+    const options = { blueprint: await browserBlueprint(person), prints: { max: 1, audience: "public" } }
     await letAgentPublish(admin, true)
     const repo = await PipelineRepo.create(person, "prints", options)
     await repo.start(`Vitrine ${randomUUID().slice(0, 6)}`)
