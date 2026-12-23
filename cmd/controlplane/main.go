@@ -46,6 +46,11 @@
 //	separadas por vírgula) e CP_WEBHOOK_PROXY (proxy de saída das entregas)
 //	CP_MCP_ALLOWED_CIDRS e CP_MCP_PROXY (o mesmo, para os servidores MCP do cadastro)
 //
+// Reserva (ver docs/operations/alta-disponibilidade.md), só no Kubernetes:
+//
+//	CP_STANDBY (true espera a vez e só então atende), CP_STANDBY_TTL (o prazo da vez
+//	sem renovação, 15s), POD_NAME e POD_NAMESPACE (este pod, para levar o tráfego a ele)
+//
 // Observação da plataforma (ver docs/operations/observabilidade.md):
 //
 //	LOG_FORMAT (text|json), LOG_LEVEL (debug|info|warn|error),
@@ -84,7 +89,6 @@ import (
 	"remote-agents/internal/controlplane/memory"
 	"remote-agents/internal/controlplane/network"
 	"remote-agents/internal/controlplane/notify"
-	"remote-agents/internal/controlplane/pgstore"
 	"remote-agents/internal/controlplane/preview"
 	"remote-agents/internal/controlplane/profiles"
 	"remote-agents/internal/controlplane/provider"
@@ -172,23 +176,31 @@ func run(log *slog.Logger) error {
 	if err != nil {
 		return err
 	}
-	store, err := pgstore.Open(ctx, must("CP_DATABASE_URL"))
+	reg := metrics.New("controlplane", version)
+	// Antes do resto: as métricas também mostram a reserva e uma partida que não termina.
+	if _, err := reg.Start(ctx, os.Getenv("CP_METRICS_ADDR"), os.Getenv(metrics.TokenEnv), log); err != nil {
+		return err
+	}
+	turn, err := waitTurn(ctx, log, reg)
+	if err != nil {
+		if ctx.Err() != nil {
+			return nil // parou enquanto esperava a vez
+		}
+		return err
+	}
+	defer turn.leave() // depois de fechar o banco
+	store, err := turn.open(ctx, must("CP_DATABASE_URL"))
 	if err != nil {
 		return err
 	}
 	defer store.Close()
+	defer turn.cut()
 	publicURL := env("CP_PUBLIC_URL", "http://localhost:5173")
 	store.PublicURL = publicURL
 	if os.Getenv("CP_AUTH_MODE") == "oidc" {
 		store.SSOIssuer = os.Getenv("CP_OIDC_ISSUER_URL")
 	}
-
-	reg := metrics.New("controlplane", version)
 	measures := telemetry.New(reg)
-	// Antes do resto: as métricas também mostram uma partida que não termina.
-	if _, err := reg.Start(ctx, os.Getenv("CP_METRICS_ADDR"), os.Getenv(metrics.TokenEnv), log); err != nil {
-		return err
-	}
 
 	relayCA, err := readOptional(os.Getenv("CP_RELAY_CA_FILE"))
 	if err != nil {
@@ -210,26 +222,11 @@ func run(log *slog.Logger) error {
 		checks = append(checks, health.Check{Name: telemetry.Vault, Probe: func(ctx context.Context) error { _, err := vault.Read(ctx, "health"); return err }})
 		sources.TokenTTL = vault.TokenTTL
 	}
-	sources.Health = health.New(log, checks...)
+	sources.Health = health.New(log, append(checks, turn.checks()...)...)
+	sources.Health.Role = turn.role()
 	measures.Collect(sources, log)
 	userSecrets := secrets.NewStore(measures.KV(kv))
-	maxPerUser, err := strconv.Atoi(env("CP_MAX_SANDBOXES_PER_USER", "5"))
-	if err != nil || maxPerUser < 1 {
-		return fmt.Errorf("CP_MAX_SANDBOXES_PER_USER precisa ser um número maior que zero")
-	}
-	auditMinDays, err := strconv.Atoi(env("CP_AUDIT_MIN_DAYS", strconv.Itoa(cp.DefaultAuditMinDays)))
-	if err != nil || auditMinDays < 1 {
-		return fmt.Errorf("CP_AUDIT_MIN_DAYS precisa ser um número de dias maior que zero")
-	}
-	idleTimeout, err := time.ParseDuration(env("CP_IDLE_TIMEOUT", "0"))
-	if err != nil || idleTimeout < 0 {
-		return fmt.Errorf("CP_IDLE_TIMEOUT precisa ser uma duração (ex.: 4h) ou 0 para desligar")
-	}
-	idleCheck, err := interval("CP_IDLE_CHECK_INTERVAL", time.Minute)
-	if err != nil {
-		return err
-	}
-	lostAfter, err := interval("CP_LOST_AFTER", cp.DefaultLostAfter)
+	limits, err := readLimits()
 	if err != nil {
 		return err
 	}
@@ -287,10 +284,10 @@ func run(log *slog.Logger) error {
 		AgentImages:   agentImages,
 		BrowserImage:  os.Getenv("CP_BROWSER_IMAGE"),
 		OrgContext:    catalog.OrgContext,
-		MaxPerUser:    maxPerUser,
-		IdleTimeout:   idleTimeout,
-		AuditMinDays:  auditMinDays,
-		LostAfter:     lostAfter,
+		MaxPerUser:    limits.maxPerUser,
+		IdleTimeout:   limits.idleTimeout,
+		AuditMinDays:  limits.auditMinDays,
+		LostAfter:     limits.lostAfter,
 	}
 	library := blueprints.NewLibrary(store, catalog.Blueprints, log)
 	svc := cp.NewService(cfg, store, prov, relay, userSecrets, library, log)
@@ -328,9 +325,9 @@ func run(log *slog.Logger) error {
 	go imageService.WatchScans(ctx, time.Minute)
 	go imageService.WatchCleanup(ctx, time.Minute)
 	go blueprints.Watch(ctx, time.Minute)
-	go svc.WatchIdle(ctx, idleCheck)
+	go svc.WatchIdle(ctx, limits.idleCheck)
 	go svc.WatchReclaim(ctx, time.Minute)
-	go svc.WatchLost(ctx, lostAfter/4)
+	go svc.WatchLost(ctx, limits.lostAfter/4)
 	go svc.WatchUsage(ctx, time.Minute)
 	go svc.WatchRetention(ctx, 10*time.Minute)
 
@@ -338,6 +335,7 @@ func run(log *slog.Logger) error {
 	if err != nil {
 		return err
 	}
+	turn.protect(sender)
 	hooks := webhooks.New(store, userSecrets, svc, sender, measures, log)
 	go hooks.Watch(ctx, 2*time.Second)
 
@@ -372,6 +370,7 @@ func run(log *slog.Logger) error {
 	if err != nil {
 		return err
 	}
+	turn.protect(mcpClient)
 	servers := mcpservers.New(store, userSecrets, svc, networks, mcpClient, log)
 	people := teams.New(store, svc, accounts, vars, servers)
 	people.WouldBlock = imageService.WouldBlock
@@ -412,21 +411,32 @@ func run(log *slog.Logger) error {
 		&api.AutomationRoutes{Automation: automation, HookBaseURL: env("CP_HOOK_BASE_URL", publicURL)},
 	)
 
-	httpSrv := &http.Server{Addr: env("CP_ADDR", ":8090"), Handler: srv.Handler(), ReadHeaderTimeout: 10 * time.Second, ErrorLog: logging.ServerErrors(log)}
-	errc := make(chan error, 1)
-	go func() {
-		log.Info("control plane ouvindo", "endereco", httpSrv.Addr)
-		errc <- httpSrv.ListenAndServe()
-	}()
+	httpSrv, errc := serve(ctx, log, turn, srv.Handler())
 	select {
 	case err := <-errc:
 		return err
 	case <-ctx.Done():
 	}
-	shutDown(log, httpSrv, drainLimit, accounts.Close,
+	turn.retire()
+	drain, wait := turn.drain()
+	shutDown(log, httpSrv, drain, wait, accounts.Close,
 		automation.Wait, // antes do serviço: as tarefas abrem trabalho nele
 		hooks.Wait, svc.Wait)
 	return nil
+}
+
+// serve começa a atender: na porta que a reserva já tinha aberto, ou numa nova.
+func serve(ctx context.Context, log *slog.Logger, turn *turn, handler http.Handler) (*http.Server, <-chan error) {
+	if turn != nil {
+		return turn.attend(ctx, handler)
+	}
+	srv := &http.Server{Addr: env("CP_ADDR", ":8090"), Handler: handler, ReadHeaderTimeout: 10 * time.Second, ErrorLog: logging.ServerErrors(log)}
+	errc := make(chan error, 1)
+	go func() {
+		log.Info("control plane ouvindo", "endereco", srv.Addr)
+		errc <- srv.ListenAndServe()
+	}()
+	return srv, errc
 }
 
 // A soma cabe no prazo de parada do compose (stop_grace_period) e do chart
@@ -441,7 +451,7 @@ const (
 // segura a parada: o que não acabou em drain é cortado. saveAccounts vem antes do
 // que pode demorar, porque o acesso renovado e não gravado não se recupera, e de
 // novo no fim, para o que o trabalho em andamento renovou.
-func shutDown(log *slog.Logger, srv *http.Server, drain time.Duration, saveAccounts func(), waits ...func()) {
+func shutDown(log *slog.Logger, srv *http.Server, drain, limit time.Duration, saveAccounts func(), waits ...func()) {
 	ctx, cancel := context.WithTimeout(context.Background(), drain)
 	defer cancel()
 	if err := srv.Shutdown(ctx); err != nil && !errors.Is(err, http.ErrServerClosed) {
@@ -458,7 +468,7 @@ func shutDown(log *slog.Logger, srv *http.Server, drain time.Duration, saveAccou
 	}()
 	select {
 	case <-done:
-	case <-time.After(waitLimit):
+	case <-time.After(limit):
 		log.Warn("a plataforma parou com trabalho em andamento")
 	}
 	saveAccounts()
@@ -482,6 +492,38 @@ func requireRelayTLS(agentURL, apiURL string) error {
 		return errors.New("fora do ambiente local, CP_AGENT_RELAY_URL precisa ser wss:// e CP_RELAY_URL https://")
 	}
 	return nil
+}
+
+// platformLimits são os limites e ritmos da instalação.
+type platformLimits struct {
+	maxPerUser, auditMinDays          int
+	idleTimeout, idleCheck, lostAfter time.Duration
+}
+
+func readLimits() (platformLimits, error) {
+	var out platformLimits
+	var err error
+	out.maxPerUser, err = strconv.Atoi(env("CP_MAX_SANDBOXES_PER_USER", "5"))
+	if err != nil || out.maxPerUser < 1 {
+		return out, fmt.Errorf("CP_MAX_SANDBOXES_PER_USER precisa ser um número maior que zero")
+	}
+	out.auditMinDays, err = strconv.Atoi(env("CP_AUDIT_MIN_DAYS", strconv.Itoa(cp.DefaultAuditMinDays)))
+	if err != nil || out.auditMinDays < 1 {
+		return out, fmt.Errorf("CP_AUDIT_MIN_DAYS precisa ser um número de dias maior que zero")
+	}
+	out.idleTimeout, err = time.ParseDuration(env("CP_IDLE_TIMEOUT", "0"))
+	if err != nil || out.idleTimeout < 0 {
+		return out, fmt.Errorf("CP_IDLE_TIMEOUT precisa ser uma duração (ex.: 4h) ou 0 para desligar")
+	}
+	out.idleCheck, err = interval("CP_IDLE_CHECK_INTERVAL", time.Minute)
+	if err != nil {
+		return out, err
+	}
+	out.lostAfter, err = interval("CP_LOST_AFTER", cp.DefaultLostAfter)
+	if err != nil {
+		return out, err
+	}
+	return out, nil
 }
 
 // tokenTTLs lê a validade dos tokens das sandboxes: a do que se renova e a do que

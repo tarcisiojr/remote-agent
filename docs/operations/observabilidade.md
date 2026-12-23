@@ -19,6 +19,8 @@ O `readyz` responde sem login, por isso traz só nomes e estados; o motivo de ca
 - `unavailable` (503): falta o banco, e nada funciona sem ele.
 - `degraded` (200): o cofre ou o Relay está fora. O control plane continua no ar, porque a interface ainda serve para ver o que há e explicar o problema.
 
+Com [reserva](alta-disponibilidade.md), a resposta traz também `role`: `active` na réplica que atende, `standby` na que pode assumir e `starting` na que acabou de assumir. A ativa sem ninguém para substituí-la responde `degraded`, com `"standby": "unavailable"`. A reserva que não alcança o banco responde 503.
+
 Cada dependência tem 2 segundos para responder, e o resultado vale por 5: consultar mais vezes não pesa sobre elas. No chart, a `livenessProbe` usa o `healthz` e só reinicia um processo travado por cerca de dois minutos. Reiniciar porque o banco caiu não o traria de volta e ainda interromperia as operações em andamento.
 
 ## Métricas
@@ -68,6 +70,9 @@ Todas têm o rótulo `component`. Nenhuma leva e-mail, id, título, repositório
 | `remote_agents_http_requests_total` | Pedidos por `route` (o padrão, como `/api/v1/sandboxes/{id}`), `method` e `status` (`2xx`, `5xx`…) |
 | `remote_agents_http_request_duration_seconds` | Duração por `route` e `method`; os WebSockets ficam de fora |
 | `remote_agents_dependency_up` | 1 se o `database`, o `vault` ou o `relay` responde ao control plane |
+| `remote_agents_active` | Com [reserva](alta-disponibilidade.md): 1 na réplica do control plane que atende, 0 na que espera |
+| `remote_agents_active_since_timestamp_seconds` | Desde quando a réplica ativa atende |
+| `remote_agents_standby_replicas` | Quantas reservas podem assumir agora; 0 dispara `RemoteAgentsSemReserva` |
 | `remote_agents_sandboxes` | Sandboxes por `state` |
 | `remote_agents_sandbox_operation_duration_seconds` | Quanto levou cada `operation` (`create`, `resume`, `suspend`, `delete`) que deu certo |
 | `remote_agents_sandbox_operation_failures_total` | Operações que falharam, por `reason` (`timeout`, `vault`, `docker_unavailable`, `missing_resource`, `provider`, `other`) |

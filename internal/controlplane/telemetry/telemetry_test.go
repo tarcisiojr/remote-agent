@@ -268,7 +268,7 @@ func TestContagensDependenciasEConexoes(t *testing.T) {
 		Sandboxes: map[cp.SandboxState]int{cp.StateRunning: 2, "estado-novo": 1},
 		Tasks:     map[cp.TaskGroup]int{{State: cp.TaskFailed, Source: cp.ProviderGitHub}: 5}, SchedulerLag: 90 * time.Second, WebhookLag: 30 * time.Second, NetworkIdentity: cp.IdentityFailing, NetworkRequests: 4, NetworkNarrowed: true,
 	}}
-	checks := health.New(quiet, health.Check{Name: Database, Probe: func(context.Context) error { return nil }},
+	checks := health.New(quiet, health.Check{Name: Reserve, Probe: func(context.Context) error { return errors.New("sem reserva") }}, health.Check{Name: Database, Probe: func(context.Context) error { return nil }},
 		health.Check{Name: Relay, Probe: func(context.Context) error { return errX }})
 	f.Collect(Sources{Stats: stats, Health: checks, TokenTTL: func(context.Context) (time.Duration, bool, error) { return time.Hour, true, nil }}, quiet)
 	f.has(t, `sandboxes{state="running"} 2`, `sandboxes{state="failed"} 0`, `sandboxes{state="other"} 1`,

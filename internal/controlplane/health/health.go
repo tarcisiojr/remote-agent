@@ -36,7 +36,9 @@ type Check struct {
 // Report é o resultado. Ele vai a quem não está logado: só tem nomes e estados,
 // e o motivo de cada falha fica nos registros.
 type Report struct {
-	Status string            `json:"status"`
+	Status string `json:"status"`
+	// Role é o papel desta réplica, onde há reserva.
+	Role   string            `json:"role,omitempty"`
 	Checks map[string]string `json:"checks"`
 }
 
@@ -44,6 +46,7 @@ type Report struct {
 type Checker struct {
 	Timeout time.Duration // prazo de cada conferência
 	TTL     time.Duration // por quanto tempo o resultado vale
+	Role    string        // vai em Report.Role
 
 	checks []*running
 	log    *slog.Logger
@@ -82,7 +85,7 @@ func (c *Checker) Report() Report {
 		wg.Go(func() { errs[i] = check.run(c.Timeout) })
 	}
 	wg.Wait()
-	report := Report{Status: OK, Checks: map[string]string{}}
+	report := Report{Status: OK, Role: c.Role, Checks: map[string]string{}}
 	for i, check := range c.checks {
 		c.note(check, errs[i])
 		switch {

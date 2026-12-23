@@ -72,14 +72,17 @@ tests:
       - { series: 'remote_agents_image_signature_refused_total{component="controlplane"}', values: "0+1x200" }
       - { series: 'remote_agents_db_pool_max_connections{component="controlplane"}', values: "10x200" }
       - { series: 'remote_agents_registry_stopped{component="controlplane"}', values: "1x200" }
+      - { series: 'remote_agents_active{component="controlplane",instance="a"}', values: "0x200" }
+      - { series: 'remote_agents_active{component="controlplane",instance="b"}', values: "0x200" }
+      - { series: 'remote_agents_standby_replicas{component="controlplane",instance="a"}', values: "0x200" }
       - { series: 'remote_agents_network_identity_ok{component="controlplane"}', values: "0x200" }
       - { series: 'remote_agents_network_lists_in_use{component="controlplane"}', values: "1x200" }
       - { series: 'remote_agents_egress_connections_total{component="egress",decision="denied_unknown_caller"}', values: "0+1x200" }
     promql_expr_test:
-      # As dezenove que disparam em três horas, uma vez cada.
+      # As vinte e uma que disparam em três horas, uma vez cada.
       - expr: count(count by (alertname) (ALERTS{alertstate="firing"}))
         eval_time: 180m
-        exp_samples: [{ value: 19 }]
+        exp_samples: [{ value: 21 }]
       - expr: count by (component) (ALERTS{alertname="RemoteAgentsForaDoAr",alertstate="firing"})
         eval_time: 180m
         exp_samples: [{ labels: '{component="relay"}', value: 1 }]
@@ -101,6 +104,22 @@ tests:
             value: 1
       - expr: ALERTS{alertname="RemoteAgentsCofreSemRenovacao"}
         eval_time: 15m
+        exp_samples: []
+
+  # Entre uma ativa e outra passa menos de um minuto, e a reserva volta em seguida.
+  - name: a reserva assume e a outra volta
+    interval: 1m
+    input_series:
+      - { series: 'remote_agents_build_info{component="controlplane"}', values: "1x60" }
+      - { series: 'remote_agents_build_info{component="relay"}', values: "1x60" }
+      - { series: 'remote_agents_build_info{component="egress"}', values: "1x60" }
+      - { series: 'remote_agents_active{component="controlplane",instance="a"}', values: "1x20 0x40" }
+      - { series: 'remote_agents_active{component="controlplane",instance="b"}', values: "0x21 1x39" }
+      - { series: 'remote_agents_standby_replicas{component="controlplane",instance="a"}', values: "1x20 _x40" }
+      - { series: 'remote_agents_standby_replicas{component="controlplane",instance="b"}', values: "_x21 0x3 1x36" }
+    promql_expr_test:
+      - expr: count_over_time(ALERTS{alertstate="firing"}[60m])
+        eval_time: 60m
         exp_samples: []
 
   - name: ninguém responde desde o começo

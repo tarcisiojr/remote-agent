@@ -60,6 +60,9 @@ func (t *Telemetry) Collect(src Sources, log *slog.Logger) {
 	}, func() []metrics.Sample {
 		var out []metrics.Sample
 		for name, status := range src.Health.Report().Checks {
+			if name == Reserve {
+				continue // tem medida e alerta próprios: ver Turn
+			}
 			up := 0.0
 			if status == health.OK {
 				up = 1

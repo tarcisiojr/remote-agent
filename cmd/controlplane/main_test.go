@@ -394,7 +394,7 @@ func TestPararComUmPedidoLongo(t *testing.T) {
 	<-started
 	var order []string
 	did := func(what string) func() { return func() { order = append(order, what) } }
-	shutDown(slog.New(slog.DiscardHandler), srv, 20*time.Millisecond, did("contas"), did("automação"), did("serviço"))
+	shutDown(slog.New(slog.DiscardHandler), srv, 20*time.Millisecond, waitLimit, did("contas"), did("automação"), did("serviço"))
 	if got := strings.Join(order, " "); got != "contas automação serviço contas" {
 		t.Errorf("%s", got)
 	}

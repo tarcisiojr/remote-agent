@@ -29,6 +29,23 @@ groups:
         annotations:
           summary: "A dependência {{ $labels.dependency }} está fora do ar"
           description: "vault: contas, variáveis e logins ficam inacessíveis; confira se o cofre está aberto e se o token vale. relay: terminais e sessões não abrem; veja os registros do Relay."
+      # As duas a seguir só existem com highAvailability ligada no chart.
+      - alert: RemoteAgentsNinguemNaVez
+        expr: >-
+          max by (component) (remote_agents_active) == 0
+        for: 2m
+        labels: { severity: critical }
+        annotations:
+          summary: "Nenhuma réplica do control plane está atendendo"
+          description: "As réplicas estão de pé e nenhuma assumiu. Veja nos registros delas o que esperam: o banco, ou uma conexão que não confirma ter parado (docs/operations/alta-disponibilidade.md)."
+      - alert: RemoteAgentsSemReserva
+        expr: >-
+          max by (component) (remote_agents_standby_replicas) == 0
+        for: 10m
+        labels: { severity: warning }
+        annotations:
+          summary: "Não há reserva do control plane pronta para assumir"
+          description: "A plataforma funciona, mas uma queda da réplica ativa a deixa fora até outra subir. Veja por que o segundo pod não está pronto: falta de nó livre, banco ou configuração."
       - alert: RemoteAgentsErrosNaAPI
         expr: >-
           sum(rate(remote_agents_http_requests_total{component="controlplane",status="5xx"}[10m])) / sum(rate(remote_agents_http_requests_total{component="controlplane"}[10m])) > 0.05 and sum(increase(remote_agents_http_requests_total{component="controlplane",status="5xx"}[10m])) > 5
