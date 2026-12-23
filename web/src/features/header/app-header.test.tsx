@@ -63,6 +63,7 @@ function renderHeader(at: number, repoUrl = "https://github.com/acme/api.git") {
     onMode: vi.fn(),
     onOpen: vi.fn(),
     onSecret: vi.fn(),
+    onAccounts: vi.fn(),
     onEnded: vi.fn(),
     onAttach: vi.fn(),
     onTerminal: vi.fn(),
@@ -221,4 +222,16 @@ it("proibido e sem convites, não oferece compartilhar", async () => {
   })
   renderHeader(1200)
   await waitFor(() => expect(screen.queryByRole("button", { name: "Compartilhar" })).toBeNull())
+})
+
+it("a conta de código que parou conta no sino e no menu", async () => {
+  vi.spyOn(api as { listConnections(): Promise<unknown> }, "listConnections").mockResolvedValue([
+    { id: "con-1", name: "Trabalho", provider: "gitlab", baseUrl: "https://git.example.com", reconnect: "restored" },
+    { id: "con-2", name: "Pessoal", provider: "github", baseUrl: "https://github.com" },
+  ])
+  const props = renderHeader(320)
+  await waitFor(() => expect(more()).toHaveAccessibleName("Mais ações: 1 sessão e 1 conta de código esperam você"))
+  await choose(/^Alertas/)
+  await userEvent.click(await screen.findByRole("button", { name: /Trabalho/ }))
+  expect(props.onAccounts).toHaveBeenCalledOnce()
 })

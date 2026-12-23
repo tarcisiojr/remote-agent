@@ -15,7 +15,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import { useConnections } from "@/features/connections/use-connections"
 import { repoProvider, SCM } from "@/lib/scm"
 import type { HeaderAction } from "./header-space"
-import { WaitingBadge, waitingLabel } from "./waiting-badge"
+import { WaitingBadge, waitingLabel, type Waiting } from "./waiting-badge"
 
 /** Ações que não couberam no cabeçalho, na mesma ordem de uso. */
 export function MoreMenu({
@@ -27,8 +27,7 @@ export function MoreMenu({
 }: {
   trigger: RefObject<HTMLButtonElement | null>
   actions: HeaderAction[]
-  /** Sessões que esperam a pessoa. */
-  waiting: number
+  waiting: Waiting
   repoUrl: string
   onAction: (action: HeaderAction) => void
 }) {
@@ -36,12 +35,13 @@ export function MoreMenu({
   const chosen = useRef<HeaderAction | null>(null)
   const { short } = SCM[repoProvider(repoUrl, useConnections().data)]
   // Com o sino no menu, é este botão que mostra que alguém espera.
-  const alerts = actions.includes("alerts") ? waiting : 0
+  const total = waiting.sessions + waiting.accounts
+  const alerts = actions.includes("alerts") ? total : 0
   const items: Record<HeaderAction, ReactNode> = {
     alerts: (
       <>
         <BellIcon />
-        Alertas {waiting > 0 && <span className="ml-auto text-xs text-muted-foreground">{waitingLabel(waiting)}</span>}
+        Alertas {total > 0 && <span className="ml-auto text-xs text-muted-foreground">{waitingLabel(waiting)}</span>}
       </>
     ),
     changes: (
@@ -89,7 +89,7 @@ export function MoreMenu({
           <Button
             variant="ghost"
             size="icon-sm"
-            aria-label={alerts > 0 ? `Mais ações: ${waitingLabel(alerts)}` : "Mais ações"}
+            aria-label={alerts > 0 ? `Mais ações: ${waitingLabel(waiting)}` : "Mais ações"}
             className="relative text-muted-foreground pointer-coarse:size-11"
           >
             <EllipsisIcon />

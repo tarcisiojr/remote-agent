@@ -10,6 +10,7 @@ import { AlertsPopover } from "@/features/alerts/alerts-popover"
 import type { useBrowserNotices } from "@/features/alerts/use-alert-notices"
 import { useProductName } from "@/features/auth/use-product-name"
 import { ChangesSheet } from "@/features/changes/changes-sheet"
+import { useStoppedAccounts } from "@/features/connections/use-connections"
 import { canOpenSessions, type SandboxView, type SessionView } from "@/features/sessions/model"
 import { SessionTitle } from "@/features/sessions/session-title"
 import { SharePopover } from "@/features/sharing/share-popover"
@@ -48,6 +49,8 @@ interface AppHeaderProps {
   notices: ReturnType<typeof useBrowserNotices>
   onOpen: (session: SessionView) => void
   onSecret: (name: string) => void
+  /** Abre as contas de código, para conectar de novo a que parou. */
+  onAccounts: () => void
   onEnded: (session: SessionView) => void
   onAttach: () => void
   /** Devolve o foco ao terminal. */
@@ -74,7 +77,8 @@ export function AppHeader(props: AppHeaderProps) {
   const productName = useProductName()
 
   const focused = mode === "focus" && selection !== null
-  const waiting = sessions.filter((s) => s.alert?.waiting).length
+  const accounts = useStoppedAccounts()
+  const waiting = { sessions: sessions.filter((s) => s.alert?.waiting).length, accounts: accounts.length }
   const repoUrl = sandbox?.repoUrl ?? ""
   const shareable = focused && session !== null && sandbox !== null && allows(sandbox, "sandbox:share")
   const sharing = useSessionShares(session?.sandboxId ?? "", session?.name ?? "", {
@@ -197,9 +201,12 @@ export function AppHeader(props: AppHeaderProps) {
             ref={alerts}
             menu={hidden.includes("alerts") ? menu : undefined}
             sessions={sessions}
+            accounts={accounts}
+            waiting={waiting}
             now={now}
             onOpen={onOpen}
             onSecret={props.onSecret}
+            onAccounts={props.onAccounts}
             notices={props.notices}
           />
           {mode !== "overview" && !modes && !hidden.includes("overview") && (

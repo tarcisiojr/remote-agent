@@ -79,9 +79,11 @@ export function DeleteConnectionDialog({
         <AlertDialogHeader>
           <AlertDialogTitle>Apagar {c.name}?</AlertDialogTitle>
           <AlertDialogDescription>
-            {c.auth === "oauth"
-              ? "O acesso sai do cofre e é revogado no servidor, se ele responder."
-              : "O token sai do cofre. Ele continua válido no servidor até você revogá-lo lá."}
+            {c.reconnect
+              ? "O acesso sai do cofre. A conta está parada: confira no servidor se a autorização acabou, e revogue-a lá se não."
+              : c.auth === "oauth"
+                ? "O acesso sai do cofre e é revogado no servidor, se ele responder."
+                : "O token sai do cofre. Ele continua válido no servidor até você revogá-lo lá."}
             {c.teamId && " O que o time já publicou com ela continua no servidor, em nome dela."}
           </AlertDialogDescription>
         </AlertDialogHeader>

@@ -7,7 +7,13 @@ import { renderWithQuery } from "@/test/render"
 import { CodeAppsBlock } from "./code-apps-block"
 
 const { api, toast } = vi.hoisted(() => ({
-  api: { listCodeApps: vi.fn(), createCodeApp: vi.fn(), updateCodeApp: vi.fn(), deleteCodeApp: vi.fn() },
+  api: {
+    listCodeApps: vi.fn(),
+    createCodeApp: vi.fn(),
+    updateCodeApp: vi.fn(),
+    deleteCodeApp: vi.fn(),
+    getConnectionOptions: vi.fn(),
+  },
   toast: { success: vi.fn(), error: vi.fn() },
 }))
 vi.mock("@/lib/api", () => ({ api }))
@@ -26,6 +32,14 @@ const HUB: CodeApp = {
 beforeEach(() => {
   vi.resetAllMocks()
   api.listCodeApps.mockResolvedValue({ items: [HUB], callbackUrl })
+  api.getConnectionOptions.mockResolvedValue({
+    items: [
+      { provider: "gitlab", name: "GitLab", baseUrl: "https://git.acme.example.com" },
+      { provider: "github", name: "GitHub", baseUrl: "https://github.com" },
+    ],
+    apps: [],
+    tokensOff: false,
+  })
   api.createCodeApp.mockResolvedValue({ ...HUB, provider: "gitlab", baseUrl: "https://git.example.com" })
   api.updateCodeApp.mockResolvedValue(HUB)
   api.deleteCodeApp.mockResolvedValue(undefined)
@@ -93,4 +107,26 @@ it("diz quando não conseguiu ler nem salvar", async () => {
   await waitFor(() => expect(toast.error).toHaveBeenCalled())
   await userEvent.click(screen.getByRole("button", { name: "Cancelar" }))
   expect(screen.queryByRole("form")).toBeNull()
+})
+
+it("sem endereço digitado, usa e mostra o servidor desta instalação", async () => {
+  renderWithQuery(<CodeAppsBlock />)
+  await userEvent.click(await screen.findByRole("button", { name: "Cadastrar aplicação" }))
+  expect(await screen.findByPlaceholderText("https://git.acme.example.com")).toBe(screen.getByLabelText("Endereço"))
+  await userEvent.type(screen.getByLabelText("Application ID"), "id-1")
+  await userEvent.type(screen.getByLabelText("Secret"), "s3gredo{Enter}")
+  await waitFor(() =>
+    expect(api.createCodeApp).toHaveBeenCalledWith(expect.objectContaining({ baseUrl: "https://git.acme.example.com" }))
+  )
+})
+
+it("sem saber o servidor da instalação, só salva com o endereço digitado", async () => {
+  api.getConnectionOptions.mockRejectedValue(new Error("fora do ar"))
+  renderWithQuery(<CodeAppsBlock />)
+  await userEvent.click(await screen.findByRole("button", { name: "Cadastrar aplicação" }))
+  await userEvent.type(screen.getByLabelText("Application ID"), "id-1")
+  await userEvent.type(screen.getByLabelText("Secret"), "s3gredo")
+  expect(screen.getByRole("button", { name: "Salvar" })).toBeDisabled()
+  await userEvent.type(screen.getByLabelText("Endereço"), "https://git.example.com")
+  expect(screen.getByRole("button", { name: "Salvar" })).toBeEnabled()
 })

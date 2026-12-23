@@ -103,7 +103,7 @@ export function CodeAppsBlock() {
                     description={
                       a.accounts === 0
                         ? "Ninguém mais conecta uma conta por ela."
-                        : `${using(a.accounts)}. ${a.accounts === 1 ? "Ela para de funcionar até o dono" : "Elas param de funcionar até cada dono"} conectar de novo, e a plataforma avisa. O acesso que já foi dado só acaba quando vencer: para cortá-lo já, apague também a aplicação no servidor.`
+                        : `${using(a.accounts)}. ${a.accounts === 1 ? "Ela para de funcionar até o dono" : "Elas param de funcionar até cada dono"} conectar de novo, e o aviso aparece no sino ${a.accounts === 1 ? "dele" : "de cada um"}. O acesso que já foi dado só acaba quando vencer: para cortá-lo já, apague também a aplicação no servidor.`
                     }
                     confirmLabel="Apagar aplicação"
                     onConfirm={() => remove.mutate(a)}
@@ -135,6 +135,9 @@ function AppForm({
   const [clientSecret, setClientSecret] = useState("")
   const [slug, setSlug] = useState(app?.slug ?? "")
   const github = provider === "github"
+  // O endereço que a instalação usa nem sempre é o público, e a aplicação não muda de servidor depois.
+  const servers = useQuery({ queryKey: queryKeys.connectionOptions, queryFn: () => api.getConnectionOptions() })
+  const address = baseUrl.trim() || (servers.data?.items.find((s) => s.provider === provider)?.baseUrl ?? "")
   const save = useMutation({
     mutationFn: () => {
       const secret = clientSecret.trim()
@@ -146,7 +149,7 @@ function AppForm({
           })
         : api.createCodeApp({
             provider,
-            baseUrl: baseUrl.trim() || undefined,
+            baseUrl: address,
             clientId: clientId.trim(),
             clientSecret: secret,
             slug: name || undefined,
@@ -160,7 +163,7 @@ function AppForm({
     onError: toastError("Não foi possível salvar a aplicação"),
   })
   const changed = clientSecret.trim() !== "" || slug.trim() !== (app?.slug ?? "")
-  const ready = app ? changed : clientId.trim() !== "" && clientSecret.trim() !== ""
+  const ready = app ? changed : address !== "" && clientId.trim() !== "" && clientSecret.trim() !== ""
   return (
     <form
       className="max-w-xl py-1"
@@ -192,8 +195,8 @@ function AppForm({
               id="code-app-url"
               label="Endereço"
               mono
-              placeholder={`https://${provider}.com`}
-              help="Só mude se a sua empresa hospeda o próprio servidor."
+              placeholder={address}
+              help="Vazio, vale o endereço mostrado. Depois de salvar, ele não muda."
               value={baseUrl}
               onChange={setBaseUrl}
             />

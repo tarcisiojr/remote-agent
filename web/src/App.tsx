@@ -136,6 +136,12 @@ export function App() {
     setMode("settings")
   }
 
+  const openAccounts = () => {
+    setSecretDraft("")
+    setSettingsSection("connections")
+    setMode("settings")
+  }
+
   // Quando o pedido termina, a sessão em foco pode já ser outra.
   const latestKey = useRef(selectedKey)
   useEffect(() => {
@@ -241,6 +247,7 @@ export function App() {
           notices={notices}
           onOpen={(s) => void open(s)}
           onSecret={openSecret}
+          onAccounts={openAccounts}
           onEnded={sessionEnded}
           onAttach={() => focusRef.current?.attach()}
           onTerminal={() => focusRef.current?.focusTerminal()}

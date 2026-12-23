@@ -15,6 +15,18 @@ export function useConnections() {
   return useQuery({ queryKey: queryKeys.connections, queryFn: () => api.listConnections() })
 }
 
+const STOPPED_EVERY = 60_000
+
+/** As contas da pessoa que pararam e só ela conecta de novo, conferidas de tempos em tempos. */
+export function useStoppedAccounts(): Connection[] {
+  const { data } = useQuery({
+    queryKey: queryKeys.connections,
+    queryFn: () => api.listConnections(),
+    refetchInterval: STOPPED_EVERY,
+  })
+  return data?.filter((c) => c.reconnect) ?? []
+}
+
 /** As contas de um time, para quem é dele ou cuida delas. */
 export function useTeamAccounts(teamId: string, enabled = true) {
   return useQuery({
