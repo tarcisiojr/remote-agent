@@ -30,7 +30,7 @@ Errar aqui custa caro: sem a imagem, uma sandbox suspensa não retoma. E o regis
 
 ## Consequências
 
-- `registry.compact.enabled` é experimental até a parada do registry ser provada num cluster.
+- A parada do registry é provada num cluster kind a cada mudança do chart (`make kube-upgrade-check`): a permissão, o cadeado entre dois pods, o disco de volta e o `helm upgrade` com ele parado.
 - Muda a consequência do ADR 0009: o espaço do registry passa a voltar sozinho, para quem liga a opção.
 - O registry do cluster fica fora do ar por alguns minutos quando recupera o disco. Quem não aceita isso usa um registry externo, com a retenção dele.
 - Dois control planes no mesmo Docker precisam de `CP_INSTANCE_ID`.

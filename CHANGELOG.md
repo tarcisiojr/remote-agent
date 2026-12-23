@@ -16,7 +16,7 @@ O que muda para quem instala e usa o Remote Agents. O formato segue o [Keep a Ch
 - **`sandboxes.requireDigest`** no chart: o cluster recusa imagens de blueprints e de agentes que não venham por digest. Vem desligado.
 - **Rede por blueprint**: no editor, quem cuida de um blueprint escolhe a que destinos da internet as sandboxes dele chegam, entre os da organização. Vale também para as abertas, em até 20 segundos, e corta as conexões que perderam o destino. A API do agente e o git da plataforma continuam. O agente não sai da regra: ao trocar de blueprint, a sandbox guarda o limite que tinha. O dono vê o que foi recusado a cada sandbox e pede o que falta; quem administra aprova em **Configurações → Rede**, só para aquele blueprint, por 7, 30 ou 90 dias ou sem prazo: [como usar](docs/operations/rede.md).
 - **Imagens sem uso** em **Configurações → Segurança**: a administração vê quais imagens de versões antigas nenhum blueprint, agente ou sandbox usa, nem as suspensas, e quanto ocupam. Vem desligado. Primeiro só relata; depois do primeiro relatório, dá para deixar a plataforma apagar as que passam 7 dias sem uso: [como funciona](docs/operations/limpeza-de-imagens.md).
-- **`registry.compact.enabled`** no chart: a plataforma para o registry do cluster, a pedido ou numa hora do dia, e recupera o disco das imagens apagadas. Vem desligado, dá ao control plane só o número de réplicas do registry e é experimental: a parada ainda não foi provada num cluster.
+- **`registry.compact.enabled`** no chart: a plataforma para o registry do cluster, a pedido ou numa hora do dia, e recupera o disco das imagens apagadas. Vem desligado e dá ao control plane só o número de réplicas do registry.
 
 ### Corrigido
 

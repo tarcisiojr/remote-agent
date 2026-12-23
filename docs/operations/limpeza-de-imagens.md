@@ -40,8 +40,6 @@ registry:
     enabled: true
 ```
 
-> **Experimental.** A coleta e o cadeado foram provados num registry 2.8.3 de verdade, mas a parada do Deployment ainda não foi testada num cluster: a permissão, os dois pods no mesmo volume e o `helm upgrade` com o registry parado. Teste antes numa instalação que possa ficar sem o registry.
-
 O control plane passa a poder mudar o número de réplicas do Deployment `registry`, e nada mais. Na tela, escolha **Só quando eu pedir** ou uma hora do dia; nela, o registry só para se houver o que recuperar e se a limpeza não estiver desligada. A pedido, ele para em qualquer modo.
 
 O que acontece:
