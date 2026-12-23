@@ -57,7 +57,7 @@ func TestMotivoDeQuemJaEsperava(t *testing.T) {
 	const ana = "11111111-1111-1111-1111-111111111111"
 	_, err = conn.Exec(ctx, `
 		INSERT INTO users (id, subject, email, name, role) VALUES ('`+ana+`', 'kc|ana', 'ana@example.com', 'Ana', 'dev');
-		INSERT INTO triggers (id, provider, owner_id, repo_url, label, blueprint, secret_hash) VALUES ('trg', 'gitlab', '`+ana+`', 'https://git.example.com/acme/api', 'agent', 'linux', 'h');
+		INSERT INTO triggers (id, provider, owner_id, repo_url, label, blueprint, secret_hash, permission_mode) VALUES ('trg', 'gitlab', '`+ana+`', 'https://git.example.com/acme/api', 'agent', 'linux', 'h', '');
 		INSERT INTO tasks (id, trigger_id, owner_id, project, issue_iid, issue_url, title, branch, state, detail, waiting_since)
 		SELECT 'tsk-' || n, 'trg', '`+ana+`', 'acme/api', n, '', 't', 'b' || n, 'waiting', d, now() - interval '1 day'
 		FROM unnest(ARRAY['na fila do quadro: começa sozinha, na ordem dos cartões', 'esperando uma vaga no time: o limite dele é de 2 sandboxes ligadas ao mesmo tempo',
