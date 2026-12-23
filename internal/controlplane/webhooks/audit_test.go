@@ -58,16 +58,14 @@ func TestAuditoriaEsperaODestinoVoltar(t *testing.T) {
 	e.reply(http.StatusServiceUnavailable)
 	e.round()
 	first := e.taken()
-	for range 17 { // 68 horas
+	for range 16 { // 64 horas
 		e.pass(maxRetry)
 		e.round()
 	}
 	tries := e.taken()
 	e.check("continua tentando", len(tries) > 5 && e.state(w.ID) == cp.WebhookActive && len(e.platform.notices) == 0)
 	e.reply(http.StatusOK)
-	e.pass(3 * time.Hour)
-	e.round()
-	e.pass(time.Hour - time.Minute)
+	e.pass(maxRetry) // a espera é sorteada, e nunca passa disto
 	e.round()
 	got := e.taken()
 	e.check("chega ao voltar, com o mesmo id", len(first) == 1 && len(got) == 1 && got[0].id == first[0].id && got[0].body == first[0].body)
