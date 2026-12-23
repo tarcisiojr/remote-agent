@@ -9,13 +9,7 @@ it("junta o que o agente fez, os commits e a plataforma, do mais novo ao mais an
       commits: [{ hash: "abcdef123456", at: "2026-12-20T10:03:00Z", subject: "Corrige" }],
       files: [],
       activity: [
-        {
-          at: "2026-12-20T10:01:00Z",
-          kind: "edit",
-          tool: "Edit",
-          detail: "/home/dev/workspace/src/a.go",
-          session: "s1",
-        },
+        { at: "2026-12-20T10:01:00Z", kind: "edit", tool: "Edit", detail: "/home/dev/workspace/src/a.go", session: "s1" },
         { at: "2026-12-20T10:02:00Z", kind: "failure", tool: "Bash", detail: "make" },
         { at: "2026-12-20T10:04:00Z", kind: "platform", tool: "report_progress", subagent: true },
         { at: "2026-12-20T10:00:00Z", kind: "prompt" },
@@ -43,19 +37,7 @@ it("mostra o caminho relativo ao repositório", () => {
 
 it("numera as linhas do diff", () => {
   const lines = parseDiff(
-    [
-      "diff --git a/x b/x",
-      "index 1..2 100644",
-      "rename from y",
-      "--- a/x",
-      "+++ b/x",
-      "@@ -3,3 +3,3 @@ f()",
-      " a",
-      "-b",
-      "+c",
-      "\\ No newline at end of file",
-      "",
-    ].join("\n")
+    ["diff --git a/x b/x", "index 1..2 100644", "rename from y", "--- a/x", "+++ b/x", "@@ -3,3 +3,3 @@ f()", " a", "-b", "+c", "\\ No newline at end of file", ""].join("\n")
   )
   expect(lines.map((l) => [l.kind, l.number])).toEqual([
     ["meta", undefined],

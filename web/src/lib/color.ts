@@ -22,7 +22,8 @@ export interface LinearRgb {
   b: number
 }
 
-const OKLCH_PATTERN = /^oklch\(\s*([\d.]+)(%?)\s+([\d.]+)\s+([\d.]+)(?:deg)?\s*(?:\/\s*[\d.]+%?\s*)?\)$/i
+const OKLCH_PATTERN =
+  /^oklch\(\s*([\d.]+)(%?)\s+([\d.]+)\s+([\d.]+)(?:deg)?\s*(?:\/\s*[\d.]+%?\s*)?\)$/i
 
 /** AA para texto normal. */
 export const WCAG_AA_TEXT = 4.5

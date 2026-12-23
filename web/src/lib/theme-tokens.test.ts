@@ -2,7 +2,13 @@ import { readFileSync } from "node:fs"
 import { resolve } from "node:path"
 import { describe, expect, it } from "vitest"
 
-import { contrastRatio, parseOklch, readCssVariables, WCAG_AA_TEXT, WCAG_AA_UI } from "./color"
+import {
+  contrastRatio,
+  parseOklch,
+  readCssVariables,
+  WCAG_AA_TEXT,
+  WCAG_AA_UI,
+} from "./color"
 
 // O Vitest roda a partir de web/ (ver vitest.config.ts).
 const css = readFileSync(resolve(process.cwd(), "src/index.css"), "utf8")
