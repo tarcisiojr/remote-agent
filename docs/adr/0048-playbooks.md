@@ -16,7 +16,9 @@ Um pedido pronto também roda sozinho, em gatilhos e agendamentos, com a conta d
 - **O servidor monta o texto final**, a pessoa o lê e pode mudá-lo, e é aquele texto que segue. Ele chega ao agente pelo caminho do pedido inicial, igual para qualquer agente.
 - **Na automação, o playbook fica preso a uma versão**, com uma cópia do conteúdo. Uma versão nova só vale quando o dono do gatilho a aceita, vendo a diferença. Apagar o original não quebra nada.
 - **Só o dono escolhe o playbook e a versão**, porque é a conta dele que age. Quem mais pode editar o gatilho muda os valores dos campos ou volta às instruções soltas.
-- **O que vem do evento é informação, não instrução.** No lugar do campo entra só uma referência. O valor vai no fim da mensagem, entre marcas que o próprio texto não consegue fechar, cortado e sem caracteres invisíveis.
+- **O que vem do evento é informação, não instrução.** No lugar do campo entra só uma referência. O valor vai no fim da mensagem, entre marcas que o próprio texto não consegue fechar, cortado e sem caracteres invisíveis. Cada parte do evento vai uma vez, e as três dividem um teto em bytes: a mensagem cabe na linha de comando da sessão, e quem escreve a issue não decide se ela cabe.
+- **O playbook de um time só vale no que é dele.** Levado para outro time, ou para fora de um, o texto apareceria a quem não é do time. O servidor recusa, também quando um agendamento muda de time.
+- **O pedido guardado com a sandbox sai do banco antes de a sessão abrir**, e volta se ela não abrir. Duas sessões ao mesmo tempo não o recebem.
 - **A contagem é um total.** Quem usou não fica registrado, nem na auditoria.
 - **Um token de API só mexe nos playbooks da própria pessoa**, e não manda um pedido ao abrir uma sandbox ou sessão.
 - **A organização pode proibir os pessoais** e limitar quantos cada perfil guarda; o time pode manter a proibição.
@@ -35,5 +37,6 @@ Um pedido pronto também roda sozinho, em gatilhos e agendamentos, com a conta d
 - Corrigir um playbook não corrige os gatilhos que o usam: cada dono precisa aceitar a versão nova. A tela mostra onde ele está em uso.
 - As marcas em volta do texto de terceiros orientam o modelo, não o obrigam. Quem limita o que ele faz continua sendo a sandbox, a rede e as permissões da conta.
 - O revisor de código não recebe os campos do evento, só o aviso de que faltam.
+- Se a plataforma cair entre retirar o pedido guardado e abrir a sessão, ele se perde: melhor escolher de novo do que rodar duas vezes.
 - Um agente que não recebe mensagem ao abrir recusa o playbook e pede para colar o texto no terminal.
 - A restauração de um backup apaga o pedido guardado com cada sandbox: ele pode já ter sido usado depois da cópia.

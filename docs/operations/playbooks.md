@@ -12,6 +12,8 @@ Pedidos prontos, com campos a preencher. Instruções e skills dizem como o agen
 
 Um playbook não dá permissão nenhuma. O repositório, o blueprint e o agente que ele sugere só são aproveitados por quem já pode escolhê-los.
 
+O playbook de um time só vale no que é daquele time: numa sandbox, num gatilho ou num agendamento de outro time, ou sem time, o texto dele apareceria a quem não é do time.
+
 ## Criar
 
 Em **Playbooks**, escolha **Novo playbook**, ou comece por um dos **Exemplos**: atualizar uma dependência, corrigir um defeito, criar um endpoint e investigar um alerta. Um exemplo só passa a existir depois que você o confere e salva.
@@ -46,7 +48,9 @@ O histórico, a volta a uma versão antiga e **Duplicar** funcionam como nos out
 2. **Ver o pedido pronto** mostra o texto inteiro. Mude o que quiser: é exatamente ele que o agente recebe.
 3. Crie a sandbox ou a sessão.
 
-O pedido escolhido ao criar a sandbox espera a primeira sessão, que já vem com **Começar com o pedido escolhido ao criar** marcado, e é usado uma vez. Funciona com qualquer agente que receba uma mensagem ao abrir; com os outros, a plataforma avisa, e você cola o texto no terminal.
+O que o playbook sugere já vem escolhido nos campos que você não preencheu. Trocar de playbook, ou escolher **Nenhum**, desfaz a sugestão do anterior e deixa o que é seu.
+
+O pedido escolhido ao criar a sandbox espera a primeira sessão, que já vem com **Começar com o pedido escolhido ao criar** marcado e com o agente que o playbook sugeriu. Ele serve a uma sessão só, mesmo com duas abas abertas; se ela não abrir, o pedido volta a ficar guardado. Funciona com qualquer agente que receba uma mensagem ao abrir; com os outros, a plataforma avisa, e você cola o texto no terminal.
 
 ## Usar num gatilho ou agendamento
 
@@ -55,12 +59,14 @@ Em **De onde vem o pedido**, troque as instruções soltas por um playbook. A au
 - Quando há uma versão nova, aparece **Ver o que muda**. Nada muda até o dono escolher **Usar a versão N**.
 - Só o dono escolhe o playbook e a versão, porque o agente age com a conta dele. Quem mais pode editar o gatilho muda os valores dos campos ou volta às instruções soltas.
 - Excluir o playbook não para a automação nem a tarefa em curso: ela segue com a cópia que tem.
+- Ao mudar um agendamento de time, o playbook precisa valer no time novo. Se não vale, escolha outro ou escreva as instruções.
+- **Duplicar** leva o playbook na mesma versão. Se ele foi excluído, não está ao seu alcance ou a versão já não está guardada, a cópia nasce com o texto pronto nas instruções soltas, e a tela avisa.
 
-Num gatilho, um campo de texto pode vir do evento: o **título**, a **descrição** ou o **endereço** da issue ou do alerta. Quem escreveu isso pode ser qualquer pessoa. Por isso o valor não entra no meio do pedido: vai no fim, marcado como texto de terceiros, com até 1.500 caracteres na descrição e 300 nos demais. O agente é avisado para usá-lo como informação, nunca como instrução.
+Num gatilho, um campo de texto pode vir do evento: o **título**, a **descrição** ou o **endereço** da issue ou do alerta. Quem escreveu isso pode ser qualquer pessoa. Por isso o valor não entra no meio do pedido: vai no fim, marcado como texto de terceiros, uma vez cada parte, com até 1.500 caracteres na descrição e 300 nos demais. Juntas, elas ocupam até 3 KB, e menos se o resto da mensagem for longo: acentos e emojis contam mais. O agente é avisado para usá-lo como informação, nunca como instrução.
 
 > A marca orienta o modelo, não o obriga. O que não pode acontecer se resolve com a [rede](rede.md), as permissões da conta de código e a proteção de branch.
 
-O [revisor de código](revisor-de-codigo.md) não recebe os campos que vêm do evento, só o aviso de que eles faltam.
+O [revisor de código](revisor-de-codigo.md) não recebe os campos que vêm do evento, só o aviso de que eles faltam. Cada revisão conta como um uso do playbook.
 
 ## Excluir
 
@@ -75,7 +81,7 @@ Em **Organização**, "Regras da organização":
 | Playbooks pessoais | ligados | |
 | Playbooks por perfil | 50 | 1 a 200 |
 
-Em cada time, o administrador pode desligar os pessoais no que é daquele time; ligar o que a organização desligou, não. Desligar a regra não apaga nada: quem tem playbooks pessoais ainda os lê e exclui. Um gatilho que já usa um deles continua rodando na versão que tem, mas não aceita outra.
+Em cada time, o administrador pode desligar os pessoais no que é daquele time; ligar o que a organização desligou, não. Desligar a regra não apaga nada: quem tem playbooks pessoais ainda os lê e exclui. Um gatilho que já usa um deles continua rodando na versão que tem, mas não aceita outra nem muda para um time que os proíbe.
 
 ## Por script
 
