@@ -80,4 +80,4 @@ A única sobra é proposital: `remote-agents-e2e/sandbox-base`, a base da imagem
 
 ### Vários control planes no mesmo Docker
 
-O rótulo vem da variável `CP_INSTANCE_ID` do control plane (letras minúsculas, números e hífens). O control plane só mexe em containers, volumes e imagens que estão no banco dele, com uma exceção: depois de instalar um agente, ele limpa as etapas de construção que sobraram, achadas por rótulo. Com `CP_INSTANCE_ID`, ele limpa só as da própria instância. Sem a variável, nada muda nos recursos que já existem.
+O rótulo vem da variável `CP_INSTANCE_ID` do control plane (letras minúsculas, números e hífens). O control plane só mexe em containers, volumes e imagens que estão no banco dele, com duas exceções, que acham as imagens por rótulo: as etapas de construção que sobram ao instalar um agente e a [limpeza das imagens](../operations/limpeza-de-imagens.md), se alguém a ligar. Com `CP_INSTANCE_ID`, elas só alcançam as da própria instância. Sem a variável, nada muda nos recursos que já existem.

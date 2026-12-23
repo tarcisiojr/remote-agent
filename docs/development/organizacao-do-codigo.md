@@ -45,6 +45,7 @@ As dependências seguem as setas, nunca o contrário. `controlplane` não conhec
 | `connections` | Contas de código, da pessoa e do time: conectar, trocar o token, apagar, onde são usadas e a importação do formato antigo |
 | `automation` | Gatilhos, webhooks, tarefas, agendamentos e comentários |
 | `blueprints` | Catálogo, versões, imagens e propostas |
+| `images` | Verificação, assinatura e exceções das imagens; o que está em uso e a limpeza do que não está |
 | `memory` | Notas dos agentes |
 | `profiles` | Perfis e skills: gravação e versões, importação, composição e entrega às sandboxes |
 | `themes` | Temas da empresa |

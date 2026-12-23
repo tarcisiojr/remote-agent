@@ -116,6 +116,7 @@ Detalhes no [ADR 0026](../adr/0026-verificacao-e-assinatura-das-imagens.md) e no
 - **Falhas conhecidas impedem a versão nova**, conforme a regra da organização, que o time só aperta. O que vem da imagem da plataforma aparece separado. Uma exceção tem motivo, autor e prazo.
 - **"Não verificada" nunca aparece como "sem falhas"**, e a organização pode impedir também essas.
 - **O verificador trata a imagem como hostil:** roda sem rede (no Kubernetes, só com o registry do cluster), sem credencial, com memória e tempo limitados, e monta a imagem só para leitura. Quem baixa a base de falhas é outro contêiner, que não vê imagem nenhuma e sai por uma porta do proxy que as sandboxes não alcançam.
+- **A limpeza não apaga o que alguém usa.** Ela nasce desligada, relata antes de apagar e confere o uso, por nome e por conteúdo, antes de cada imagem ([ADR 0031](../adr/0031-limpeza-das-imagens.md)). Para recuperar o disco do registry, o control plane só ganha a leitura e a troca do número de réplicas desse Deployment, com `registry.compact.enabled`.
 - **Limite:** o verificador acredita no que a imagem declara. Ele encontra descuido, não um Dockerfile feito para enganá-lo; a barreira para esse é o isolamento da sandbox.
 
 ### Entradas externas (T6)

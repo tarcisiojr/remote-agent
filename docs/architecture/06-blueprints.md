@@ -190,5 +190,5 @@ Cada blueprint é um [`devcontainer.json`](https://containers.dev) e, se precisa
 - O build usa a rede e o proxy das sandboxes. `ADD` e `COPY` de arquivos locais são recusados, e só administradores usam imagens fora das já liberadas.
 - O agente lê com `read_blueprint` e sugere com `propose_blueprint_change`; a pessoa vê a diferença e aprova.
 
-- Imagens que nenhum blueprint usa são apagadas a cada build e ao restaurar ou apagar. As sandboxes criadas com elas continuam funcionando, inclusive ao suspender e retomar.
+- Imagens que nenhum blueprint usa são apagadas a cada build e ao restaurar ou apagar. A de uma sandbox, mesmo suspensa, fica enquanto a sandbox existir; as que sobram depois aparecem na [limpeza das imagens](../operations/limpeza-de-imagens.md).
 - Mudar a imagem base da plataforma não atualiza as já construídas: use "Construir de novo".

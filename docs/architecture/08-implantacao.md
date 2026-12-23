@@ -104,7 +104,7 @@ Com `registry.enabled=true` (exige o Docker nas sandboxes), a plataforma constr�
 
 Com o registry, o chart liga também o verificador de imagens, que baixa uma base de falhas de uns 3,3 GB para o volume `ra-vulndb`. Numa instalação nova, ligue `sandboxes.requireDigest`. Espaço, rede sem internet e CAs próprias: [segurança dos blueprints](../operations/seguranca-blueprints.md#a-base-de-falhas).
 
-O espaço das imagens apagadas só volta com `registry garbage-collect`, que precisa do registry parado.
+O espaço das imagens apagadas só volta com o registry parado. Com `registry.compact.enabled`, a plataforma o para e o religa, a pedido ou numa hora do dia: [limpeza das imagens](../operations/limpeza-de-imagens.md#o-disco-do-registry-do-cluster).
 
 ### Preview das portas
 

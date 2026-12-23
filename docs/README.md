@@ -35,6 +35,7 @@ Plataforma para provisionar ambientes remotos (VMs e pods) e operar **clients de
 | [Compartilhar uma sessão](operations/compartilhar-sessao.md) | Deixar alguém ver uma sessão ao vivo, sugerir textos ao agente ou continuar o trabalho numa sandbox própria: convidar, aceitar, parar, o que a pessoa vê e as regras |
 | [Preço e orçamento](operations/orcamento.md) | Dar preço ao recurso reservado, a verba mensal de cada time e os avisos |
 | [Segurança dos blueprints](operations/seguranca-blueprints.md) | Falhas das imagens, exceções, base de falhas com e sem internet, assinatura e digest exigido no cluster |
+| [Limpeza das imagens](operations/limpeza-de-imagens.md) | Relatar e apagar as imagens que ninguém usa e recuperar o disco do registry |
 | [Backup e restauração](operations/backup.md) | O que copiar, o que guardar à parte, agendar, restaurar no Compose e no Kubernetes |
 
 ## Desenvolvimento
@@ -76,5 +77,6 @@ Plataforma para provisionar ambientes remotos (VMs e pods) e operar **clients de
 | [0026](adr/0026-verificacao-e-assinatura-das-imagens.md) | Imagens usadas pelo digest, assinadas pela instalação e verificadas, com regra, exceção com prazo e origem da falha | Aceito |
 | [0027](adr/0027-passar-adiante.md) | Passar o trabalho adiante pelo branch e por um resumo: as duas pessoas aceitam, e nada do disco muda de mão | Aceito |
 | [0028](adr/0028-custo-do-recurso-reservado.md) | Custo é o recurso reservado vezes um preço da organização; o orçamento do time só avisa | Aceito |
+| [0031](adr/0031-limpeza-das-imagens.md) | Limpeza das imagens sem uso: relatar antes de apagar, e parar o registry para recuperar o disco | Aceito |
 
 Modelo de ADR: [adr/template.md](adr/template.md).

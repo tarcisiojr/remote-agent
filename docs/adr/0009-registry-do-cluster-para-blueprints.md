@@ -22,7 +22,7 @@ Um blueprint com Dockerfile precisa virar imagem. No Docker local, o próprio Do
 
 ## Consequências
 
-- O espaço não volta sozinho: apagar uma imagem só remove a referência. A coleta de lixo do registry (`registry garbage-collect`) precisa do registry parado ou somente leitura, e ainda não é agendada.
+- O espaço não volta sozinho: apagar uma imagem só remove a referência. A coleta de lixo do registry (`registry garbage-collect`) precisa do registry parado ou somente leitura. A plataforma a faz com `registry.compact.enabled` ([ADR 0031](0031-limpeza-das-imagens.md)).
 - Cada nó precisa do espelho no containerd; nós além daquele em que o registry roda entram em `registry.nodeCIDRs`.
 - Uma imagem construída sobrevive ao nó: se o kubelet a apagar por falta de disco, o nó a baixa de novo.
 - Sem TLS, quem estiver na rede do cluster e passar pelas políticas lê as imagens. Elas não podem guardar segredos; a checagem de segredos do "Salvar como blueprint" não cobre o Dockerfile.
