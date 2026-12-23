@@ -90,6 +90,10 @@ def check(root, tag, branch):
     return version, candidate
 
 
+# De quem é a assinatura que o cluster exige, até o caminho do workflow.
+SIGNER = re.compile(r"^(  identity: )\S+?(/\\\.github/workflows/)", re.M)
+
+
 def image_line(image):
     return re.compile(rf"^(  {image}: )(\S+)$", re.M)
 
@@ -150,8 +154,9 @@ def merge(sources, target, platforms, annotations):
     return entry["digest"]
 
 
-def pin_chart(root, target, refs):
-    """Copia o chart para target com cada imagem apontada por digest."""
+def pin_chart(root, target, refs, source):
+    """Copia o chart para target com cada imagem apontada por digest, e a identidade de
+    quem as assina: o workflow de source, que num fork é outro."""
     shutil.rmtree(target, ignore_errors=True)
     shutil.copytree(root / CHART, target)
     values = target / "values.yaml"
@@ -162,6 +167,10 @@ def pin_chart(root, target, refs):
         text, count = image_line(image).subn(lambda m: m[1] + refs[image], text)
         if count != 1:
             raise ReleaseError(f"images.{image} aparece {count} vezes no values.yaml")
+    signer = source.replace(".", r"\.")
+    text, count = SIGNER.subn(lambda m: m[1] + signer + m[2], text)
+    if count != 1:
+        raise ReleaseError(f"imageSignatures.identity aparece {count} vezes no values.yaml")
     values.write_text(text)
 
 
@@ -218,7 +227,7 @@ def main(argv=None):
                                [f"linux/{arch}" for arch in a.arch], annotations)
                 refs[image] = f"{a.repository}/remote-agents/{image}:{a.version}@{digest}"
                 print(refs[image])
-            pin_chart(ROOT, a.target / "chart-source", refs)
+            pin_chart(ROOT, a.target / "chart-source", refs, a.source)
             text = release_notes(ROOT, a.version, f"{a.repository}/charts/remote-agents", refs, a.source)
             (a.target / "notes.md").write_text(text)
     except (ReleaseError, OSError, KeyError) as e:

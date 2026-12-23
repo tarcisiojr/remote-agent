@@ -213,13 +213,15 @@ class MergeTest(Folder):
 class PinTest(Folder):
     def test_chart_points_to_digests(self):
         refs = {i: f"ghcr.io/acme/remote-agents/{i}:1.0.0@sha256:{'a' * 64}" for i in release.IMAGES}
-        release.pin_chart(release.ROOT, self.tmp / "chart", refs)
+        release.pin_chart(release.ROOT, self.tmp / "chart", refs, "https://github.com/acme/fork.x")
         values = (self.tmp / "chart/values.yaml").read_text()
         for ref in refs.values():
             self.assertIn(ref, values)
         self.assertIn('    claude: ""', values)
+        # A assinatura exigida é a de quem publica, também num fork.
+        self.assertIn(r"  identity: https://github\.com/acme/fork\.x/\.github/workflows/release\.yml@refs/tags/v[0-9].*", values)
         refs["web"] = "ghcr.io/acme/remote-agents/web:1.0.0"
-        self.fails("web sem digest", release.pin_chart, release.ROOT, self.tmp / "chart", refs)
+        self.fails("web sem digest", release.pin_chart, release.ROOT, self.tmp / "chart", refs, "https://github.com/acme/x")
 
 
 class ScriptsTest(Folder):
