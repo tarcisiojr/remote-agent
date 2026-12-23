@@ -20,6 +20,8 @@
 //	AGENTD_RESOURCES        recursos da sandbox, em JSON, comparados com o devcontainer.json do repositório
 //	AGENTD_AGENTS           agentes cadastrados da sandbox, em JSON, para as conversas voltarem com o agente certo
 //	AGENTD_SETUP            script do blueprint, executado a cada início (opcional)
+//	AGENTD_TRIAL            "true" numa sandbox de teste: confere, conta o resultado e nada mais
+//	AGENTD_CHECKS           comandos que a sandbox de teste roda depois da preparação, em JSON
 //	AGENTD_REPO_URL         repositório a clonar no workspace (opcional)
 //	AGENTD_REPO_BRANCH      branch do clone (opcional)
 //	AGENTD_GIT_NAME/EMAIL   identidade dos commits
@@ -178,6 +180,16 @@ func run(log *slog.Logger) error {
 	if adapter.Of(sessions.InitCommand).SkillsDir() == "" {
 		profiles.Index = adapter.SharedSkillsDir
 	}
+	setupLog := filepath.Join(filepath.Dir(attachments), "setup.log")
+	workspace := agentd.Workspace{Dir: workdir, Activity: hooks.Activity}
+	answer := workspace.Answer
+	trial, err := trialOf(workspace, setupLog)
+	if err != nil {
+		return err
+	}
+	if trial != nil {
+		answer = trial.Answer
+	}
 	agent, err := agentd.New(agentd.Config{
 		RelayURL:       os.Getenv("AGENTD_RELAY_URL"),
 		RelayCA:        os.Getenv("AGENTD_RELAY_CA"),
@@ -190,7 +202,7 @@ func run(log *slog.Logger) error {
 		Env:            env,
 		WaitingFor:     waitingFor,
 		OnNote:         notes.Note,
-		Workspace:      agentd.Workspace{Dir: workdir, Activity: hooks.Activity}.Answer,
+		Workspace:      answer,
 		ApplyProfile:   profiles.Apply,
 	}, notes, agentd.PTYSpawner{
 		Dir: workdir,
@@ -229,13 +241,23 @@ func run(log *slog.Logger) error {
 		DockerNoProxy:    os.Getenv("NO_PROXY"),
 		Toolchain:        agentd.UseToolchain,
 		Setup:            os.Getenv("AGENTD_SETUP"),
-		SetupLog:         filepath.Join(filepath.Dir(attachments), "setup.log"),
+		SetupLog:         setupLog,
+		Trial:            trial != nil,
 	}
 	applied := make(chan struct{})
-	go func() { defer close(applied); profiles.Start(ctx) }()
-	if err := boot.Prepare(ctx); err != nil {
+	go func() {
+		defer close(applied)
+		if trial == nil { // o teste não leva nada de pessoal
+			profiles.Start(ctx)
+		}
+	}()
+	prepared := boot.Prepare(ctx)
+	if prepared != nil {
 		// A sandbox continua útil mesmo sem clone ou contexto: registra e segue.
-		log.Warn("preparação da sandbox incompleta", "erro", err)
+		log.Warn("preparação da sandbox incompleta", "erro", prepared)
+	}
+	if trial != nil {
+		go trial.Run(ctx, prepared) // em segundo plano: a plataforma já vê a sandbox conectada
 	}
 
 	<-applied // as primeiras sessões já abrem com ele
@@ -270,6 +292,18 @@ func claudeSessions(sessions *agentd.TmuxSessions, dir string, log *slog.Logger)
 		resume.MovedFrom = os.Getenv("AGENTD_MOVED_FROM")
 	}
 	return &agentd.ClaudeBackground{SessionManager: resume, Log: log}, resume, hooks
+}
+
+// trialOf é o teste a rodar, numa sandbox de teste; nil nas outras.
+func trialOf(workspace agentd.Workspace, setupLog string) (*agentd.Trial, error) {
+	if os.Getenv("AGENTD_TRIAL") != "true" {
+		return nil, nil
+	}
+	checks, err := agentd.ParseChecks(os.Getenv("AGENTD_CHECKS"))
+	if err != nil {
+		return nil, err
+	}
+	return &agentd.Trial{Workspace: workspace, Checks: checks, SetupLog: setupLog, Log: filepath.Join(filepath.Dir(setupLog), "teste.log")}, nil
 }
 
 // self é o caminho deste executável.

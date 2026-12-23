@@ -14,6 +14,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/tailscale/hujson"
 )
@@ -41,7 +42,15 @@ type File struct {
 	Instructions string
 	// Size é um tamanho do catálogo da instalação.
 	Size string
+	// Checks são os comandos que conferem uma versão antes de ela valer.
+	Checks []string
 }
+
+// Limites de Checks.
+const (
+	MaxChecks      = 10
+	MaxCheckLength = 500
+)
 
 // refused explica cada propriedade que não é aceita.
 var refused = map[string]string{
@@ -272,10 +281,32 @@ func (p *parser) customizations(raw json.RawMessage) {
 			p.decode(name, mine[key], &p.file.Size, "um texto")
 		case "instructions":
 			p.file.Instructions = p.lines(name, mine[key])
+		case "checks":
+			p.file.Checks = p.checks(name, mine[key])
 		default:
 			p.fail("%q não existe", name)
 		}
 	}
+}
+
+func (p *parser) checks(name string, raw json.RawMessage) []string {
+	var list []string
+	p.decode(name, raw, &list, "uma lista de comandos")
+	if len(list) > MaxChecks {
+		p.fail("%q aceita até %d comandos", name, MaxChecks)
+	}
+	for i, command := range list {
+		list[i] = strings.TrimSpace(command)
+		switch {
+		case list[i] == "":
+			p.fail("%q tem um comando vazio", name)
+		case utf8.RuneCountInString(list[i]) > MaxCheckLength:
+			p.fail("cada comando de %q tem até %d caracteres", name, MaxCheckLength)
+		case strings.ContainsRune(list[i], 0):
+			p.fail("%q tem um comando inválido", name)
+		}
+	}
+	return list
 }
 
 // lines aceita um texto ou uma lista de linhas, mais legível em JSON.
@@ -300,10 +331,11 @@ func Render(f File) string {
 		Disk   string `json:"storage,omitempty"`
 	}
 	type custom struct {
-		Description  string `json:"description,omitempty"`
-		Agent        string `json:"agent,omitempty"`
-		Size         string `json:"size,omitempty"`
-		Instructions any    `json:"instructions,omitempty"`
+		Description  string   `json:"description,omitempty"`
+		Agent        string   `json:"agent,omitempty"`
+		Size         string   `json:"size,omitempty"`
+		Instructions any      `json:"instructions,omitempty"`
+		Checks       []string `json:"checks,omitempty"`
 	}
 	out := struct {
 		Name         string            `json:"name"`
@@ -332,7 +364,7 @@ func Render(f File) string {
 	if f.DiskGB > 0 {
 		out.Requirements.Disk = strconv.Itoa(f.DiskGB) + "gb"
 	}
-	c := custom{Description: f.Description, Agent: f.Agent, Size: f.Size}
+	c := custom{Description: f.Description, Agent: f.Agent, Size: f.Size, Checks: f.Checks}
 	if text := strings.TrimSpace(f.Instructions); strings.Contains(text, "\n") {
 		c.Instructions = strings.Split(text, "\n")
 	} else if text != "" {

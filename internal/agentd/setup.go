@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"strings"
 	"syscall"
 	"time"
@@ -25,23 +24,15 @@ func (b Bootstrap) runSetup(ctx context.Context) error {
 	if timeout == 0 {
 		timeout = DefaultSetupTimeout
 	}
-	if err := os.MkdirAll(filepath.Dir(b.SetupLog), 0o700); err != nil {
-		return fmt.Errorf("criando a pasta do log da preparação: %w", err)
-	}
-	out, err := os.OpenFile(b.SetupLog, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
+	out, err := createLog(b.SetupLog)
 	if err != nil {
-		return fmt.Errorf("criando o log da preparação: %w", err)
+		return fmt.Errorf("guardando a saída da preparação: %w", err)
 	}
 	defer out.Close()
 
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, "bash", "-euo", "pipefail", "-c", b.Setup)
-	cmd.Dir, cmd.Stdout, cmd.Stderr = b.Workdir, out, out
-	// Grupo próprio: ao estourar o tempo, os filhos do script também morrem.
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
-	err = cmd.Run()
+	err = runScript(ctx, b.Workdir, b.Setup, out)
 	if ctx.Err() != nil {
 		return fmt.Errorf("a preparação foi interrompida (limite de %s): %w", timeout, ctx.Err())
 	}
@@ -49,6 +40,17 @@ func (b Bootstrap) runSetup(ctx context.Context) error {
 		return fmt.Errorf("o script de preparação falhou: %w", err)
 	}
 	return nil
+}
+
+// runScript roda o texto no bash, com a saída no arquivo. Sem um pipe no meio, um
+// processo que o script deixa em segundo plano não o impede de terminar.
+func runScript(ctx context.Context, dir, script string, out *os.File) error {
+	cmd := exec.CommandContext(ctx, "bash", "-euo", "pipefail", "-c", script)
+	cmd.Dir, cmd.Stdout, cmd.Stderr = dir, out, out
+	// Grupo próprio: ao estourar o tempo, os filhos do script também morrem.
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
+	return cmd.Run()
 }
 
 // setupFailureNote avisa o agente, que pode ler o log e explicar ou corrigir.

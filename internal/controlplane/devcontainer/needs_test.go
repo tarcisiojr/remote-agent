@@ -1,6 +1,7 @@
 package devcontainer_test
 
 import (
+	"reflect"
 	"testing"
 
 	"remote-agents/internal/controlplane/devcontainer"
@@ -23,7 +24,7 @@ func TestNeedsLeSoOQueOArquivoPedeDaMaquina(t *testing.T) {
 	for name, c := range cases {
 		t.Run(name, func(t *testing.T) {
 			got, err := devcontainer.Needs([]byte(c.in))
-			if err != nil || got != c.want {
+			if err != nil || !reflect.DeepEqual(got, c.want) {
 				t.Fatalf("Needs = %+v, %v; esperado %+v", got, err, c.want)
 			}
 		})

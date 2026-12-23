@@ -1,6 +1,7 @@
 package devcontainer
 
 import (
+	"reflect"
 	"strings"
 	"testing"
 )
@@ -18,11 +19,11 @@ func TestLeOFormatoDevContainer(t *testing.T) {
   "postCreateCommand": "x", "forwardPorts": [3000],
   "customizations": {
     "vscode": {"extensions": []},
-    "remote-agents": {"description": "d", "agent": "claude", "instructions": ["a", "b"]},
+    "remote-agents": {"description": "d", "agent": "claude", "instructions": ["a", "b"], "checks": [" npm test ", "go build ./..."]},
   },
 }`))
-	want := File{Name: "API", Description: "d", Build: true, Setup: `'npm' 'it'\''s'`, MemoryMB: 4096, CPUs: 2, DiskGB: 32, Docker: true, Agent: "claude", Instructions: "a\nb"}
-	if err != nil || f != want {
+	want := File{Name: "API", Description: "d", Build: true, Setup: `'npm' 'it'\''s'`, MemoryMB: 4096, CPUs: 2, DiskGB: 32, Docker: true, Agent: "claude", Instructions: "a\nb", Checks: []string{"npm test", "go build ./..."}}
+	if err != nil || !reflect.DeepEqual(f, want) {
 		t.Fatalf("%+v %v", f, err)
 	}
 	got := strings.Join(warnings, "|")
@@ -43,9 +44,10 @@ func TestEscreveELeDeVolta(t *testing.T) {
 		{Name: "Só processadores", CPUs: 1},
 		{Name: "Só disco", DiskGB: 40},
 		{Name: "Build", Build: true, Docker: true, MemoryMB: 2048, Instructions: "duas\nlinhas"},
+		{Name: "Conferido", Checks: []string{`test -f "a & b"`, "false"}},
 	} {
 		got, warnings, err := Parse([]byte(Render(f)))
-		if err != nil || got != f || len(warnings) > 0 {
+		if err != nil || !reflect.DeepEqual(got, f) || len(warnings) > 0 {
 			t.Errorf("%+v virou %+v (%v %v)", f, got, warnings, err)
 		}
 	}
@@ -56,7 +58,12 @@ func TestEscreveELeDeVolta(t *testing.T) {
 
 func TestRecusaOQueNaoVale(t *testing.T) {
 	for src, want := range map[string]string{
-		`{`:                                      "inválido",
+		`{`: "inválido",
+		`{"customizations": {"remote-agents": {"checks": "npm test"}}}`:                                      "uma lista de comandos",
+		`{"customizations": {"remote-agents": {"checks": ["a", " "]}}}`:                                      "vazio",
+		`{"customizations": {"remote-agents": {"checks": ["a\u0000b"]}}}`:                                    "inválido",
+		`{"customizations": {"remote-agents": {"checks": ["` + strings.Repeat("é", 501) + `"]}}}`:            "500 caracteres",
+		`{"customizations": {"remote-agents": {"checks": ["1","2","3","4","5","6","7","8","9","10","11"]}}}`: "até 10",
 		`[]`:                                     "objeto",
 		`null`:                                   "objeto",
 		`{"privileged": true}`:                   "privilégios",

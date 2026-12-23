@@ -84,6 +84,9 @@ type Bootstrap struct {
 	Setup        string
 	SetupLog     string
 	SetupTimeout time.Duration
+	// Trial é a sandbox de teste: o workspace salvo que não dá para atualizar é um
+	// erro, e não algo que se mantém calado.
+	Trial bool
 }
 
 // Prepare grava o contexto, configura o git, clona o repositório e roda a
@@ -388,11 +391,14 @@ func (b Bootstrap) refreshCopy(ctx context.Context) error {
 	if b.MovedFrom != "" {
 		return b.markWorkspace()
 	}
-	if err != nil { // workspace anterior a esta marca: pode ser o próprio
+	if err != nil && !b.Trial { // workspace anterior a esta marca: pode ser o próprio
 		return b.markWorkspace()
 	}
 	origin, err := b.Git(ctx, b.Workdir, nil, "config", "--get", "remote.origin.url")
 	if err != nil || !b.RepoBase && repoName(origin) != repoName(b.RepoURL) {
+		if b.Trial {
+			return errors.New("o workspace salvo no blueprint não é deste repositório")
+		}
 		return b.markWorkspace()
 	}
 	if _, err := b.Git(ctx, b.Workdir, nil, "remote", "set-url", "origin", b.RepoURL); err != nil {
