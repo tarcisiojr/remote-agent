@@ -1,0 +1,275 @@
+package pgstore
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"remote-agents/internal/standby"
+)
+
+// Este arquivo guarda de quem é a vez entre as réplicas do control plane (ADR 0058) e
+// impede que uma réplica fora dela grave no banco.
+//
+// As tabelas não são uma migração: só a ativa migra, e a eleição vem antes. Elas só existem
+// onde a reserva já foi ligada.
+
+const (
+	// turnLock é a classe das travas consultivas das conexões da ativa; o objeto é o número
+	// da vez.
+	turnLock = 7_266_101
+	// turnSetupLock serializa a criação das tabelas.
+	turnSetupLock = 7_266_102
+
+	// Os nomes das conexões das réplicas que disputam a vez. As de uma versão que não a
+	// conhece ficam com o nome que CP_DATABASE_URL der, em geral nenhum.
+	turnsApp  = "remote-agents-turns"
+	activeApp = "remote-agents-active"
+)
+
+const turnTables = `
+CREATE TABLE IF NOT EXISTS platform_turn (
+	single boolean PRIMARY KEY DEFAULT true CHECK (single),
+	epoch integer NOT NULL DEFAULT 0,
+	beat bigint NOT NULL DEFAULT 0,
+	holder text NOT NULL DEFAULT '',
+	since timestamptz NOT NULL DEFAULT now(),
+	renewed_at timestamptz NOT NULL DEFAULT now(),
+	released boolean NOT NULL DEFAULT false,
+	-- Quem estava no ar não conhecia a vez: antes de tomá-la, confere-se se ele parou.
+	unaware boolean NOT NULL DEFAULT true);
+CREATE TABLE IF NOT EXISTS platform_reserves (
+	id text PRIMARY KEY,
+	started_at timestamptz NOT NULL DEFAULT now(),
+	ready boolean NOT NULL,
+	seen_at timestamptz NOT NULL DEFAULT now());
+INSERT INTO platform_turn DEFAULT VALUES ON CONFLICT DO NOTHING`
+
+// present é por quanto tempo uma reserva conta depois da última consulta dela.
+const present = "interval '10 seconds'"
+
+// Turns é o registro da vez. Implementa standby.Ledger, com conexões próprias: a barreira
+// que encerra as da ativa não as alcança.
+type Turns struct {
+	pool *pgxpool.Pool
+	// legacy é o nome das conexões de quem não conhece a vez.
+	legacy string
+	ttl    time.Duration
+}
+
+var _ standby.Ledger = (*Turns)(nil)
+
+// OpenTurns abre o registro da vez e o cria se faltar.
+func OpenTurns(ctx context.Context, url string, ttl time.Duration) (*Turns, error) {
+	cfg, err := pgxpool.ParseConfig(url)
+	if err != nil {
+		return nil, fmt.Errorf("conectando ao Postgres: %w", err)
+	}
+	t := &Turns{legacy: cfg.ConnConfig.RuntimeParams["application_name"], ttl: ttl}
+	cfg.ConnConfig.RuntimeParams["application_name"] = turnsApp
+	cfg.MaxConns, cfg.MinConns = 2, 0
+	if t.pool, err = pgxpool.NewWithConfig(ctx, cfg); err != nil {
+		return nil, fmt.Errorf("conectando ao Postgres: %w", err)
+	}
+	if err := t.setup(ctx); err != nil {
+		t.pool.Close()
+		return nil, err
+	}
+	return t, nil
+}
+
+// errPooled é um intermediário entre a plataforma e o Postgres.
+var errPooled = errors.New("com mais de uma réplica, CP_DATABASE_URL precisa ir direto ao Postgres: " +
+	"um intermediário como o PgBouncer troca as conexões entre si, e a trava que impede duas ativas não valeria")
+
+func (t *Turns) setup(ctx context.Context) error {
+	return t.pool.AcquireFunc(ctx, func(c *pgxpool.Conn) error {
+		var pid uint32
+		if err := c.QueryRow(ctx, "SELECT pg_backend_pid()").Scan(&pid); err != nil {
+			return fmt.Errorf("conectando ao Postgres: %w", err)
+		}
+		if pid != c.Conn().PgConn().PID() {
+			return errPooled
+		}
+		return pgx.BeginFunc(ctx, c, func(tx pgx.Tx) error {
+			var ready bool
+			if err := tx.QueryRow(ctx, "SELECT to_regclass('platform_turn') IS NOT NULL AND to_regclass('platform_reserves') IS NOT NULL").Scan(&ready); err != nil || ready {
+				return err
+			}
+			if _, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock($1)", turnSetupLock); err != nil {
+				return err
+			}
+			_, err := tx.Exec(ctx, turnTables)
+			return err
+		})
+	})
+}
+
+// Close libera as conexões.
+func (t *Turns) Close() { t.pool.Close() }
+
+// Able diz se esta versão pode assumir o banco como ele está.
+func (t *Turns) Able(ctx context.Context) error {
+	known, err := embeddedSums()
+	if err != nil {
+		return err
+	}
+	return pgx.BeginTxFunc(ctx, t.pool, pgx.TxOptions{AccessMode: pgx.ReadOnly}, func(tx pgx.Tx) error {
+		var migrated bool
+		if err := tx.QueryRow(ctx, "SELECT to_regclass('schema_migrations') IS NOT NULL").Scan(&migrated); err != nil || !migrated {
+			return err
+		}
+		applied, err := readSums(ctx, tx)
+		if err != nil {
+			return err
+		}
+		return checkApplied(applied, known)
+	})
+}
+
+// Watch implementa standby.Ledger.
+func (t *Turns) Watch(ctx context.Context, id string, ready bool) (turn standby.Turn, ahead int, err error) {
+	if _, err := t.pool.Exec(ctx, "INSERT INTO platform_reserves (id, ready) VALUES ($1, $2) ON CONFLICT (id) DO UPDATE SET seen_at = now(), ready = $2", id, ready); err != nil {
+		return turn, 0, err
+	}
+	var unaware bool
+	err = t.pool.QueryRow(ctx, `SELECT epoch, beat, holder, since, released, unaware,
+			(SELECT count(*) FROM platform_reserves r, platform_reserves me WHERE me.id = $1 AND r.id <> $1
+				AND r.seen_at > now() - `+present+` AND (r.ready, r.started_at, r.id) > (me.ready, me.started_at, me.id))
+		FROM platform_turn`, id).Scan(&turn.Epoch, &turn.Beat, &turn.Holder, &turn.Since, &turn.Released, &unaware, &ahead)
+	if err != nil {
+		return turn, 0, err
+	}
+	if !unaware {
+		// Uma versão que não conhece a vez pode ter voltado depois de uma que conhecia.
+		if unaware, err = t.beatenWithoutTurn(ctx); err != nil {
+			return turn, 0, err
+		}
+	}
+	if !unaware {
+		return turn, ahead, nil
+	}
+	turn.Released = false // o prazo inteiro, para uma conexão que caiu ter tempo de voltar
+	var strangers int
+	if err := t.pool.QueryRow(ctx, `SELECT count(*) FROM pg_stat_activity
+		WHERE datname = current_database() AND usename = current_user AND backend_type = 'client backend' AND application_name = $1`, t.legacy).Scan(&strangers); err != nil {
+		return turn, 0, err
+	}
+	if strangers > 0 {
+		turn.Blocked = "uma versão da plataforma sem reserva ainda usa o banco; a troca acontece quando ela parar"
+	}
+	return turn, ahead, nil
+}
+
+// beatenWithoutTurn diz se alguém trabalhou depois da última renovação da vez. Toda versão
+// bate o relógio do uso a cada minuto, e quem está na vez a renova muito antes disso.
+func (t *Turns) beatenWithoutTurn(ctx context.Context) (beaten bool, err error) {
+	var exists bool
+	if err := t.pool.QueryRow(ctx, "SELECT to_regclass('usage_clock') IS NOT NULL").Scan(&exists); err != nil || !exists {
+		return false, err
+	}
+	err = t.pool.QueryRow(ctx, "SELECT EXISTS (SELECT 1 FROM usage_clock, platform_turn WHERE beat_at > renewed_at + make_interval(secs => $1))", t.ttl.Seconds()).Scan(&beaten)
+	return beaten, err
+}
+
+// Take implementa standby.Ledger.
+func (t *Turns) Take(ctx context.Context, seen standby.Turn, id string) (turn standby.Turn, err error) {
+	err = pgx.BeginFunc(ctx, t.pool, func(tx pgx.Tx) error {
+		err := tx.QueryRow(ctx, `UPDATE platform_turn SET epoch = epoch + 1, beat = beat + 1, holder = $3, since = now(), renewed_at = now(), released = false, unaware = false
+			WHERE epoch = $1 AND beat = $2 RETURNING epoch, beat, holder, since`, seen.Epoch, seen.Beat, id).Scan(&turn.Epoch, &turn.Beat, &turn.Holder, &turn.Since)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return standby.ErrLost
+		}
+		if err != nil {
+			return err
+		}
+		_, err = tx.Exec(ctx, "DELETE FROM platform_reserves WHERE id = $1 OR seen_at < now() - interval '1 hour'", id)
+		return err
+	})
+	return turn, err
+}
+
+// Renew implementa standby.Ledger.
+func (t *Turns) Renew(ctx context.Context, mine standby.Turn) (reserves int, err error) {
+	err = t.pool.QueryRow(ctx, `UPDATE platform_turn SET beat = beat + 1, renewed_at = now() WHERE epoch = $1 AND holder = $2
+		RETURNING (SELECT count(*) FROM platform_reserves WHERE seen_at > now() - `+present+")", mine.Epoch, mine.Holder).Scan(&reserves)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return 0, standby.ErrLost
+	}
+	return reserves, err
+}
+
+// Release implementa standby.Ledger.
+func (t *Turns) Release(ctx context.Context, mine standby.Turn) error {
+	tag, err := t.pool.Exec(ctx, "UPDATE platform_turn SET beat = beat + 1, released = true WHERE epoch = $1 AND holder = $2", mine.Epoch, mine.Holder)
+	if err == nil && tag.RowsAffected() == 0 {
+		return standby.ErrLost
+	}
+	return err
+}
+
+// Fence encerra as conexões das vezes anteriores e só volta quando não sobra nenhuma. Uma
+// conexão da ativa pega a trava antes de conferir a vez: se a conferência passou, a trava já
+// existia quando o número mudou, e é vista aqui.
+func (t *Turns) Fence(ctx context.Context, epoch int32) error {
+	for {
+		var left int
+		if err := t.pool.QueryRow(ctx, `SELECT count(pg_terminate_backend(pid)) FROM pg_locks
+			WHERE locktype = 'advisory' AND database = (SELECT oid FROM pg_database WHERE datname = current_database())
+				AND classid = $1 AND objsubid = 2 AND objid < $2::int8::oid`, turnLock, int64(epoch)).Scan(&left); err != nil {
+			return fmt.Errorf("encerrando as conexões da réplica anterior: %w", err)
+		}
+		if left == 0 {
+			return nil
+		}
+		select {
+		case <-ctx.Done():
+			return fmt.Errorf("a réplica anterior ainda tem %d conexões com o banco: %w", left, ctx.Err())
+		case <-time.After(100 * time.Millisecond):
+		}
+	}
+}
+
+// OpenActive é Open para quem está na vez epoch, depois de Fence. As conexões abrem por
+// dial, param de valer quando outra réplica toma a vez, e uma nova não abre depois disso.
+func OpenActive(ctx context.Context, url string, epoch int32, dial func(standby.Dial) standby.Dial) (*Store, error) {
+	cfg, err := pgxpool.ParseConfig(url)
+	if err != nil {
+		return nil, fmt.Errorf("conectando ao Postgres: %w", err)
+	}
+	cfg.ConnConfig.RuntimeParams["application_name"] = activeApp
+	next := standby.Dial(cfg.ConnConfig.DialFunc)
+	cfg.ConnConfig.DialFunc = pgconn.DialFunc(dial(func(ctx context.Context, network, addr string) (net.Conn, error) { return next(ctx, network, addr) }))
+	cfg.AfterConnect = func(ctx context.Context, c *pgx.Conn) error {
+		var locked, current bool
+		if err := c.QueryRow(ctx, "SELECT pg_try_advisory_lock_shared($1, $2)", int32(turnLock), epoch).Scan(&locked); err != nil {
+			return err
+		}
+		// Outra consulta, com outra fotografia: ela precisa ver a troca que a trava não viu.
+		if err := c.QueryRow(ctx, "SELECT epoch = $1 FROM platform_turn", epoch).Scan(&current); err != nil {
+			return err
+		}
+		if !locked || !current {
+			return standby.ErrLost
+		}
+		return nil
+	}
+	return openPool(ctx, cfg)
+}
+
+// leaveTurn registra que quem usa o banco agora não disputa a vez: a opção foi desligada.
+// Quem a tinha não consegue mais renová-la.
+func leaveTurn(ctx context.Context, pool *pgxpool.Pool) error {
+	var exists bool
+	if err := pool.QueryRow(ctx, "SELECT to_regclass('platform_turn') IS NOT NULL").Scan(&exists); err != nil || !exists {
+		return err
+	}
+	_, err := pool.Exec(ctx, "UPDATE platform_turn SET epoch = epoch + 1, beat = beat + 1, holder = '', since = now(), unaware = true")
+	return err
+}

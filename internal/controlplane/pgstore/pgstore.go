@@ -41,9 +41,26 @@ type Store struct {
 
 var _ cp.Store = (*Store)(nil)
 
-// Open conecta, aplica as migrações pendentes e devolve o Store.
+// Open conecta, aplica as migrações pendentes e devolve o Store. É para uma plataforma de
+// uma réplica; com reserva, use OpenActive.
 func Open(ctx context.Context, url string) (*Store, error) {
-	pool, err := pgxpool.New(ctx, url)
+	cfg, err := pgxpool.ParseConfig(url)
+	if err != nil {
+		return nil, fmt.Errorf("conectando ao Postgres: %w", err)
+	}
+	s, err := openPool(ctx, cfg)
+	if err != nil {
+		return nil, err
+	}
+	if err := leaveTurn(ctx, s.pool); err != nil {
+		s.Close()
+		return nil, fmt.Errorf("registrando que não há reserva: %w", err)
+	}
+	return s, nil
+}
+
+func openPool(ctx context.Context, cfg *pgxpool.Config) (*Store, error) {
+	pool, err := pgxpool.NewWithConfig(ctx, cfg)
 	if err != nil {
 		return nil, fmt.Errorf("conectando ao Postgres: %w", err)
 	}
@@ -137,7 +154,12 @@ func appliedSums(ctx context.Context, tx pgx.Tx) (map[string]string, error) {
 			return nil, err
 		}
 	}
-	rows, err := tx.Query(ctx, "SELECT name, coalesce(sha256, '') FROM schema_migrations")
+	return readSums(ctx, tx)
+}
+
+// readSums só lê: a coluna da soma pode não existir num banco de uma versão antiga.
+func readSums(ctx context.Context, tx pgx.Tx) (map[string]string, error) {
+	rows, err := tx.Query(ctx, "SELECT name, coalesce(to_jsonb(m)->>'sha256', '') FROM schema_migrations m")
 	if err != nil {
 		return nil, err
 	}
