@@ -33,6 +33,9 @@ func (s *Server) newPlatformProxy(raw string) (http.Handler, error) {
 			case protocol.AgentRenewPath:
 				path = protocol.PlatformRenewPath
 			}
+			if id, ok := strings.CutPrefix(r.In.URL.Path, protocol.AgentMCPServersPath); ok {
+				path = protocol.PlatformMCPServersPath + id
+			}
 			if repo, ok := strings.CutPrefix(r.In.URL.Path, protocol.AgentGitPath); ok {
 				path, query = protocol.PlatformGitPath+repo, r.In.URL.RawQuery
 				setGitSession(r)

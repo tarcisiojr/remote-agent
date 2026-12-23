@@ -52,6 +52,8 @@ const (
 	// ViewOrgProfile lê as instruções e skills da organização; EditOrgProfile as muda.
 	ViewOrgProfile Action = "organization:profile"
 	EditOrgProfile Action = "organization:profile_edit"
+	// ManageOrgMCP cadastra os servidores MCP da organização, com a credencial de cada um.
+	ManageOrgMCP Action = "organization:mcp_manage"
 )
 
 // Ações num time.
@@ -81,6 +83,8 @@ const (
 	ViewTeamVariables   Action = "team:variables"
 	UseTeamVariables    Action = "team:variables_use"
 	ManageTeamVariables Action = "team:variables_manage"
+	// ManageTeamMCP cadastra os servidores MCP do time, com a credencial de cada um.
+	ManageTeamMCP Action = "team:mcp_manage"
 	// ViewTeamUsage vê o total do uso do time, sem dizer de quem é.
 	ViewTeamUsage Action = "team:usage"
 	// ViewTeamNetwork vê os destinos da internet liberados ao time, e
@@ -178,6 +182,8 @@ const (
 	ViewProfile   Action = "profile:view"
 	EditProfile   Action = "profile:edit"
 	DeleteProfile Action = "profile:delete"
+	// ManageOwnMCP cadastra os servidores MCP da própria pessoa.
+	ManageOwnMCP Action = "profile:mcp_manage"
 
 	ViewConnection Action = "connection:view"
 	// EditConnection muda uma conta de código, inclusive o token.
@@ -247,6 +253,7 @@ var rules = map[Action][]Relation{
 	ManageWebhooks:        {IsOrgAdmin},
 	ViewOrgProfile:        {IsOrgAdmin, IsAuditor, IsDev},
 	EditOrgProfile:        {IsOrgAdmin},
+	ManageOrgMCP:          {IsOrgAdmin},
 
 	ViewTeam:      {IsOrgAdmin, IsMember},
 	EditTeam:      {IsOrgAdmin},
@@ -268,6 +275,7 @@ var rules = map[Action][]Relation{
 	ViewTeamVariables:   {IsOrgAdmin, IsMember},
 	UseTeamVariables:    {IsMember},
 	ManageTeamVariables: {IsOrgAdmin, IsMaintainer},
+	ManageTeamMCP:       {IsOrgAdmin, IsMaintainer},
 
 	ViewTeamNetwork:    {IsOrgAdmin, IsMember},
 	RequestTeamNetwork: {IsMember},
@@ -336,6 +344,7 @@ var rules = map[Action][]Relation{
 	ViewProfile:   {IsOwner, IsFormerOwner},
 	EditProfile:   {IsOwner},
 	DeleteProfile: {IsOwner, IsFormerOwner},
+	ManageOwnMCP:  {IsOwner},
 
 	// Quem deixou de operar agentes ainda pode apagar os tokens que deixou.
 	ViewConnection:   {IsOwner, IsFormerOwner},

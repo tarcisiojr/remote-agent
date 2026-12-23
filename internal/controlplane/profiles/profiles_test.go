@@ -534,6 +534,57 @@ func TestEntrega(t *testing.T) {
 	}
 }
 
+// mcpServers são os servidores que toda sandbox recebe.
+type mcpServers struct {
+	list []cp.MCPServer
+	err  error
+}
+
+func (m *mcpServers) ForSandbox(context.Context, cp.Sandbox, cp.User) ([]cp.MCPServer, error) {
+	return m.list, m.err
+}
+
+// Um servidor que entra ou sai muda o que a sandbox tem, embora o texto e as skills não mudem.
+func TestEntregaDosServidoresMCP(t *testing.T) {
+	e := setup(t, nil)
+	servers := &mcpServers{}
+	e.MCP = servers
+	sb := e.sandbox(t, "")
+	apply := func() protocol.Profile {
+		t.Helper()
+		b, err := e.ForSandbox(ctx, sb.ID)
+		if err != nil || b.Check() != nil {
+			t.Fatal(err, b.Check())
+		}
+		if err := e.Applied(ctx, sb.ID, protocol.ProfileResult{Hash: b.Hash}); err != nil {
+			t.Fatal(err)
+		}
+		return b
+	}
+	before := apply()
+	servers.list = []cp.MCPServer{{ID: "mcp-1", ProfileRef: cp.ProfileRef{Level: cp.ProfileOrg}, Name: "docs", Description: "Busca.", URL: "https://mcp.example.com/v1"}}
+	if v, err := e.SandboxStatus(ctx, e.Ana, sb.ID); err != nil || !v.Outdated {
+		t.Errorf("com um servidor novo: %+v %v", v, err)
+	}
+	after := apply()
+	if after.Hash != before.Hash || !slices.Equal(after.MCPServers, []protocol.MCPServer{{ID: "mcp-1", Name: "docs"}}) {
+		t.Errorf("o hash é só do que o agentd confere: %+v", after)
+	}
+	if got := e.lastAudit(t); got.Action != "sandbox.profile" || !strings.Contains(got.Detail, "organização: 1") {
+		t.Errorf("auditoria: %+v", got)
+	}
+	if v, _ := e.SandboxStatus(ctx, e.Ana, sb.ID); v.Outdated || len(v.Layers) != 1 || v.Layers[0].Kind != cp.ProfileMCP {
+		t.Errorf("aplicado: %+v", v)
+	}
+	if c, err := e.Preview(ctx, e.Ana, "", ""); err != nil || len(c.MCPServers) != 1 || c.MCPServers[0].Description != "Busca." {
+		t.Errorf("prévia: %+v %v", c, err)
+	}
+	servers.err = errors.New("banco fora")
+	if _, err := e.ForSandbox(ctx, sb.ID); err == nil {
+		t.Error("sem saber os servidores, a sandbox tenta de novo em vez de ficar sem eles")
+	}
+}
+
 // A revisão é de todos: o que a pessoa tem de pessoal, ou dispensou, não muda nela.
 func TestRevisorNaoRecebeOPessoal(t *testing.T) {
 	e := setup(t, nil)

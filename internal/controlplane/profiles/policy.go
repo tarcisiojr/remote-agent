@@ -24,8 +24,9 @@ func (s *Service) SetPolicy(ctx context.Context, user cp.User, p cp.ProfilePolic
 	if err := s.store.SetProfilePolicy(ctx, p); err != nil {
 		return err
 	}
-	s.sandboxes.Audit(ctx, user, "profile.policy", "", fmt.Sprintf("organização, personalSkills=%t, commands=%t, maxFileKb=%d, maxFiles=%d, maxSkills=%d, maxLevelKb=%d, personalPlaybooks=%t, maxPlaybooks=%d",
-		p.PersonalSkills, p.Commands, p.MaxFileKB, p.MaxFiles, p.MaxSkills, p.MaxLevelKB, p.PersonalPlaybooks, p.MaxPlaybooks))
+	s.sandboxes.Audit(ctx, user, "profile.policy", "", fmt.Sprintf("organização, personalSkills=%t, commands=%t, maxFileKb=%d, maxFiles=%d, maxSkills=%d, maxLevelKb=%d, personalPlaybooks=%t, maxPlaybooks=%d, personalMcp=%t, maxMcpServers=%d, maxMcpKb=%d, mcpSeconds=%d",
+		p.PersonalSkills, p.Commands, p.MaxFileKB, p.MaxFiles, p.MaxSkills, p.MaxLevelKB, p.PersonalPlaybooks, p.MaxPlaybooks,
+		p.PersonalMCP, p.MaxMCPServers, p.MaxMCPKB, p.MCPSeconds))
 	return nil
 }
 
@@ -45,16 +46,10 @@ func (s *Service) SetTeamPolicy(ctx context.Context, user cp.User, teamID string
 	if err := s.store.SetTeamProfilePolicy(ctx, teamID, p); err != nil {
 		return err
 	}
-	s.sandboxes.Audit(ctx, user, "profile.policy", teamID, fmt.Sprintf("time, personalSkills=%t, commands=%t, personalPlaybooks=%t", p.PersonalSkills, p.Commands, p.PersonalPlaybooks))
+	s.sandboxes.Audit(ctx, user, "profile.policy", teamID, fmt.Sprintf("time, personalSkills=%t, commands=%t, personalPlaybooks=%t, personalMcp=%t", p.PersonalSkills, p.Commands, p.PersonalPlaybooks, p.PersonalMCP))
 	return nil
 }
 
-// effectivePolicy são as regras da organização com a escolha do time, se houver.
 func (s *Service) effectivePolicy(ctx context.Context, teamID string) (cp.ProfilePolicy, error) {
-	policy, err := s.store.ProfilePolicy(ctx)
-	if err != nil || teamID == "" {
-		return policy, err
-	}
-	team, err := s.store.TeamProfilePolicy(ctx, teamID)
-	return policy.Restrict(team), err
+	return cp.EffectiveProfilePolicy(ctx, s.store, teamID)
 }

@@ -142,6 +142,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /v1/agent/connect", s.handleAgentConnect)
 	mux.HandleFunc("GET /v1/agent/streams/{streamId}", s.handleAgentStream)
 	mux.HandleFunc(protocol.AgentMCPPath, s.handlePlatform)
+	mux.HandleFunc(protocol.AgentMCPServersPath+"{id}", s.handlePlatform)
 	mux.HandleFunc(protocol.AgentGitPath, s.handlePlatform)
 	mux.HandleFunc("GET "+protocol.AgentProfilePath, s.handlePlatform)
 	mux.HandleFunc("POST "+protocol.AgentProfilePath, s.handlePlatform)

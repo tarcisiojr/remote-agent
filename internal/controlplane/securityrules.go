@@ -82,6 +82,10 @@ var securityLoosens = map[string]func(from, to SecurityRules) bool{
 	"profiles.maxLevelKb":        grows(func(r SecurityRules) int { return r.Profiles.MaxLevelKB }),
 	"profiles.personalPlaybooks": turnsOn(func(r SecurityRules) bool { return r.Profiles.PersonalPlaybooks }),
 	"profiles.maxPlaybooks":      grows(func(r SecurityRules) int { return r.Profiles.MaxPlaybooks }),
+	"profiles.personalMcp":       turnsOn(func(r SecurityRules) bool { return r.Profiles.PersonalMCP }),
+	"profiles.maxMcpServers":     grows(func(r SecurityRules) int { return r.Profiles.MaxMCPServers }),
+	"profiles.maxMcpKb":          grows(func(r SecurityRules) int { return r.Profiles.MaxMCPKB }),
+	"profiles.mcpSeconds":        grows(func(r SecurityRules) int { return r.Profiles.MCPSeconds }),
 }
 
 func turnsOn(allows func(SecurityRules) bool) func(from, to SecurityRules) bool {

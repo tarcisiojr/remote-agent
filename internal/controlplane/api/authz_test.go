@@ -96,6 +96,9 @@ func (s *team) fresh(t *testing.T) map[string]string {
 		}, cp.DefaultProfilePolicy),
 		store.SetFirstPrompt(ctx, id("sbx"), cp.FirstPrompt{Text: "faça"}),
 	)
+	steps = append(steps, store.CreateMCPServer(ctx, cp.MCPServer{
+		ID: id("mcp"), ProfileRef: cp.ProfileRef{Level: cp.ProfileTeam, TeamID: id("team")}, Name: "docs", Description: "d", URL: "https://mcp.example.com/v1", SavedBy: owner,
+	}, 10))
 	for _, v := range []cp.Variable{{ID: id("own"), OwnerID: owner, Repo: "gitlab.com/g/p", Name: strings.ToUpper(strings.ReplaceAll(id("own"), "-", "_"))}, {ID: id("var"), TeamID: id("team"), Name: "TOKEN"}} {
 		_, _, err := store.PutVariable(ctx, v, plenty)
 		steps = append(steps, err)
@@ -108,7 +111,7 @@ func (s *team) fresh(t *testing.T) map[string]string {
 	return map[string]string{
 		"/sandboxes/": id("sbx"), "/triggers/": id("trg"), "/tasks/": id("tsk"), "/schedules/": id("sch"), "/memories/": id("mem"),
 		"/blueprints/": id("snap"), "/blueprint-proposals/": id("prp"), "/teams/": id("team"), "/connections/": id("con"),
-		"/variables/": id("own"), "/tokens/": id("tok"), "/webhooks/": id("whk"), "/profiles/": id("team"), "/profile-items/": id("prf"),
+		"/variables/": id("own"), "/tokens/": id("tok"), "/webhooks/": id("whk"), "/profiles/": id("team"), "/profile-items/": id("prf"), "/mcp-servers/": id("mcp"),
 		"/shared-sessions/": id("shr"), "/handoffs/": id("hof"), "{shareId}": id("shr"), "{suggestionId}": id("sug"), "{bot}": id("bot"), "{run}": id("run"), "{print}": id("prt"),
 	}
 }
@@ -129,6 +132,8 @@ const (
 	allRepos  = `{"all":true,"only":[]}`
 	sameRepos = `{"all":true,"only":[],"previous":` + allRepos + `}`
 )
+
+const mcpBody = `{"name":"novo","description":"d","url":"https://mcp.example.com/v1","headers":[],"tools":[],"enabled":true,"unattended":false}`
 
 const schedule = `{"name":"n","repoUrl":"https://gitlab.com/g/p","blueprint":"linux-claude","instructions":"i","cron":"0 9 * * *","timeZone":"UTC","teamId":"{team}"}`
 
@@ -260,8 +265,13 @@ var routeAccess = map[string]struct {
 	"POST /profile-items/{id}/restore":           {`{"version":1}`, []string{"admin"}},
 	"DELETE /profile-items/{id}":                 {"", []string{"admin"}},
 	"PUT /profile-items/{id}/dismissed":          {`{"dismissed":true}`, []string{"dona", "membro", "maintainer", "admin"}},
+	"GET /profiles/{level}/mcp-servers":          {"", []string{"dona", "membro", "maintainer", "admin"}},
+	"POST /profiles/{level}/mcp-servers":         {mcpBody, []string{"maintainer", "admin"}},
+	"PUT /mcp-servers/{id}":                      {mcpBody, []string{"maintainer", "admin"}},
+	"DELETE /mcp-servers/{id}":                   {"", []string{"maintainer", "admin"}},
+	"POST /mcp-servers/{id}/test":                {"", []string{"maintainer", "admin"}},
 	"GET /teams/{id}/profile-policy":             {"", []string{"dona", "membro", "maintainer", "admin"}},
-	"PUT /teams/{id}/profile-policy":             {`{"personalSkills":true,"commands":false,"personalPlaybooks":true}`, []string{"admin"}},
+	"PUT /teams/{id}/profile-policy":             {`{"personalSkills":true,"commands":false,"personalPlaybooks":true,"personalMcp":true}`, []string{"admin"}},
 	"GET /sandboxes/{id}/profile":                {"", []string{"dona"}},
 	"POST /sandboxes/{id}/profile":               {"", []string{"dona"}},
 	"GET /connections/{id}/repositories":         {"", []string{"dona"}},
@@ -611,7 +621,7 @@ func TestListasPorPessoa(t *testing.T) {
 		t.Errorf("auditor lê a auditoria: %d", status)
 	}
 	_, me := do(t, s.clients["maintainer"], http.MethodGet, s.h.ts.URL+"/api/v1/me", "", nil)
-	if !strings.Contains(me, `"teams":[{"id":"team-1","name":"team-1","role":"maintainer","can":["team:accounts","team:accounts_manage","team:accounts_use","team:members","team:network","team:network_request","team:profile","team:share","team:usage","team:variables","team:variables_manage","team:variables_use","team:view","team:webhooks"]}]`) ||
+	if !strings.Contains(me, `"teams":[{"id":"team-1","name":"team-1","role":"maintainer","can":["team:accounts","team:accounts_manage","team:accounts_use","team:mcp_manage","team:members","team:network","team:network_request","team:profile","team:share","team:usage","team:variables","team:variables_manage","team:variables_use","team:view","team:webhooks"]}]`) ||
 		!strings.Contains(me, `"can":["agents:use","organization:profile"]`) {
 		t.Errorf("/me: %s", me)
 	}

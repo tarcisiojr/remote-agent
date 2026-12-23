@@ -35,7 +35,17 @@ type Composition struct {
 	// Instructions são as partes escritas, na ordem em que valem.
 	Instructions []cp.ProfileItem `json:"instructions"`
 	Skills       []Skill          `json:"skills"`
-	names        labels
+	// MCPServers são os que a sandbox recebe.
+	MCPServers []Server `json:"mcpServers"`
+	names      labels
+}
+
+// Server é um servidor MCP entregue junto com o perfil.
+type Server struct {
+	ID          string          `json:"id"`
+	Level       cp.ProfileLevel `json:"level"`
+	Name        string          `json:"name"`
+	Description string          `json:"description"`
 }
 
 // labels diz ao agente de quem é cada nível.
@@ -56,7 +66,7 @@ var levelOrder = []cp.ProfileLevel{cp.ProfileOrg, cp.ProfileTeam, cp.ProfilePers
 // compose resolve o que vale. Entre skills de mesmo nome fica a do nível de
 // cima; a que não chega ao agente não esconde ninguém.
 func compose(items []cp.ProfileItem, dismissed []string, policy cp.ProfilePolicy, names labels) Composition {
-	out := Composition{Instructions: []cp.ProfileItem{}, Skills: []Skill{}, names: names}
+	out := Composition{Instructions: []cp.ProfileItem{}, Skills: []Skill{}, MCPServers: []Server{}, names: names}
 	items = slices.Clone(items)
 	slices.SortStableFunc(items, func(a, b cp.ProfileItem) int {
 		return slices.Index(levelOrder, a.Level) - slices.Index(levelOrder, b.Level)
@@ -105,6 +115,10 @@ func (c Composition) layers() []cp.ProfileLayer {
 	for _, s := range c.active() {
 		add(s.ProfileItem)
 	}
+	for _, s := range c.MCPServers {
+		// O resto do cadastro a plataforma confere a cada pedido: não muda nada na sandbox.
+		out = append(out, cp.ProfileLayer{Level: s.Level, Kind: cp.ProfileMCP, ItemID: s.ID, Name: s.Name})
+	}
 	return out
 }
 
@@ -149,6 +163,9 @@ func (c Composition) bundle() protocol.Profile {
 	out := protocol.Profile{Instructions: c.Text(), Skills: []protocol.ProfileSkill{}}
 	for _, s := range c.active() {
 		out.Skills = append(out.Skills, protocol.ProfileSkill{Name: s.Name, Description: s.Description, Files: s.Files})
+	}
+	for _, s := range c.MCPServers {
+		out.MCPServers = append(out.MCPServers, protocol.MCPServer{ID: s.ID, Name: s.Name})
 	}
 	out.Hash = out.Digest()
 	return out

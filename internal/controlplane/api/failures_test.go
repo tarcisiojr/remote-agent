@@ -109,7 +109,7 @@ func newFaultyHarness(t *testing.T) faultyHarness {
 	auto.PollInterval, auto.ReadyTimeout = time.Millisecond, time.Second
 	authn := auth.NewDev("/api/auth/callback")
 	srv := New(Config{PublicURL: "/"}, services, authn, relay, log, Themes{}, AgentTools{Token: relayToken},
-		&Integrations{Secrets: sec, Connections: accounts}, &VariableRoutes{Variables: vars}, &AutomationRoutes{Automation: auto},
+		&Integrations{Secrets: sec, Connections: accounts}, &VariableRoutes{Variables: vars}, &MCPServerRoutes{Servers: testMCP(t, db, sec, svc), Token: relayToken}, &AutomationRoutes{Automation: auto},
 		&LoginRoutes{Logins: access.New(svc, db, sec), Secret: sec.LoginSecret},
 		&NetworkRoutes{Network: testNetwork(db, svc, services.Blueprints.Library, log), Token: relayToken}, &ImageRoutes{Images: svc.Images().(*images.Service)})
 	ts := httptest.NewServer(handler(t, srv))

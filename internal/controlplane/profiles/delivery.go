@@ -51,6 +51,18 @@ func (s *Service) composition(ctx context.Context, owner cp.User, teamID string,
 	return compose(items, dismissed, policy, names), nil
 }
 
+// withServers acrescenta os servidores MCP que a sandbox recebe.
+func (s *Service) withServers(ctx context.Context, c Composition, sb cp.Sandbox, owner cp.User) (Composition, error) {
+	if s.MCP == nil {
+		return c, nil
+	}
+	servers, err := s.MCP.ForSandbox(ctx, sb, owner)
+	for _, srv := range servers {
+		c.MCPServers = append(c.MCPServers, Server{srv.ID, srv.Level, srv.Name, srv.Description})
+	}
+	return c, err
+}
+
 // Preview é o que o agente de uma sandbox nova da pessoa receberia.
 type Preview struct {
 	Composition
@@ -69,6 +81,9 @@ func (s *Service) Preview(ctx context.Context, user cp.User, teamID, blueprint s
 		return Preview{}, err
 	}
 	c, err := s.composition(ctx, user, teamID, true, true)
+	if err == nil {
+		c, err = s.withServers(ctx, c, cp.Sandbox{OwnerID: user.ID, TeamID: teamID}, user)
+	}
 	if err != nil {
 		return Preview{}, err
 	}
@@ -91,6 +106,9 @@ func (s *Service) ForSandbox(ctx context.Context, sandboxID string) (protocol.Pr
 		return protocol.Profile{}, err
 	}
 	c, err := s.composition(ctx, owner, sb.TeamID, true, !sb.Reviewer())
+	if err == nil {
+		c, err = s.withServers(ctx, c, sb, owner)
+	}
 	if err != nil {
 		return protocol.Profile{}, err
 	}
@@ -154,7 +172,7 @@ func (s *Service) Applied(ctx context.Context, sandboxID string, result protocol
 	switch {
 	case failed:
 		s.sandboxes.Audit(ctx, owner, "sandbox.profile_failed", sb.ID, record.Error)
-	case record.Error == "" && record.AppliedHash != before.AppliedHash && (len(record.AppliedLayers) > 0 || len(before.AppliedLayers) > 0):
+	case record.Error == "" && (record.AppliedHash != before.AppliedHash || !slices.Equal(record.AppliedLayers, before.AppliedLayers)) && (len(record.AppliedLayers) > 0 || len(before.AppliedLayers) > 0):
 		s.sandboxes.Audit(ctx, owner, "sandbox.profile", sb.ID, describe(record))
 	}
 	return nil
@@ -206,6 +224,9 @@ func (s *Service) SandboxStatus(ctx context.Context, user cp.User, id string) (S
 		return SandboxView{}, err
 	}
 	c, err := s.composition(ctx, user, sb.TeamID, false, true)
+	if err == nil {
+		c, err = s.withServers(ctx, c, sb, user)
+	}
 	if err != nil {
 		return SandboxView{}, err
 	}

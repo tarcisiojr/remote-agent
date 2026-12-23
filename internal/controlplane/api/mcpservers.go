@@ -1,0 +1,96 @@
+package api
+
+import (
+	"context"
+	"errors"
+	"net/http"
+
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+
+	cp "remote-agents/internal/controlplane"
+	"remote-agents/internal/controlplane/mcpservers"
+	"remote-agents/internal/protocol"
+)
+
+// MCPServerRoutes expõe o cadastro dos servidores MCP e os pedidos dos agentes a eles. O
+// cadastro leva credenciais: nenhuma rota aceita token de API, e nenhuma devolve um valor.
+type MCPServerRoutes struct {
+	Servers *mcpservers.Service
+	// Token é o segredo entre o Relay e o control plane.
+	Token string
+}
+
+// Register adiciona as rotas.
+func (m *MCPServerRoutes) Register(mux *http.ServeMux, s *Server) {
+	const level = "`level` é `me` (os seus), `organization` ou o id de um time."
+	const saved = "O valor de um cabeçalho nunca volta. "
+	needs := []string{"name", "description", "url", "headers", "tools", "enabled", "unattended"}
+	s.routes(mux,
+		route{
+			pattern: "GET /api/v1/profiles/{level}/mcp-servers", summary: "Lista os servidores MCP de um perfil", handler: m.list, out: mcpservers.List{},
+			note: level + " `blocked` diz por que um servidor ligado não chega às sandboxes: `policy`, `network` ou `secret`.",
+		},
+		route{
+			pattern: "POST /api/v1/profiles/{level}/mcp-servers", summary: "Cadastra um servidor MCP", handler: m.create, note: level + " " + saved + "`tools` vazia libera todas as ferramentas.",
+			body: mcpservers.Request{}, needs: needs, status: http.StatusCreated, out: cp.MCPServer{},
+		},
+		route{
+			pattern: "PUT /api/v1/mcp-servers/{id}", summary: "Altera um servidor MCP", handler: m.update, body: mcpservers.Request{}, needs: needs, out: cp.MCPServer{},
+			note: saved + "Um cabeçalho sem `value` fica com o que já tinha, desde que o endereço continue no mesmo servidor.",
+		},
+		route{pattern: "DELETE /api/v1/mcp-servers/{id}", summary: "Apaga um servidor MCP", handler: m.delete},
+		route{
+			pattern: "POST /api/v1/mcp-servers/{id}/test", summary: "Pergunta ao servidor MCP que ferramentas ele tem", handler: m.test, status: http.StatusOK, out: mcpservers.Report{},
+			note: "`reason` diz por que ele não respondeu: `network`, `address`, `no_answer`, `tls`, `denied`, `rejected`, `protocol` ou `too_big`. A resposta crua nunca é repetida.",
+		},
+	)
+	handler := mcp.NewStreamableHTTPHandler(func(r *http.Request) *mcp.Server {
+		return r.Context().Value(accessKey{}).(*mcpservers.Access).Server()
+	}, &mcp.StreamableHTTPOptions{Stateless: true, JSONResponse: true, MaxRequestBodyBytes: maxBodySize})
+	mux.HandleFunc(protocol.PlatformMCPServersPath+"{id}", AgentTools{m.Token}.relayOnly(m.open(s, handler)))
+}
+
+type accessKey struct{}
+
+// open confere o acesso da sandbox antes de o protocolo começar.
+func (m *MCPServerRoutes) open(s *Server, next http.Handler) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		access, err := m.Servers.Open(r.Context(), r.Header.Get(protocol.SandboxHeader), r.Header.Get(protocol.SessionHeader), r.PathValue("id"))
+		if err != nil {
+			if !errors.Is(err, cp.ErrNotFound) && !errors.Is(err, cp.ErrForbidden) {
+				s.log.WarnContext(r.Context(), "servidor MCP não aberto", "servidor", r.PathValue("id"), "erro", err)
+			}
+			writeDomainError(w, err)
+			return
+		}
+		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), accessKey{}, access)))
+	}
+}
+
+func (m *MCPServerRoutes) list(w http.ResponseWriter, r *http.Request) {
+	respond(w, http.StatusOK)(m.Servers.List(r.Context(), UserFrom(r), profileRef(r)))
+}
+
+func (m *MCPServerRoutes) create(w http.ResponseWriter, r *http.Request) {
+	var req mcpservers.Request
+	if !DecodeJSON(w, r, &req) {
+		return
+	}
+	srv, err := m.Servers.Create(r.Context(), UserFrom(r), profileRef(r), req)
+	respond(w, http.StatusCreated)(srv, err)
+}
+
+func (m *MCPServerRoutes) update(w http.ResponseWriter, r *http.Request) {
+	var req mcpservers.Request
+	if DecodeJSON(w, r, &req) {
+		respond(w, http.StatusOK)(m.Servers.Update(r.Context(), UserFrom(r), r.PathValue("id"), req))
+	}
+}
+
+func (m *MCPServerRoutes) delete(w http.ResponseWriter, r *http.Request) {
+	respondEmpty(w, m.Servers.Delete(r.Context(), UserFrom(r), r.PathValue("id")))
+}
+
+func (m *MCPServerRoutes) test(w http.ResponseWriter, r *http.Request) {
+	respond(w, http.StatusOK)(m.Servers.Test(r.Context(), UserFrom(r), r.PathValue("id")))
+}

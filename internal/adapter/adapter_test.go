@@ -1,6 +1,7 @@
 package adapter
 
 import (
+	"encoding/json"
 	"go/parser"
 	"go/token"
 	"io/fs"
@@ -91,6 +92,26 @@ func TestPastasDeSkills(t *testing.T) {
 		if !slices.Contains(SkillsDirs(), a.SkillsDir()) {
 			t.Errorf("%s: %q", a.ID(), a.SkillsDir())
 		}
+	}
+}
+
+// Cada agente lê os servidores MCP no formato dele; o genérico diz que não os recebe.
+func TestServidoresMCP(t *testing.T) {
+	s := []MCPServer{{Name: "docs", URL: "http://127.0.0.1:1/mcp/a", Headers: map[string]string{"K": "v"}, SessionHeader: "S", SessionEnv: "ENV"}}
+	for name, c := range map[string]struct {
+		of   Adapter
+		want string
+	}{
+		"claude":   {claude{}, `{"mcpServers":{"docs":{"headers":{"K":"v","S":"${ENV:-}"},"type":"http","url":"http://127.0.0.1:1/mcp/a"}}}`},
+		"opencode": {openCode{}, `{"mcp":{"servers":{"docs":{"headers":{"K":"v","S":"{env:ENV}"},"oauth":false,"type":"remote","url":"http://127.0.0.1:1/mcp/a"}}}}`},
+		"genérico": {generic{}, "null"},
+	} {
+		if got, _ := json.Marshal(c.of.MCPConfig(s)); string(got) != c.want {
+			t.Errorf("%s: %s", name, got)
+		}
+	}
+	if len(s[0].Headers) != 1 {
+		t.Error("os cabeçalhos de quem chamou mudaram")
 	}
 }
 

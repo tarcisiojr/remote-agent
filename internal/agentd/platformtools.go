@@ -18,6 +18,8 @@ type PlatformTools struct {
 	RelayCA string
 	// MCP é o acesso local às ferramentas (LocalAccess.MCP), que põe o token.
 	MCP func() (url string, headers map[string]string)
+	// Servers são os servidores MCP do cadastro, além das ferramentas da plataforma.
+	Servers []protocol.MCPServer
 }
 
 // CAFile é onde Install grava a CA do Relay; vazio se ela for pública.
@@ -43,12 +45,18 @@ func relayHTTPURL(raw string) (*url.URL, error) {
 	return u, nil
 }
 
-// server é o endereço das ferramentas e os cabeçalhos, com o nome da sessão, que
-// session escreve como o cliente o lê do ambiente.
-func (p PlatformTools) server(session string) (string, map[string]string) {
+// servers são as ferramentas da plataforma e os servidores do cadastro, todos pelo acesso
+// local. O nome da plataforma nunca é de outro: protocol.ValidMCPServerName o recusa.
+func (p PlatformTools) servers() []adapter.MCPServer {
 	url, headers := p.MCP()
-	headers[protocol.SessionHeader] = session
-	return url, headers
+	server := func(name, url string) adapter.MCPServer {
+		return adapter.MCPServer{Name: name, URL: url, Headers: headers, SessionHeader: protocol.SessionHeader, SessionEnv: protocol.SessionEnv}
+	}
+	out := []adapter.MCPServer{server(protocol.PlatformMCPServer, url)}
+	for _, s := range p.Servers {
+		out = append(out, server(s.Name, url+"/"+s.ID))
+	}
+	return out
 }
 
 // Install grava a configuração MCP e devolve o caminho dela. O token não vai
@@ -73,17 +81,18 @@ func (p PlatformTools) Install() (string, error) {
 			return "", err
 		}
 	}
-	url, headers := p.server("${" + protocol.SessionEnv + ":-}")
-	data, err := json.MarshalIndent(map[string]any{"mcpServers": map[string]any{platformServer: map[string]any{
-		"type":    "http",
-		"url":     url,
-		"headers": headers,
-	}}}, "", "  ")
+	return p.InstallMCP()
+}
+
+// InstallMCP grava só a configuração MCP que as sessões passam ao agente.
+func (p PlatformTools) InstallMCP() (string, error) {
+	data, err := json.MarshalIndent(adapter.Default().MCPConfig(p.servers()), "", "  ")
 	if err != nil {
 		return "", err
 	}
 	path := filepath.Join(p.Dir, "mcp.json")
-	if err := os.WriteFile(path, data, 0o600); err != nil {
+	// De uma vez: uma sessão pode estar abrindo agora.
+	if err := replaceFile(path, data); err != nil {
 		return "", fmt.Errorf("gravando a configuração das ferramentas: %w", err)
 	}
 	return path, nil

@@ -43,6 +43,7 @@
 //
 //	CP_WEBHOOK_ALLOWED_CIDRS (faixas da rede interna que os webhooks alcançam,
 //	separadas por vírgula) e CP_WEBHOOK_PROXY (proxy de saída das entregas)
+//	CP_MCP_ALLOWED_CIDRS e CP_MCP_PROXY (o mesmo, para os servidores MCP do cadastro)
 //
 // Observação da plataforma (ver docs/operations/observabilidade.md):
 //
@@ -78,6 +79,7 @@ import (
 	"remote-agents/internal/controlplane/gitlab"
 	"remote-agents/internal/controlplane/health"
 	"remote-agents/internal/controlplane/images"
+	"remote-agents/internal/controlplane/mcpservers"
 	"remote-agents/internal/controlplane/memory"
 	"remote-agents/internal/controlplane/network"
 	"remote-agents/internal/controlplane/notify"
@@ -312,9 +314,15 @@ func run(log *slog.Logger) error {
 	}
 	importAccounts(ctx, accounts, log)
 	vars := variables.New(store, userSecrets, svc)
-	people := teams.New(store, svc, accounts, vars)
+	mcpClient, err := mcpservers.NewClient(os.Getenv("CP_MCP_ALLOWED_CIDRS"), os.Getenv("CP_MCP_PROXY"))
+	if err != nil {
+		return err
+	}
+	servers := mcpservers.New(store, userSecrets, svc, networks, mcpClient)
+	people := teams.New(store, svc, accounts, vars, servers)
 	people.WouldBlock = imageService.WouldBlock
 	profiles := profiles.New(store, svc, library, relay, log)
+	profiles.MCP = servers
 	automation := automation.New(automation.Deps{
 		Keys: cfg.AgentKeys, Sandboxes: svc, Blueprints: library, Store: measures.AutomationStore(store), Sessions: relay, Typist: relay, Accounts: svc.Accounts(),
 		SCM: cfg.SCM, Log: log, PublicURL: publicURL, Profiles: profiles, Playbooks: profiles,
@@ -338,6 +346,7 @@ func run(log *slog.Logger) error {
 		api.HealthRoutes{Checker: sources.Health},
 		&api.Integrations{Secrets: userSecrets, Connections: accounts},
 		&api.VariableRoutes{Variables: vars},
+		&api.MCPServerRoutes{Servers: servers, Token: must("RELAY_API_TOKEN")},
 		&api.NotificationRoutes{Secrets: userSecrets, Chat: chat},
 		api.Themes{},
 		&api.LoginRoutes{Logins: logins, Secret: userSecrets.LoginSecret},

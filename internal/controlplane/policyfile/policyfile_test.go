@@ -65,6 +65,10 @@ var keptByRestricted = map[string]string{
 	"profiles.maxSkills":    "é tamanho, e não acesso",
 	"profiles.maxLevelKb":   "é tamanho, e não acesso",
 	"profiles.maxPlaybooks": "é tamanho, e não acesso",
+
+	"profiles.maxMcpServers": "é tamanho, e não acesso",
+	"profiles.maxMcpKb":      "é tamanho, e não acesso",
+	"profiles.mcpSeconds":    "é tempo, e não acesso",
 }
 
 // Uma regra nova não fica de fora em silêncio: ou está na exportação, na comparação e
@@ -142,7 +146,7 @@ func samples() []cp.SecurityRules {
 		Login:      cp.LoginRules{MaxSeconds: new(int64(cp.MinLoginSeconds)), IdleSeconds: new(int64(cp.MinIdleSeconds))},
 	}
 	closed.APITokens = cp.APITokenPolicy{MaxDays: 1, LoginDays: 1}
-	closed.Profiles = cp.ProfilePolicy{MaxFileKB: 16, MaxFiles: 1, MaxSkills: 1, MaxLevelKB: 64, MaxPlaybooks: 1}
+	closed.Profiles = cp.ProfilePolicy{MaxFileKB: 16, MaxFiles: 1, MaxSkills: 1, MaxLevelKB: 64, MaxPlaybooks: 1, MaxMCPServers: 1, MaxMCPKB: 16, MCPSeconds: 5}
 	return []cp.SecurityRules{factory(), open, closed}
 }
 

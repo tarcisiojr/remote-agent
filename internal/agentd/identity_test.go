@@ -402,6 +402,15 @@ func TestFerramentasUsamOTokenDeAgora(t *testing.T) {
 	if len(seen) != 2 {
 		t.Errorf("nada disso chega ao Relay: %v", seen)
 	}
+	status = http.StatusOK
+	if got := call(func(r *http.Request) { r.URL.Path += "/mcp-1" }); got != http.StatusOK || !strings.Contains(seen[2], "/v1/agent/mcp/mcp-1|Bearer segundo|s1|") {
+		t.Errorf("servidor do cadastro: %d %v", got, seen)
+	}
+	for _, path := range []string{"/", "/a/b", "/..", "/../git", "/%2e%2e%2fgit"} {
+		if got := call(func(r *http.Request) { r.URL.Path += path }); got == http.StatusOK || len(seen) != 3 {
+			t.Errorf("%s: %d %v", path, got, seen)
+		}
+	}
 	relay.Close()
 	if got := call(same); got != http.StatusBadGateway {
 		t.Errorf("Relay fora: %d", got)

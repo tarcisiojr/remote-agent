@@ -13,6 +13,7 @@ import (
 	"net/http/httputil"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"remote-agents/internal/protocol"
@@ -88,6 +89,9 @@ func (l *LocalAccess) startTools() error {
 		FlushInterval: -1,
 		Rewrite: func(r *httputil.ProxyRequest) {
 			r.Out.URL.Path, r.Out.URL.RawPath, r.Out.URL.RawQuery = protocol.AgentMCPPath, "", ""
+			if id, ok := localServer(r.In.URL.Path); ok {
+				r.Out.URL.Path = protocol.AgentMCPServersPath + id
+			}
 			r.SetURL(target)
 			r.Out.Header.Del(LocalHeader)
 			r.Out.Header.Del("Cookie")
@@ -120,12 +124,18 @@ func (l *LocalAccess) guard(next http.Handler) http.Handler {
 			http.Error(w, "acesso recusado", http.StatusForbidden)
 			return
 		}
-		if r.URL.Path != localMCPPath {
+		if _, server := localServer(r.URL.Path); r.URL.Path != localMCPPath && !server {
 			http.NotFound(w, r)
 			return
 		}
 		next.ServeHTTP(w, r)
 	})
+}
+
+// localServer é o id do servidor MCP do cadastro que o caminho pede.
+func localServer(path string) (id string, ok bool) {
+	id, ok = strings.CutPrefix(path, localMCPPath+"/")
+	return id, ok && protocol.ValidID(id)
 }
 
 func (l *LocalAccess) startCredential() error {

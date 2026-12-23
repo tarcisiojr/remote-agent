@@ -16,7 +16,7 @@ import (
 
 // platformServer é o nome do MCP da plataforma no Claude Code, que chama as
 // ferramentas dele de mcp__<servidor>__<ferramenta>.
-const platformServer = "remote-agents"
+const platformServer = protocol.PlatformMCPServer
 
 // Ferramentas da plataforma que fazem a sessão esperar pela pessoa.
 const (

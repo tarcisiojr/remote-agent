@@ -54,6 +54,8 @@ type agentsView struct {
 type agentView struct {
 	cp.Agent
 	Blocked string `json:"blocked,omitempty"`
+	// MCPServers diz se ele recebe os servidores MCP do cadastro.
+	MCPServers bool `json:"mcpServers"`
 }
 
 // publicAgent tira o endereço interno da imagem e, para quem não administra,
@@ -88,7 +90,7 @@ func (s *Server) handleAgents(w http.ResponseWriter, r *http.Request) {
 	}
 	items := make([]agentView, len(agents))
 	for i, a := range agents {
-		items[i] = agentView{publicAgent(a, admin), blocked[cmp.Or(a.LoginOf, a.ID)]}
+		items[i] = agentView{publicAgent(a, admin), blocked[cmp.Or(a.LoginOf, a.ID)], a.TakesMCP()}
 	}
 	writeJSON(w, http.StatusOK, agentsView{items})
 }

@@ -7,6 +7,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"remote-agents/internal/protocol"
 )
 
 // localTools é o acesso local, sem ele rodando.
@@ -37,6 +39,37 @@ func TestInstalarFerramentasDaPlataforma(t *testing.T) {
 
 	if _, err := (PlatformTools{Dir: path, MCP: localTools}).Install(); err == nil {
 		t.Error("pasta que é arquivo deveria falhar")
+	}
+}
+
+// Os servidores do cadastro entram na configuração dos dois agentes pelo acesso local, sem
+// endereço nem credencial deles, e saem dela quando deixam de valer.
+func TestServidoresDoCadastroNaConfiguracao(t *testing.T) {
+	dir := t.TempDir()
+	tools := PlatformTools{Dir: dir, MCP: localTools, Servers: []protocol.MCPServer{{ID: "mcp-1", Name: "docs"}}}
+	install := func() (claude, openCode string) {
+		t.Helper()
+		a, err := tools.InstallMCP()
+		if err != nil {
+			t.Fatal(err)
+		}
+		b, err := tools.InstallOpenCode(filepath.Join(dir, "opencode"), "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return read(t, a), read(t, b)
+	}
+	claude, openCode := install()
+	for agent, text := range map[string]string{"claude": claude, "opencode": openCode} {
+		if !strings.Contains(text, `"docs"`) || !strings.Contains(text, `"http://127.0.0.1:4100/mcp/mcp-1"`) || !strings.Contains(text, `"`+platformServer+`"`) {
+			t.Errorf("%s: %s", agent, text)
+		}
+	}
+	tools.Servers = nil
+	for _, text := range func() []string { a, b := install(); return []string{a, b} }() {
+		if strings.Contains(text, "docs") || !strings.Contains(text, platformServer) {
+			t.Errorf("depois de tirar: %s", text)
+		}
 	}
 }
 

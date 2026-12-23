@@ -22,6 +22,15 @@ func (openCode) WithTools(command, _ string) string      { return command }
 func (openCode) LauncherOptions() string                 { return "" }
 func (openCode) Env(string, string) map[string]string    { return nil }
 
+// MCPConfig é a chave "mcp" do opencode.json.
+func (openCode) MCPConfig(servers []MCPServer) map[string]any {
+	out := map[string]any{}
+	for _, s := range servers {
+		out[s.Name] = map[string]any{"type": "remote", "url": s.URL, "oauth": false, "headers": s.headers("{env:" + s.SessionEnv + "}")}
+	}
+	return map[string]any{"mcp": map[string]any{"servers": out}}
+}
+
 // SkillsDir entra na chave "skills" do opencode.json, que aceita um caminho
 // absoluto e vale mais do que as pastas da pessoa e do repositório.
 func (openCode) SkillsDir() string { return SharedSkillsDir }

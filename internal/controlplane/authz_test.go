@@ -101,6 +101,7 @@ var matrix = map[Action]struct{ team, personal string }{
 	ViewProfile:   {join(owner, former), join(owner, former)},
 	EditProfile:   {owner, owner},
 	DeleteProfile: {join(owner, former), join(owner, former)},
+	ManageOwnMCP:  {owner, owner},
 
 	ViewConnection:   {join(owner, former), join(owner, former)},
 	EditConnection:   {owner, owner},
@@ -130,6 +131,7 @@ var teamMatrix = map[Action]string{
 	ViewTeamVariables:   join(owner, members, "admin"),
 	UseTeamVariables:    join(owner, members),
 	ManageTeamVariables: join(maintainers, "admin"),
+	ManageTeamMCP:       join(maintainers, "admin"),
 	ViewTeamProfile:     join(owner, members, "admin"),
 	EditTeamProfile:     join(editors, "admin"),
 }
@@ -144,7 +146,7 @@ var orgMatrix = map[Action]string{
 
 	UseAgents: join("admin", devs),
 
-	ViewOrgProfile: join("admin", "auditor", former, devs), EditOrgProfile: "admin",
+	ViewOrgProfile: join("admin", "auditor", former, devs), EditOrgProfile: "admin", ManageOrgMCP: "admin",
 }
 
 func join(who ...string) string { return strings.Join(who, ",") }

@@ -46,6 +46,11 @@ type Applier interface {
 	ApplyProfile(ctx context.Context, sandboxID string) error
 }
 
+// Servers diz que servidores MCP uma sandbox recebe agora.
+type Servers interface {
+	ForSandbox(ctx context.Context, sb cp.Sandbox, owner cp.User) ([]cp.MCPServer, error)
+}
+
 // Service cuida dos perfis e do que cada sandbox recebe.
 type Service struct {
 	store      Store
@@ -54,6 +59,8 @@ type Service struct {
 	applier    Applier
 	log        *slog.Logger
 	now        func() time.Time
+	// MCP são os servidores que uma sandbox recebe junto com o perfil; nil, nenhum.
+	MCP Servers
 	// deliveries guarda a leitura e a gravação do que cada sandbox buscou e
 	// aplicou. Há um control plane só.
 	deliveries sync.Mutex

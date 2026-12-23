@@ -1,0 +1,98 @@
+package pgstore
+
+import (
+	"context"
+
+	"github.com/jackc/pgx/v5"
+
+	cp "remote-agents/internal/controlplane"
+)
+
+const mcpServerCols = `i.id, i.level, coalesce(i.owner_id::text, ''), coalesce(i.team_id, ''), i.name, i.description, i.url, i.headers, i.tools,
+	i.enabled, i.unattended, i.ready, i.seen, i.changed, coalesce(i.saved_by::text, ''), i.created_at, i.updated_at`
+
+func scanMCPServer(row pgx.CollectableRow) (cp.MCPServer, error) {
+	var s cp.MCPServer
+	err := row.Scan(&s.ID, &s.Level, &s.OwnerID, &s.TeamID, &s.Name, &s.Description, &s.URL, &s.Headers, &s.Tools,
+		&s.Enabled, &s.Unattended, &s.Ready, &s.Seen, &s.Changed, &s.SavedBy, &s.CreatedAt, &s.UpdatedAt)
+	return s, err
+}
+
+// MCPServers traz os servidores dos perfis, por nome.
+func (s *Store) MCPServers(ctx context.Context, refs []cp.ProfileRef) ([]cp.MCPServer, error) {
+	out := []cp.MCPServer{}
+	for _, ref := range refs {
+		rows, err := s.pool.Query(ctx, "SELECT "+mcpServerCols+" FROM mcp_servers i WHERE "+inProfile+" ORDER BY i.name", refArgs(ref)...)
+		if err != nil {
+			return nil, err
+		}
+		list, err := pgx.CollectRows(rows, scanMCPServer)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, list...)
+	}
+	return out, nil
+}
+
+// GetMCPServer devolve um servidor.
+func (s *Store) GetMCPServer(ctx context.Context, id string) (cp.MCPServer, error) {
+	rows, err := s.pool.Query(ctx, "SELECT "+mcpServerCols+" FROM mcp_servers i WHERE i.id = $1", id)
+	if err != nil {
+		return cp.MCPServer{}, err
+	}
+	srv, err := pgx.CollectExactlyOneRow(rows, scanMCPServer)
+	return srv, mapErr(err)
+}
+
+// lockMCPLevel deixa entrar um servidor por vez no perfil, para o limite valer.
+func lockMCPLevel(ctx context.Context, tx pgx.Tx, ref cp.ProfileRef) error {
+	if ref.Level == cp.ProfileOrg {
+		_, err := tx.Exec(ctx, "SELECT 1 FROM organization FOR NO KEY UPDATE")
+		return err
+	}
+	return lockHolder(ctx, tx, cp.Connection{OwnerID: ref.OwnerID, TeamID: ref.TeamID})
+}
+
+// CreateMCPServer grava um servidor novo, até o limite do perfil.
+func (s *Store) CreateMCPServer(ctx context.Context, srv cp.MCPServer, limit int) error {
+	return s.inTx(ctx, func(tx pgx.Tx) error {
+		if err := lockMCPLevel(ctx, tx, srv.ProfileRef); err != nil {
+			return err
+		}
+		var total int
+		if err := tx.QueryRow(ctx, "SELECT count(*) FROM mcp_servers i WHERE "+inProfile, refArgs(srv.ProfileRef)...).Scan(&total); err != nil {
+			return err
+		}
+		if total >= limit {
+			return cp.ErrMCPLimit
+		}
+		_, err := tx.Exec(ctx, `INSERT INTO mcp_servers (id, level, owner_id, team_id, name, description, url, headers, tools, enabled, unattended, ready, saved_by)
+			VALUES ($1, $2, NULLIF($3, '')::uuid, NULLIF($4, ''), $5, $6, $7, coalesce($8, '{}'::text[]), coalesce($9, '{}'::text[]), $10, $11, $12, NULLIF($13, '')::uuid)`,
+			srv.ID, srv.Level, srv.OwnerID, srv.TeamID, srv.Name, srv.Description, srv.URL, srv.Headers, srv.Tools, srv.Enabled, srv.Unattended, srv.Ready, srv.SavedBy)
+		return mapErr(err)
+	})
+}
+
+// UpdateMCPServer troca tudo, menos o perfil e a data de criação.
+func (s *Store) UpdateMCPServer(ctx context.Context, srv cp.MCPServer) error {
+	return s.changeOne(ctx, `UPDATE mcp_servers SET name = $2, description = $3, url = $4, headers = coalesce($5, '{}'::text[]), tools = coalesce($6, '{}'::text[]),
+		enabled = $7, unattended = $8, ready = $9, seen = coalesce($10, '{}'::jsonb), changed = coalesce($11, '{}'::text[]), saved_by = NULLIF($12, '')::uuid,
+		updated_at = clock_timestamp() WHERE id = $1`,
+		srv.ID, srv.Name, srv.Description, srv.URL, srv.Headers, srv.Tools, srv.Enabled, srv.Unattended, srv.Ready, srv.Seen, srv.Changed, srv.SavedBy)
+}
+
+// ReadyMCPServer diz que o cofre tem os cabeçalhos.
+func (s *Store) ReadyMCPServer(ctx context.Context, id string) error {
+	return s.changeOne(ctx, "UPDATE mcp_servers SET ready = true WHERE id = $1", id)
+}
+
+// SetMCPServerTools guarda o resumo das ferramentas e as que mudaram.
+func (s *Store) SetMCPServerTools(ctx context.Context, id string, seen map[string]string, changed []string) error {
+	return s.changeOne(ctx, "UPDATE mcp_servers SET seen = coalesce($2, '{}'::jsonb), changed = coalesce($3, '{}'::text[]) WHERE id = $1", id, seen, changed)
+}
+
+// DeleteMCPServer apaga o registro; os cabeçalhos são do cofre.
+func (s *Store) DeleteMCPServer(ctx context.Context, id string) error {
+	return s.changeOne(ctx, "DELETE FROM mcp_servers WHERE id = $1", id)
+}

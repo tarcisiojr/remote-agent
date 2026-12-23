@@ -45,8 +45,12 @@
       "maxFileKb": 256,
       "maxFiles": 50,
       "maxLevelKb": 1024,
+      "maxMcpKb": 1024,
+      "maxMcpServers": 10,
       "maxPlaybooks": 50,
       "maxSkills": 30,
+      "mcpSeconds": 60,
+      "personalMcp": true,
       "personalPlaybooks": true,
       "personalSkills": true
     },

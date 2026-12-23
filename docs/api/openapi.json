@@ -468,6 +468,9 @@
           },
           "blocked": {
             "type": "string"
+          },
+          "mcpServers": {
+            "type": "boolean"
           }
         },
         "required": [
@@ -480,7 +483,8 @@
           "env",
           "custom",
           "enabled",
-          "default"
+          "default",
+          "mcpServers"
         ]
       },
       "AgentsView": {
@@ -4436,6 +4440,269 @@
         },
         "additionalProperties": false
       },
+      "MCPServer": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "level": {
+            "type": "string"
+          },
+          "teamId": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "url": {
+            "type": "string"
+          },
+          "headers": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "tools": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "unattended": {
+            "type": "boolean"
+          },
+          "ready": {
+            "type": "boolean"
+          },
+          "changed": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "level",
+          "name",
+          "description",
+          "url",
+          "headers",
+          "tools",
+          "enabled",
+          "unattended",
+          "ready",
+          "changed",
+          "createdAt",
+          "updatedAt"
+        ]
+      },
+      "McpserversHeaderInput": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "value": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
+      "McpserversItem": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "level": {
+            "type": "string"
+          },
+          "teamId": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "url": {
+            "type": "string"
+          },
+          "headers": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "tools": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "unattended": {
+            "type": "boolean"
+          },
+          "ready": {
+            "type": "boolean"
+          },
+          "changed": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "savedBy": {
+            "type": "string"
+          },
+          "blocked": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "level",
+          "name",
+          "description",
+          "url",
+          "headers",
+          "tools",
+          "enabled",
+          "unattended",
+          "ready",
+          "changed",
+          "createdAt",
+          "updatedAt"
+        ]
+      },
+      "McpserversList": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/McpserversItem"
+            }
+          },
+          "canEdit": {
+            "type": "boolean"
+          },
+          "limit": {
+            "type": "integer"
+          },
+          "allowed": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "items",
+          "canEdit",
+          "limit",
+          "allowed"
+        ]
+      },
+      "McpserversReport": {
+        "type": "object",
+        "properties": {
+          "tools": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/McpserversTool"
+            }
+          },
+          "reason": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "tools"
+        ]
+      },
+      "McpserversRequestInput": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "url": {
+            "type": "string"
+          },
+          "headers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/McpserversHeaderInput"
+            }
+          },
+          "tools": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "unattended": {
+            "type": "boolean"
+          }
+        },
+        "additionalProperties": false
+      },
+      "McpserversTool": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "allowed": {
+            "type": "boolean"
+          },
+          "changed": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "name",
+          "description",
+          "allowed",
+          "changed"
+        ]
+      },
       "MeView": {
         "type": "object",
         "properties": {
@@ -6337,6 +6604,18 @@
           },
           "maxPlaybooks": {
             "type": "integer"
+          },
+          "personalMcp": {
+            "type": "boolean"
+          },
+          "maxMcpServers": {
+            "type": "integer"
+          },
+          "maxMcpKb": {
+            "type": "integer"
+          },
+          "mcpSeconds": {
+            "type": "integer"
           }
         },
         "required": [
@@ -6347,7 +6626,11 @@
           "maxSkills",
           "maxLevelKb",
           "personalPlaybooks",
-          "maxPlaybooks"
+          "maxPlaybooks",
+          "personalMcp",
+          "maxMcpServers",
+          "maxMcpKb",
+          "mcpSeconds"
         ]
       },
       "ProfilePolicyInput": {
@@ -6375,6 +6658,18 @@
             "type": "boolean"
           },
           "maxPlaybooks": {
+            "type": "integer"
+          },
+          "personalMcp": {
+            "type": "boolean"
+          },
+          "maxMcpServers": {
+            "type": "integer"
+          },
+          "maxMcpKb": {
+            "type": "integer"
+          },
+          "mcpSeconds": {
             "type": "integer"
           }
         },
@@ -6568,6 +6863,12 @@
               "$ref": "#/components/schemas/ProfilesSkill"
             }
           },
+          "mcpServers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ProfilesServer"
+            }
+          },
           "context": {
             "type": "string"
           }
@@ -6575,6 +6876,7 @@
         "required": [
           "instructions",
           "skills",
+          "mcpServers",
           "context"
         ]
       },
@@ -6631,6 +6933,29 @@
           "layers",
           "outdated",
           "error"
+        ]
+      },
+      "ProfilesServer": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "level": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "level",
+          "name",
+          "description"
         ]
       },
       "ProfilesSkill": {
@@ -9458,12 +9783,16 @@
           },
           "personalPlaybooks": {
             "type": "boolean"
+          },
+          "personalMcp": {
+            "type": "boolean"
           }
         },
         "required": [
           "personalSkills",
           "commands",
-          "personalPlaybooks"
+          "personalPlaybooks",
+          "personalMcp"
         ]
       },
       "TeamProfilePolicyInput": {
@@ -9476,6 +9805,9 @@
             "type": "boolean"
           },
           "personalPlaybooks": {
+            "type": "boolean"
+          },
+          "personalMcp": {
             "type": "boolean"
           }
         },
@@ -17098,6 +17430,151 @@
         ]
       }
     },
+    "/api/v1/mcp-servers/{id}": {
+      "delete": {
+        "description": "Só pelo navegador: não aceita token de API.",
+        "operationId": "deleteMcpServersById",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Apaga um servidor MCP",
+        "tags": [
+          "mcp-servers"
+        ]
+      },
+      "put": {
+        "description": "O valor de um cabeçalho nunca volta. Um cabeçalho sem `value` fica com o que já tinha, desde que o endereço continue no mesmo servidor.\n\nSó pelo navegador: não aceita token de API.",
+        "operationId": "putMcpServersById",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "allOf": [
+                  {
+                    "$ref": "#/components/schemas/McpserversRequestInput"
+                  },
+                  {
+                    "required": [
+                      "name",
+                      "description",
+                      "url",
+                      "headers",
+                      "tools",
+                      "enabled",
+                      "unattended"
+                    ]
+                  }
+                ]
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MCPServer"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Altera um servidor MCP",
+        "tags": [
+          "mcp-servers"
+        ]
+      }
+    },
+    "/api/v1/mcp-servers/{id}/test": {
+      "post": {
+        "description": "`reason` diz por que ele não respondeu: `network`, `address`, `no_answer`, `tls`, `denied`, `rejected`, `protocol` ou `too_big`. A resposta crua nunca é repetida.\n\nSó pelo navegador: não aceita token de API.",
+        "operationId": "postMcpServersByIdTest",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/McpserversReport"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Pergunta ao servidor MCP que ferramentas ele tem",
+        "tags": [
+          "mcp-servers"
+        ]
+      }
+    },
     "/api/v1/me": {
       "get": {
         "description": "Só pelo navegador: não aceita token de API.",
@@ -20887,7 +21364,11 @@
                       "maxSkills",
                       "maxLevelKb",
                       "personalPlaybooks",
-                      "maxPlaybooks"
+                      "maxPlaybooks",
+                      "personalMcp",
+                      "maxMcpServers",
+                      "maxMcpKb",
+                      "mcpSeconds"
                     ]
                   }
                 ]
@@ -21134,6 +21615,115 @@
           }
         ],
         "summary": "Grava as instruções de um perfil; vazias, apaga",
+        "tags": [
+          "profiles"
+        ]
+      }
+    },
+    "/api/v1/profiles/{level}/mcp-servers": {
+      "get": {
+        "description": "`level` é `me` (os seus), `organization` ou o id de um time. `blocked` diz por que um servidor ligado não chega às sandboxes: `policy`, `network` ou `secret`.\n\nSó pelo navegador: não aceita token de API.",
+        "operationId": "getProfilesByLevelMcpServers",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "level",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/McpserversList"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Lista os servidores MCP de um perfil",
+        "tags": [
+          "profiles"
+        ]
+      },
+      "post": {
+        "description": "`level` é `me` (os seus), `organization` ou o id de um time. O valor de um cabeçalho nunca volta. `tools` vazia libera todas as ferramentas.\n\nSó pelo navegador: não aceita token de API.",
+        "operationId": "postProfilesByLevelMcpServers",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "level",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "allOf": [
+                  {
+                    "$ref": "#/components/schemas/McpserversRequestInput"
+                  },
+                  {
+                    "required": [
+                      "name",
+                      "description",
+                      "url",
+                      "headers",
+                      "tools",
+                      "enabled",
+                      "unattended"
+                    ]
+                  }
+                ]
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MCPServer"
+                }
+              }
+            },
+            "description": "Created"
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Cadastra um servidor MCP",
         "tags": [
           "profiles"
         ]
@@ -27531,7 +28121,8 @@
                     "required": [
                       "personalSkills",
                       "commands",
-                      "personalPlaybooks"
+                      "personalPlaybooks",
+                      "personalMcp"
                     ]
                   }
                 ]

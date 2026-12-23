@@ -161,6 +161,27 @@ func TestPerfilAplicadoEmTodasAsPastas(t *testing.T) {
 	}
 }
 
+// Os servidores MCP chegam com o perfil, mesmo que o resto dele não mude.
+func TestPerfilTrazOsServidoresMCP(t *testing.T) {
+	e := newProfiles(t)
+	var got [][]protocol.MCPServer
+	var fails error
+	e.Servers = func(s []protocol.MCPServer) error { got = append(got, s); return fails }
+	servers := []protocol.MCPServer{{ID: "mcp-1", Name: "docs"}}
+	e.platform.profile.MCPServers = servers
+	if err := e.Apply(t.Context()); err != nil || len(got) != 1 || !slices.Equal(got[0], servers) {
+		t.Fatalf("%v %v", got, err)
+	}
+	e.platform.profile.MCPServers = nil
+	if err := e.Apply(t.Context()); err != nil || len(got) != 2 || len(got[1]) != 0 {
+		t.Errorf("ao sair: %v %v", got, err)
+	}
+	fails = errors.New("disco cheio")
+	if err := e.Apply(t.Context()); err == nil || !strings.Contains(e.platform.last().Error, "servidores MCP") {
+		t.Errorf("a falha chega à plataforma: %v %+v", err, e.platform.last())
+	}
+}
+
 // Links e pastas plantados por quem usa a sandbox não levam a escrita para fora.
 func TestPerfilNaoSegueLinkPlantado(t *testing.T) {
 	e := newProfiles(t)

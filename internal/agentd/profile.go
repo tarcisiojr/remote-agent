@@ -45,8 +45,10 @@ type Profiles struct {
 	Index string
 	// SavedPath guarda as últimas instruções, para a partida sem rede.
 	SavedPath string
-	Log       *slog.Logger
-	Backoff   Backoff
+	// Servers grava os servidores MCP na configuração dos agentes; nil não os aceita.
+	Servers func([]protocol.MCPServer) error
+	Log     *slog.Logger
+	Backoff Backoff
 	// Patience troca startTimeout; zero o mantém.
 	Patience time.Duration
 
@@ -151,6 +153,11 @@ func (p *Profiles) install(profile protocol.Profile) error {
 		text = JoinNote(text, skillIndex(p.Index, profile.Skills))
 	}
 	errs = append(errs, p.Context.SetProfile(text))
+	if p.Servers != nil {
+		if err := p.Servers(profile.MCPServers); err != nil {
+			errs = append(errs, fmt.Errorf("gravando os servidores MCP: %w", err))
+		}
+	}
 	if p.SavedPath != "" {
 		// A cópia só serve a uma partida sem rede: sem ela, o perfil está aplicado.
 		if err := replaceFile(p.SavedPath, []byte(text)); err != nil {

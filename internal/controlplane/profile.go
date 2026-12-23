@@ -51,6 +51,8 @@ func (r ProfileRef) Action(access ProfileAccess) Action {
 const (
 	ProfileInstructions = "instructions"
 	ProfileSkill        = "skill"
+	// ProfileMCP só aparece no que uma sandbox recebeu: o cadastro é MCPServer.
+	ProfileMCP = "mcp"
 )
 
 // InstructionsFile é o arquivo único do item de instruções.
@@ -106,11 +108,19 @@ type ProfilePolicy struct {
 	// MaxPlaybooks limita os playbooks de cada perfil. Eles não vão às sandboxes: não
 	// contam no tamanho.
 	MaxPlaybooks int `json:"maxPlaybooks"`
+	// PersonalMCP deixa cada pessoa cadastrar servidores MCP para as sandboxes dela.
+	PersonalMCP bool `json:"personalMcp"`
+	// MaxMCPServers limita os servidores de cada perfil; MaxMCPKB e MCPSeconds, o tamanho e a
+	// demora de cada resposta de um deles.
+	MaxMCPServers int `json:"maxMcpServers"`
+	MaxMCPKB      int `json:"maxMcpKb"`
+	MCPSeconds    int `json:"mcpSeconds"`
 }
 
 // DefaultProfilePolicy vale antes de alguém a configurar. Comandos nascem
 // desligados: rodam com a conta de quem usa a skill.
-var DefaultProfilePolicy = ProfilePolicy{PersonalSkills: true, MaxFileKB: 256, MaxFiles: 50, MaxSkills: 30, MaxLevelKB: 1024, PersonalPlaybooks: true, MaxPlaybooks: 50}
+var DefaultProfilePolicy = ProfilePolicy{PersonalSkills: true, MaxFileKB: 256, MaxFiles: 50, MaxSkills: 30, MaxLevelKB: 1024, PersonalPlaybooks: true, MaxPlaybooks: 50,
+	PersonalMCP: true, MaxMCPServers: 10, MaxMCPKB: 1024, MCPSeconds: 60}
 
 // Check confere os limites.
 func (p ProfilePolicy) Check() error {
@@ -124,6 +134,9 @@ func (p ProfilePolicy) Check() error {
 		// Três perfis neste teto cabem em protocol.MaxProfileSize: é o limite do pacote.
 		{"o tamanho de cada perfil, em KB,", p.MaxLevelKB, 64, 4096},
 		{"o número de playbooks por perfil", p.MaxPlaybooks, 1, 200},
+		{"o número de servidores MCP por perfil", p.MaxMCPServers, 1, 50},
+		{"o tamanho de cada resposta de um servidor MCP, em KB,", p.MaxMCPKB, 16, 8192},
+		{"o tempo de cada pedido a um servidor MCP, em segundos,", p.MCPSeconds, 5, 600},
 	} {
 		if l.value < l.min || l.value > l.max {
 			return fmt.Errorf("%w: %s vai de %d a %d", ErrInvalidInput, l.name, l.min, l.max)
@@ -138,17 +151,35 @@ type TeamProfilePolicy struct {
 	Commands       bool `json:"commands"`
 	// PersonalPlaybooks deixa usar os pessoais no que é do time.
 	PersonalPlaybooks bool `json:"personalPlaybooks"`
+	PersonalMCP       bool `json:"personalMcp"`
 }
 
 // DefaultTeamProfilePolicy é a do time que só segue a organização.
-var DefaultTeamProfilePolicy = TeamProfilePolicy{PersonalSkills: true, Commands: true, PersonalPlaybooks: true}
+var DefaultTeamProfilePolicy = TeamProfilePolicy{PersonalSkills: true, Commands: true, PersonalPlaybooks: true, PersonalMCP: true}
 
 // Restrict aplica a escolha do time sobre as regras da organização.
 func (p ProfilePolicy) Restrict(team TeamProfilePolicy) ProfilePolicy {
 	p.PersonalSkills = p.PersonalSkills && team.PersonalSkills
 	p.Commands = p.Commands && team.Commands
 	p.PersonalPlaybooks = p.PersonalPlaybooks && team.PersonalPlaybooks
+	p.PersonalMCP = p.PersonalMCP && team.PersonalMCP
 	return p
+}
+
+// EffectiveProfilePolicy são as regras da organização com a escolha do time, se houver.
+func EffectiveProfilePolicy(ctx context.Context, store ProfilePolicies, teamID string) (ProfilePolicy, error) {
+	policy, err := store.ProfilePolicy(ctx)
+	if err != nil || teamID == "" {
+		return policy, err
+	}
+	team, err := store.TeamProfilePolicy(ctx, teamID)
+	return policy.Restrict(team), err
+}
+
+// ProfilePolicies são as regras gravadas.
+type ProfilePolicies interface {
+	ProfilePolicy(ctx context.Context) (ProfilePolicy, error)
+	TeamProfilePolicy(ctx context.Context, teamID string) (TeamProfilePolicy, error)
 }
 
 // ProfileLayer registra um item entregue a uma sandbox.
@@ -182,9 +213,8 @@ var (
 
 // ProfileStore guarda as instruções e as skills dos perfis.
 type ProfileStore interface {
-	ProfilePolicy(ctx context.Context) (ProfilePolicy, error)
+	ProfilePolicies
 	SetProfilePolicy(ctx context.Context, p ProfilePolicy) error
-	TeamProfilePolicy(ctx context.Context, teamID string) (TeamProfilePolicy, error)
 	SetTeamProfilePolicy(ctx context.Context, teamID string, p TeamProfilePolicy) error
 	// ListProfileItems traz os itens dos perfis, as instruções antes e as skills
 	// por nome. O conteúdo só vem com files.

@@ -26,7 +26,7 @@ func TestAgentesHomologadosSaoDoAdministrador(t *testing.T) {
 		want         string
 	}{
 		{http.MethodPut, `{"enabled":["opencode"],"default":"opencode"}`, http.StatusNoContent, ""},
-		{http.MethodGet, "", http.StatusOK, `"custom":false,"enabled":false,"default":false},{"id":"opencode"`},
+		{http.MethodGet, "", http.StatusOK, `"custom":false,"enabled":false,"default":false,"mcpServers":true},{"id":"opencode"`},
 		{http.MethodPut, `{"enabled":["aider"],"default":"aider"}`, http.StatusUnprocessableEntity, "não conhece"},
 		{http.MethodPut, "{", http.StatusBadRequest, ""},
 		{http.MethodDelete, "", http.StatusNoContent, ""},

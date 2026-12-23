@@ -59,12 +59,12 @@ func (s *Server) profileRoutes(mux *http.ServeMux) {
 		route{pattern: "GET /api/v1/profile-policy", summary: "Mostra as regras da organização para os perfis", handler: s.handleProfilePolicy, out: cp.ProfilePolicy{}},
 		route{
 			pattern: "PUT /api/v1/profile-policy", summary: "Troca as regras da organização para os perfis", handler: s.handleSetProfilePolicy, action: cp.ManageOrganization,
-			body: cp.ProfilePolicy{}, needs: []string{"personalSkills", "commands", "maxFileKb", "maxFiles", "maxSkills", "maxLevelKb", "personalPlaybooks", "maxPlaybooks"},
+			body: cp.ProfilePolicy{}, needs: []string{"personalSkills", "commands", "maxFileKb", "maxFiles", "maxSkills", "maxLevelKb", "personalPlaybooks", "maxPlaybooks", "personalMcp", "maxMcpServers", "maxMcpKb", "mcpSeconds"},
 		},
 		route{pattern: "GET /api/v1/teams/{id}/profile-policy", summary: "Mostra o que o time restringe nos perfis", handler: s.handleTeamProfilePolicy, out: cp.TeamProfilePolicy{}},
 		route{
 			pattern: "PUT /api/v1/teams/{id}/profile-policy", summary: "Restringe os perfis nas sandboxes do time", handler: s.handleSetTeamProfilePolicy,
-			body: cp.TeamProfilePolicy{}, needs: []string{"personalSkills", "commands", "personalPlaybooks"},
+			body: cp.TeamProfilePolicy{}, needs: []string{"personalSkills", "commands", "personalPlaybooks", "personalMcp"},
 		},
 		route{pattern: "GET /api/v1/sandboxes/{id}/profile", summary: "Mostra o perfil em vigor na sandbox e se há um novo", handler: s.handleSandboxProfile, out: profiles.SandboxView{}},
 		route{pattern: "POST /api/v1/sandboxes/{id}/profile", summary: "Aplica o perfil de agora na sandbox ligada", handler: s.handleApplyProfile, status: http.StatusOK, out: profiles.SandboxView{}},

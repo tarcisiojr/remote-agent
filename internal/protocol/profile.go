@@ -34,6 +34,9 @@ type Profile struct {
 	// Instructions já diz de onde vem cada parte; vazio se ninguém escreveu.
 	Instructions string         `json:"instructions"`
 	Skills       []ProfileSkill `json:"skills"`
+	// MCPServers fica fora do hash: o agentd das sandboxes de antes dele confere o hash sem
+	// conhecer o campo, e recusaria o perfil inteiro.
+	MCPServers []MCPServer `json:"mcpServers,omitempty"`
 }
 
 // ProfileResult é o que o agentd conta depois de aplicar um perfil.
@@ -46,14 +49,17 @@ type ProfileResult struct {
 // MaxProfileError limita o texto de ProfileResult.Error.
 const MaxProfileError = 500
 
-// Digest é o hash do conteúdo, sem o campo Hash.
+// Digest é o hash das instruções e das skills.
 func (p Profile) Digest() string {
-	p.Hash = ""
+	p.Hash, p.MCPServers = "", nil
 	return digest(p)
 }
 
 // HashFiles identifica o conteúdo de uma skill, sem depender da ordem.
 func HashFiles(files map[string]string) string { return digest(files) }
+
+// HashJSON identifica um valor pelo JSON dele.
+func HashJSON(v any) string { return digest(v) }
 
 // digest usa o JSON, que ordena as chaves dos mapas. Só há textos: não falha.
 func digest(v any) string {
@@ -109,7 +115,7 @@ func (p Profile) Check() error {
 			}
 		}
 	}
-	return nil
+	return checkMCPServers(p.MCPServers)
 }
 
 // InsertProfile põe as instruções dos perfis entre as da instalação (org) e as

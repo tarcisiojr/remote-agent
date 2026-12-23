@@ -3,11 +3,11 @@ package agentd
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 
 	"remote-agents/internal/adapter"
-	"remote-agents/internal/protocol"
 )
 
 // InstallOpenCode grava a configuração global do OpenCode em configDir: as
@@ -17,22 +17,17 @@ import (
 //
 // O token não vai para o disco: quem o põe é o acesso local.
 func (p PlatformTools) InstallOpenCode(configDir, instructions string) (string, error) {
-	url, headers := p.server("{env:" + protocol.SessionEnv + "}")
+	openCode := adapter.Of(adapter.OpenCodeBinary)
 	config := map[string]any{
 		"$schema": "https://opencode.ai/config.json",
 		// A versão é a da imagem; atualizar sozinho mudaria o agente no meio do trabalho.
 		"update": "disable",
 		// Compartilhar publica a conversa num link externo, fora da plataforma.
 		"share": "disabled",
-		"mcp": map[string]any{"servers": map[string]any{platformServer: map[string]any{
-			"type":    "remote",
-			"url":     url,
-			"oauth":   false,
-			"headers": headers,
-		}}},
 		// As skills dos perfis; as do repositório e as da pessoa seguem valendo.
-		"skills": []string{adapter.Of(adapter.OpenCodeBinary).SkillsDir()},
+		"skills": []string{openCode.SkillsDir()},
 	}
+	maps.Copy(config, openCode.MCPConfig(p.servers()))
 	if instructions != "" {
 		config["instructions"] = []string{instructions}
 	}
@@ -44,7 +39,7 @@ func (p PlatformTools) InstallOpenCode(configDir, instructions string) (string, 
 		return "", fmt.Errorf("criando a pasta do OpenCode: %w", err)
 	}
 	path := filepath.Join(configDir, "opencode.json")
-	if err := os.WriteFile(path, data, 0o600); err != nil {
+	if err := replaceFile(path, data); err != nil {
 		return "", fmt.Errorf("gravando a configuração do OpenCode: %w", err)
 	}
 	return path, nil

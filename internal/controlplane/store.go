@@ -516,6 +516,7 @@ type Store interface {
 	ThemeStore
 	ConnectionStore
 	VariableStore
+	MCPServerStore
 	CodeAppStore
 	LimitStore
 	RetentionStore

@@ -17,6 +17,10 @@ import (
 
 // composedActions são as ações montadas em pedaços, que a leitura do código não junta.
 var composedActions = map[string][]string{
+	"prefix + verb": {
+		"mcp.create", "mcp.update", "mcp.delete", "mcp.changed",
+		"mcp.personal_create", "mcp.personal_update", "mcp.personal_delete", "mcp.personal_changed",
+	},
 	`s.auditName("create")`:   {"connection.create", "team.connection_create"},
 	`s.auditName("update")`:   {"connection.update", "team.connection_update"},
 	`s.auditName("delete")`:   {"connection.delete", "team.connection_delete"},

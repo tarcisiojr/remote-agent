@@ -58,6 +58,15 @@ func (claude) WithTools(command, mcpConfig string) string {
 	return claudecode.WithOption(command, shell.Quote("--mcp-config="+mcpConfig))
 }
 
+// MCPConfig é o arquivo de --mcp-config.
+func (claude) MCPConfig(servers []MCPServer) map[string]any {
+	out := map[string]any{}
+	for _, s := range servers {
+		out[s.Name] = map[string]any{"type": "http", "url": s.URL, "headers": s.headers("${" + s.SessionEnv + ":-}")}
+	}
+	return map[string]any{"mcpServers": out}
+}
+
 // LauncherOptions repassa a configuração do Platform MCP, que o agentd informa
 // a cada sessão em AGENTD_MCP_CONFIG.
 func (claude) LauncherOptions() string { return `--mcp-config="$AGENTD_MCP_CONFIG"` }

@@ -229,6 +229,25 @@ func (s *Service) SessionMark(ctx context.Context, sb Sandbox, session string) a
 	return s.openedMark(ctx, sb, session).Driven(names)
 }
 
+// Unattended diz se quem chama trabalha sem ninguém por perto. A origem da sandbox o
+// servidor sabe; a sessão é ela quem diz. Uma sessão que não se reconhece conta como de
+// tarefa se alguma já rodou ali, e na dúvida também.
+func (s *Service) Unattended(ctx context.Context, sb Sandbox, session string) bool {
+	if sb.OriginTask != "" || sb.Pool != "" {
+		return true
+	}
+	marks, err := s.store.SessionMarks(ctx, []string{sb.ID})
+	if err != nil {
+		s.log.WarnContext(ctx, "não foi possível ler a autoria da sessão", "sandbox", sb.ID, "erro", err)
+		return true
+	}
+	autonomous := func(m SessionMark) bool { return m.Mode == authorship.Autonomous }
+	if i := slices.IndexFunc(marks, func(m SessionMark) bool { return m.Session == session }); i >= 0 {
+		return autonomous(marks[i])
+	}
+	return slices.ContainsFunc(marks, autonomous)
+}
+
 // drivers são as pessoas que conduziram a sandbox sem ser o dono. Quem conduz uma sessão
 // alcança as outras, e o agente segue fazendo o que ela pediu: vale para a sandbox
 // inteira, e não acaba com o controle.

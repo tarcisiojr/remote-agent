@@ -305,6 +305,12 @@ func (s *Service) CopyList(ctx context.Context, blueprintID string, limit []stri
 	return cp.BothLimits(list.Hosts, limit), nil
 }
 
+// TargetHosts são os destinos de uma sandbox nova do blueprint ou do time em of.
+func (s *Service) TargetHosts(ctx context.Context, of cp.NetworkTarget) ([]string, error) {
+	r, err := s.targetReach(ctx, of)
+	return r.hosts(), err
+}
+
 // SandboxHosts são os destinos da sandbox agora.
 func (s *Service) SandboxHosts(ctx context.Context, sb cp.Sandbox) ([]string, error) {
 	org, err := s.organization(ctx)

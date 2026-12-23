@@ -200,6 +200,7 @@ func (s *Store) DeleteTeam(_ context.Context, id string) error {
 	delete(s.budgets, id)
 	maps.DeleteFunc(s.connections, func(_ string, c cp.Connection) bool { return c.TeamID == id })
 	maps.DeleteFunc(s.variables, func(_ string, v cp.Variable) bool { return v.TeamID == id })
+	maps.DeleteFunc(s.mcpServers, func(_ string, m cp.MCPServer) bool { return m.TeamID == id })
 	s.leaveTeam(id, "")
 	s.profiles.dropTeam(id)
 	return nil

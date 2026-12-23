@@ -43,6 +43,7 @@ package main
 import (
 	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"os"
@@ -188,6 +189,13 @@ func run(log *slog.Logger) error {
 		RelayURL: os.Getenv("AGENTD_RELAY_URL"), RelayCA: os.Getenv("AGENTD_RELAY_CA"), Identity: identity,
 		Context: instructions, Dirs: adapter.SkillsDirs(), SavedPath: filepath.Join(filepath.Dir(attachments), "perfil.md"),
 		Log: log, Backoff: agentd.Backoff{Min: time.Second, Max: 5 * time.Minute},
+	}
+	profiles.Servers = func(servers []protocol.MCPServer) error {
+		// As sessões abertas seguem com a configuração que leram; as novas leem esta.
+		tools.Servers = servers
+		_, err := tools.InstallMCP()
+		_, openCodeErr := tools.InstallOpenCode(openCodeConfigDir(), agentd.DefaultContextPath)
+		return errors.Join(err, openCodeErr)
 	}
 	if adapter.Of(sessions.InitCommand).SkillsDir() == "" {
 		profiles.Index = adapter.SharedSkillsDir

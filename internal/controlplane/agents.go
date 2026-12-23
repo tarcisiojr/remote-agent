@@ -118,6 +118,11 @@ func adapterOf(a Agent) adapter.Adapter {
 	return ad
 }
 
+// TakesMCP diz se o agente recebe os servidores MCP do cadastro.
+func (a Agent) TakesMCP() bool {
+	return a.LoginOf == "" && adapterOf(a).MCPConfig([]adapter.MCPServer{{}}) != nil
+}
+
 // AgentSettings são os agentes que o administrador homologou.
 type AgentSettings struct {
 	Enabled []string `json:"enabled"`

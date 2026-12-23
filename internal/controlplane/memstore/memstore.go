@@ -84,12 +84,13 @@ type Store struct {
 	fixes          map[string]cp.ChangeFix
 
 	// PublicURL é o endereço da interface, para os links dos eventos.
-	PublicURL string
-	profiles  profileData
-	usage     usageData
-	price     *cp.Price
-	budgets   map[string]teamBudget // por time
-	variables map[string]cp.Variable
+	PublicURL  string
+	profiles   profileData
+	usage      usageData
+	price      *cp.Price
+	budgets    map[string]teamBudget // por time
+	variables  map[string]cp.Variable
+	mcpServers map[string]cp.MCPServer
 }
 
 // New cria um Store vazio.
@@ -133,6 +134,7 @@ func New() *Store {
 		usage:         newUsageData(),
 		budgets:       map[string]teamBudget{},
 		variables:     map[string]cp.Variable{},
+		mcpServers:    map[string]cp.MCPServer{},
 	}
 }
 

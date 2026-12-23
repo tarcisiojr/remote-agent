@@ -303,6 +303,43 @@ func (s *Store) DeleteVariableValue(ctx context.Context, id string) error {
 	return s.kv.Delete(ctx, variablePath(id))
 }
 
+func mcpPath(id string) string { return "mcp/" + id }
+
+// mcpHeader separa os cabeçalhos do que diz a quem eles pertencem.
+const mcpHeader = "header:"
+
+// MCPHeaders devolve os cabeçalhos do servidor. Eles são gravados com o titular e com a
+// origem do endereço: se não são os dele, ou falta algum, é como se não houvesse nenhum.
+func (s *Store) MCPHeaders(ctx context.Context, srv cp.MCPServer) (map[string]string, bool, error) {
+	data, err := s.kv.Read(ctx, mcpPath(srv.ID))
+	if err != nil || data["holder"] != srv.Holder() || data["origin"] != srv.Origin() {
+		return nil, false, err
+	}
+	out := map[string]string{}
+	for _, name := range srv.Headers {
+		value, ok := data[mcpHeader+name]
+		if !ok {
+			return nil, false, nil
+		}
+		out[name] = value
+	}
+	return out, true, nil
+}
+
+// SetMCPHeaders troca os cabeçalhos do servidor.
+func (s *Store) SetMCPHeaders(ctx context.Context, srv cp.MCPServer, values map[string]string) error {
+	data := map[string]string{"holder": srv.Holder(), "origin": srv.Origin()}
+	for name, value := range values {
+		data[mcpHeader+name] = value
+	}
+	return s.kv.Write(ctx, mcpPath(srv.ID), data)
+}
+
+// DeleteMCPHeaders apaga os cabeçalhos e todas as versões deles.
+func (s *Store) DeleteMCPHeaders(ctx context.Context, id string) error {
+	return s.kv.Delete(ctx, mcpPath(id))
+}
+
 func notifyPath(userID string) string { return "users/" + userID + "/notify" }
 
 // ChatWebhook devolve o webhook do Google Chat em que a pessoa recebe os

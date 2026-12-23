@@ -9,6 +9,7 @@
 package adapter
 
 import (
+	"maps"
 	"slices"
 	"strings"
 )
@@ -40,6 +41,9 @@ type Adapter interface {
 	// WithTools liga as ferramentas da plataforma (MCP) pela linha de comando.
 	// O agente que as lê de um arquivo de configuração volta igual.
 	WithTools(command, mcpConfig string) string
+	// MCPConfig é o trecho da configuração do agente com estes servidores MCP, no formato
+	// dele; nil se ele não os recebe da plataforma.
+	MCPConfig(servers []MCPServer) map[string]any
 	// LauncherOptions é o que um launcher baseado neste agente acrescenta para
 	// falar com a plataforma; o valor é lido do ambiente da sessão.
 	LauncherOptions() string
@@ -57,6 +61,21 @@ type Adapter interface {
 	// LoginEnv são as variáveis que tomam o lugar do login da pessoa no agente. Também
 	// não valem num time: cada membro passaria a usar, e a gastar, a conta de outro.
 	LoginEnv() []string
+}
+
+// MCPServer é um servidor MCP como o agente o alcança: pelo acesso local da sandbox.
+type MCPServer struct {
+	Name, URL string
+	Headers   map[string]string
+	// SessionHeader leva o nome da sessão, que o agente lê da variável SessionEnv.
+	SessionHeader, SessionEnv string
+}
+
+// headers são os cabeçalhos com o da sessão, escrito como o agente lê uma variável.
+func (s MCPServer) headers(variable string) map[string]string {
+	out := map[string]string{s.SessionHeader: variable}
+	maps.Copy(out, s.Headers)
+	return out
 }
 
 // SharedSkillsDir é onde as skills dos perfis ficam para qualquer agente.
@@ -128,6 +147,7 @@ func (generic) TaskOptions(string, string, bool) string { return "" }
 func (generic) ContinueLatest(string) (string, bool)    { return "", false }
 func (generic) Attach(string) string                    { return "" }
 func (generic) WithTools(command, _ string) string      { return command }
+func (generic) MCPConfig([]MCPServer) map[string]any    { return nil }
 func (generic) LauncherOptions() string                 { return "" }
 func (generic) Env(string, string) map[string]string    { return nil }
 func (generic) SkillsDir() string                       { return "" }

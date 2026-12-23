@@ -230,6 +230,7 @@ func newFullHarness(t *testing.T) fullHarness {
 		&Integrations{Secrets: sec, Connections: connections.New(store, sec, registry, svc, log)},
 		&AutomationRoutes{Automation: auto, HookBaseURL: "https://agents.empresa"},
 		AgentTools{Token: relayToken}, &VariableRoutes{Variables: variables.New(store, sec, svc)},
+		&MCPServerRoutes{Servers: testMCP(t, store, sec, svc), Token: relayToken},
 	)
 	ts := httptest.NewServer(handler(t, srv))
 	t.Cleanup(ts.Close)

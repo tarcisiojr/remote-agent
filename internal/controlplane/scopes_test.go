@@ -19,6 +19,8 @@ var never = []Action{
 	ViewTeamAccounts, UseTeamAccount, ManageTeamAccounts,
 	// As variáveis são credenciais, e os nomes delas dizem o que a pessoa tem.
 	ViewTeamVariables, UseTeamVariables, ManageTeamVariables, ViewSandboxVariables,
+	// Os servidores MCP levam a credencial de quem os cadastra.
+	ManageOrgMCP, ManageTeamMCP, ManageOwnMCP,
 	// Um token não muda o próprio limite de gasto.
 	ManageBudgets,
 	// Abrir a tela a outra pessoa, vê-la, sugerir, conduzir e deixar conduzir é de quem

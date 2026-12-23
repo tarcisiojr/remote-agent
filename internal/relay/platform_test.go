@@ -134,6 +134,37 @@ func TestGitSegueComASandboxDoToken(t *testing.T) {
 	}
 }
 
+// O id do servidor MCP segue no caminho, e a sandbox é a do token.
+func TestServidorMCPSegueComASandboxDoToken(t *testing.T) {
+	platform := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.WriteString(w, strings.Join([]string{r.URL.String(), strings.Join(r.Header.Values(protocol.SandboxHeader), "+"), r.Header.Get("Authorization"), r.Header.Get(protocol.SessionHeader)}, "|"))
+	}))
+	defer platform.Close()
+	ts := platformRelay(t, platform.URL)
+	call := func(path, token string) (int, string) {
+		req, _ := http.NewRequest(http.MethodPost, ts.URL+path, nil)
+		req.Header.Set("Authorization", "Bearer "+token)
+		req.Header.Set(protocol.SandboxHeader, "sbx-vitima")
+		req.Header.Set(protocol.SessionHeader, "s1")
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		data, _ := io.ReadAll(resp.Body)
+		return resp.StatusCode, string(data)
+	}
+	if _, got := call(protocol.AgentMCPServersPath+"mcp-1?x=1", tok("sbx-a")); got != "/internal/mcp-servers/mcp-1|sbx-a|Bearer interno|s1" {
+		t.Errorf("%q", got)
+	}
+	if status, _ := call(protocol.AgentMCPServersPath+"mcp-1", "falso"); status != http.StatusUnauthorized {
+		t.Errorf("token falso: %d", status)
+	}
+	if status, got := call(protocol.AgentMCPServersPath+"mcp-1/profile", tok("sbx-a")); status != http.StatusNotFound {
+		t.Errorf("outro caminho: %d %q", status, got)
+	}
+}
+
 // O perfil é o da sandbox do token: dizer que é outra não adianta.
 func TestPerfilSegueComASandboxDoToken(t *testing.T) {
 	platform := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
