@@ -25,8 +25,14 @@ type blockLog struct {
 	hosts map[blockKey]*protocol.EgressBlock
 }
 
+// add conta uma recusa. O que não pode ser o nome de um site não entra: nada disso se libera
+// na tela, e um nome gigante não caberia na sincronia.
 func (b *blockLog) add(host, sandbox, cause string, at time.Time) {
-	b.merge([]protocol.EgressBlock{{Host: strings.TrimSuffix(strings.ToLower(host), "."), Sandbox: sandbox, Cause: cause, Count: 1, LastAt: at}})
+	host = strings.TrimSuffix(strings.ToLower(host), ".")
+	if !protocol.ValidHostname(host) {
+		return
+	}
+	b.merge([]protocol.EgressBlock{{Host: host, Sandbox: sandbox, Cause: cause, Count: 1, LastAt: at}})
 }
 
 // merge soma as recusas; também devolve as de uma sincronia que falhou.
@@ -40,7 +46,7 @@ func (b *blockLog) merge(blocks []protocol.EgressBlock) {
 		key := blockKey{n.Sandbox, n.Host}
 		cur, ok := b.hosts[key]
 		if !ok {
-			if n.Host == "" || len(b.hosts) >= maxBlocked || b.full(n.Sandbox) {
+			if len(b.hosts) >= maxBlocked || b.full(n.Sandbox) {
 				continue
 			}
 			cur = &protocol.EgressBlock{Host: n.Host, Sandbox: n.Sandbox}

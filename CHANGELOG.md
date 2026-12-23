@@ -22,6 +22,10 @@ O que muda para quem instala e usa o Remote Agents. O formato segue o [Keep a Ch
 
 - **Imagem em vigor apagada junto com uma antiga**, no Kubernetes. O registry apaga pelo conteúdo: se duas versões de um blueprint, ou duas instalações de um agente, saíssem idênticas, apagar a antiga levava a atual, e as sandboxes novas não abriam. A plataforma agora compara nome e conteúdo, e também poupa a imagem com que cada sandbox nasceu, inclusive as suspensas e as reservas.
 
+### Segurança
+
+- **Uma sandbox conseguia travar a lista de rede.** Um pedido a um destino com um nome gigante impedia o proxy de saída de receber mudanças até reiniciar: um destino fechado pelo administrador continuava aberto. Afeta a 0.1.0. Agora o nome é conferido, e o relato das recusas nunca segura a política.
+
 ### O que muda ao atualizar
 
 - **As falhas só avisam.** Numa instalação que já tem pessoas, nenhuma imagem é impedida até a organização escolher; numa nova, as falhas críticas com correção impedem. As imagens que já existem são assinadas na primeira partida.

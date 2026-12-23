@@ -169,6 +169,9 @@ func (s *Service) recordBlocks(ctx context.Context, blocked []protocol.EgressBlo
 	byHost := map[string]cp.NetworkBlock{}
 	var own []cp.SandboxBlock
 	for _, b := range blocked {
+		if !protocol.ValidHostname(b.Host) { // um item ruim derrubaria a gravação de todos
+			continue
+		}
 		cause := b.Cause
 		if cause == "" {
 			cause = protocol.CauseOrganization

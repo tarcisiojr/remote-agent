@@ -62,7 +62,7 @@ func (p *Proxy) FollowPolicy(ctx context.Context, src PolicySource) {
 
 func (p *Proxy) syncOnce(ctx context.Context, src PolicySource) error {
 	blocked, sources := p.blocked.take(), p.sources.take()
-	got, err := fetchPolicy(ctx, src, protocol.EgressSync{Base: src.Base, Blocked: blocked, Identifies: true, Sources: sources})
+	got, err := p.fetchPolicy(ctx, src, protocol.EgressSync{Base: src.Base, Blocked: blocked, Identifies: true, Sources: sources})
 	if err != nil {
 		p.blocked.merge(blocked) // vão na próxima tentativa
 		p.sources.add(sources...)
@@ -73,14 +73,18 @@ func (p *Proxy) syncOnce(ctx context.Context, src PolicySource) error {
 	return nil
 }
 
-// errRefusedBody é a resposta de quem não entendeu o corpo.
-var errRefusedBody = errors.New("o control plane recusou o corpo do pedido")
+var (
+	// errRefusedBody é a resposta de quem não entendeu o corpo.
+	errRefusedBody = errors.New("o control plane recusou o corpo do pedido")
+	// errBodyTooLarge é a de quem não o leu inteiro.
+	errBodyTooLarge = errors.New("o control plane recusou o tamanho do pedido")
+)
 
 // fetchPolicy troca os bloqueios pela política. Durante uma atualização, o control plane
 // pode ainda ser o anterior, que recusa os campos que não conhece: ele não tem listas por
 // blueprint, e recebe só o que sempre recebeu.
-func fetchPolicy(ctx context.Context, src PolicySource, body protocol.EgressSync) (got protocol.EgressPolicy, err error) {
-	err = src.post(ctx, protocol.EgressPolicyPath, body, &got)
+func (p *Proxy) fetchPolicy(ctx context.Context, src PolicySource, body protocol.EgressSync) (protocol.EgressPolicy, error) {
+	got, err := p.report(ctx, src, body)
 	if !errors.Is(err, errRefusedBody) {
 		return got, err
 	}
@@ -88,7 +92,19 @@ func fetchPolicy(ctx context.Context, src PolicySource, body protocol.EgressSync
 	for _, b := range body.Blocked {
 		old.Blocked = append(old.Blocked, protocol.EgressBlock{Host: b.Host, Count: b.Count, LastAt: b.LastAt})
 	}
-	return got, src.post(ctx, protocol.EgressPolicyPath, old, &got)
+	return p.report(ctx, src, old)
+}
+
+// report envia uma sincronia. As recusas são só informativas: se não couberem, elas se
+// perdem, e a política chega.
+func (p *Proxy) report(ctx context.Context, src PolicySource, body protocol.EgressSync) (got protocol.EgressPolicy, err error) {
+	err = src.post(ctx, protocol.EgressPolicyPath, body, &got)
+	if errors.Is(err, errBodyTooLarge) && len(body.Blocked) > 0 {
+		p.Log.Warn("egress: recusas descartadas; não couberam na sincronia", "destinos", len(body.Blocked))
+		body.Blocked = nil
+		err = src.post(ctx, protocol.EgressPolicyPath, body, &got)
+	}
+	return got, err
 }
 
 // post fala com o control plane.
@@ -117,6 +133,8 @@ func (src PolicySource) post(ctx context.Context, path string, body, out any) er
 	switch {
 	case resp.StatusCode == http.StatusBadRequest:
 		return errRefusedBody
+	case resp.StatusCode == http.StatusRequestEntityTooLarge:
+		return errBodyTooLarge
 	case resp.StatusCode != http.StatusOK:
 		return fmt.Errorf("control plane respondeu %s", resp.Status)
 	}
