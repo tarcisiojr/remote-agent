@@ -56,7 +56,7 @@ def change_definition(data):
     change, work, path = quadros.changes[project, data["iid"]], f"/tmp/mudanca-{quadros.number()}", DEFINITION[project]
     run = lambda *args: subprocess.run(args, check=True, capture_output=True)
     run("git", "clone", "-q", "-b", change["branch"], f"/repos/{project}.git", work)
-    run("sh", "-c", 'mkdir -p "$(dirname "$1")" && echo "teste: true" > "$1"', "sh", f"{work}/{path}")
+    run("sh", "-c", 'mkdir -p "$(dirname "$1")" && echo "teste: $2" > "$1"', "sh", f"{work}/{path}", str(quadros.number()))
     run("git", "-C", work, "add", ".")
     run("git", "-C", work, "-c", "user.name=Bia", "-c", "user.email=bia@example.com", "commit", "-qm", "ci: trocar o teste")
     run("git", "-C", work, "push", "-q", "origin", change["branch"])

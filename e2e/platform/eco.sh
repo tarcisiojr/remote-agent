@@ -60,7 +60,7 @@ revisar() {
 }
 CI_FALHOU="Aviso automático da plataforma: o CI "
 consertar() {
-  usar read_ci_failure '{}' > falha.json && git add -A && git commit -qm "fix: corrigir o CI" && git push -q origin HEAD && echo "correção enviada"
+  usar read_ci_failure '{}' > falha.json && git add -A && git commit -qm "fix: corrigir o CI" && git pull -q --rebase origin "$(git branch --show-current)" && git push -q origin HEAD && echo "correção enviada"
 }
 # atender LINHA: roda o comando que a linha é ou traz.
 atender() {
