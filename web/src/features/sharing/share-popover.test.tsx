@@ -52,6 +52,7 @@ const overview = (shares: SessionShare[] = [], organization = {}): SessionShares
   shares,
   suggestions: [],
   attachmentsOutdated: false,
+  ports: [],
 })
 
 beforeEach(() => {
@@ -337,4 +338,48 @@ it("muda de uma vez para quem veio pelo time, e deixa quem foi convidado pelo no
   await userEvent.click(await panel.findByRole("button", { name: "Mudanças para todos do time Web: alguns veem" }))
   await userEvent.click(panel.getByRole("switch", { name: "Mudanças para todos do time Web" }))
   expect(api.setShareAccess.mock.calls).toEqual([["sbx-1", "fix", { teamId: TEAM_WEB.id, changes: true }]])
+})
+
+it("abre o preview de uma porta, dizendo antes o que isso dá, e fecha", async () => {
+  const offer = { preview: true }
+  const withPorts = (shares: SessionShare[], ports: number[]) => ({ ...overview(shares, offer), ports })
+  api.getSessionShares.mockResolvedValue(withPorts([share()], [3000, 5173]))
+  api.setShareAccess.mockResolvedValue(undefined)
+  const panel = await open()
+  await userEvent.click(await panel.findByRole("button", { name: "Mudanças e preview para Duda: não vê" }))
+  const port = panel.getByRole("combobox", { name: "Preview para Duda" })
+  expect(port).toHaveTextContent("Desligado")
+  expect(port).toHaveAccessibleDescription(/como você usaria: ela roda na sandbox, com tudo o que a sandbox alcança/)
+  // Entre uma consulta e outra, a aplicação caiu: a escolha continua visível.
+  api.getSessionShares.mockResolvedValue(withPorts([share({ previewPort: 5173 })], [3000]))
+  await choose(panel, "Preview para Duda", "Porta 5173")
+  expect(api.setShareAccess).toHaveBeenLastCalledWith("sbx-1", "fix", { shareId: "shr1", previewPort: 5173 })
+  expect(await panel.findByRole("button", { name: "Mudanças e preview para Duda: só preview" })).toBeTruthy()
+  expect(panel.getByRole("combobox", { name: "Preview para Duda" })).toHaveTextContent("Porta 5173, fora do ar")
+  await choose(panel, "Preview para Duda", "Desligado")
+  expect(api.setShareAccess).toHaveBeenLastCalledWith("sbx-1", "fix", { shareId: "shr1", previewPort: 0 })
+})
+
+it("sem porta aberta, diz o que fazer para escolher uma", async () => {
+  api.getSessionShares.mockResolvedValue(overview([share()], { preview: true }))
+  const panel = await open()
+  await userEvent.click(await panel.findByRole("button", { name: "Mudanças e preview para Duda: não vê" }))
+  expect(panel.getByText(/Nenhuma porta aberta agora/)).toBeTruthy()
+  expect(panel.queryByRole("combobox", { name: "Preview para Duda" })).toBeNull()
+})
+
+it("no time, diz quando cada pessoa tem uma porta", async () => {
+  const bia = share({ id: "shr2", userId: "bia", name: "Bia", byName: false, previewPort: 3000 })
+  const caio = share({ id: "shr3", userId: "caio", name: "Caio", byName: false, previewPort: 5173 })
+  const all = { attachments: true, preview: true }
+  api.getSessionShares.mockResolvedValue({ ...overview([bia, caio], all), ports: [3000, 5173] })
+  api.setShareAccess.mockResolvedValue(undefined)
+  const panel = await open()
+  await userEvent.click(
+    await panel.findByRole("button", { name: "Mudanças, anexos e preview para todos do time Web: só preview" })
+  )
+  const port = panel.getByRole("combobox", { name: "Preview para todos do time Web" })
+  expect(port).toHaveTextContent("Cada pessoa com a sua")
+  await choose(panel, "Preview para todos do time Web", "Porta 3000")
+  expect(api.setShareAccess).toHaveBeenLastCalledWith("sbx-1", "fix", { teamId: TEAM_WEB.id, previewPort: 3000 })
 })

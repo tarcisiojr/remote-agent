@@ -62,6 +62,7 @@ const received: SharedSession = {
   canSuggest: false,
   canSeeChanges: false,
   canSeeAttachments: false,
+  previewUp: false,
 }
 let opened: { handlers: WatchHandlers; close: ReturnType<typeof vi.fn> }[] = []
 const connect = vi.fn((_id: string, handlers: WatchHandlers) => {

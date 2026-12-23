@@ -20,6 +20,7 @@ export function effectiveSharing(organization: Sharing = {}, team: Sharing = {})
   const suggest = setting(true, organization.suggest)
   const changes = setting(true, organization.changes)
   const attachments = setting(false, organization.attachments)
+  const preview = setting(false, organization.preview)
   const handoff = setting(true, organization.handoff)
   const outsideTeam = setting(false, organization.outsideTeam)
   const drive = setting(false, organization.drive)
@@ -30,6 +31,7 @@ export function effectiveSharing(organization: Sharing = {}, team: Sharing = {})
     suggest: suggest.value && team.suggest === false ? byTeam(false) : suggest,
     changes: changes.value && team.changes === false ? byTeam(false) : changes,
     attachments: attachments.value && team.attachments === false ? byTeam(false) : attachments,
+    preview: preview.value && team.preview === false ? byTeam(false) : preview,
     handoff: handoff.value && team.handoff === false ? byTeam(false) : handoff,
     outsideTeam: outsideTeam.value && team.outsideTeam === false ? byTeam(false) : outsideTeam,
     drive: drive.value && team.drive === false ? byTeam(false) : drive,
@@ -41,6 +43,10 @@ export function effectiveSharing(organization: Sharing = {}, team: Sharing = {})
       team.maxSeconds !== undefined && team.maxSeconds < maxSeconds.value ? byTeam(team.maxSeconds) : maxSeconds,
   }
 }
+
+/** Quem acompanha não abre um preview onde o próprio dono não abre o dele. */
+export const withPreview = (policy: SharingPolicy, own: Setting<boolean>): SharingPolicy =>
+  own.value ? policy : { ...policy, preview: own }
 
 /** Os prazos que cabem na política, com o máximo dela entre eles, e o que se propõe. */
 export const shareTimes = (max: number) => timesUpTo(max, SHARE_TIMES, PROPOSED)

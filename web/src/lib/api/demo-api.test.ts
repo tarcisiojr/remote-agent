@@ -985,3 +985,17 @@ it("um playbook vira pedido da primeira sessão e trabalho de gatilhos e agendam
   const missing = { ...playbook, id: "nenhum" }
   await expect(api.updateTrigger(trigger.id, { playbook: missing })).rejects.toMatchObject({ status: 404 })
 })
+
+it("abre o preview de uma porta a quem acompanha", async () => {
+  const api = createDemoApi()
+  const [made] = await api.shareSession("sbx-api", "fix-auth", { email: "bia@example.com", seconds: 600 })
+  const at = { shareId: made.id, previewPort: 3000 }
+  await expect(api.setShareAccess("sbx-api", "fix-auth", at)).rejects.toMatchObject({ code: "access_not_offered" })
+  const organization = await api.getOrganization()
+  await api.setOrganization({ ...organization, policy: { ...organization.policy, sharing: { preview: true } } })
+  await api.setShareAccess("sbx-api", "fix-auth", at)
+  expect((await api.getSessionShares("sbx-api", "fix-auth")).shares[0].previewPort).toBe(3000)
+  await api.setShareAccess("sbx-api", "fix-auth", { ...at, previewPort: 0 })
+  expect((await api.getSessionShares("sbx-api", "fix-auth")).shares[0].previewPort).toBeUndefined()
+  expect((await api.openSharedPreview("shrdemo")).url).toContain("shrdemo-3000")
+})

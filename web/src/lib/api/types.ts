@@ -613,6 +613,8 @@ export interface Sharing {
   changes?: boolean
   /** O dono pode mostrar os anexos da sessão a quem acompanha. */
   attachments?: boolean
+  /** O dono pode deixar quem acompanha abrir uma porta da sandbox. */
+  preview?: boolean
   /** O dono pode passar o trabalho de uma sandbox a outra pessoa. */
   handoff?: boolean
   /** Também quem não divide um time com o dono. */
@@ -634,6 +636,8 @@ export interface SharingPolicy {
   changes: Setting<boolean>
   /** Só tem efeito com `watch`. */
   attachments: Setting<boolean>
+  /** Só tem efeito com `watch`, e onde o preview das sandboxes é permitido. */
+  preview: Setting<boolean>
   handoff: Setting<boolean>
   outsideTeam: Setting<boolean>
   /** Só tem efeito com `watch`. */
@@ -712,6 +716,8 @@ export interface SessionShare {
   changes: boolean
   /** Vê e baixa os anexos da sessão. */
   attachments: boolean
+  /** A porta da sandbox que a pessoa abre no navegador; ausente, nenhuma. */
+  previewPort?: number
   expiresAt: string
   /** A pessoa está vendo a sessão agora. */
   watching: boolean
@@ -733,6 +739,8 @@ export interface SessionShares {
   suggestions: Suggestion[]
   /** A sandbox é de antes dos anexos por sessão, e não os mostra a ninguém. */
   attachmentsOutdated: boolean
+  /** As portas abertas na sandbox agora. */
+  ports: number[]
 }
 
 /** Texto que alguém escreveu para o agente. Só chega a ele se o dono da sessão aceitar. */
@@ -767,10 +775,15 @@ export type ShareRequest = { level?: ShareLevel } & (
 )
 
 /** O que o dono mostra além da tela. */
-export type SharePart = "changes" | "attachments"
+export type SharePart = "changes" | "attachments" | "preview"
 
 /** O que muda no que um convite, ou todos os de um time, mostra. O que não vai fica como está. */
-export type ShareAccess = Partial<Record<SharePart, boolean>> & ({ shareId: string } | { teamId: string })
+export type ShareAccess = {
+  changes?: boolean
+  attachments?: boolean
+  /** A porta que a pessoa passa a abrir; zero fecha o preview. */
+  previewPort?: number
+} & ({ shareId: string } | { teamId: string })
 
 /** Arquivo da pasta de anexos da sessão. */
 export interface SharedAttachment {
@@ -793,6 +806,10 @@ export interface SharedSession {
   canSeeChanges: boolean
   /** Quem recebeu vê e baixa os anexos da sessão. */
   canSeeAttachments: boolean
+  /** A porta que quem recebeu pode abrir no navegador; ausente, nenhuma. */
+  previewPort?: number
+  /** Algum programa atende nessa porta agora. */
+  previewUp: boolean
   /** Até quando quem recebeu pode conduzir a sessão, se o dono deixou. */
   controlUntil?: string
 }
@@ -2696,7 +2713,11 @@ export interface PlatformApi {
   /** Quem veria os prints que o agente publicasse nas tarefas do gatilho. */
   getTriggerPrintAudience(triggerId: string): Promise<{ audience: PrintAudience }>
   /** O mesmo, antes de criar o gatilho. */
-  getPrintAudience(req: { repoUrl: string; teamId?: string; connectionId?: string }): Promise<{ audience: PrintAudience }>
+  getPrintAudience(req: {
+    repoUrl: string
+    teamId?: string
+    connectionId?: string
+  }): Promise<{ audience: PrintAudience }>
   /** Os MRs e PRs abertos em que um print da sandbox pode sair. */
   getPrintTargets(sandboxId: string): Promise<PrintTargets>
   publishPrint(print: BrowserPrint, req: PublishPrintRequest): Promise<PrintPost>
@@ -2751,6 +2772,8 @@ export interface PlatformApi {
   getSharedChanges(shareId: string): Promise<WorkspaceChanges>
   getSharedFileDiff(shareId: string, path: string): Promise<FileDiff>
   listSharedAttachments(shareId: string): Promise<SharedAttachment[]>
+  /** O link é desta pessoa, e serve uma vez. */
+  openSharedPreview(shareId: string): Promise<{ url: string }>
   downloadSharedAttachment(shareId: string, id: string, signal: AbortSignal): Promise<Blob>
   /** Só para quem é dono da sandbox. */
   getHandoff(sandboxId: string): Promise<HandoffOverview>

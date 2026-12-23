@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
-import { DownloadIcon, FileDiffIcon, PaperclipIcon } from "lucide-react"
+import { AppWindowIcon, DownloadIcon, FileDiffIcon, PaperclipIcon, UnplugIcon } from "lucide-react"
 import { toast } from "sonner"
 
 import { Button } from "@/components/ui/button"
@@ -12,23 +12,29 @@ import { FileDiffView, FileList, summary, Timeline } from "@/features/changes/ch
 import { LoadError } from "@/features/settings/load-error"
 import { api, ApiError, type ChangedFile, type SharedAttachment, type SharedSession, type SharePart } from "@/lib/api"
 import { formatBytes } from "@/lib/attachments"
+import { openPreview } from "@/lib/preview"
 import { queryKeys } from "@/lib/query-keys"
 import { formatRelative } from "@/lib/session-status"
 import { toastError } from "@/lib/toast-error"
 
 /** Cada leitura roda git na sandbox do dono. */
 const REFRESH_MS = 10_000
-const LABEL: Record<SharePart, string> = { changes: "Mudanças", attachments: "Anexos" }
+type Panel = Exclude<SharePart, "preview">
+const LABEL: Record<Panel, string> = { changes: "Mudanças", attachments: "Anexos" }
 
 /** O que o dono mostra além da tela. O que ele deixa de mostrar sai na hora, com um aviso. */
 export function SharedParts({ share, now }: { share: SharedSession; now: Date }) {
-  const [open, setOpen] = useState<SharePart>()
-  const allowed: Record<SharePart, boolean> = { changes: share.canSeeChanges, attachments: share.canSeeAttachments }
+  const [open, setOpen] = useState<Panel>()
+  const allowed: Record<SharePart, boolean> = {
+    changes: share.canSeeChanges,
+    attachments: share.canSeeAttachments,
+    preview: !!share.previewPort,
+  }
   if (open && !allowed[open]) {
     setOpen(undefined)
   }
   useLost(share, allowed)
-  const button = (part: SharePart, Icon: typeof FileDiffIcon) =>
+  const button = (part: Panel, Icon: typeof FileDiffIcon) =>
     allowed[part] && (
       <Button variant="outline" size="sm" className="pointer-coarse:h-11" onClick={() => setOpen(part)}>
         <Icon data-icon="inline-start" />
@@ -39,6 +45,7 @@ export function SharedParts({ share, now }: { share: SharedSession; now: Date })
     <>
       {button("changes", FileDiffIcon)}
       {button("attachments", PaperclipIcon)}
+      {allowed.preview && <OpenApp share={share} />}
       <Sheet open={!!open} onOpenChange={(on) => !on && setOpen(undefined)}>
         <SheetContent className="gap-0 data-[side=right]:w-full data-[side=right]:sm:max-w-2xl">
           {open === "changes" && <Changes share={share} now={now} />}
@@ -49,22 +56,53 @@ export function SharedParts({ share, now }: { share: SharedSession; now: Date })
   )
 }
 
+/** Abre a aplicação que o dono escolheu ou diz que ela não está no ar. */
+function OpenApp({ share }: { share: SharedSession }) {
+  const open = useMutation({
+    mutationFn: () => openPreview(() => api.openSharedPreview(share.id).then((r) => r.url)),
+    onError: toastError("Não foi possível abrir a aplicação"),
+  })
+  useRecheck(open.error)
+  if (!share.previewUp) {
+    return (
+      <p role="status" className="flex items-center gap-1.5 text-xs text-muted-foreground">
+        <UnplugIcon aria-hidden className="size-3.5 shrink-0" />A aplicação não está no ar
+      </p>
+    )
+  }
+  return (
+    <Button
+      variant="outline"
+      size="sm"
+      className="pointer-coarse:h-11"
+      disabled={open.isPending}
+      onClick={() => open.mutate()}
+    >
+      {open.isPending ? <Spinner data-icon="inline-start" /> : <AppWindowIcon data-icon="inline-start" />}
+      Abrir a aplicação
+    </Button>
+  )
+}
+
 /** Avisa do que o dono deixou de mostrar, e não guarda o que já tinha vindo. */
-function useLost({ id, ownerName }: SharedSession, { changes, attachments }: Record<SharePart, boolean>) {
+function useLost({ id, ownerName }: SharedSession, { changes, attachments, preview }: Record<SharePart, boolean>) {
   const queryClient = useQueryClient()
-  const before = useRef({ changes, attachments })
+  const before = useRef({ changes, attachments, preview })
   useEffect(() => {
     const lost = (["changes", "attachments"] as const).filter(
       (part) => before.current[part] && !{ changes, attachments }[part]
     )
-    before.current = { changes, attachments }
+    if (before.current.preview && !preview) {
+      toast.info(`${ownerName} fechou a aplicação para você`)
+    }
+    before.current = { changes, attachments, preview }
     if (lost.length > 0) {
       const what = lost.map((part) => (part === "changes" ? "as mudanças" : "os anexos")).join(" e ")
       toast.info(`${ownerName} não mostra mais ${what}`)
     }
     if (lost.includes("changes")) queryClient.removeQueries({ queryKey: queryKeys.sharedChanges(id) })
     if (lost.includes("attachments")) queryClient.removeQueries({ queryKey: queryKeys.sharedAttachments(id) })
-  }, [id, ownerName, changes, attachments, queryClient])
+  }, [id, ownerName, changes, attachments, preview, queryClient])
   useEffect(
     () => () => {
       queryClient.removeQueries({ queryKey: queryKeys.sharedChanges(id) })

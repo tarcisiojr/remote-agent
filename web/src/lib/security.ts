@@ -1,6 +1,6 @@
 import type { BlockFrom, Level, Policy, PolicyOrigin, Setting, TeamPolicy } from "./api/types"
 import { effectiveAuthorship } from "./authorship"
-import { effectiveSharing } from "./sharing"
+import { effectiveSharing, withPreview } from "./sharing"
 import { DAY, formatDuration, HOUR } from "./duration"
 
 /** Do mais aberto ao mais fechado. */
@@ -85,6 +85,7 @@ export function effectiveRules(org: Partial<TeamPolicy> = {}, team: Partial<Team
   const extra = (team.git?.protected ?? []).filter((b) => !org.git?.protected?.includes(b))
   const listed = org.git?.protected ?? []
   const origin: PolicyOrigin = extra.length > 0 ? "team" : listed.length > 0 ? "organization" : "installation"
+  const preview = onlyOff(chosen<boolean>(FACTORY.preview, org.sandbox?.preview), team.sandbox?.preview === false)
   const enabled = onlyOff(flag(!!org.teamAccounts, false), team.noTeamAccounts)
   return {
     maintainersEdit: onlyOff(flag(!!org.maintainersEdit, false), team.maintainersEdit === false),
@@ -100,7 +101,7 @@ export function effectiveRules(org: Partial<TeamPolicy> = {}, team: Partial<Team
     },
     sandbox: {
       docker: onlyOff(chosen<boolean>(FACTORY.docker, org.sandbox?.docker), team.sandbox?.docker === false),
-      preview: onlyOff(chosen<boolean>(FACTORY.preview, org.sandbox?.preview), team.sandbox?.preview === false),
+      preview,
       browser: onlyOff(chosen<boolean>(FACTORY.browser, org.sandbox?.browser), team.sandbox?.browser === false),
       teamVariables: onlyOff(
         chosen<boolean>(FACTORY.teamVariables, org.sandbox?.teamVariables),
@@ -114,7 +115,7 @@ export function effectiveRules(org: Partial<TeamPolicy> = {}, team: Partial<Team
     teamAccounts: { enabled, anyRepo: enabled.value ? flag(!!org.teamAccountsAnyRepo, false) : enabled },
     personalTokens: flag(!org.personalTokensOff, true),
     boardMovers: onlyOff(flag(!!org.boardMovers, false), team.noBoardMovers),
-    sharing: effectiveSharing(org.sharing, team.sharing),
+    sharing: withPreview(effectiveSharing(org.sharing, team.sharing), preview),
     blueprints: {
       blockFrom: teamBlocks && blocksMore(teamBlocks, blockFrom.value) ? byTeam(teamBlocks) : blockFrom,
       unfixed: onlyOn(chosen<boolean>(FACTORY.unfixed, org.blueprints?.unfixed), team.blueprints?.unfixed),
@@ -169,6 +170,9 @@ export function looserThanFactory(rules: Rules): string[] {
     sharing.watch.value &&
       sharing.attachments.value &&
       "O dono pode deixar quem acompanha baixar os anexos da sessão, que podem ter segredos.",
+    sharing.watch.value &&
+      sharing.preview.value &&
+      "O dono pode deixar quem acompanha usar a aplicação que roda na sandbox, com o que ela alcança.",
     login.maxSeconds.value > LOGIN_FACTORY.maxSeconds &&
       `Um login no navegador vale por ${formatDuration(login.maxSeconds.value)}, e um computador esquecido aberto também.`,
     sharing.maxSeconds.value > DAY && "Um convite para uma sessão pode durar mais de um dia.",

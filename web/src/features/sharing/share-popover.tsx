@@ -12,7 +12,14 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { Spinner } from "@/components/ui/spinner"
 import { usePanel, type PanelProps } from "@/features/header/use-panel"
 import { useColleagues } from "@/features/teams/use-colleagues"
-import { api, type SessionShare, type ShareLevel, type SharingPolicy, type ShareRequest } from "@/lib/api"
+import {
+  api,
+  type SessionShare,
+  type SessionShares,
+  type ShareLevel,
+  type SharingPolicy,
+  type ShareRequest,
+} from "@/lib/api"
 import { queryKeys } from "@/lib/query-keys"
 import { changeLevel, shareTimes, untilText, watchingText } from "@/lib/sharing"
 import { toastError } from "@/lib/toast-error"
@@ -91,6 +98,7 @@ export function SharePopover({ ref, menu, ...shared }: PanelProps & Shared) {
                 shares={shares}
                 policy={data.policy}
                 attachmentsOutdated={data.attachmentsOutdated}
+                ports={data.ports}
                 onGiven={() => setOpen(false)}
               />
             )}
@@ -246,8 +254,9 @@ function ShareList({
   shares,
   policy,
   attachmentsOutdated,
+  ports,
   onGiven,
-}: Shared & { shares: SessionShare[]; policy: SharingPolicy; attachmentsOutdated: boolean; onGiven: () => void }) {
+}: Shared & Pick<SessionShares, "shares" | "policy" | "attachmentsOutdated" | "ports"> & { onGiven: () => void }) {
   const id = useId()
   const stop = useStopSharing(sandboxId, session)
   const queryClient = useQueryClient()
@@ -286,6 +295,7 @@ function ShareList({
         shares={shares}
         policy={policy}
         attachmentsOutdated={attachmentsOutdated}
+        ports={ports}
       />
       <ul>
         {shares.map((s) => (
@@ -335,6 +345,7 @@ function ShareList({
               shares={[s]}
               policy={policy}
               attachmentsOutdated={attachmentsOutdated}
+              ports={ports}
             />
             {canDrive(s) && (
               <GiveControl

@@ -13,6 +13,7 @@ const { api, toast } = vi.hoisted(() => ({
     getSharedFileDiff: vi.fn(),
     listSharedAttachments: vi.fn(),
     downloadSharedAttachment: vi.fn(),
+    openSharedPreview: vi.fn(),
   },
   toast: { info: vi.fn(), error: vi.fn() },
 }))
@@ -30,6 +31,7 @@ const shared = (p: Partial<SharedSession> = {}): SharedSession => ({
   canSuggest: false,
   canSeeChanges: true,
   canSeeAttachments: true,
+  previewUp: false,
   ...p,
 })
 
@@ -136,4 +138,29 @@ it("sem anexos e sem commits, diz que não há", async () => {
   await press("Mudanças")
   await userEvent.click(await screen.findByRole("tab", { name: /Commits/ }))
   expect(await screen.findByText("Nenhum commit ainda.")).toBeTruthy()
+})
+
+it("abre a aplicação numa aba, diz quando ela não está no ar e avisa quando o dono a fecha", async () => {
+  const tab = { opener: window, location: { href: "" }, close: vi.fn() }
+  const openTab = vi.spyOn(window, "open").mockReturnValue(tab as unknown as Window)
+  api.openSharedPreview.mockResolvedValue({ url: "http://shr1-3000.preview.example.com/" })
+  const { change } = show(shared({ previewPort: 3000, previewUp: true }))
+  await press("Abrir a aplicação")
+  await waitFor(() => expect(tab.location.href).toBe("http://shr1-3000.preview.example.com/"))
+  expect(tab.opener).toBeNull()
+  api.openSharedPreview.mockRejectedValue(new ApiError(403, "access_not_given", "o dono não abriu isto"))
+  await press("Abrir a aplicação")
+  await waitFor(() =>
+    expect(toast.error).toHaveBeenCalledWith("Não foi possível abrir a aplicação", {
+      description: "o dono não abriu isto",
+    })
+  )
+  expect(tab.close).toHaveBeenCalled()
+  change({ previewPort: 3000, previewUp: false })
+  expect(screen.getByRole("status")).toHaveTextContent("A aplicação não está no ar")
+  expect(screen.queryByRole("button", { name: "Abrir a aplicação" })).toBeNull()
+  change({})
+  expect(screen.queryByText("A aplicação não está no ar")).toBeNull()
+  expect(toast.info).toHaveBeenCalledWith("Ana fechou a aplicação para você")
+  openTab.mockRestore()
 })

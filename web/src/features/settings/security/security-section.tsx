@@ -191,6 +191,13 @@ function OtherRules({ policy, onOpen }: { policy: Policy; onOpen?: (section: Set
           <p className="text-sm">{sharing.watch.value && sharing.attachments.value ? "Permitido" : "Proibido"}</p>
         </RuleRow>
         <RuleRow
+          label="Abrir o preview a quem acompanha"
+          help="O dono escolhe para quem e qual porta. A aplicação roda com o que a sandbox alcança, e a pessoa age nela como o dono agiria."
+          origin={sharing.watch.value ? sharing.preview.origin : sharing.watch.origin}
+        >
+          <p className="text-sm">{sharing.watch.value && sharing.preview.value ? "Permitido" : "Proibido"}</p>
+        </RuleRow>
+        <RuleRow
           label="Dar o controle de uma sessão"
           help="Quem acompanha digita no terminal do dono, com as contas dele, por pouco tempo e com o dono presente."
           origin={sharing.watch.value ? sharing.drive.origin : sharing.watch.origin}

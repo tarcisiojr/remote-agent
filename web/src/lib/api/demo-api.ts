@@ -84,7 +84,7 @@ import { demoPrints, demoPrintTargets, demoPrintUrl } from "./demo-prints"
 import { demoBudgets, nextMonth } from "./demo-budgets"
 import { demoRetention } from "./demo-retention"
 import { effectiveRules } from "../security"
-import { effectiveSharing } from "../sharing"
+import { effectiveSharing, withPreview } from "../sharing"
 import { ALL_REPOS, covers, repoName, sameRule } from "../repo-rule"
 import { hostOf, repoProvider, SCM } from "../scm"
 import { isTool, type TriggerSource } from "../trigger-source"
@@ -558,7 +558,10 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
     return found
   }
   const sharingPolicyOf = (sbx: DemoSandbox) =>
-    effectiveSharing(organization.policy.sharing, sbx.teamId ? findTeam(sbx.teamId).team.policy.sharing : undefined)
+    withPreview(
+      effectiveSharing(organization.policy.sharing, sbx.teamId ? findTeam(sbx.teamId).team.policy.sharing : undefined),
+      { value: organization.policy.sandbox?.preview !== false, origin: "organization" }
+    )
   const toShare = ({ since, control, ...share }: SessionShare & { since: number }): SessionShare => ({
     ...share,
     watching: now() - since > 3_000,
@@ -2878,6 +2881,7 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
         shares: sessionShares(sandboxId, session).map(toShare),
         suggestions: pendingSuggestions(sandboxId, session),
         attachmentsOutdated: false,
+        ports: find(sandboxId).ports ?? [],
       }
     },
     async shareSession(sandboxId, session, req) {
@@ -2938,7 +2942,7 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
         return toShare(share)
       })
     },
-    async setShareAccess(sandboxId, session, { changes, attachments, ...to }) {
+    async setShareAccess(sandboxId, session, { changes, attachments, previewPort, ...to }) {
       const policy = sharingPolicyOf(find(sandboxId))
       const chosen = sessionShares(sandboxId, session).filter((s) =>
         "shareId" in to ? s.id === to.shareId : !s.byName && s.teamId === to.teamId
@@ -2947,11 +2951,17 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
       const change = (what: object) => chosen.forEach((s) => Object.assign(s, what))
       if (changes === false) change({ changes })
       if (attachments === false) change({ attachments })
-      if ((changes && !policy.changes.value) || (attachments && !policy.attachments.value)) {
+      if (previewPort === 0) change({ previewPort: undefined })
+      if (
+        (changes && !policy.changes.value) ||
+        (attachments && !policy.attachments.value) ||
+        (previewPort && !policy.preview.value)
+      ) {
         throw new ApiError(403, "access_not_offered", "a organização ou o time não deixa mostrar isto")
       }
       if (changes) change({ changes })
       if (attachments) change({ attachments })
+      if (previewPort) change({ previewPort })
     },
     async stopSharing(sandboxId, session) {
       shares.delete(`${sandboxId}/${session}`)
@@ -2992,6 +3002,8 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
           canSuggest: true,
           canSeeChanges: true,
           canSeeAttachments: true,
+          previewPort: 3000,
+          previewUp: true,
           ...(demoControl && Date.parse(demoControl) > now() && { controlUntil: demoControl }),
         },
       ]
@@ -3013,6 +3025,9 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
     },
     async getSharedFileDiff(_shareId, path) {
       return { path, patch: demoPatch(path) }
+    },
+    async openSharedPreview(shareId) {
+      return { url: `about:blank#${shareId}-3000` }
     },
     async listSharedAttachments() {
       const ago = (minutes: number) => new Date(t0 - minutes * 60_000).toISOString()

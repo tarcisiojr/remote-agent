@@ -271,6 +271,14 @@ export const POLICY_RULES: Record<string, PolicyRule> = {
     opening:
       "O dono poderá deixar quem convidou baixar os arquivos enviados na sessão. Eles podem ter senhas e chaves, e o que se baixa não volta.",
   },
+  "sharing.preview": {
+    label: "Abrir o preview a quem acompanha",
+    value: allowed,
+    closing:
+      "Quem está usando a aplicação perde o acesso na hora, até num download no meio. Permitir de novo não o devolve.",
+    opening:
+      "O dono poderá deixar quem convidou usar a aplicação de uma porta. Ela roda na sandbox, com o que a sandbox alcança, e a pessoa age nela como o dono agiria.",
+  },
   "sharing.drive": {
     label: "Dar o controle de uma sessão",
     value: allowed,

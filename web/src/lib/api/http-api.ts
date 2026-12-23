@@ -534,6 +534,7 @@ export function createHttpApi(fetcher: typeof fetch = fetch): PlatformApi {
     getSharedChanges: (shareId) => request(`${sharedSession(shareId)}/changes`, undefined, fetcher),
     getSharedFileDiff: (shareId, path) =>
       request(`${sharedSession(shareId)}/changes?path=${encodeURIComponent(path)}`, undefined, fetcher),
+    openSharedPreview: (shareId) => mutate(`${sharedSession(shareId)}/preview`, "POST", undefined, fetcher),
     listSharedAttachments: async (shareId) =>
       (await request<{ attachments: SharedAttachment[] }>(`${sharedSession(shareId)}/attachments`, undefined, fetcher))
         .attachments,

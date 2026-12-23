@@ -87,12 +87,16 @@ describe("o que vale", () => {
       teamAccountsAnyRepo: true,
       boardMovers: true,
       git: { protectDefault: "off" as const, pushOptions: "off" as const },
-      sharing: { outsideTeam: true, drive: true, attachments: true, maxSeconds: 7 * 86_400 },
+      sharing: { outsideTeam: true, drive: true, attachments: true, preview: true, maxSeconds: 7 * 86_400 },
     }
-    expect(looserThanFactory(effectiveRules(open))).toHaveLength(9)
+    expect(looserThanFactory(effectiveRules(open))).toHaveLength(10)
     // Um branch protegido já recusa as opções de push.
     const guarded = { ...open, git: { ...open.git, protected: ["main"] } }
-    expect(looserThanFactory(effectiveRules(guarded))).toHaveLength(8)
+    expect(looserThanFactory(effectiveRules(guarded))).toHaveLength(9)
+    // Sem o preview das sandboxes, ninguém abre o de um convite.
+    const noPreview = { ...open, sandbox: { preview: false } }
+    expect(looserThanFactory(effectiveRules(noPreview))).toHaveLength(9)
+    expect(effectiveRules(noPreview).sharing.preview).toEqual({ value: false, origin: "organization" })
     expect(looserThanFactory(effectiveRules({ git: { protectDefault: "tasks" } }))).toEqual([
       "Nas sandboxes das pessoas, dá para publicar direto no branch padrão.",
     ])

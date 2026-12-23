@@ -19,6 +19,10 @@ const CHANGES_HELP =
 const ATTACHMENTS = "Deixar mostrar os anexos"
 const ATTACHMENTS_HELP =
   "O dono escolhe quem, entre os convidados, também baixa os arquivos enviados na sessão. Eles podem ter segredos, e o que foi baixado não volta."
+const PREVIEW = "Deixar abrir o preview"
+const PREVIEW_HELP =
+  "O dono escolhe quem, entre os convidados, também usa a aplicação de uma porta. Ela roda com o que a sandbox alcança, " +
+  "e a pessoa age nela como o dono agiria. Só vale onde o preview das sandboxes é permitido."
 const DRIVE = "Deixar dar o controle"
 const DRIVE_HELP =
   "O dono deixa quem acompanha digitar no terminal dele, por pouco tempo. Quem digita alcança os segredos da sandbox " +
@@ -82,6 +86,13 @@ export function OrganizationSharing({
               checked={policy.attachments.value}
               disabled={disabled}
               onChange={(attachments) => onChange({ ...sharing, attachments })}
+            />
+            <PolicySwitch
+              label={PREVIEW}
+              help={`${PREVIEW_HELP} Cada time pode desligar.`}
+              checked={policy.preview.value}
+              disabled={disabled}
+              onChange={(preview) => onChange({ ...sharing, preview })}
             />
             <Field>
               <FieldLabel htmlFor={id}>Prazo máximo do convite</FieldLabel>
@@ -183,7 +194,7 @@ export function TeamSharing({
     )
   }
   const onOff = (
-    key: "watch" | "suggest" | "changes" | "attachments" | "handoff" | "outsideTeam" | "drive",
+    key: "watch" | "suggest" | "changes" | "attachments" | "preview" | "handoff" | "outsideTeam" | "drive",
     label: string,
     help: string
   ) => (
@@ -220,6 +231,7 @@ export function TeamSharing({
               onOff("suggest", "Deixar sugerir", "Desligado, quem é convidado só vê as sandboxes deste time.")}
             {allowed.changes.value && onOff("changes", CHANGES, CHANGES_HELP)}
             {allowed.attachments.value && onOff("attachments", ATTACHMENTS, ATTACHMENTS_HELP)}
+            {allowed.preview.value && onOff("preview", PREVIEW, PREVIEW_HELP)}
             {limit("maxSeconds", "Prazo máximo do convite", SHARE_TIMES)}
             {allowed.drive.value && onOff("drive", DRIVE, DRIVE_HELP)}
             {policy.drive.value && limit("driveSeconds", DRIVE_MAX, DRIVE_TIMES)}
