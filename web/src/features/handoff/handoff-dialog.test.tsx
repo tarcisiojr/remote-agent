@@ -194,3 +194,8 @@ it("uma falha ao consultar dá para tentar de novo", async () => {
   await userEvent.click(panel.getByRole("button", { name: "Tentar de novo" }))
   expect(await panel.findByLabelText("Resumo")).toBeTruthy()
 })
+
+it("mostra o título que vai junto; sem um, o nome do repositório", async () => {
+  expect(await open().findByText("Login", { selector: "p" })).toBeTruthy()
+  expect(await open(sandbox({ title: "" })).findByText("git.example.com/acme/loja")).toBeTruthy()
+})

@@ -25,6 +25,7 @@ import { useColleagues } from "@/features/teams/use-colleagues"
 import { api, type ApiError, type HandoffOffer, type WorkspaceChanges } from "@/lib/api"
 import { branchProblem, draftSummary, MAX_SUMMARY, unsentText } from "@/lib/handoff"
 import { queryKeys } from "@/lib/query-keys"
+import { repoName } from "@/lib/repo-rule"
 import { untilText } from "@/lib/sharing"
 import { toastError } from "@/lib/toast-error"
 import { useHandoff } from "./use-handoffs"
@@ -299,6 +300,15 @@ function OfferForm({
               </FieldContent>
             </Field>
           )}
+        </section>
+        <section aria-labelledby={`${id}-title`} className="flex min-w-0 flex-col gap-1.5">
+          <h3 id={`${id}-title`} className="text-sm font-medium">
+            Título
+          </h3>
+          <p className="text-sm wrap-anywhere">{sandbox.title || repoName(sandbox.repoUrl ?? "")}</p>
+          <FieldDescription>
+            Também vai, e dá nome à sandbox da pessoa. Para mudar, renomeie a sua sandbox antes.
+          </FieldDescription>
         </section>
         <Field>
           <FieldLabel htmlFor={`${id}-summary`}>Resumo</FieldLabel>

@@ -1,5 +1,5 @@
 import { useId, useState } from "react"
-import { useMutation, useQueryClient } from "@tanstack/react-query"
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
 
 import { OptionSelect } from "@/components/option-select"
@@ -22,7 +22,7 @@ import { RunningLimitNote } from "@/features/sandboxes/running-limit"
 import { LoadError } from "@/features/settings/load-error"
 import { TeamField } from "@/features/teams/team-field"
 import { api, type ApiError, type ReceivedHandoff } from "@/lib/api"
-import { AUTO_BLUEPRINT } from "@/lib/blueprint-choice"
+import { AUTO_BLUEPRINT, mayKeepBranch } from "@/lib/blueprint-choice"
 import { queryKeys } from "@/lib/query-keys"
 import { runningLimit } from "@/lib/running-limit"
 import { untilText } from "@/lib/sharing"
@@ -76,6 +76,7 @@ function AcceptForm({ handoff, onClose }: { handoff: ReceivedHandoff; onClose: (
   const { teams } = handoff
   const [blueprint, setBlueprint] = useState(AUTO_BLUEPRINT)
   const [teamId, setTeamId] = useState(teams?.[0] ?? "")
+  const blueprints = useQuery({ queryKey: queryKeys.blueprints, queryFn: () => api.listBlueprints() })
   const account = useAccountChoice(handoff.repoUrl, "", teamId)
   const size = useSizeChoice(teamId)
   const teamName = (id: string) => me.teams.find((t) => t.id === id)?.name ?? id
@@ -141,9 +142,11 @@ function AcceptForm({ handoff, onClose }: { handoff: ReceivedHandoff; onClose: (
       </section>
       <FieldGroup className="gap-4 border-t border-border pt-4">
         <BlueprintField id={`${field}-blueprint`} value={blueprint} onChange={setBlueprint} />
-        {blueprint !== AUTO_BLUEPRINT && (
+        {!blueprints.isPending && mayKeepBranch(blueprint, handoff.repoUrl, blueprints.data) && (
           <p className="-mt-2 text-sm text-pretty">
-            Se este blueprint já traz outro repositório ou mudanças não commitadas, o branch pode não ser usado.
+            {blueprint === AUTO_BLUEPRINT
+              ? "O automático pode usar um blueprint salvo. Se ele traz outro repositório ou mudanças não commitadas, o branch pode não ser usado."
+              : "Se este blueprint já traz outro repositório ou mudanças não commitadas, o branch pode não ser usado."}
           </p>
         )}
         {account.blocked ? (

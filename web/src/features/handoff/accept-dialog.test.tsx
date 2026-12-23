@@ -99,11 +99,31 @@ it("de fora do time, fica só com a pessoa", async () => {
   expect(await (await open([])).panel.findByText(/a sandbox fica só com você/)).toBeTruthy()
 })
 
-it("outro blueprint avisa que o branch pode não ser usado", async () => {
+it("um blueprint salvo avisa que o branch pode não ser usado; o do catálogo, não", async () => {
+  api.listBlueprints.mockResolvedValue([
+    { id: "linux", name: "Linux", source: "builtin" },
+    { id: "salvo", name: "Outro", source: "snapshot", repo: "git.example.com/acme/outro" },
+  ])
   const { panel } = await open()
-  await userEvent.click(await panel.findByLabelText("Blueprint"))
-  await userEvent.click(await screen.findByRole("option", { name: "Linux" }))
-  expect(panel.getByText(/o branch pode não ser usado/)).toBeTruthy()
+  const pick = async (name: string) => {
+    await userEvent.click(await panel.findByLabelText("Blueprint"))
+    await userEvent.click(await screen.findByRole("option", { name }))
+  }
+  await pick("Linux")
+  expect(panel.queryByText(/o branch pode não ser usado/)).toBeNull()
+  await pick("Outro")
+  expect(panel.getByText(/Se este blueprint já traz.*o branch pode não ser usado/)).toBeTruthy()
+  await pick("Automático")
+  expect(panel.queryByText(/o branch pode não ser usado/)).toBeNull()
+})
+
+it("o automático avisa quando pode escolher um blueprint salvo", async () => {
+  api.listBlueprints.mockResolvedValue([
+    { id: "linux", name: "Linux", source: "builtin" },
+    { id: "salvo", name: "Loja", source: "snapshot", repo: "git.example.com/acme/loja" },
+  ])
+  const { panel } = await open()
+  expect(await panel.findByText(/O automático pode usar um blueprint salvo/)).toBeTruthy()
 })
 
 it("sem conta de código, diz como conectar; repositório retirado bloqueia", async () => {
