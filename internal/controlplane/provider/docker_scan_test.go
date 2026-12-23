@@ -53,7 +53,7 @@ func (f *scanDocker) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			binary.BigEndian.PutUint32(header[4:], uint32(len(part)))
 			_, _ = w.Write(append(header, part...))
 		}
-	case r.Method == http.MethodDelete && r.URL.Path == "/containers/ra-scan-a":
+	case r.Method == http.MethodDelete && strings.HasPrefix(r.URL.Path, "/containers/ra-scan"):
 		w.WriteHeader(http.StatusNotFound)
 	}
 }
@@ -91,7 +91,7 @@ func TestDockerVerificaAImagemIsolada(t *testing.T) {
 		},
 	}
 	want := map[string]any{
-		"name": "ra-scan-a", "Image": scannerImage, "User": "0:0", "WorkingDir": "/tmp", "Entrypoint": []any{"sh", "-c"},
+		"name": "ra-scan.a", "Image": scannerImage, "User": "0:0", "WorkingDir": "/tmp", "Entrypoint": []any{"sh", "-c"},
 		"Cmd": []any{trivyScript, "scan", "rootfs", "/target"}, "Env": []any{},
 		"Labels": map[string]any{"remote-agents.instance": "a", "remote-agents.scan": "true"}, "HostConfig": host,
 	}
@@ -109,6 +109,9 @@ func TestDockerBaixaABaseSemVerImagens(t *testing.T) {
 	at, err := d.UpdateScanDB(t.Context())
 	if err != nil || at.Day() != 1 {
 		t.Fatalf("%v %v", at, err)
+	}
+	if fake.created["name"] != "ra-scan-db.a" {
+		t.Fatalf("o download não pode ter o nome da verificação: %v", fake.created["name"])
 	}
 	host := fake.created["HostConfig"].(map[string]any)
 	mounts := host["Mounts"].([]any)
@@ -146,7 +149,7 @@ func TestVerificacaoQueFalhaNaoViraResultado(t *testing.T) {
 		"saída sem fim":    {func(f *scanDocker) { f.out = strings.Repeat("x", scanOutputLimit+2) }, errTooLong},
 		"não baixou":       {func(f *scanDocker) { f.refuse = "POST /images/create" }, ErrNotFound},
 		"Docker sem disco": {func(f *scanDocker) { f.refuse = "POST /volumes/create" }, nil},
-		"não apagou":       {func(f *scanDocker) { f.refuse = "DELETE /containers/ra-scan-a" }, nil},
+		"não apagou":       {func(f *scanDocker) { f.refuse = "DELETE /containers/ra-scan.a" }, nil},
 		"não criou":        {func(f *scanDocker) { f.refuse = "POST /containers/create" }, nil},
 		"não ligou":        {func(f *scanDocker) { f.refuse = "POST /containers/c1/start" }, nil},
 		"não esperou":      {func(f *scanDocker) { f.refuse = "POST /containers/c1/wait" }, nil},

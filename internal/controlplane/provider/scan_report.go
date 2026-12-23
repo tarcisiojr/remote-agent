@@ -127,7 +127,7 @@ func parseScan(out []byte) (ScanReport, error) {
 	case !done:
 		return ScanReport{}, fmt.Errorf("%w: ela veio cortada", errScanOutput)
 	case sets == 0:
-		return ScanReport{}, fmt.Errorf("%w: nenhum sistema nem pacote reconhecido na imagem", errScanOutput)
+		return ScanReport{}, ErrScanNothing
 	}
 	return report, nil
 }

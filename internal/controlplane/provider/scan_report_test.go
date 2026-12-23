@@ -36,7 +36,6 @@ func TestSaidaDoVerificadorForaDoFormato(t *testing.T) {
 		"texto qualquer":           scanLines("ok"),
 		"cortada no fim":           scanLines(scanVersion, scanSystem, scanFinding),
 		"cortada no meio da linha": []byte(scanVersion + "\n" + scanSystem + "\n" + scanFinding[:40]),
-		"nada reconhecido":         scanLines(scanVersion, scanEnd),
 		"texto depois do fim":      scanLines(scanVersion, scanSystem, scanEnd, scanFinding),
 		"duas numa linha":          scanLines(scanVersion, scanSystem, scanFinding+scanFinding, scanEnd),
 		"campo desconhecido":       scanLines(scanVersion, scanSystem, `{"id":"CVE-1","x":1}`, scanEnd),
@@ -49,6 +48,14 @@ func TestSaidaDoVerificadorForaDoFormato(t *testing.T) {
 		if report, err := parseScan(out); !errors.Is(err, errScanOutput) || len(report.Vulnerabilities) != 0 || !report.DBAt.IsZero() {
 			t.Errorf("%s: %+v %v", name, report, err)
 		}
+	}
+}
+
+// Uma imagem que é só um executável não tem o que comparar: não é erro de formato, nem
+// imagem sem falhas.
+func TestImagemSemPacotes(t *testing.T) {
+	if report, err := parseScan(scanLines(scanVersion, scanEnd)); !errors.Is(err, ErrScanNothing) || errors.Is(err, errScanOutput) || !report.DBAt.IsZero() {
+		t.Fatalf("%+v %v", report, err)
 	}
 }
 

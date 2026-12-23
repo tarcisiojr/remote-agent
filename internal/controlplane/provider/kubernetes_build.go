@@ -270,9 +270,6 @@ func (k *Kubernetes) builderState(ctx context.Context, name string) (started boo
 	if err := k.do(ctx, http.MethodGet, k.core("pods", name), nil, &p); err != nil {
 		return false, nil, err
 	}
-	if p.Status.Phase == "Failed" {
-		return true, &buildExit{ExitCode: 1}, nil
-	}
 	for _, c := range p.Status.ContainerStatuses {
 		if c.Name != builderName {
 			continue
@@ -283,9 +280,14 @@ func (k *Kubernetes) builderState(ctx context.Context, name string) (started boo
 		if t := c.State.Terminated; t != nil {
 			return true, t, nil
 		}
-		return c.State.Running != nil, nil, nil
+		started = c.State.Running != nil
 	}
-	return false, nil, nil
+	// Só depois: a fase vira Failed também quando o contêiner termina com um código, e é
+	// ele que diz o motivo.
+	if p.Status.Phase == "Failed" {
+		return true, &buildExit{ExitCode: 1}, nil
+	}
+	return started, nil, nil
 }
 
 // waitBuilder espera o contêiner de build começar ou, com finished, terminar.

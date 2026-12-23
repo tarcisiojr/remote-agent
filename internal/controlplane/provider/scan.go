@@ -43,6 +43,9 @@ type ImageScanner interface {
 var (
 	// ErrNoScanDB: a base de falhas ainda não está no volume.
 	ErrNoScanDB = errors.New("a base de falhas ainda não está nesta instalação")
+	// ErrScanNothing: a imagem não tem sistema nem pacotes, como a de um agente que é só
+	// um executável. Não é uma falha, mas também não diz que ela não tem problemas.
+	ErrScanNothing = errors.New("nenhum sistema nem pacote reconhecido na imagem")
 	// ErrScanUnsupported: o Docker é antigo demais para montar uma imagem.
 	ErrScanUnsupported = errors.New("verificar imagens exige o Docker 28 ou mais novo")
 )
@@ -58,10 +61,12 @@ const (
 // trivyScript recebe o comando do Trivy e o alvo. Uma linha por falha, no lugar do
 // JSON dele: com as descrições, o de uma imagem comum passa de 10 MB, mais do que o
 // registro de um pod guarda. A última linha prova que nada foi cortado. Nenhuma
-// configuração da imagem é lida: o comando roda em /tmp.
+// configuração da imagem é lida: o comando roda em /tmp. A trava é da leitura inteira: o
+// Trivy abre a base Java só quando precisa, e não pode achar outra no lugar.
 const trivyScript = `set -eu
 kind="$1"
 shift
+if [ -e /db/lock ]; then exec 9</db/lock; flock -s 9; fi
 [ -f /db/current/db/metadata.json ] || exit ` + "44" + `
 mkdir -p /tmp/c
 ln -s /db/current/db /tmp/c/db
@@ -83,7 +88,8 @@ trivy "$kind" --quiet --cache-dir /tmp/c --cache-backend memory --scanners vuln 
 
 // updateScript baixa a base para o lado, abre-a verificando o próprio contêiner e só
 // então a troca. O arquivo temporário do download também vai para o volume: /tmp é
-// memória. No fim, diz de quando é a base que ficou.
+// memória. Só a troca espera quem está lendo: o download, que leva minutos, não para
+// ninguém. No fim, diz de quando é a base que ficou.
 const updateScript = `set -eu
 cd /tmp
 export TRIVY_SKIP_VERSION_CHECK=true TRIVY_DISABLE_TELEMETRY=true
@@ -92,22 +98,30 @@ if [ -n "$CA" ]; then
   printf '%s\n' "$CA" > /tmp/ca/extra.pem
   export SSL_CERT_DIR=/etc/ssl/certs:/tmp/ca
 fi
+if [ ! -e /db/current ] && [ -e /db/old ]; then mv /db/old /db/current; fi # parou no meio da troca
 if [ -n "$DB_REPOSITORY" ] && [ -z "$(find /db/current/db/metadata.json -mmin -1200 2>/dev/null)" ]; then
   rm -rf /db/next
   trap 'rm -rf /db/next' EXIT
   mkdir -p /db/next/tmp
+  [ -e /db/lock ] || : > /db/lock
   fetch() { TMPDIR=/db/next/tmp trivy image --quiet --cache-dir /db/next $INSECURE "$@" >&2; }
   fetch --download-db-only --db-repository "$DB_REPOSITORY"
   fetch --download-java-db-only --java-db-repository "$JAVA_DB_REPOSITORY"
   rm -rf /db/next/tmp
   trivy rootfs --quiet --cache-dir /db/next --cache-backend memory --scanners vuln --skip-db-update --skip-java-db-update --offline-scan /usr/local >/dev/null
-  rm -rf /db/old
-  if [ -e /db/current ]; then mv /db/current /db/old; fi
-  mv /db/next /db/current
-  rm -rf /db/old
-fi
+` + swapScript + `fi
 [ -f /db/current/db/metadata.json ] || exit ` + "44" + `
 trivy version --cache-dir /db/current --format json | tr -d '\n'
+`
+
+// swapScript põe /db/next no lugar de /db/current, sem ninguém lendo.
+const swapScript = `  rm -rf /db/old
+  exec 9<>/db/lock
+  flock -x 9
+  if [ -e /db/current ]; then mv /db/current /db/old; fi
+  mv /db/next /db/current
+  flock -u 9
+  rm -rf /db/old
 `
 
 // updateEnv é o ambiente de updateScript. insecure aceita um registry sem TLS.

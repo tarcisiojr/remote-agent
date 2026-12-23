@@ -131,9 +131,20 @@ func (f *fakeKube) sync() {
 			if f.waiting != "" {
 				state = map[string]any{"waiting": map[string]any{"reason": f.waiting, "message": "detalhe"}}
 			}
-			obj["status"] = map[string]any{"phase": "Running", "containerStatuses": []any{
-				map[string]any{"name": "dockerd", "state": map[string]any{"running": map[string]any{}}},
-				map[string]any{"name": "build", "state": state}}}
+			// O dockerd continua rodando depois do build; o pod do verificador só tem um
+			// contêiner, e a fase dele acaba junto.
+			phase, statuses := "Running", []any{map[string]any{"name": "build", "state": state}}
+			switch {
+			case strings.HasPrefix(name, "ra-build-"):
+				statuses = append(statuses, map[string]any{"name": "dockerd", "state": map[string]any{"running": map[string]any{}}})
+			case f.waiting != "":
+				phase = "Pending"
+			case f.exitCode != 0:
+				phase = "Failed"
+			default:
+				phase = "Succeeded"
+			}
+			obj["status"] = map[string]any{"phase": phase, "containerStatuses": statuses}
 		} else if isPod && f.objects["statefulsets/"+strings.TrimSuffix(name, "-0")] == nil {
 			delete(f.objects, path)
 		}

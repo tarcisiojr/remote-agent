@@ -21,13 +21,18 @@ func (d *Docker) CanScan() bool { return d.Scan.Image != "" }
 // imageMountAPI é a primeira versão da API que monta uma imagem (Docker 28).
 const imageMountAPI = 48
 
-// scanName é fixo: roda um por vez, e o de um control plane que caiu no meio dá
-// lugar ao próximo.
-func (d *Docker) scanName() string {
+// Nomes dos contêineres de verificar e de baixar a base, que podem rodar juntos. Cada um
+// é fixo: roda um por vez, e o de um control plane que caiu no meio dá lugar ao próximo.
+const (
+	scanContainer   = "ra-scan"
+	scanDBContainer = "ra-scan-db"
+)
+
+func (d *Docker) scanName(name string) string {
 	if d.Instance == "" {
-		return "ra-scan"
+		return name
 	}
-	return "ra-scan-" + d.Instance
+	return name + "." + d.Instance
 }
 
 // ScanImage monta a imagem só para leitura num contêiner sem rede. Ele é root para
@@ -44,7 +49,7 @@ func (d *Docker) ScanImage(ctx context.Context, ref string) (ScanReport, error) 
 	host["NetworkMode"] = "none"
 	host["CapAdd"] = []string{"DAC_OVERRIDE"}
 	host["Mounts"] = append(host["Mounts"].([]map[string]any), map[string]any{"Type": "image", "Source": ref, "Target": "/target", "ReadOnly": true})
-	out, err := d.runScanner(ctx, []string{trivyScript, "scan", "rootfs", "/target"}, nil, host)
+	out, err := d.runScanner(ctx, scanContainer, []string{trivyScript, "scan", "rootfs", "/target"}, nil, host)
 	if err != nil {
 		return ScanReport{}, err
 	}
@@ -61,7 +66,7 @@ func (d *Docker) UpdateScanDB(ctx context.Context) (time.Time, error) {
 	if d.Scan.DBRepository != "" && d.Scan.Network != "" {
 		host["NetworkMode"] = d.Scan.Network
 	}
-	out, err := d.runScanner(ctx, []string{updateScript}, d.Scan.updateEnv(false), host)
+	out, err := d.runScanner(ctx, scanDBContainer, []string{updateScript}, d.Scan.updateEnv(false), host)
 	if err != nil {
 		return time.Time{}, err
 	}
@@ -101,17 +106,18 @@ func (d *Docker) scanHost(readOnly bool) map[string]any {
 }
 
 // runScanner roda o script no verificador e devolve a saída dele.
-func (d *Docker) runScanner(ctx context.Context, cmd []string, env map[string]string, host map[string]any) ([]byte, error) {
+func (d *Docker) runScanner(ctx context.Context, name string, cmd []string, env map[string]string, host map[string]any) ([]byte, error) {
+	name = d.scanName(name)
 	if err := d.pullOnce(ctx, d.Scan.Image); err != nil {
 		return nil, err
 	}
 	if err := d.createVolume(ctx, d.Scan.Volume, map[string]string{labelPrefix + "scan-db": "true"}); err != nil {
 		return nil, err
 	}
-	if err := d.Delete(ctx, d.scanName()); err != nil && !errors.Is(err, ErrNotFound) {
+	if err := d.Delete(ctx, name); err != nil && !errors.Is(err, ErrNotFound) {
 		return nil, fmt.Errorf("apagando a verificação anterior: %w", err)
 	}
-	id, err := d.createContainer(ctx, "?name="+url.QueryEscape(d.scanName()), map[string]any{
+	id, err := d.createContainer(ctx, "?name="+url.QueryEscape(name), map[string]any{
 		"Image": d.Scan.Image, "User": "0:0", "WorkingDir": "/tmp", "Entrypoint": []string{"sh", "-c"}, "Cmd": cmd, "Env": envList(env),
 		"Labels": d.labels(map[string]string{labelPrefix + "scan": "true"}), "HostConfig": host,
 	})
