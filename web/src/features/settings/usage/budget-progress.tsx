@@ -29,3 +29,12 @@ export function BudgetProgress({ spent, amount, currency }: { spent: number; amo
     </div>
   )
 }
+
+/** A ressalva de um gasto que não conta tudo. */
+export function IncompleteSpending() {
+  return (
+    <p className="text-sm text-pretty text-muted-foreground">
+      O gasto real é maior: parte do tempo não tem os recursos registrados.
+    </p>
+  )
+}

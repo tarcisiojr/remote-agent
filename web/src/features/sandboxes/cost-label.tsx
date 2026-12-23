@@ -27,6 +27,7 @@ export function CostLabel({ sandbox }: { sandbox: SandboxView }) {
           Custou {formatMoney(data.cost, data.currency)}{" "}
           {data.keptDays ? `nos últimos ${data.keptDays} dias` : "até agora"}
           {sessions > 1 && `, em ${sessions} sessões`}
+          {data.unknownResources && ". O custo real é maior: parte do tempo não tem os recursos registrados."}
         </DropdownMenuLabel>
       </DropdownMenuGroup>
     </>

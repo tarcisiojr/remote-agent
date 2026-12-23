@@ -5,7 +5,7 @@ import { formatMoney, monthName } from "@/lib/money"
 import { queryKeys } from "@/lib/query-keys"
 import { LoadError } from "../load-error"
 import { SettingsGroupBlock } from "../settings-section"
-import { BudgetProgress } from "./budget-progress"
+import { BudgetProgress, IncompleteSpending } from "./budget-progress"
 
 /** O orçamento do mês de um time, para quem vê o uso dele. Sem um, nada aparece. */
 export function TeamBudgetSummary({ teamId }: { teamId: string }) {
@@ -21,6 +21,7 @@ export function TeamBudgetSummary({ teamId }: { teamId: string }) {
     <SettingsGroupBlock title={`Orçamento de ${monthName(month)}`}>
       <div className="flex max-w-xl flex-col gap-3">
         <BudgetProgress spent={spent} amount={amount} currency={currency} />
+        {query.data?.unknownResources && <IncompleteSpending />}
         <p className="text-sm text-pretty text-muted-foreground">
           {spent < amount
             ? `Faltam ${formatMoney(amount - spent, currency)} para atingir.`

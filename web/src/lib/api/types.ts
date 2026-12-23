@@ -1128,6 +1128,8 @@ export interface TeamBudget {
   currency?: string
   amount?: number
   spent?: number
+  /** Parte do tempo não tem os recursos registrados: o gasto real é maior. */
+  unknownResources?: boolean
 }
 
 export interface Budgets {
@@ -1141,6 +1143,8 @@ export interface SandboxCost {
   currency?: string
   /** O custo é só o dos últimos dias, porque o uso mais antigo foi apagado. */
   keptDays?: number
+  /** Parte do tempo não tem os recursos registrados: o custo real é maior. */
+  unknownResources?: boolean
 }
 
 /** Um token de API. O valor só vem na criação; `hint` são os 4 últimos caracteres. */

@@ -447,6 +447,15 @@ it("mostra ao dono o custo da sandbox, buscado ao abrir", async () => {
   api.getSandboxCost.mockResolvedValue({ cost: 1, currency: "BRL", keptDays: 400 })
   await open(sandbox())
   expect(await screen.findByText("Custou menos de 0,01 BRL nos últimos 400 dias")).toBeVisible()
+  cleanup()
+
+  api.getSandboxCost.mockResolvedValue({ cost: 0, currency: "BRL", unknownResources: true })
+  await open(sandbox())
+  expect(
+    await screen.findByText(
+      "Custou 0,00 BRL até agora. O custo real é maior: parte do tempo não tem os recursos registrados."
+    )
+  ).toBeVisible()
 })
 
 it("não fala em custo sem preço, nem a quem não é dono", async () => {

@@ -83,6 +83,9 @@ type UsageTime struct {
 	Seconds         float64
 	CPUSeconds      float64
 	MemoryMBSeconds float64
+	// Unknown diz que parte do tempo não tem os recursos registrados: CPU e memória
+	// estão incompletas.
+	Unknown bool
 }
 
 // Add soma o tempo de o.
@@ -90,6 +93,7 @@ func (t *UsageTime) Add(o UsageTime) {
 	t.Seconds += o.Seconds
 	t.CPUSeconds += o.CPUSeconds
 	t.MemoryMBSeconds += o.MemoryMBSeconds
+	t.Unknown = t.Unknown || o.Unknown
 }
 
 // SessionGroup separa as sessões abertas por agente e modo.

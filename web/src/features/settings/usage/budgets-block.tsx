@@ -85,8 +85,9 @@ function BudgetsContent({ budgets: { price, teams } }: { budgets: Budgets }) {
             ))}
           </ul>
           <p className="max-w-[65ch] text-sm text-muted-foreground">
-            O valor vale para cada mês. Em 80% e em 100% do orçamento, avisamos quem cuida do time, e nada é
-            interrompido. Sandboxes sem time não entram em nenhum orçamento.
+            O valor vale para cada mês. Em 80% do orçamento, avisamos os maintainers do time ou, se não há nenhum, a
+            administração. Em 100%, avisamos os maintainers e a administração. Nada é interrompido. Sandboxes sem time
+            não entram em nenhum orçamento.
           </p>
         </div>
       )}

@@ -23,6 +23,7 @@ func RunBudgets(t *testing.T, newBench func(t *testing.T) UsageBench) {
 		"tempo dos times":            testTeamsTime,
 		"tempo dos times no período": testTeamsTimeEdges,
 		"tempo da sandbox":           testSandboxTime,
+		"tempo sem os recursos":      testUnknownTime,
 	} {
 		t.Run(name, func(t *testing.T) {
 			u := &usageTest{T: t, UsageBench: newBench(t)}
@@ -289,4 +290,35 @@ func testSandboxTime(u *usageTest) {
 	got, err = u.SandboxTime(ctx, "sbx-nenhuma")
 	u.must(err)
 	u.hours("sem uso", got, 0, 0, 0)
+}
+
+// Tempo sem os recursos registrados é dito, só a quem ele pertence e só no período.
+func testUnknownTime(u *usageTest) {
+	u.team("t1", u.ana)
+	u.must(u.CreateSandbox(ctx, cp.Sandbox{ID: "sbx-1", OwnerID: u.ana, TeamID: "t1", Blueprint: "linux", State: cp.StateRunning}, cp.Quota{}))
+	u.on(cp.Sandbox{ID: "sbx-2", OwnerID: u.ana})
+	u.wait(time.Hour)
+	check := func(what string, from time.Time, want bool) {
+		u.Helper()
+		teams, err := u.TeamsTime(ctx, from, from.Add(48*time.Hour))
+		u.must(err)
+		if teams["t1"].Unknown != want || teams[""].Unknown {
+			u.Errorf("%s: %+v", what, teams)
+		}
+	}
+	sandbox := func(id string, want bool) {
+		u.Helper()
+		if got, err := u.SandboxTime(ctx, id); err != nil || got.Unknown != want {
+			u.Errorf("%s: %+v %v, esperado %v", id, got, err, want)
+		}
+	}
+	yesterday := time.Now().Add(-24 * time.Hour)
+	check("sem os recursos", yesterday, true)
+	check("fora do período", yesterday.Add(-72*time.Hour), false)
+	sandbox("sbx-1", true)
+	sandbox("sbx-2", false)
+	sandbox("sbx-nenhuma", false)
+	u.must(u.SetSandboxResources(ctx, "sbx-1", 2, 4096))
+	check("completado", yesterday, false)
+	sandbox("sbx-1", false)
 }

@@ -21,6 +21,7 @@ type spentStore struct {
 	hours    map[string]float64 // vCPU·h por time
 	from, to time.Time
 	calls    int
+	unknown  bool   // parte do tempo não tem os recursos registrados
 	during   func() // o que acontece enquanto a soma é feita
 }
 
@@ -35,7 +36,7 @@ func (s *spentStore) TeamsTime(ctx context.Context, from, to time.Time) (map[str
 	}
 	out := map[string]cp.UsageTime{}
 	for id, h := range s.hours {
-		out[id] = cp.UsageTime{Seconds: h * 3600, CPUSeconds: h * 3600}
+		out[id] = cp.UsageTime{Seconds: h * 3600, CPUSeconds: h * 3600, Unknown: s.unknown}
 	}
 	return out, nil
 }
@@ -349,11 +350,15 @@ func TestOrcamentoDeUmTime(t *testing.T) {
 	}
 	b.db.hours["t1"] = 2.5
 	got, err := b.Svc.TeamBudget(ctx, b.leo, "t1")
-	if err != nil || got.Month != "2026-12" || got.Currency != "BRL" || got.TeamName != "t1" || *got.Amount != 10*unit || *got.Spent != 2.5*unit {
+	if err != nil || got.Month != "2026-12" || got.Currency != "BRL" || got.TeamName != "t1" || *got.Amount != 10*unit || *got.Spent != 2.5*unit || got.UnknownResources {
 		t.Errorf("o maintainer vê: %+v %v", got, err)
 	}
+	b.db.unknown = true
+	if got, err := b.Svc.TeamBudget(ctx, b.leo, "t1"); err != nil || !got.UnknownResources {
+		t.Errorf("o gasto está incompleto: %+v %v", got, err)
+	}
 	b.must(t, b.Svc.DeletePrice(ctx, b.Admin))
-	if got, err := b.Svc.TeamBudget(ctx, b.leo, "t1"); err != nil || got.Spent != nil || got.Currency != "" || *got.Amount != 10*unit {
+	if got, err := b.Svc.TeamBudget(ctx, b.leo, "t1"); err != nil || got.Spent != nil || got.UnknownResources || got.Currency != "" || *got.Amount != 10*unit {
 		t.Errorf("sem preço, parado: %+v %v", got, err)
 	}
 	b.must(t, b.Svc.DeleteTeamBudget(ctx, b.Admin, "t1")) // dá para tirar mesmo sem preço
@@ -424,6 +429,22 @@ func TestCustoDaSandboxEhSoDaDona(t *testing.T) {
 	b.Svc.UseClock(func() time.Time { return time.Now().AddDate(0, 0, 401) })
 	if got, err := b.Svc.SandboxCost(ctx, b.Ana, sb.ID); err != nil || got.KeptDays != 400 {
 		t.Errorf("mais antiga que o uso guardado: %+v %v", got, err)
+	}
+}
+
+// Sem saber o que a sandbox reservou, o custo é zero e diz que falta.
+func TestCustoDaSandboxSemOsRecursos(t *testing.T) {
+	ctx := context.Background()
+	b := setupBudgets(t)
+	b.must(t, b.Svc.SetPrice(ctx, b.Admin, brl, false))
+	b.must(t, b.Store.CreateSandbox(ctx, cp.Sandbox{ID: "sbx-1", OwnerID: b.Ana.ID, Blueprint: "linux", State: cp.StateRunning}, cp.Quota{}))
+	b.Store.ElapseUsage(time.Hour)
+	if got, err := b.Svc.SandboxCost(ctx, b.Ana, "sbx-1"); err != nil || *got.Cost != 0 || !got.UnknownResources {
+		t.Errorf("sem os recursos: %+v %v", got, err)
+	}
+	b.must(t, b.Store.SetSandboxResources(ctx, "sbx-1", 2, 1024))
+	if got, err := b.Svc.SandboxCost(ctx, b.Ana, "sbx-1"); err != nil || !near(float64(*got.Cost)/unit, 2) || got.UnknownResources {
+		t.Errorf("completado: %+v %v", got, err)
 	}
 }
 

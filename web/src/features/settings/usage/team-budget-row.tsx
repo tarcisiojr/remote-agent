@@ -10,7 +10,7 @@ import { api, type TeamBudget } from "@/lib/api"
 import { formatMoney, moneyInput, parseMoney } from "@/lib/money"
 import { queryKeys } from "@/lib/query-keys"
 import { toastError } from "@/lib/toast-error"
-import { BudgetProgress } from "./budget-progress"
+import { BudgetProgress, IncompleteSpending } from "./budget-progress"
 
 /** Um time na lista: o gasto do mês, a verba e a edição dela no próprio lugar. */
 export function TeamBudgetRow({ budget, currency }: { budget: TeamBudget; currency: string }) {
@@ -47,6 +47,7 @@ export function TeamBudgetRow({ budget, currency }: { budget: TeamBudget; curren
       ) : (
         <BudgetProgress spent={spent} amount={amount} currency={currency} />
       )}
+      {budget.unknownResources && <IncompleteSpending />}
       {editing && <AmountForm budget={budget} currency={currency} onClose={close} />}
     </li>
   )

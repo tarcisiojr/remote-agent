@@ -75,7 +75,8 @@ Os valores são inteiros em **milionésimos da moeda**: `1500000` é 1,50. As ro
 | O gasto passou de 100% | O orçamento avisa e não impede |
 | O total do time no painel é diferente do gasto do orçamento | O período ou o fuso é outro. O painel usa o fuso do navegador; o orçamento, o do preço |
 | O gasto do primeiro mês parece baixo | Só conta o que foi medido desde a [instalação do painel de uso](uso.md#quando-os-números-surpreendem) |
-| "O custo real é maior" | De parte do tempo não se sabe quanto foi reservado, e ela conta como zero |
+| "O custo real é maior" ou "O gasto real é maior" | De parte do tempo não se sabe quanto foi reservado, e ela conta como zero |
+| O time recebeu o mesmo aviso duas vezes no mês | O preço, a moeda ou o valor do orçamento mudou |
 | O custo de uma sandbox é "nos últimos 400 dias" | O uso mais antigo que isso é apagado |
 
 O porquê do desenho está no [ADR 0028](../adr/0028-custo-do-recurso-reservado.md).

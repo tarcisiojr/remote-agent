@@ -255,7 +255,7 @@ func between(r cp.UsageRun, from, to time.Time) cp.UsageTime {
 		end = to
 	}
 	secs := max(0, end.Sub(later(r.StartedAt, from)).Seconds())
-	return cp.UsageTime{Seconds: secs, CPUSeconds: secs * float64(r.CPUs), MemoryMBSeconds: secs * float64(r.MemoryMB)}
+	return cp.UsageTime{Seconds: secs, CPUSeconds: secs * float64(r.CPUs), MemoryMBSeconds: secs * float64(r.MemoryMB), Unknown: secs > 0 && r.CPUs == 0 && r.MemoryMB == 0}
 }
 
 // TeamsTime soma o tempo de cada time entre from e to.

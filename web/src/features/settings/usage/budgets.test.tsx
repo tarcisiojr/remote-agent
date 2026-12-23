@@ -25,7 +25,7 @@ const budgets: Budgets = {
   teams: [
     { teamId: "a", teamName: "API", ...month, amount: 1000 * UNIT, spent: 820 * UNIT },
     { teamId: "b", teamName: "Busca", ...month, amount: 100 * UNIT, spent: 104.5 * UNIT },
-    { teamId: "c", teamName: "Catálogo", ...month, spent: 12.3 * UNIT },
+    { teamId: "c", teamName: "Catálogo", ...month, spent: 12.3 * UNIT, unknownResources: true },
   ],
 }
 const stored: Budgets = { teams: [{ teamId: "a", teamName: "API", amount: 5 * UNIT }] }
@@ -111,6 +111,13 @@ describe("orçamento de um time", () => {
     await openTeam()
     expect(await screen.findByText("Orçamento atingido: 104%")).toBeVisible()
     expect(screen.getByText(/Passou 4,50 BRL do valor/)).toBeVisible()
+    expect(screen.queryByText(/O gasto real é maior/)).not.toBeInTheDocument()
+  })
+
+  it("diz quando o gasto está incompleto", async () => {
+    vi.spyOn(api, "getTeamBudget").mockResolvedValue({ ...budgets.teams[0], unknownResources: true })
+    await openTeam()
+    expect(await screen.findByText(/O gasto real é maior: parte do tempo não tem os recursos/)).toBeVisible()
   })
 
   it("sem orçamento, nada aparece; na falha, dá para tentar de novo", async () => {
@@ -190,9 +197,13 @@ describe("preço e orçamentos", () => {
     const rows = within(list).getAllByRole("listitem")
     expect(rows[0]).toHaveTextContent("82% usado")
     expect(rows[1]).toHaveTextContent("Orçamento atingido: 104%")
-    expect(rows[2]).toHaveTextContent("Gastou 12,30 BRLSem orçamento")
+    expect(rows[2]).toHaveTextContent("Gastou 12,30 BRLSem orçamentoO gasto real é maior")
+    expect(rows[0]).not.toHaveTextContent("O gasto real é maior")
     expect(screen.getByText(/0,10 por vCPU·h e 0,025 por GB·h, em BRL/)).toBeVisible()
-    expect(screen.getByText(/Sandboxes sem time não entram em nenhum orçamento/)).toBeVisible()
+    expect(screen.getByText(/Sandboxes sem time não entram em nenhum orçamento/)).toHaveTextContent(
+      "Em 80% do orçamento, avisamos os maintainers do time ou, se não há nenhum, a administração. " +
+        "Em 100%, avisamos os maintainers e a administração."
+    )
 
     await user.click(await button("Definir orçamento de Catálogo"))
     const input = screen.getByLabelText("Orçamento mensal, em BRL")

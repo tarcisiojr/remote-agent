@@ -2917,6 +2917,9 @@
               "null",
               "integer"
             ]
+          },
+          "unknownResources": {
+            "type": "boolean"
           }
         },
         "required": [
@@ -4106,6 +4109,9 @@
           },
           "keptDays": {
             "type": "integer"
+          },
+          "unknownResources": {
+            "type": "boolean"
           }
         }
       },

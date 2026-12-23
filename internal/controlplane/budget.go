@@ -148,6 +148,9 @@ type MonthBudget struct {
 	// Amount é a verba, e Spent, o gasto até agora, em milionésimos da moeda.
 	Amount *int64 `json:"amount,omitempty"`
 	Spent  *int64 `json:"spent,omitempty"`
+	// UnknownResources diz que parte do tempo não tem os recursos registrados: o
+	// gasto real é maior.
+	UnknownResources bool `json:"unknownResources,omitempty"`
 }
 
 // Budgets são o preço e o mês de todos os times.
@@ -213,7 +216,8 @@ func (s *Service) monthBudgets(ctx context.Context, teams []Team) (Budgets, erro
 			row.Amount = &budgets[i].Amount
 		}
 		if price != nil {
-			row.Currency, row.Spent = price.Currency, new(price.Cost(spent[t.ID]))
+			used := spent[t.ID]
+			row.Currency, row.Spent, row.UnknownResources = price.Currency, new(price.Cost(used)), used.Unknown
 		}
 		out.Teams = append(out.Teams, row)
 	}
@@ -372,6 +376,9 @@ type SandboxCost struct {
 	// KeptDays vem quando a sandbox é mais antiga que o uso guardado: o custo é só
 	// o dos últimos KeptDays dias.
 	KeptDays int `json:"keptDays,omitempty"`
+	// UnknownResources diz que parte do tempo não tem os recursos registrados: o
+	// custo real é maior.
+	UnknownResources bool `json:"unknownResources,omitempty"`
 }
 
 // SandboxCost diz ao dono quanto a sandbox custou.
@@ -391,7 +398,7 @@ func (s *Service) SandboxCost(ctx context.Context, user User, id string) (Sandbo
 	if err != nil {
 		return SandboxCost{}, fmt.Errorf("somando o custo da sandbox: %w", err)
 	}
-	out := SandboxCost{Cost: new(price.Cost(t)), Currency: price.Currency}
+	out := SandboxCost{Cost: new(price.Cost(t)), Currency: price.Currency, UnknownResources: t.Unknown}
 	if sb.CreatedAt.Before(s.now().AddDate(0, 0, -usageKeepDays)) {
 		out.KeptDays = usageKeepDays
 	}
