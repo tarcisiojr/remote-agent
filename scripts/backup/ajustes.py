@@ -24,6 +24,12 @@ SEMPRE = [
         WHERE state NOT IN ('done', 'failed')"""),
     # O revisor pode ter sido desligado depois da cópia: quem cuida do gatilho o liga de novo.
     ("triggers", "review", "UPDATE public.triggers SET review = NULL"),
+    # Pela mesma razão, a correção do CI. O que ela acompanhava pode já ter tido outras
+    # tentativas ou sido mesclado: não recomeça, e a contagem fica como estava.
+    ("triggers", "fix", "UPDATE public.triggers SET fix = NULL"),
+    ("change_fixes", "check_at", """UPDATE public.change_fixes SET state = 'stopped', check_at = NULL, updated_at = now(),
+        data = (data - 'undo') || '{"detail": "a plataforma foi restaurada de um backup; comente no MR ou PR para o agente continuar"}'
+        WHERE state NOT IN ('done', 'stopped') OR check_at IS NOT NULL"""),
     # A reserva pode já ter dono: seria entregue a outra tarefa, ou apagada.
     ("sandboxes", "pool", "UPDATE public.sandboxes SET pool = '' WHERE pool <> ''"),
     # Sem a referência, retomar criaria a sandbox de novo e copiaria o blueprint

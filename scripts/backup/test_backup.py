@@ -316,6 +316,10 @@ class EstadoAntigo(Caso):
             INSERT INTO tasks (id, trigger_id, owner_id, sandbox_id, session, project, issue_iid, branch, state) VALUES
               ('abrindo', 'trg-issue', '{ANA}', 'ligada', '', 'acme/api', 1, 'a', 'starting'), ('pronta', 'trg-issue', '{ANA}', 'suspensa', 's', 'acme/api', 2, 'b', 'done'),
               ('agendada', 'trg-agenda', '{ANA}', 'ligada', 's', 'Agendada', 0, 'c', 'running'), ('na-fila', 'trg-issue', '{ANA}', '', '', 'acme/api', 3, 'd', 'waiting');
+            UPDATE triggers SET fix = '{{"attempts": 2}}' WHERE id = 'trg-issue';
+            INSERT INTO change_fixes (id, task_id, iid, branch, state, attempts, check_at, version, data) VALUES
+              ('fix-1', 'pronta', 1, 'b', 'sending', 1, {VELHO}, 3, '{{"undo": {{}}, "url": "https://git.example.com/1"}}'),
+              ('fix-2', 'pronta', 2, 'b', 'done', 2, NULL, 5, '{{"detail": "fechado"}}');
             UPDATE sandboxes SET work = 'clean', agreed_keep = 604800, keep_on_since = {VELHO}, suspended_at = {VELHO}, delete_at = {VELHO}, notice_at = {VELHO}, notice_sent = true, pinned = true WHERE id = 'suspensa';
             INSERT INTO repo_bases VALUES ('ra-base-1', '{ANA}', 'git.example.com/acme/api', 'linux', {VELHO}, {VELHO});
             INSERT INTO api_tokens (id, owner_id, name, token_hash, hint, scopes, created_at, expires_at)
@@ -378,6 +382,10 @@ class EstadoAntigo(Caso):
         self.assertEqual(sql("destino", "SELECT id, state, sandbox_id, deadline IS NULL, data->>'note', data ?| array['next', 'retryAt', 'noBudget'], data ? 'change', data->>'detail' <> '' FROM reviews ORDER BY id"),
                          ["rev-1|failed||t|9|f|f|t", "rev-2|done||t|8|f|f|"])
         self.assertEqual([sql(b, "SELECT count(*) FROM triggers WHERE review IS NOT NULL") for b in ("origem", "destino")], [["1"], ["0"]])
+        # A correção do CI não recomeça, e as tentativas gastas continuam contadas.
+        self.assertEqual(sql("destino", "SELECT id, state, attempts, check_at IS NULL, data ? 'undo', data->>'url' <> '', data->>'detail' LIKE '%restaurada%' FROM change_fixes ORDER BY id"),
+                         ["fix-1|stopped|1|t|f|t|t", "fix-2|done|2|t|f||f"])
+        self.assertEqual([sql(b, "SELECT count(*) FROM triggers WHERE fix IS NOT NULL") for b in ("origem", "destino")], [["1"], ["0"]])
         self.assertEqual(sql("destino", "SELECT count(*) FROM repo_bases"), ["0"])
         # Um token de API revogado depois da cópia não volta a valer.
         self.assertEqual(sql("destino", "SELECT count(*) FROM api_tokens"), ["0"])
