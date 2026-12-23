@@ -76,6 +76,12 @@ SEMPRE = [
     ("api_tokens", "token_hash", "DELETE FROM public.api_tokens"),
     # E um login no navegador que a pessoa ou quem administra encerrou depois. Todos entram de novo.
     ("web_sessions", "token_hash", "DELETE FROM public.web_sessions"),
+    # E um login à espera do código. O segundo fator volta, como a senha: sem ele, restaurar o
+    # contornaria. Já um código de recuperação usado depois da cópia valeria de novo: a pessoa
+    # entra com o aplicativo e gera outros.
+    ("login_steps", "token_hash", "DELETE FROM public.login_steps"),
+    ("recovery_codes", "code_hash", "DELETE FROM public.recovery_codes"),
+    ("second_factors", "confirmed_at", "DELETE FROM public.second_factors WHERE confirmed_at IS NULL"),
     # E a ligação de um grupo do provedor de login a um time, ou ao papel de administrador, que
     # pode ter sido desfeita depois. Ficam para conferir, e nada vale até alguém dar o nome do campo.
     ("login_groups", "claim", "UPDATE public.login_groups SET claim = '', admin_group = '', problem = '', problem_at = NULL, notified_at = NULL"),
