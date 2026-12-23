@@ -44,6 +44,7 @@ As dependências seguem as setas, nunca o contrário. `controlplane` não conhec
 | `webhooks` | Webhooks de saída: quem cria, a assinatura, a conferência do destino e a entrega. Quem põe os eventos na fila é o store |
 | `connections` | Contas de código, da pessoa e do time: conectar, trocar o token, apagar, onde são usadas e a importação do formato antigo |
 | `automation` | Gatilhos, webhooks, tarefas, agendamentos e comentários |
+| `recurrence` | A periodicidade que uma pessoa escolhe (cron e fuso), dos agendamentos e da manutenção dos blueprints |
 | `blueprints` | Catálogo, versões, imagens e propostas |
 | `images` | Verificação, assinatura e exceções das imagens; o que está em uso e a limpeza do que não está |
 | `memory` | Notas dos agentes |

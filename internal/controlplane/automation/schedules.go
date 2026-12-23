@@ -9,15 +9,13 @@ import (
 	"slices"
 	"strings"
 	"time"
-	_ "time/tzdata" // a imagem do control plane não tem a base de fusos
 	"unicode/utf8"
 
 	"remote-agents/internal/adapter"
 	"remote-agents/internal/ids"
 
-	"github.com/robfig/cron/v3"
-
 	cp "remote-agents/internal/controlplane"
+	"remote-agents/internal/controlplane/recurrence"
 )
 
 const (
@@ -56,37 +54,7 @@ type ScheduleRequest struct {
 func (r ScheduleRequest) onlyPauses(t cp.Trigger) bool {
 	return !r.lends(t) && !r.changesAccount(t) && (r.Paused || t.NextRunAt != nil) &&
 		strings.TrimSpace(r.Name) == t.Name && strings.TrimSpace(r.Instructions) == t.Instructions && r.Agent == t.Agent &&
-		strings.Join(strings.Fields(r.Cron), " ") == t.Cron && r.TimeZone == t.TimeZone
-}
-
-// parseCron confere a expressão e o intervalo entre as execuções.
-func parseCron(expr, zone string, now time.Time) (cron.Schedule, error) {
-	// Os cinco campos são exigidos aqui: o pacote aceitaria "@every 1s" e "TZ=...".
-	if len(strings.Fields(expr)) != 5 || strings.ContainsAny(expr, "@=") {
-		return nil, fmt.Errorf("%w: a periodicidade precisa ter cinco campos, como 0 9 * * 1-5", cp.ErrInvalidInput)
-	}
-	if _, err := time.LoadLocation(zone); err != nil || zone == "" || zone == "Local" {
-		return nil, fmt.Errorf("%w: fuso horário desconhecido", cp.ErrInvalidInput)
-	}
-	s, err := cron.ParseStandard("CRON_TZ=" + zone + " " + expr)
-	if err != nil {
-		return nil, fmt.Errorf("%w: não entendi a periodicidade %q", cp.ErrInvalidInput, expr)
-	}
-	next := s.Next(now)
-	if next.IsZero() {
-		return nil, fmt.Errorf("%w: essa periodicidade nunca acontece", cp.ErrInvalidInput)
-	}
-	for range 200 {
-		after := s.Next(next)
-		if after.IsZero() {
-			break
-		}
-		if after.Sub(next) < minScheduleGap {
-			return nil, fmt.Errorf("%w: deixe pelo menos %d minutos entre as execuções", cp.ErrInvalidInput, int(minScheduleGap/time.Minute))
-		}
-		next = after
-	}
-	return s, nil
+		recurrence.Clean(r.Cron) == t.Cron && r.TimeZone == t.TimeZone
 }
 
 // changesAccount diz se o pedido escolhe outra conta de código.
@@ -132,9 +100,9 @@ func (a *Service) fill(ctx context.Context, owner cp.User, t *cp.Trigger, req Sc
 	if t.ConnectionID, err = a.scheduleAccount(ctx, owner, *t, req); err != nil {
 		return err
 	}
-	expr := strings.Join(strings.Fields(req.Cron), " ")
+	expr := recurrence.Clean(req.Cron)
 	now := time.Now()
-	schedule, err := parseCron(expr, req.TimeZone, now)
+	schedule, err := recurrence.Parse(expr, req.TimeZone, now, minScheduleGap)
 	if err != nil {
 		return err
 	}
@@ -309,7 +277,7 @@ func (a *Service) RunDue(ctx context.Context, now time.Time) error {
 	}
 	var errs []error
 	for _, t := range due {
-		schedule, err := parseCron(t.Cron, t.TimeZone, now)
+		schedule, err := recurrence.Parse(t.Cron, t.TimeZone, now, minScheduleGap)
 		if err != nil {
 			errs = append(errs, fmt.Errorf("%s: %w", t.ID, err))
 			continue
