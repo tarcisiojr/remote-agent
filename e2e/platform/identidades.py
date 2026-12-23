@@ -37,6 +37,7 @@ def server(method, path, headers, body):
             return 200, {
                 "issuer": url, "authorization_endpoint": f"{url}/entrar", "token_endpoint": f"{url}/token", "jwks_uri": f"{url}/chaves",
                 "response_types_supported": ["code"], "subject_types_supported": ["public"], "id_token_signing_alg_values_supported": ["RS256"],
+                "scopes_supported": ["openid", "profile", "email", "groups"],
             }
         data = {name: values[0] for name, values in parse_qs(body.decode()).items()}
         code = codes.pop(data.get("code"), None)

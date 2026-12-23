@@ -42,7 +42,7 @@ test("o grupo do provedor de login dá e tira o time, e quem foi incluído à m�
     })
 
     await test.step("no login, a pessoa entra no time, e a tela não deixa mudá-la à mão", async () => {
-      await provider.enter(page, { ...ana, groups: ["/dados/cuidam", "/outro"] })
+      expect(await provider.enter(page, { ...ana, groups: ["/dados/cuidam", "/outro"] })).toContain("groups")
       expect(await members()).toMatchObject([{ email: ana.email, role: "member", fromGroup: true, fixed: true }])
       await openSection(page, "Times")
       await expect(page.getByRole("button", { name: new RegExp(`^${teamName}`) })).toBeVisible()
@@ -62,11 +62,20 @@ test("o grupo do provedor de login dá e tira o time, e quem foi incluído à m�
       await bossPage.reload()
       await openSection(bossPage, "Acesso")
       await expect(bossPage.getByText("Um login veio sem os grupos", { exact: false })).toContainText("Ninguém saiu de time por isso")
+
+      // Mudar o papel à mão não a prende ao time: o próximo login com os grupos volta a mandar.
+      const [{ userId }] = await members()
+      await admin.send("PUT", `/api/v1/teams/${team.id}/members/${userId}`, { role: "maintainer" })
+      expect(await members()).toMatchObject([{ role: "maintainer", fromGroup: true, fixed: false }])
     })
 
     await test.step("fora do grupo, sai do time; incluída à mão, fica", async () => {
       await provider.enter(page, { ...ana, groups: ["/outro"] })
       expect(await members()).toEqual([])
+      await bossPage.reload()
+      await openSection(bossPage, "Acesso")
+      await expect(bossPage.getByRole("button", { name: `Editar os grupos de ${provider.name}` })).toBeVisible()
+      await expect(bossPage.getByText("Um login veio sem os grupos", { exact: false })).toHaveCount(0)
       await admin.send("POST", `/api/v1/teams/${team.id}/members`, { email: ana.email, role: "member" })
       await provider.enter(page, { ...ana, groups: [] })
       expect(await members()).toMatchObject([{ email: ana.email, fromGroup: false, fixed: false }])

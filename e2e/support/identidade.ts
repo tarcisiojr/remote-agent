@@ -25,12 +25,14 @@ export async function newLoginProvider(admin: Api) {
   return {
     id,
     name,
-    /** Entra pela tela de login, com o que o provedor diz da pessoa. */
+    /** Entra pela tela de login, com o que o provedor diz da pessoa. Devolve os escopos que a plataforma pediu a ele. */
     async enter(page: Page, claims: { sub: string; email: string; name: string; [field: string]: unknown }) {
+      let scopes: string[] = []
       await page.unroute(login)
       await page.route(login, async (route) => {
         const asked = (await route.fetch({ maxRedirects: 0 })).headers().location
         const now = Math.floor(Date.now() / 1000)
+        scopes = new URL(asked).searchParams.get("scope")?.split(" ") ?? []
         const nonce = new URL(asked).searchParams.get("nonce")
         const payload = { iss: url, aud: client, iat: now, exp: now + 300, nonce, email_verified: true, ...claims }
         const signed = `${base64({ alg: "RS256", typ: "JWT", kid: name })}.${base64(payload)}`
@@ -43,6 +45,7 @@ export async function newLoginProvider(admin: Api) {
       await page.getByRole("button", { name: `Entrar com ${name}` }).click()
       await page.getByRole("link", { name: "Continuar", exact: true }).click()
       await page.getByRole("button", { name: "Configurações" }).waitFor()
+      return scopes
     },
     async remove() {
       await admin.send("DELETE", `/api/v1/access/providers/${id}`)
