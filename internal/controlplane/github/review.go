@@ -2,6 +2,7 @@ package github
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -156,7 +157,11 @@ func (c *Client) PutLineComment(ctx context.Context, base, token, project string
 		return lc, err
 	}
 	if lc.ID != "" {
-		return lc, c.do(ctx, base, token, http.MethodPatch, repo+"/pulls/comments/"+url.PathEscape(lc.ID), map[string]string{"body": lc.Text}, nil)
+		err := c.do(ctx, base, token, http.MethodPatch, repo+"/pulls/comments/"+url.PathEscape(lc.ID), map[string]string{"body": lc.Text}, nil)
+		if err == nil && lc.Settled {
+			err = c.resolveThread(ctx, base, token, project, change.IID, lc.ID)
+		}
+		return lc, err
 	}
 	var note posted
 	body := map[string]any{"body": lc.Text, "commit_id": change.Head, "path": lc.Path, "line": lc.Line, "side": "RIGHT"}
@@ -165,6 +170,76 @@ func (c *Client) PutLineComment(ctx context.Context, base, token, project string
 	}
 	lc.ID = note.id()
 	return lc, nil
+}
+
+const (
+	reviewThreads = `query($owner: String!, $name: String!, $number: Int!, $after: String) {
+  repository(owner: $owner, name: $name) {
+    pullRequest(number: $number) {
+      reviewThreads(first: 100, after: $after) {
+        pageInfo { hasNextPage endCursor }
+        nodes { id isResolved comments(first: 1) { nodes { url } } }
+      }
+    }
+  }
+}`
+	resolveThread = `mutation($id: ID!) { resolveReviewThread(input: {threadId: $id}) { thread { id } } }`
+)
+
+// resolveThread resolve a conversa que o comentário começou. O texto já diz que ela
+// acabou: a recusa do servidor não é uma falha.
+func (c *Client) resolveThread(ctx context.Context, base, token, project string, number int, comment string) error {
+	owner, name, _ := strings.Cut(project, "/")
+	vars := map[string]any{"owner": owner, "name": name, "number": number, "after": nil}
+	for {
+		var data struct {
+			Repository struct {
+				PullRequest struct {
+					Threads struct {
+						Page struct {
+							More bool   `json:"hasNextPage"`
+							End  string `json:"endCursor"`
+						} `json:"pageInfo"`
+						Nodes []struct {
+							ID       string `json:"id"`
+							Resolved bool   `json:"isResolved"`
+							Comments struct {
+								Nodes []struct {
+									URL string `json:"url"`
+								} `json:"nodes"`
+							} `json:"comments"`
+						} `json:"nodes"`
+					} `json:"reviewThreads"`
+				} `json:"pullRequest"`
+			} `json:"repository"`
+		}
+		if err := c.graphql(ctx, base, token, reviewThreads, vars, &data); err != nil {
+			return unlessRefused(err)
+		}
+		threads := data.Repository.PullRequest.Threads
+		for _, t := range threads.Nodes {
+			// O número do comentário só vem inteiro no endereço dele.
+			if len(t.Comments.Nodes) == 0 || !strings.HasSuffix(t.Comments.Nodes[0].URL, "#discussion_r"+comment) {
+				continue
+			}
+			if t.Resolved {
+				return nil
+			}
+			return unlessRefused(c.graphql(ctx, base, token, resolveThread, map[string]any{"id": t.ID}, &struct{}{}))
+		}
+		if !threads.Page.More {
+			return nil
+		}
+		vars["after"] = threads.Page.End
+	}
+}
+
+func unlessRefused(err error) error {
+	var query *queryError
+	if scm.Refused(err) || errors.As(err, &query) {
+		return nil
+	}
+	return err
 }
 
 // Maintains diz se o usuário tem o papel maintain ou admin no repositório.

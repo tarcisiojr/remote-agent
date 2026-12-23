@@ -13,6 +13,16 @@ import (
 // ErrChangeTooLarge indica uma mudança maior do que se pediu para ler.
 var ErrChangeTooLarge = errors.New("a mudança é grande demais")
 
+// ErrChangeNotReady indica um diff que o servidor ainda calcula. A mudança vem junto.
+var ErrChangeNotReady = errors.New("o servidor ainda não calculou o diff da mudança")
+
+// Refused diz se o servidor recusou o pedido de vez. Uma queda ou o limite de uso não é
+// uma recusa: vale tentar de novo.
+func Refused(err error) bool {
+	status := StatusOf(err)
+	return !errors.Is(err, ErrRateLimited) && (errors.Is(err, ErrUnauthorized) || status >= 400 && status < 500)
+}
+
 // O que aconteceu com um MR ou PR.
 const (
 	ChangeOpened = "opened"
@@ -70,12 +80,13 @@ type LineComment struct {
 	Path, OldPath string
 	Line          int
 	Text          string
-	// Settled diz que ele não vale mais. O servidor que tem conversas resolvidas a resolve.
+	// Settled diz que a conversa acabou: o servidor a resolve, se deixar.
 	Settled bool
 }
 
 // ReviewClient é o que o revisor usa. Nada aqui aprova, recusa ou mescla.
 type ReviewClient interface {
+	// GetChange lê a mudança; ErrChangeNotReady se ela está aberta e sem o diff.
 	GetChange(ctx context.Context, base, token, project string, iid int) (Change, error)
 	// ChangeFiles lê o diff; ErrChangeTooLarge se ele passar de limit bytes.
 	ChangeFiles(ctx context.Context, base, token, project string, iid, limit int) ([]FileDiff, error)

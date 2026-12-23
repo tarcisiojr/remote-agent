@@ -3,6 +3,7 @@ package github
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -134,6 +135,45 @@ func TestRevisorRecusaProjetoInvalido(t *testing.T) {
 	for i, err := range []error{e1, e2, e3, e4, e5, e6} {
 		if err == nil {
 			t.Errorf("chamada %d deveria falhar", i+1)
+		}
+	}
+}
+
+// O que não vale mais tem a conversa resolvida, se a conta puder.
+func TestResolverConversaNoGitHub(t *testing.T) {
+	const page = `{"data":{"repository":{"pullRequest":{"reviewThreads":{"pageInfo":{"hasNextPage":%t,"endCursor":"c"},"nodes":[{"id":"%s","isResolved":%t,"comments":{"nodes":[{"url":"https://github.com/dono/api/pull/7#discussion_r%s"}]}}]}}}}}`
+	done := `{"data":{"resolveReviewThread":{"thread":{"id":"T"}}}}`
+	for name, c := range map[string]struct {
+		replies  []string
+		resolves bool
+		fails    bool
+	}{
+		"na segunda página":   {[]string{fmt.Sprintf(page, true, "X", false, "99"), fmt.Sprintf(page, false, "T", false, "9"), done}, true, false},
+		"já resolvida":        {[]string{fmt.Sprintf(page, false, "T", true, "9")}, false, false},
+		"não encontrada":      {[]string{fmt.Sprintf(page, false, "X", false, "99")}, false, false},
+		"sem permissão":       {[]string{fmt.Sprintf(page, false, "T", false, "9"), `{"errors":[{"type":"FORBIDDEN","message":"não pode"}]}`}, true, false},
+		"servidor antigo":     {[]string{`{"errors":[{"type":"X","message":"campo desconhecido"}]}`}, false, false},
+		"limite de uso":       {[]string{`{"errors":[{"type":"RATE_LIMITED","message":"rate limit"}]}`}, false, true},
+		"servidor fora do ar": {[]string{"500"}, false, true},
+	} {
+		sent := []string{}
+		ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			body, _ := io.ReadAll(r.Body)
+			if r.Method == http.MethodPatch {
+				_, _ = w.Write([]byte(`{"id":9}`))
+				return
+			}
+			sent = append(sent, string(body))
+			reply := c.replies[len(sent)-1]
+			if reply == "500" {
+				w.WriteHeader(http.StatusInternalServerError)
+			}
+			_, _ = w.Write([]byte(reply))
+		}))
+		_, err := NewWithHTTP(ts.Client()).PutLineComment(context.Background(), ts.URL, "t", "dono/api", scm.Change{IID: 7}, scm.LineComment{ID: "9", Settled: true})
+		ts.Close()
+		if (err != nil) != c.fails || len(sent) != len(c.replies) || strings.Contains(sent[len(sent)-1], `"id":"T"`) != c.resolves {
+			t.Errorf("%s: %v %q", name, err, sent)
 		}
 	}
 }

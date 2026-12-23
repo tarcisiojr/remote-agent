@@ -45,14 +45,15 @@ func (c *Client) GetChange(ctx context.Context, base, token, project string, iid
 	if err := c.do(ctx, base, token, http.MethodGet, changePath(project, iid), nil, &mr); err != nil {
 		return scm.Change{}, err
 	}
-	if mr.Diff.Head == "" || mr.Diff.Head != mr.SHA {
-		return scm.Change{}, fmt.Errorf("o GitLab ainda não calculou o diff do MR !%d", iid)
-	}
-	return scm.Change{
+	change := scm.Change{
 		IID: iid, Title: mr.Title, Description: mr.Description, URL: mr.WebURL, Author: mr.Author.Username,
 		SourceBranch: mr.SourceBranch, TargetBranch: mr.TargetBranch, Head: mr.Diff.Head, Base: mr.Diff.Base, Start: mr.Diff.Start,
 		Draft: mr.Draft, Open: mr.State == "opened", Fork: mr.SourceID != mr.TargetID, Ref: fmt.Sprintf("refs/merge-requests/%d/head", iid),
-	}, nil
+	}
+	if change.Open && (mr.Diff.Head == "" || mr.Diff.Head != mr.SHA) {
+		return change, scm.ErrChangeNotReady
+	}
+	return change, nil
 }
 
 // ChangeFiles lê o diff do MR.
@@ -117,8 +118,8 @@ func (c *Client) PutLineComment(ctx context.Context, base, token, project string
 		if err != nil || !lc.Settled {
 			return lc, err
 		}
-		// O texto já diz que não vale mais: a recusa de resolver não é uma falha.
-		if err := c.do(ctx, base, token, http.MethodPut, path, map[string]bool{"resolved": true}, nil); err != nil && scm.StatusOf(err) == 0 {
+		// O texto já diz que ela acabou: a recusa de resolver não é uma falha.
+		if err := c.do(ctx, base, token, http.MethodPut, path, map[string]bool{"resolved": true}, nil); err != nil && !scm.Refused(err) {
 			return lc, err
 		}
 		return lc, nil

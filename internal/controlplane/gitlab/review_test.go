@@ -41,6 +41,9 @@ func TestLerOMR(t *testing.T) {
 		"GET /merge_requests/7/diffs": `[{"new_path":"a.go","old_path":"b.go","diff":"@@ -0,0 +1 @@\n+x"},{"new_path":"g","collapsed":true}]`,
 	})
 	got, err := c.GetChange(ctx, url, "t", "g/p", 7)
+	if waiting, err := c.GetChange(ctx, url, "t", "g/p", 8); !errors.Is(err, scm.ErrChangeNotReady) || !waiting.Open {
+		t.Errorf("sem o diff: %+v %v", waiting, err)
+	}
 	if err != nil || !got.Open || !got.Draft || !got.Fork || got.Head != "h" || got.Base != "b" || got.Start != "s" || got.Ref != "refs/merge-requests/7/head" || got.Author != "caio" {
 		t.Errorf("%+v %v", got, err)
 	}
@@ -76,6 +79,23 @@ func TestConversasQueTravamNoGitLab(t *testing.T) {
 	c, url, _ := reviewServer(t, nil)
 	if got, err := c.ThreadsBlockMerge(context.Background(), url, "t", "g/p", "main"); err == nil || !got {
 		t.Errorf("na dúvida, travam: %v %v", got, err)
+	}
+}
+
+// A recusa de resolver não é uma falha; uma queda, sim, ou a conversa ficaria aberta.
+func TestResolverConversaNoGitLab(t *testing.T) {
+	for status, fails := range map[int]bool{403: false, 404: false, 429: true, 502: true} {
+		ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if !strings.Contains(r.URL.Path, "/notes/") {
+				w.WriteHeader(status)
+			}
+			_, _ = w.Write([]byte(`{}`))
+		}))
+		_, err := NewWithHTTP(ts.Client()).PutLineComment(context.Background(), ts.URL, "t", "g/p", scm.Change{IID: 7}, scm.LineComment{ID: "9", Thread: "abc", Settled: true})
+		ts.Close()
+		if (err != nil) != fails {
+			t.Errorf("%d: %v", status, err)
+		}
 	}
 }
 
