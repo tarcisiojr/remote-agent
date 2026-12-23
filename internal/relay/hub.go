@@ -31,6 +31,10 @@ type SandboxInfo struct {
 	Ports []int `json:"ports,omitempty"`
 	// Terminals é quantas telas o dono tem abertas em cada sessão.
 	Terminals map[string]int `json:"terminals,omitempty"`
+	// Drives diz se o agentd atende quem conduz, e DriveEnds, os controles que o dono
+	// tirou, por sessão.
+	Drives    bool                         `json:"drives,omitempty"`
+	DriveEnds map[string]protocol.DriveEnd `json:"driveEnds,omitempty"`
 }
 
 // agentSession é a conexão de controle de um agentd.

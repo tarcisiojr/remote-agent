@@ -220,8 +220,8 @@ func (c *Client) Watch(ctx context.Context, sandboxID, session string) (*websock
 // Drive abre a tela de uma sessão para driver a conduzir: os frames binários que ela
 // recebe são teclas. O Relay a fecha com protocol.StatusOwnerTyped ou StatusOwnerLeft
 // quando o dono digita ou sai. As recusas são as de Watch.
-func (c *Client) Drive(ctx context.Context, sandboxID, session, driver string) (*websocket.Conn, error) {
-	return c.screen(ctx, sandboxID, session, "drive", url.Values{"driver": {driver}})
+func (c *Client) Drive(ctx context.Context, sandboxID, session, control, driver string) (*websocket.Conn, error) {
+	return c.screen(ctx, sandboxID, session, "drive", url.Values{"driver": {driver}, "control": {control}})
 }
 
 func (c *Client) screen(ctx context.Context, sandboxID, session, channel string, query url.Values) (*websocket.Conn, error) {

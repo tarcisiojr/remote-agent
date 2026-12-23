@@ -522,6 +522,10 @@ type access struct {
 	// drives diz se a política deixa a pessoa conduzir, e ownerHere, se o dono está com
 	// a sessão aberta.
 	drives, ownerHere bool
+	// outdated diz que a sandbox não sabe ser conduzida, e driveEnd é o último controle
+	// da sessão que o Relay viu acabar.
+	outdated bool
+	driveEnd protocol.DriveEnd
 }
 
 func (a access) received() Received {
@@ -568,6 +572,7 @@ func (s *Service) check(ctx context.Context, look *lookup, o cp.SessionShare) (a
 			return access{}, SessionEnded
 		}
 		got.confirmed, got.ownerHere = true, live.Terminals[o.Session] > 0
+		got.outdated, got.driveEnd = !live.Drives, live.DriveEnds[o.Session]
 	}
 	return got, nil
 }

@@ -64,10 +64,10 @@ func (s *Server) bridge(ctx context.Context, browser *websocket.Conn, ps *pendin
 	s.log.InfoContext(ctx, "terminal aberto", "sandbox", sandboxID, "sessao", session)
 	key := seatKey{sandboxID, session}
 	// Antes de repassar: a tecla do dono não divide a linha com a de quem conduzia.
-	owner := &tap{gone: s.seats.sit(key, browser), frame: func(typ websocket.MessageType, data []byte) {
-		if typ == websocket.MessageBinary && protocol.TypedInput(data) {
-			s.seats.typed(key)
-		}
+	// O Enter que retoma também não segue: ele enviaria o que a pessoa deixou escrito.
+	owner := &tap{gone: s.seats.sit(key, browser), frame: func(typ websocket.MessageType, data []byte) bool {
+		took := typ == websocket.MessageBinary && protocol.TypedInput(data) && s.seats.typed(key)
+		return !took || !protocol.EnterInput(data)
 	}}
 	if err := pipe(ctx, browser, agent.conn, owner); err != nil {
 		s.log.InfoContext(ctx, "terminal encerrado com erro", "sandbox", sandboxID, "sessao", session, "erro", err)

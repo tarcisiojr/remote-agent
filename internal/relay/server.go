@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -151,7 +152,7 @@ func (s *Server) handleHealth(w http.ResponseWriter, _ *http.Request) {
 func (s *Server) handleListSandboxes(w http.ResponseWriter, _ *http.Request) {
 	items := s.hub.List()
 	for i := range items {
-		items[i].Terminals = s.seats.count(items[i].ID)
+		items[i].Terminals, items[i].DriveEnds = s.seats.count(items[i].ID), s.seats.ends(items[i].ID)
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"items": items})
 }
@@ -225,6 +226,7 @@ func (s *Server) readHello(ctx context.Context, conn *websocket.Conn) (*agentSes
 		Version:     msg.Version,
 		ConnectedAt: time.Now().UTC(),
 		Sessions:    []protocol.SessionInfo{},
+		Drives:      slices.Contains(msg.Features, protocol.FeatureDrive),
 	}
 	return &agentSession{info: info, conn: conn, features: msg.Features, expires: make(chan time.Time, 1)}, nil
 }

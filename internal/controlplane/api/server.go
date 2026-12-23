@@ -64,7 +64,7 @@ type Relay interface {
 	// Watch abre a tela de uma sessão para quem só pode ver.
 	Watch(ctx context.Context, sandboxID, session string) (*websocket.Conn, error)
 	// Drive abre a de quem conduz a sessão; ver relayclient.
-	Drive(ctx context.Context, sandboxID, session, driver string) (*websocket.Conn, error)
+	Drive(ctx context.Context, sandboxID, session, control, driver string) (*websocket.Conn, error)
 }
 
 // Services são os serviços do domínio que a API expõe.

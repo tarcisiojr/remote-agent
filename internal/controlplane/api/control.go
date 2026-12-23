@@ -21,7 +21,7 @@ func (s *Server) controlRoutes(mux *http.ServeMux) {
 	s.routes(mux,
 		route{
 			pattern: "POST /api/v1/sandboxes/{id}/shares/{shareId}/control", summary: "Dá a quem acompanha o controle da sessão, ou renova o prazo", handler: s.handleGiveControl,
-			note: "Quem conduz digita com a conta, os segredos e as permissões de quem é dono da sandbox. Vem desligado: a organização o liga em `sharing.drive`. Uma pessoa por vez na sandbox, e só com o dono e ela na sessão. Responde 403 `drive_not_allowed` se a política não deixa, e 409 com `drive_taken`, `owner_away`, `guest_away` ou `session_unconfirmed`.",
+			note: "Quem conduz digita com a conta, os segredos e as permissões de quem é dono da sandbox. Vem desligado: a organização o liga em `sharing.drive`. Uma pessoa por vez na sandbox, e só com o dono e ela na sessão. Responde 403 `drive_not_allowed` se a política não deixa, e 409 com `drive_taken`, `owner_away`, `guest_away`, `sandbox_outdated` (a sandbox é de antes deste recurso) ou `session_unconfirmed`.",
 			body: sharing.ControlRequest{}, needs: []string{"seconds"}, out: sharing.Control{},
 		},
 		route{
@@ -53,6 +53,11 @@ func (s *Server) handleReturnControl(w http.ResponseWriter, r *http.Request) {
 	respondEmpty(w, s.sharing.ReturnControl(r.Context(), UserFrom(r), r.PathValue("id")))
 }
 
+// relayEnds é o que as recusas do Relay dizem do controle.
+var relayEnds = map[string]sharing.Reason{
+	sharing.OwnerAway: sharing.OwnerLeft, "owner_typed": sharing.ControlTaken, sharing.SandboxOutdated: sharing.ControlOutdated,
+}
+
 // handleDriveSession liga o navegador de quem conduz à sessão. Como em
 // handleWatchSession, a sandbox e a sessão vêm do convite.
 func (s *Server) handleDriveSession(w http.ResponseWriter, r *http.Request) {
@@ -72,17 +77,20 @@ func (s *Server) handleDriveSession(w http.ResponseWriter, r *http.Request) {
 	defer viewer.CloseNow()
 	ctx, gone := context.WithCancel(r.Context())
 	defer gone()
-	screen, err := s.relay.Drive(drive, drive.SandboxID, drive.Session, authorship.DriverName(user.Name))
+	screen, err := s.relay.Drive(drive, drive.SandboxID, drive.Session, drive.ID(), authorship.DriverName(user.Name))
 	if err != nil {
 		if why, ended := errors.AsType[sharing.Reason](context.Cause(drive)); ended {
 			viewer.Close(closeFor(why))
 			return
 		}
 		var refused interface{ ErrorCode() string }
-		if errors.As(err, &refused) && refused.ErrorCode() == sharing.OwnerAway {
-			drive.Ended(sharing.OwnerLeft)
-			viewer.Close(closeFor(sharing.OwnerLeft))
-			return
+		if errors.As(err, &refused) {
+			// Só o controle acaba: a pessoa volta a ver a sessão, com o motivo.
+			if why, ok := relayEnds[refused.ErrorCode()]; ok {
+				drive.Ended(why)
+				viewer.Close(closeFor(why))
+				return
+			}
 		}
 		viewer.Close(watchRefused(err))
 		return

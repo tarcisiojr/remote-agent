@@ -158,16 +158,25 @@ func TestConduzirRecusadoPelaAPI(t *testing.T) {
 	}
 	refuse(conflict{})
 	refused(closeUnsupported, "")
-	refuse(ownerAway{})
-	refused(closeControlEnded, string(sharing.OwnerLeft))
-	s.give(share, http.StatusOK)
+	// Só o controle acaba: a tela volta a acompanhar, com o motivo.
+	for code, why := range map[string]sharing.Reason{"owner_away": sharing.OwnerLeft, "owner_typed": sharing.ControlTaken, "sandbox_outdated": sharing.ControlOutdated} {
+		refuse(relayRefusal{code: code})
+		refused(closeControlEnded, string(why))
+		if left, err := s.store.SessionDrives(context.Background(), cp.DriveFilter{}); err != nil || len(left) != 0 {
+			t.Errorf("%s: o controle ficou: %+v %v", code, left, err)
+		}
+		s.give(share, http.StatusOK)
+	}
 	s.call(s.bia, http.MethodDelete, "/shared-sessions/"+share+"/control", "", http.StatusNoContent)
 	refused(closeControlEnded, string(sharing.ControlOff))
 }
 
-type ownerAway struct{ conflict }
+type relayRefusal struct {
+	conflict
+	code string
+}
 
-func (ownerAway) ErrorCode() string { return sharing.OwnerAway }
+func (r relayRefusal) ErrorCode() string { return r.code }
 
 // Tirar o direito da pessoa corta as duas telas dela, na hora.
 func TestBloquearCortaQuemConduz(t *testing.T) {

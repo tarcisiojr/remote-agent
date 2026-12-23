@@ -232,7 +232,7 @@ func (s *Service) Refresh(ctx context.Context) error {
 }
 
 func (s *Service) refreshShares(ctx context.Context, look *lookup) error {
-	open := s.watching.list()
+	open, driving := s.watching.list(), s.driving.ids()
 	drives, err := s.store.SessionDrives(ctx, cp.DriveFilter{}) // antes dos convites; ver refreshDrives
 	if err != nil {
 		s.unconfirmed(open)
@@ -268,6 +268,7 @@ func (s *Service) refreshShares(ctx context.Context, look *lookup) error {
 			}
 		}
 	}
+	s.dropOrphans(driving, drives)
 	if err := s.refreshDrives(ctx, drives, valid, unknown); err != nil {
 		failed = err
 	}

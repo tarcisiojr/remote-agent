@@ -112,6 +112,15 @@ const (
 	StatusOwnerLeft  = 4411
 )
 
+// DriveEnd é o controle de uma sessão que o Relay viu acabar. A pessoa podia estar
+// desconectada na hora: quem o deu precisa saber.
+type DriveEnd struct {
+	// Control é o id que o control plane deu a ele.
+	Control string `json:"control"`
+	// OwnerLeft diz que o dono saiu; sem isso, ele digitou.
+	OwnerLeft bool `json:"ownerLeft,omitempty"`
+}
+
 // maxFeatures limita o que o hello anuncia.
 const maxFeatures = 32
 

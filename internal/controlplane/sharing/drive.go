@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
+	"slices"
 	"sync"
 	"time"
 
@@ -23,6 +25,7 @@ const (
 	ControlExpired  Reason = "O prazo do controle acabou."
 	ControlOff      Reason = "Você não está no controle desta sessão."
 	ControlMoved    Reason = "Você assumiu o controle em outra janela."
+	ControlOutdated Reason = "Esta sandbox é de antes deste recurso: nela, só dá para acompanhar."
 	OwnerLeft       Reason = "O dono fechou a sessão, e sem ele ninguém a conduz."
 	restarted       Reason = "A plataforma reiniciou."
 )
@@ -30,7 +33,7 @@ const (
 // controlCodes são esses motivos na auditoria.
 var controlCodes = map[Reason]string{
 	ControlTaken: "retomado", ControlReturned: "devolvido", ControlExpired: "prazo do controle", ControlOff: "acesso ou política",
-	ControlMoved: "outra janela", OwnerLeft: "o dono saiu", restarted: "reinício",
+	ControlMoved: "outra janela", ControlOutdated: "sandbox antiga", OwnerLeft: "o dono saiu", restarted: "reinício",
 }
 
 // OnlyControl diz que o motivo encerra o controle, e não o convite.
@@ -42,12 +45,14 @@ const (
 	DriveTaken      = "drive_taken"
 	OwnerAway       = "owner_away"
 	GuestAway       = "guest_away"
+	SandboxOutdated = "sandbox_outdated"
 )
 
 // Control é o controle em vigor, como o dono o vê.
 type Control struct {
 	ExpiresAt time.Time `json:"expiresAt"`
-	// Connected diz se a pessoa já assumiu o controle nesta hora.
+	// Connected diz se a pessoa já assumiu o controle. Uma queda da conexão dela não muda
+	// isso: ela volta sozinha.
 	Connected bool `json:"connected"`
 }
 
@@ -70,9 +75,13 @@ type Drive struct {
 	typed bool
 }
 
+// ID é o do controle.
+func (d *Drive) ID() string { return d.id }
+
 // Type passa a entrada adiante, com send, se a pessoa ainda está no controle. Depois que
-// o controle é cortado, nenhuma passa. A primeira tecla fica registrada antes de ir; o que
-// o terminal responde sozinho não conta como uma.
+// o controle é cortado, nenhuma passa. A primeira fica registrada antes de ir. O que parece
+// resposta do terminal não é registrado, e por isso também não segue: quem escreve o
+// próprio cliente digitaria por ali.
 func (d *Drive) Type(data []byte, send func(context.Context) error) error {
 	d.mu.Lock()
 	defer d.mu.Unlock()
@@ -83,7 +92,10 @@ func (d *Drive) Type(data []byte, send func(context.Context) error) error {
 		d.cancel(ControlExpired)
 		return ControlExpired
 	}
-	if !d.typed && !protocol.AutomaticInput(data) {
+	if len(data) == 0 || protocol.AutomaticInput(data) {
+		return nil
+	}
+	if !d.typed {
 		if err := d.s.store.MarkDriveTyped(d, d.id, d.s.now().UTC()); err != nil {
 			why := Unavailable // sem o registro, os commits não diriam quem conduziu
 			if errors.Is(err, cp.ErrNotFound) {
@@ -167,6 +179,20 @@ func (g *driving) remove(d *Drive) {
 	}
 }
 
+// ids são os controles com conexão aberta.
+func (g *driving) ids() []string {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return slices.Collect(maps.Keys(g.open))
+}
+
+// taken diz se a pessoa já assumiu o controle.
+func (g *driving) taken(id string) bool {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return g.started[id] || g.open[id] != nil
+}
+
 func (g *driving) get(id string) *Drive {
 	g.mu.Lock()
 	defer g.mu.Unlock()
@@ -221,7 +247,8 @@ func (g *driving) forget(id string) {
 }
 
 // endDrives encerra os controles que o filtro escolhe: corta quem está digitando e só
-// então grava, para o banco não atrasar o corte.
+// então grava, para o banco não atrasar o corte. Depois corta de novo: quem reconectou
+// entre os dois ainda leu o controle em vigor. Mais tarde que isso, OpenDrive lê o fim.
 func (s *Service) endDrives(ctx context.Context, actor cp.User, f cp.DriveFilter, why Reason) error {
 	s.driving.cut(f, why)
 	now := s.now().UTC()
@@ -230,6 +257,7 @@ func (s *Service) endDrives(ctx context.Context, actor cp.User, f cp.DriveFilter
 		return err
 	}
 	for _, d := range gone {
+		s.driving.cut(cp.DriveFilter{ID: d.ID}, why)
 		s.driving.forget(d.ID)
 		typed := "não"
 		if d.TypedAt != nil {
@@ -278,6 +306,8 @@ func (s *Service) GiveControl(ctx context.Context, user cp.User, sandboxID, shar
 		return Control{}, fmt.Errorf("%w: o controle vale de 5 minutos a %s", cp.ErrInvalidInput, time.Duration(policy.DriveSeconds.Value)*time.Second)
 	case !got.confirmed:
 		return Control{}, refuse(SessionUnconfirmed)
+	case got.outdated:
+		return Control{}, &Refusal{SandboxOutdated, "esta sandbox é de antes deste recurso; crie outra para dar o controle"}
 	case !got.ownerHere:
 		return Control{}, &Refusal{OwnerAway, "abra a sessão antes: o controle só vale com você nela"}
 	case !s.watching.has(shareID):
@@ -288,7 +318,7 @@ func (s *Service) GiveControl(ctx context.Context, user cp.User, sandboxID, shar
 	if got.until.Before(until) {
 		until = got.until
 	}
-	renewed, err := s.settleOthers(ctx, look, sb.ID, shareID, now)
+	renewed, err := s.settleOthers(ctx, look, sb.ID, got, now)
 	if err != nil {
 		return Control{}, err
 	}
@@ -304,11 +334,10 @@ func (s *Service) GiveControl(ctx context.Context, user cp.User, sandboxID, shar
 		detail += " renovado"
 	}
 	s.audit.Audit(ctx, user, "session.control_give", sb.ID, detail)
-	open := s.driving.get(d.ID)
-	if open != nil {
+	if open := s.driving.get(d.ID); open != nil {
 		open.extend(until, s.now())
 	}
-	return Control{ExpiresAt: until, Connected: open != nil}, nil
+	return Control{ExpiresAt: until, Connected: s.driving.taken(d.ID)}, nil
 }
 
 // lendable é o convite em vigor da sandbox com este id.
@@ -327,9 +356,9 @@ func (s *Service) lendable(ctx context.Context, look *lookup, sb cp.Sandbox, sha
 	return got, err
 }
 
-// settleOthers encerra o controle vencido que ainda ocupa a sandbox, e recusa se outra
-// pessoa está nele. renewed diz que ele já é deste convite.
-func (s *Service) settleOthers(ctx context.Context, look *lookup, sandboxID, shareID string, now time.Time) (renewed bool, err error) {
+// settleOthers encerra o controle que já não vale e ainda ocupa a sandbox, e recusa se
+// outra pessoa está nele. renewed diz que ele já é do convite got.
+func (s *Service) settleOthers(ctx context.Context, look *lookup, sandboxID string, got access, now time.Time) (renewed bool, err error) {
 	drives, err := s.store.SessionDrives(ctx, cp.DriveFilter{SandboxID: sandboxID})
 	if err != nil {
 		return false, err
@@ -340,7 +369,9 @@ func (s *Service) settleOthers(ctx context.Context, look *lookup, sandboxID, sha
 		case ended:
 		case !now.Before(d.ExpiresAt):
 			why = ControlExpired
-		case d.ShareID == shareID:
+		case d.ShareID == got.share.ID && got.driveEnd.Control == d.ID:
+			why = relayReason(got.driveEnd)
+		case d.ShareID == got.share.ID:
 			renewed = true
 			continue
 		default:
@@ -433,6 +464,24 @@ func (s *Service) driver(ctx context.Context, user cp.User, shareID string) (acc
 	return got, drives[0], cp.Authorize(user, cp.DriveSession, res)
 }
 
+func relayReason(end protocol.DriveEnd) Reason {
+	if end.OwnerLeft {
+		return OwnerLeft
+	}
+	return ControlTaken
+}
+
+// dropOrphans derruba as conexões de open que não têm um controle em vigor em drives,
+// lidos depois.
+func (s *Service) dropOrphans(open []string, drives []cp.SessionDrive) {
+	for _, id := range open {
+		if !slices.ContainsFunc(drives, func(d cp.SessionDrive) bool { return d.ID == id }) {
+			s.driving.cut(cp.DriveFilter{ID: id}, ControlOff)
+			s.driving.forget(id)
+		}
+	}
+}
+
 // refreshDrives encerra os controles que deixaram de valer. drives foram lidos antes de
 // valid, que são os convites em vigor: assim, um que acabou de ser dado não passa por
 // órfão. unknown são os convites que não deu para conferir.
@@ -451,6 +500,8 @@ func (s *Service) refreshDrives(ctx context.Context, drives []cp.SessionDrive, v
 			why = Lost
 		case !got.drives:
 			why = ControlOff
+		case got.driveEnd.Control == d.ID:
+			why = relayReason(got.driveEnd)
 		case got.confirmed && !got.ownerHere:
 			why = OwnerLeft
 		default:
@@ -472,7 +523,7 @@ func (s *Service) controls(ctx context.Context, f cp.DriveFilter) (map[string]*C
 	out := map[string]*Control{}
 	for _, d := range drives {
 		if _, ended := s.driving.why(d.ID); !ended && s.now().Before(d.ExpiresAt) {
-			out[d.ShareID] = &Control{ExpiresAt: d.ExpiresAt, Connected: s.driving.get(d.ID) != nil}
+			out[d.ShareID] = &Control{ExpiresAt: d.ExpiresAt, Connected: s.driving.taken(d.ID)}
 		}
 	}
 	return out, nil

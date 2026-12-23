@@ -8,6 +8,7 @@ import (
 	"time"
 
 	cp "remote-agents/internal/controlplane"
+	"remote-agents/internal/protocol"
 )
 
 // newDriveScene é a cena com a política ligada, a Ana na sessão e a Bia acompanhando.
@@ -15,7 +16,7 @@ func newDriveScene(t *testing.T) (c *scene, share Share, watch *Watch) {
 	t.Helper()
 	c = newScene(t)
 	c.policy(cp.Sharing{Drive: new(true)}, cp.Sharing{})
-	c.live.list[0].Terminals = map[string]int{"main": 1}
+	c.live.list[0].Terminals, c.live.list[0].Drives = map[string]int{"main": 1}, true
 	share = c.invite("bia@x.com")
 	return c, share, c.open(c.Bia, share.ID)
 }
@@ -57,7 +58,8 @@ func TestConduzirERetomar(t *testing.T) {
 	d := c.drive(share.ID)
 	d.Started()
 	d.Started()
-	c.must(d.Type([]byte("\x1b[?62;c"), sent)) // o terminal dela respondeu sozinho
+	// O que parece resposta do terminal não marca, e por isso não segue.
+	c.must(d.Type([]byte("\x1b[?62;c"), func(context.Context) error { t.Error("seguiu sem marca"); return nil }))
 	if people, err := c.Store.SandboxDrivers(ctx, sbx); err != nil || len(people) != 0 {
 		t.Errorf("sem digitar, já consta: %+v %v", people, err)
 	}
@@ -143,6 +145,7 @@ func TestQuandoNaoDaParaDarOControle(t *testing.T) {
 		"o time não liga":      {func(c *scene, _ *Watch) { c.policy(cp.Sharing{}, cp.Sharing{Drive: new(true)}) }, DriveNotAllowed},
 		"o dono não está":      {func(c *scene, _ *Watch) { c.live.list[0].Terminals = nil }, OwnerAway},
 		"o dono está em outra": {func(c *scene, _ *Watch) { c.live.list[0].Terminals = map[string]int{"outra": 1} }, OwnerAway},
+		"a sandbox é antiga":   {func(c *scene, _ *Watch) { c.live.list[0].Drives = false }, SandboxOutdated},
 		"ela não está vendo":   {func(_ *scene, w *Watch) { w.Close() }, GuestAway},
 		"sem o Relay":          {func(c *scene, _ *Watch) { c.live.err = errors.New("fora") }, SessionUnconfirmed},
 	} {
@@ -155,7 +158,7 @@ func TestQuandoNaoDaParaDarOControle(t *testing.T) {
 	// Quem não divide um time com o dono acompanha, e só.
 	c := newScene(t)
 	c.policy(cp.Sharing{Drive: new(true), OutsideTeam: new(true)}, cp.Sharing{})
-	c.live.list[0].Terminals = map[string]int{"main": 1}
+	c.live.list[0].Terminals, c.live.list[0].Drives = map[string]int{"main": 1}, true
 	share := c.invite("duda@x.com")
 	c.open(c.duda, share.ID)
 	if _, err := c.give(share.ID, 900); refusalCode(err) != DriveNotAllowed {
@@ -352,5 +355,155 @@ func TestReinicioEncerraOsControles(t *testing.T) {
 	}
 	if !strings.Contains(c.audited(), "motivo=reinício duração=0s digitou=não") {
 		t.Errorf("auditoria:\n%s", c.audited())
+	}
+}
+
+// between é o banco com algo acontecendo no meio de uma operação do serviço.
+type between struct {
+	Store
+	ending func() // antes de gravar o fim dos controles
+	shares func() // depois de ler os convites
+}
+
+func (b *between) EndSessionDrives(ctx context.Context, f cp.DriveFilter, at time.Time, reason string) ([]cp.SessionDrive, error) {
+	if b.ending != nil {
+		b.ending()
+	}
+	return b.Store.EndSessionDrives(ctx, f, at, reason)
+}
+
+func (b *between) SessionShares(ctx context.Context, f cp.ShareFilter) ([]cp.SessionShare, error) {
+	out, err := b.Store.SessionShares(ctx, f)
+	if b.shares != nil {
+		b.shares()
+	}
+	return out, err
+}
+
+// Quem reconecta depois do corte e antes da gravação ainda lê o controle em vigor.
+func TestReconectarNoMeioDoFimNaoEscapa(t *testing.T) {
+	for name, x := range map[string]struct {
+		end func(*scene, *Drive) error
+		why Reason
+	}{
+		"retomar":        {func(c *scene, d *Drive) error { return c.s.TakeControl(ctx, c.Ana, sbx, d.Received.ID) }, ControlTaken},
+		"devolver":       {func(c *scene, d *Drive) error { return c.s.ReturnControl(ctx, c.Bia, d.Received.ID) }, ControlReturned},
+		"o dono digitou": {func(_ *scene, d *Drive) error { d.Ended(ControlTaken); return nil }, ControlTaken},
+		"o dono saiu":    {func(_ *scene, d *Drive) error { d.Ended(OwnerLeft); return nil }, OwnerLeft},
+	} {
+		t.Run(name, func(t *testing.T) {
+			c, share, _ := newDriveScene(t)
+			if _, err := c.give(share.ID, 900); err != nil {
+				t.Fatal(err)
+			}
+			first := c.drive(share.ID)
+			c.must(first.Type([]byte("x"), sent))
+			first.Close() // a conexão caiu
+			var back *Drive
+			c.s.store = &between{Store: c.db, ending: func() { back = c.drive(share.ID) }}
+			c.must(x.end(c, first))
+			c.ended(back.Watch, x.why)
+			if err := back.Type([]byte("x"), sent); err == nil {
+				t.Error("digitou depois do fim")
+			}
+		})
+	}
+}
+
+// A conferência derruba a conexão que ficou sem controle no banco.
+func TestConferenciaDerrubaConexaoOrfa(t *testing.T) {
+	c, share, watch := newDriveScene(t)
+	if _, err := c.give(share.ID, 900); err != nil {
+		t.Fatal(err)
+	}
+	d := c.drive(share.ID)
+	c.must(c.s.Refresh(ctx))
+	c.alive(d.Watch)
+	if _, err := c.Store.EndSessionDrives(ctx, cp.DriveFilter{}, c.clock, "outro caminho"); err != nil {
+		t.Fatal(err)
+	}
+	c.must(c.s.Refresh(ctx))
+	c.ended(d.Watch, ControlOff)
+	c.alive(watch)
+}
+
+// O que muda entre a conferência e o registro de quem conduz vale para a conexão nova.
+func TestMudancaEnquantoAConexaoAbre(t *testing.T) {
+	opening := func(t *testing.T, change func(*scene, Share)) (*scene, *Drive, error) {
+		c, share, _ := newDriveScene(t)
+		if _, err := c.give(share.ID, 900); err != nil {
+			t.Fatal(err)
+		}
+		reads := 0
+		db := &between{Store: c.db}
+		db.shares = func() {
+			if reads++; reads == 3 { // a última conferência de quem acompanha
+				change(c, share)
+			}
+		}
+		c.s.store = db
+		d, err := c.s.OpenDrive(ctx, c.Bia, share.ID, signedIn)
+		if err == nil {
+			c.Cleanup(d.Close)
+		}
+		return c, d, err
+	}
+	if _, _, err := opening(t, func(c *scene, s Share) { c.must(c.s.TakeControl(ctx, c.Ana, sbx, s.ID)) }); !errors.Is(err, ControlOff) {
+		t.Errorf("retomado: %v", err)
+	}
+	if _, _, err := opening(t, func(c *scene, s Share) { c.must(c.s.Stop(ctx, c.Ana, sbx, cp.ShareFilter{ID: s.ID})) }); err == nil {
+		t.Error("revogado, e conduziu")
+	}
+	// Retomado e dado de novo: o controle é outro.
+	if _, _, err := opening(t, func(c *scene, s Share) {
+		c.must(c.s.TakeControl(ctx, c.Ana, sbx, s.ID))
+		_, err := c.give(s.ID, 900)
+		c.must(err)
+	}); !errors.Is(err, ControlOff) {
+		t.Errorf("trocado por outro: %v", err)
+	}
+	for seconds, want := range map[int64]error{300: ControlExpired, 1800: nil} {
+		c, d, err := opening(t, func(c *scene, s Share) { _, err := c.give(s.ID, seconds); c.must(err) })
+		c.must(err)
+		c.pass(map[int64]time.Duration{300: 6, 1800: 20}[seconds] * time.Minute)
+		if err := d.Type([]byte("x"), sent); !errors.Is(err, want) {
+			t.Errorf("renovado para %d s: %v", seconds, err)
+		}
+	}
+}
+
+// O dono tirou o controle com a pessoa desconectada: só o Relay viu.
+func TestFimQueSoORelayViu(t *testing.T) {
+	for _, x := range []struct {
+		left bool
+		why  string
+	}{{false, "motivo=retomado"}, {true, "motivo=" + OwnerLeft.code()}} {
+		for name, notice := range map[string]func(*scene, string) error{
+			"conferência": func(c *scene, _ string) error { return c.s.Refresh(ctx) },
+			"dar de novo": func(c *scene, share string) error {
+				got, err := c.give(share, 900)
+				if err == nil && got.Connected {
+					err = errors.New("o controle velho foi renovado")
+				}
+				return err
+			},
+		} {
+			c, share, watch := newDriveScene(t)
+			if _, err := c.give(share.ID, 900); err != nil {
+				t.Fatal(err)
+			}
+			d := c.drive(share.ID)
+			d.Started()
+			d.Close()
+			if list, err := c.list(c.Ana, sbx, "main"); err != nil || !list[0].Control.Connected {
+				t.Errorf("uma queda desfez o que a pessoa assumiu: %+v %v", list, err)
+			}
+			c.live.list[0].DriveEnds = map[string]protocol.DriveEnd{"main": {Control: d.ID(), OwnerLeft: x.left}}
+			c.must(notice(c, share.ID))
+			if !strings.Contains(c.audited(), x.why) {
+				t.Errorf("%s: auditoria sem %q:\n%s", name, x.why, c.audited())
+			}
+			c.alive(watch)
+		}
 	}
 }

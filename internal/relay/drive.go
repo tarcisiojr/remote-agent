@@ -37,7 +37,31 @@ type seatKey struct{ sandbox, session string }
 type seat struct {
 	owners map[*websocket.Conn]bool
 	driver *driver
+	// control é o último controle assumido aqui. A conexão dele pode ter caído por um
+	// instante: o dono que digita, ou sai, o encerra do mesmo jeito, e end o diz.
+	control string
+	end     *protocol.DriveEnd
+	// since é quando a última conexão, do dono ou de quem conduz, acabou.
+	since time.Time
 }
+
+// finish encerra o controle da sessão e devolve a conexão a cortar.
+func (s *seat) finish(ownerLeft bool) *driver {
+	d := s.driver
+	s.driver = nil
+	if s.control != "" && s.end == nil {
+		s.end = &protocol.DriveEnd{Control: s.control, OwnerLeft: ownerLeft}
+	}
+	return d
+}
+
+const (
+	// leftover é por quanto tempo, depois de a conexão de quem conduzia cair, o que ela
+	// escreveu ainda pode estar na linha sem o dono ter visto.
+	leftover = 15 * time.Second
+	// seatMemory é por quanto tempo se guarda o fim de um controle sem ninguém na sessão.
+	seatMemory = time.Hour
+)
 
 // driver é a conexão de quem conduz.
 type driver struct {
@@ -69,7 +93,7 @@ type seats struct {
 	at map[seatKey]*seat
 }
 
-// sit registra uma tela do dono. leave a esquece e, se era a última, corta quem conduz.
+// sit registra uma tela do dono. leave a esquece e, se era a última, encerra o controle.
 func (s *seats) sit(key seatKey, conn *websocket.Conn) (leave func()) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -83,11 +107,15 @@ func (s *seats) sit(key seatKey, conn *websocket.Conn) (leave func()) {
 	return func() {
 		s.mu.Lock()
 		here := s.at[key]
-		delete(here.owners, conn)
 		var alone *driver
-		if len(here.owners) == 0 {
-			alone = here.driver
-			delete(s.at, key)
+		if here != nil {
+			delete(here.owners, conn)
+			if len(here.owners) == 0 {
+				alone, here.since = here.finish(true), time.Now()
+				if here.control == "" {
+					delete(s.at, key)
+				}
+			}
 		}
 		s.mu.Unlock()
 		if alone != nil {
@@ -96,43 +124,69 @@ func (s *seats) sit(key seatKey, conn *websocket.Conn) (leave func()) {
 	}
 }
 
-// typed corta quem conduz a sessão, porque o dono digitou.
-func (s *seats) typed(key seatKey) {
+// typed encerra o controle da sessão, porque o dono digitou. took diz que alguém
+// conduzia agora ou há um instante, e pode ter deixado algo na linha.
+func (s *seats) typed(key seatKey) (took bool) {
 	s.mu.Lock()
 	var d *driver
 	if here := s.at[key]; here != nil {
-		d, here.driver = here.driver, nil
+		took = here.driver != nil || here.control != "" && here.end == nil && time.Since(here.since) < leftover
+		d = here.finish(false)
 	}
 	s.mu.Unlock()
 	if d != nil {
 		d.cut(driverEnd(protocol.StatusOwnerTyped))
 	}
+	return took
 }
 
-// drive põe alguém no controle, no lugar de quem estivesse. false se o dono não está.
-func (s *seats) drive(key seatKey, d *driver) bool {
+// drive põe alguém no controle, no lugar de quem estivesse. Sem o dono, ou com o
+// controle que ele já tirou, devolve um driverEnd.
+func (s *seats) drive(key seatKey, control string, d *driver) error {
 	s.mu.Lock()
+	for k, old := range s.at {
+		if len(old.owners) == 0 && time.Since(old.since) > seatMemory {
+			delete(s.at, k)
+		}
+	}
 	here := s.at[key]
-	if here == nil {
+	switch {
+	case here != nil && here.end != nil && here.end.Control == control && !here.end.OwnerLeft:
 		s.mu.Unlock()
-		return false
+		return driverEnd(protocol.StatusOwnerTyped)
+	case here == nil || len(here.owners) == 0 || here.end != nil && here.end.Control == control:
+		s.mu.Unlock()
+		return driverEnd(protocol.StatusOwnerLeft)
 	}
 	old := here.driver
-	here.driver = d
+	here.driver, here.control, here.end = d, control, nil
 	s.mu.Unlock()
 	if old != nil {
 		old.cut(context.Canceled)
 	}
-	return true
+	return nil
 }
 
-// leave tira d do controle, se ainda é ele.
+// leave tira a conexão d, se ainda é ela. O controle continua.
 func (s *seats) leave(key seatKey, d *driver) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if here := s.at[key]; here != nil && here.driver == d {
-		here.driver = nil
+		here.driver, here.since = nil, time.Now()
 	}
+}
+
+// ends são os controles que o dono tirou em cada sessão da sandbox.
+func (s *seats) ends(sandboxID string) map[string]protocol.DriveEnd {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := map[string]protocol.DriveEnd{}
+	for key, here := range s.at {
+		if key.sandbox == sandboxID && here.end != nil {
+			out[key.session] = *here.end
+		}
+	}
+	return out
 }
 
 func (s *seats) owners(key seatKey) []*websocket.Conn {
@@ -153,7 +207,7 @@ func (s *seats) count(sandboxID string) map[string]int {
 	defer s.mu.Unlock()
 	out := map[string]int{}
 	for key, here := range s.at {
-		if key.sandbox == sandboxID {
+		if key.sandbox == sandboxID && len(here.owners) > 0 {
 			out[key.session] = len(here.owners)
 		}
 	}
@@ -164,11 +218,11 @@ func (s *seats) count(sandboxID string) map[string]int {
 // pode é o control plane, o único que chama esta rota; o Relay cuida do que só ele vê:
 // o dono estar na sessão, e digitar.
 func (s *Server) handleDrive(w http.ResponseWriter, r *http.Request) {
-	sandboxID, session, name := r.PathValue("id"), r.PathValue("name"), r.URL.Query().Get("driver")
+	sandboxID, session, name, control := r.PathValue("id"), r.PathValue("name"), r.URL.Query().Get("driver"), r.URL.Query().Get("control")
 	streamID := ids.Hex(16)
 	msg := protocol.NewDriveTerminal(streamID, session, name)
-	if err := msg.Validate(); err != nil {
-		writeError(w, http.StatusBadRequest, codeInvalidRequest, "sessão ou nome de quem conduz inválido")
+	if err := msg.Validate(); err != nil || !protocol.ValidID(control) {
+		writeError(w, http.StatusBadRequest, codeInvalidRequest, "sessão, controle ou nome de quem conduz inválido")
 		return
 	}
 	if !s.requires(w, sandboxID, protocol.FeatureDrive) {
@@ -178,8 +232,12 @@ func (s *Server) handleDrive(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithCancelCause(r.Context())
 	defer cancel(nil)
 	d := &driver{ctx: ctx, cancel: cancel}
-	if !s.seats.drive(key, d) {
-		writeError(w, http.StatusConflict, codeOwnerAway, "o dono não está com a sessão aberta")
+	if err := s.seats.drive(key, control, d); err != nil {
+		code := codeOwnerAway
+		if err == driverEnd(protocol.StatusOwnerTyped) {
+			code = codeOwnerTyped
+		}
+		writeError(w, http.StatusConflict, code, err.Error())
 		return
 	}
 	defer s.seats.leave(key, d)

@@ -83,7 +83,7 @@ func (f *fakeRelay) CreateSession(_ context.Context, sbx, name string, launch cp
 	return name, nil
 }
 
-func (f *fakeRelay) Drive(ctx context.Context, sandboxID, session, driver string) (*websocket.Conn, error) {
+func (f *fakeRelay) Drive(ctx context.Context, sandboxID, session, _, driver string) (*websocket.Conn, error) {
 	f.mu.Lock()
 	note := f.driving
 	f.mu.Unlock()

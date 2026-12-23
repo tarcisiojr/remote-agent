@@ -32,6 +32,10 @@ type LiveSandbox struct {
 	Ports []int `json:"ports,omitempty"`
 	// Terminals é quantas telas o dono tem abertas em cada sessão, como o Relay as conta.
 	Terminals map[string]int `json:"terminals,omitempty"`
+	// Drives diz se a sandbox aceita alguém conduzindo. DriveEnds são os controles que o
+	// Relay viu acabar, por sessão.
+	Drives    bool                         `json:"drives,omitempty"`
+	DriveEnds map[string]protocol.DriveEnd `json:"driveEnds,omitempty"`
 }
 
 // LiveSource consulta o Relay.

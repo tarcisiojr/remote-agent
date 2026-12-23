@@ -28,8 +28,8 @@ func pipe(ctx context.Context, a, b *websocket.Conn, from *tap) error {
 
 // tap acompanha o que vem de uma ponta.
 type tap struct {
-	// frame vê cada frame antes de ele seguir.
-	frame func(websocket.MessageType, []byte)
+	// frame vê cada frame antes de ele seguir, e diz se ele segue.
+	frame func(websocket.MessageType, []byte) bool
 	// gone diz que não vem mais nada, sem esperar a outra ponta se despedir.
 	gone func()
 }
@@ -37,7 +37,7 @@ type tap struct {
 // forward copia frames de src para dst; ao falhar, fecha a ponta oposta.
 func forward(ctx context.Context, src, dst *websocket.Conn, from *tap) error {
 	if from == nil {
-		from = &tap{frame: func(websocket.MessageType, []byte) {}, gone: func() {}}
+		from = &tap{frame: func(websocket.MessageType, []byte) bool { return true }, gone: func() {}}
 	}
 	for {
 		typ, data, err := src.Read(ctx)
@@ -46,7 +46,9 @@ func forward(ctx context.Context, src, dst *websocket.Conn, from *tap) error {
 			dst.Close(websocket.StatusNormalClosure, "")
 			return err
 		}
-		from.frame(typ, data)
+		if !from.frame(typ, data) {
+			continue
+		}
 		if err := dst.Write(ctx, typ, data); err != nil {
 			from.gone()
 			src.Close(websocket.StatusNormalClosure, "")
