@@ -133,7 +133,8 @@ jobs:
           - part: geral
             run: make e2e ARGS="--project=geral"
           - part: plataforma
-            run: make e2e ARGS="--project=plataforma --project=chave --no-deps --workers=1"
+            # O teste do navegador deixa pronta a imagem que o cenário dele usa.
+            run: make browser-test e2e ARGS="--project=plataforma --project=chave --no-deps --workers=1"
           - part: backup
             run: make backup-check
     steps:

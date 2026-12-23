@@ -320,9 +320,12 @@ async function main(playwrightArgs: string[]) {
   }
   await removeDead()
   const backup = playwrightArgs.includes("backup.config.ts")
+  // Só os cenários de tests/plataforma usam o navegador da sandbox, que é grande.
+  const projects = playwrightArgs.filter((arg) => arg.startsWith("--project="))
+  const browses = !backup && (projects.length === 0 || projects.some((arg) => arg !== "--project=geral"))
   const [base, browser] = await together([
     step("base da sandbox", buildSandboxBase),
-    backup ? Promise.resolve("") : step("navegador das sandboxes", buildBrowser),
+    !browses ? Promise.resolve("") : step("navegador das sandboxes", buildBrowser),
     step("binários", () => buildBinaries(arch)),
     step("interface", buildWeb),
     step("navegador", () => run("pnpm", ["--dir", "e2e", "exec", "playwright", "install", "--only-shell", "chromium"], { log: "navegador.log" })),
