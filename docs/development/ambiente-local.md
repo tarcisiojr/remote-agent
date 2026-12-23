@@ -169,7 +169,7 @@ Se ainda houver dúvida, **Nova sandbox** e **Novo gatilho** pedem a escolha. O 
 
 ### GitHub
 
-1. Em **Configurações → Contas de código**, conecte o GitHub com um token *fine-grained* que tenha acesso aos repositórios e as permissões `Contents`, `Pull requests` e `Issues` de leitura e escrita (`Issues` deixa o agente comentar, fechar e pôr labels na issue que o acionou). Para o agente alterar arquivos em `.github/workflows`, inclua `Workflows`.
+1. Em **Configurações → Contas de código**, conecte o GitHub com um token *fine-grained* que tenha acesso aos repositórios e as permissões `Contents`, `Pull requests` e `Issues` de leitura e escrita (`Issues` deixa o agente comentar, fechar e pôr labels na issue que o acionou). Para o agente alterar arquivos em `.github/workflows`, inclua `Workflows`. Para a [correção do CI](../operations/correcao-do-ci.md), inclua `Actions`, de leitura.
 2. Para um GitHub Enterprise Server, informe o endereço dele (ex.: `https://git.empresa.com`) e libere o nome exato em `EGRESS_ALLOW`: por curinga, um endereço da rede interna [é recusado](../operations/rede.md#destinos-na-rede-interna). O endereço sugerido vem de `CP_GITHUB_URL`.
 3. Crie uma sandbox com um repositório desse endereço. O botão da sessão passa a ser **Abrir PR**.
 

@@ -64,6 +64,7 @@ Ao mudar o orçamento de um time, marque **Impedir novas sandboxes ao atingir o 
 | Agendamento | Pulado, com o motivo no gatilho. Se a sandbox dele já está ligada, roda |
 | Reserva de gatilho | Não abre |
 | [Revisão de código](revisor-de-codigo.md) | Espera na fila e começa sozinha. A que já está lendo termina. O motivo aparece nas últimas revisões do gatilho, e o MR ou PR não recebe aviso |
+| [Correção do CI](correcao-do-ci.md) | A falha espera e não gasta tentativa. O motivo aparece na tarefa |
 | Teste de blueprint | Espera, sem reprovar a versão. A [atualização automática](manutencao-dos-blueprints.md#atualizar-automaticamente) é pulada, com o motivo |
 | Construção de imagem | Continua |
 

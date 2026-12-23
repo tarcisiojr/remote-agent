@@ -34,6 +34,7 @@ Plataforma para provisionar ambientes remotos (VMs e pods) e operar **clients de
 | [Rede](operations/rede.md) | A que destinos da internet as sandboxes chegam: a lista da organização, a de cada blueprint, os destinos de cada time, os pedidos e o que o cluster precisa garantir |
 | [Navegador da sandbox](operations/navegador.md) | O agente abre a aplicação, testa e tira prints: oferecer a imagem, ligar no blueprint, quem vê e o que fica de fora |
 | [Revisor de código](operations/revisor-de-codigo.md) | Pôr um agente para comentar MRs e PRs: ligar, pedir uma revisão, forks, limites e o que ele não garante |
+| [Correção do CI](operations/correcao-do-ci.md) | O agente corrige o CI que falhou no próprio MR ou PR: ligar, permissões do token, tentativas e quando ele para |
 | [Identificação do agente no git](operations/autoria-no-git.md) | O que aparece em commits, MRs e comentários, como ligar e desligar, e até onde confiar |
 | [Painel de uso](operations/uso.md) | Pessoas, sessões, tarefas, tempo e recursos por período: quem vê o quê, o que cada número conta e como exportar |
 | [Compartilhar uma sessão](operations/compartilhar-sessao.md) | Deixar alguém ver uma sessão ao vivo, mostrar as mudanças e os anexos, sugerir textos ao agente, digitar por alguns minutos ou continuar o trabalho numa sandbox própria: convidar, aceitar, parar, o que a pessoa vê e as regras |
@@ -93,6 +94,7 @@ Plataforma para provisionar ambientes remotos (VMs e pods) e operar **clients de
 | [0036](adr/0036-navegador-da-sandbox.md) | Navegador sem tela na sandbox, conduzido pelo agente: opcional, só pelo proxy, com prints só do dono | Aceito |
 | [0037](adr/0037-rede-por-time.md) | Rede por time: o destino segue a sandbox, e o nome completo se pede pela recusa | Aceito |
 | [0038](adr/0038-auditoria-para-fora.md) | A auditoria sai por arquivo e pelos webhooks, no mesmo formato, e os registros ganham prazo; sem encadeamento por hash | Aceito |
+| [0040](adr/0040-correcao-do-ci.md) | O agente corrige o CI do próprio MR, com tentativas contadas, e o pipeline é conferido por fora | Aceito |
 | [0041](adr/0041-politica-por-arquivo.md) | Perfis de segurança e política por arquivo: comparar antes, aplicar tudo ou nada, e só o que muda | Aceito |
 | [0042](adr/0042-mudancas-e-anexos-no-convite.md) | Mudanças e anexos numa sessão compartilhada: uma permissão para cada, só leitura, e o corte interrompe o que já começou | Aceito |
 
