@@ -721,3 +721,23 @@ func (f *Faulty) RevokeImageException(ctx context.Context, id, by string, at tim
 func (f *Faulty) MarkImageException(ctx context.Context, id string, closed bool) (bool, error) {
 	return query(f, "MarkImageException", func() (bool, error) { return f.Store.MarkImageException(ctx, id, closed) })
 }
+
+func (f *Faulty) ImageCleanup(ctx context.Context) (cp.ImageCleanup, error) {
+	return query(f, "ImageCleanup", func() (cp.ImageCleanup, error) { return f.Store.ImageCleanup(ctx) })
+}
+
+func (f *Faulty) UpdateImageCleanup(ctx context.Context, change func(*cp.ImageCleanup) error) (cp.ImageCleanup, error) {
+	return query(f, "UpdateImageCleanup", func() (cp.ImageCleanup, error) { return f.Store.UpdateImageCleanup(ctx, change) })
+}
+
+func (f *Faulty) ImageLeftovers(ctx context.Context) ([]cp.ImageLeftover, error) {
+	return query(f, "ImageLeftovers", func() ([]cp.ImageLeftover, error) { return f.Store.ImageLeftovers(ctx) })
+}
+
+func (f *Faulty) SyncImageLeftovers(ctx context.Context, found []cp.ImageLeftover, at time.Time) error {
+	return run(f, "SyncImageLeftovers", func() error { return f.Store.SyncImageLeftovers(ctx, found, at) })
+}
+
+func (f *Faulty) DeleteImageLeftover(ctx context.Context, ref string) error {
+	return run(f, "DeleteImageLeftover", func() error { return f.Store.DeleteImageLeftover(ctx, ref) })
+}

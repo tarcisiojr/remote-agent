@@ -79,6 +79,9 @@ type Telemetry struct {
 	forged    *metrics.Counter
 	scans     *metrics.Counter
 	scansTook *metrics.Durations
+	removed   *metrics.Counter
+	leftovers atomic.Pointer[leftovers]
+	stopped   atomic.Bool          // o registry está parado para recuperar o disco
 	scanDB    atomic.Int64         // de quando é a base de falhas, em segundos; 0 sem ela
 	renewed   atomic.Pointer[bool] // a última renovação do token do cofre; nil antes da primeira
 }
@@ -90,7 +93,7 @@ func New(reg *metrics.Registry) *Telemetry {
 	operation := metrics.Label{Name: "operation", Values: []string{cp.OperationCreate, cp.OperationResume, cp.OperationSuspend, cp.OperationDelete}}
 	t := &Telemetry{
 		reg:      reg,
-		routines: reg.Routines(cp.RoutineIdle, cp.RoutineRepoBases, cp.RoutineAgentImages, cp.RoutineAlerts, cp.RoutineReclaim, cp.RoutineLost, cp.RoutineUsage, cp.RoutineBudgets, cp.RoutineImages, cp.RoutineImageScans, webhooks.Routine, routineSchedules, routineDoneTasks),
+		routines: reg.Routines(cp.RoutineIdle, cp.RoutineRepoBases, cp.RoutineAgentImages, cp.RoutineAlerts, cp.RoutineReclaim, cp.RoutineLost, cp.RoutineUsage, cp.RoutineBudgets, cp.RoutineImages, cp.RoutineImageScans, cp.RoutineImageCleanup, webhooks.Routine, routineSchedules, routineDoneTasks),
 		took:     reg.Durations("sandbox_operation_duration_seconds", "Duração das operações de sandbox que deram certo.", operationBuckets, operation),
 		failures: reg.Counter("sandbox_operation_failures_total", "Operações de sandbox que falharam, por motivo.", operation,
 			metrics.Label{Name: "reason", Values: []string{reasonTimeout, reasonVault, reasonDocker, reasonMissing, reasonProvider, metrics.Other}}),
@@ -99,7 +102,7 @@ func New(reg *metrics.Registry) *Telemetry {
 		vault: reg.Counter("vault_requests_total", "Chamadas ao cofre de segredos.",
 			metrics.Label{Name: "operation", Values: []string{"read", "write", "delete", "renew"}}, metrics.Label{Name: "result", Values: []string{resultOK, resultError}}),
 		providers: reg.Counter("provider_requests_total", "Chamadas a quem roda as sandboxes (Docker ou Kubernetes).",
-			metrics.Label{Name: "operation", Values: []string{"create", "recreate", "find", "start", "stop", "delete", "delete_volume", "volume_exists", "running", "stopped", "copy_volume", "snapshot_volume", "build_image", "resolve_image", "remove_image", "scan_image", "update_scan_db"}},
+			metrics.Label{Name: "operation", Values: []string{"create", "recreate", "find", "start", "stop", "delete", "delete_volume", "volume_exists", "running", "stopped", "copy_volume", "snapshot_volume", "build_image", "resolve_image", "remove_image", "scan_image", "update_scan_db", "list_images", "compact_registry", "start_registry", "has_layer"}},
 			metrics.Label{Name: "result", Values: []string{resultOK, resultRefused, resultError}}),
 		servers: reg.Counter("scm_requests_total", "Chamadas à API dos servidores de código.",
 			metrics.Label{Name: "provider", Values: []string{scm.GitLab, scm.GitHub}}, metrics.Label{Name: "result", Values: []string{resultOK, resultRefused, resultError}}),
@@ -108,6 +111,7 @@ func New(reg *metrics.Registry) *Telemetry {
 		forged: reg.Counter("image_signature_refused_total", "Imagens recusadas porque a assinatura não confere."),
 		scans: reg.Counter("image_scans_total", "Verificações de imagem, por resultado.",
 			metrics.Label{Name: "result", Values: []string{cp.ScanDone, cp.ScanUnverified}}),
+		removed:   reg.Counter("images_removed_total", "Imagens sem uso que a limpeza apagou."),
 		scansTook: reg.Durations("image_scan_duration_seconds", "Duração das verificações de imagem.", operationBuckets),
 		hooksTook: reg.Durations("webhook_delivery_duration_seconds", "Duração das tentativas de entrega dos webhooks que chegaram a ser feitas.", deliveryBuckets),
 	}
@@ -120,6 +124,11 @@ func New(reg *metrics.Registry) *Telemetry {
 		}
 		return []metrics.Sample{{Name: "image_scan_db_timestamp_seconds", Value: float64(at)}}
 	})
+	reg.Read([]metrics.Family{
+		{Name: "registry_stopped", Help: "1 enquanto o registry do cluster está parado para recuperar o disco."},
+		{Name: "image_leftovers", Help: "Imagens sem uso na última lista; ausente com a limpeza desligada."},
+		{Name: "image_leftover_bytes", Help: "Quanto as imagens sem uso ocupam, em bytes; ausente com a limpeza desligada."},
+	}, t.readCleanup)
 	reg.Read([]metrics.Family{
 		{Name: "vault_token_renewed", Help: "1 se a última renovação do token do cofre deu certo, 0 se falhou; ausente antes da primeira."},
 	}, func() []metrics.Sample {
@@ -171,6 +180,40 @@ func (t *Telemetry) ImageScanned(result string, took time.Duration) {
 
 // ScanDB implementa images.Meter.
 func (t *Telemetry) ScanDB(at time.Time) { t.scanDB.Store(at.Unix()) }
+
+// leftovers são as imagens sem uso da última lista.
+type leftovers struct {
+	count int
+	bytes int64
+}
+
+// ImagesRemoved implementa images.Meter.
+func (t *Telemetry) ImagesRemoved(count int) {
+	for range count {
+		t.removed.Inc()
+	}
+}
+
+// ImageLeftovers implementa images.Meter.
+func (t *Telemetry) ImageLeftovers(count int, bytes int64) {
+	t.leftovers.Store(&leftovers{count, bytes})
+}
+
+// RegistryStopped implementa images.Meter.
+func (t *Telemetry) RegistryStopped(stopped bool) { t.stopped.Store(stopped) }
+
+// readCleanup são as medidas da limpeza das imagens, a cada coleta.
+func (t *Telemetry) readCleanup() []metrics.Sample {
+	stopped := 0.0
+	if t.stopped.Load() {
+		stopped = 1
+	}
+	out := []metrics.Sample{{Name: "registry_stopped", Value: stopped}}
+	if left := t.leftovers.Load(); left != nil {
+		out = append(out, metrics.Sample{Name: "image_leftovers", Value: float64(left.count)}, metrics.Sample{Name: "image_leftover_bytes", Value: float64(left.bytes)})
+	}
+	return out
+}
 
 // VaultRenewed registra o resultado de uma renovação do token do cofre. O estado
 // fica à parte do contador: a primeira renovação é na partida, antes da primeira

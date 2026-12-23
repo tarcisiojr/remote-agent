@@ -2674,6 +2674,126 @@
           "blocking"
         ]
       },
+      "ImagesCleanup": {
+        "type": "object",
+        "properties": {
+          "supported": {
+            "type": "boolean"
+          },
+          "mode": {
+            "type": "string"
+          },
+          "waitDays": {
+            "type": "integer"
+          },
+          "lastRunAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "lastError": {
+            "type": "string"
+          },
+          "leftovers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ImagesLeftover"
+            }
+          },
+          "totalBytes": {
+            "type": "integer"
+          },
+          "disk": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ImagesDiskRecovery"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "supported",
+          "mode",
+          "waitDays",
+          "leftovers",
+          "totalBytes"
+        ]
+      },
+      "ImagesCleanupSettingsInput": {
+        "type": "object",
+        "properties": {
+          "mode": {
+            "type": "string"
+          },
+          "compactHour": {
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "timeZone": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
+      "ImagesDiskRecovery": {
+        "type": "object",
+        "properties": {
+          "available": {
+            "type": "boolean"
+          },
+          "hour": {
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "timeZone": {
+            "type": "string"
+          },
+          "pending": {
+            "type": "boolean"
+          },
+          "pendingBytes": {
+            "type": "integer"
+          },
+          "requestedAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "stoppedAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "lastAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "error": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "available",
+          "pending",
+          "pendingBytes"
+        ]
+      },
       "ImagesExceptionRequestInput": {
         "type": "object",
         "properties": {
@@ -2700,6 +2820,33 @@
           }
         },
         "additionalProperties": false
+      },
+      "ImagesLeftover": {
+        "type": "object",
+        "properties": {
+          "ref": {
+            "type": "string"
+          },
+          "bytes": {
+            "type": "integer"
+          },
+          "since": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "deletesAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "ref",
+          "bytes",
+          "since"
+        ]
       },
       "ImagesRotation": {
         "type": "object",
@@ -11470,6 +11617,152 @@
         "summary": "Recusa o trabalho",
         "tags": [
           "handoffs"
+        ]
+      }
+    },
+    "/api/v1/image-cleanup": {
+      "get": {
+        "description": "Traz o modo, a última lista, com o tamanho e desde quando cada imagem está sem uso, e a recuperação do disco do registry.\n\nSó pelo navegador: não aceita token de API.",
+        "operationId": "getImageCleanup",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImagesCleanup"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Mostra a limpeza das imagens sem uso",
+        "tags": [
+          "image-cleanup"
+        ]
+      },
+      "put": {
+        "description": "`mode` é `off`, `report` (só relata) ou `delete` (apaga depois de 7 dias sem uso), que só é aceito depois de um relatório.\n\nSó pelo navegador: não aceita token de API.",
+        "operationId": "putImageCleanup",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "allOf": [
+                  {
+                    "$ref": "#/components/schemas/ImagesCleanupSettingsInput"
+                  },
+                  {
+                    "required": [
+                      "mode"
+                    ]
+                  }
+                ]
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImagesCleanup"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Escolhe o que a limpeza das imagens faz",
+        "tags": [
+          "image-cleanup"
+        ]
+      }
+    },
+    "/api/v1/image-cleanup/compact": {
+      "post": {
+        "description": "O registry para por alguns minutos, assim que nenhuma imagem estiver sendo construída ou verificada.\n\nSó pelo navegador: não aceita token de API.",
+        "operationId": "postImageCleanupCompact",
+        "responses": {
+          "202": {
+            "description": "Accepted"
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Recupera o disco do registry do cluster",
+        "tags": [
+          "image-cleanup"
+        ]
+      }
+    },
+    "/api/v1/image-cleanup/leftovers": {
+      "delete": {
+        "description": "O uso é conferido de novo: responde 409 se algo voltou a usá-la.\n\nSó pelo navegador: não aceita token de API.",
+        "operationId": "deleteImageCleanupLeftovers",
+        "parameters": [
+          {
+            "description": "A imagem, como na lista",
+            "in": "query",
+            "name": "ref",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Apaga agora uma imagem sem uso",
+        "tags": [
+          "image-cleanup"
         ]
       }
     },

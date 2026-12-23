@@ -246,6 +246,7 @@ func run(log *slog.Logger) error {
 	go shares.Run(ctx)
 	go imageService.Watch(ctx, time.Minute)
 	go imageService.WatchScans(ctx, time.Minute)
+	go imageService.WatchCleanup(ctx, time.Minute)
 	go svc.WatchIdle(ctx, idleCheck)
 	go svc.WatchReclaim(ctx, time.Minute)
 	go svc.WatchLost(ctx, lostAfter/4)
@@ -436,8 +437,10 @@ func computeProvider() (provider.Provider, error) {
 			DockerSize:      os.Getenv("CP_KUBE_DOCKER_SIZE"),
 			Registry:        os.Getenv("CP_KUBE_REGISTRY"),
 			RegistryIP:      os.Getenv("CP_KUBE_REGISTRY_IP"),
-			ImagePullSecret: os.Getenv("CP_KUBE_IMAGE_PULL_SECRET"),
-			Scan:            scan,
+			// Só com a permissão do chart (registry.compact.enabled).
+			RegistryNamespace: os.Getenv("CP_KUBE_REGISTRY_NAMESPACE"),
+			ImagePullSecret:   os.Getenv("CP_KUBE_IMAGE_PULL_SECRET"),
+			Scan:              scan,
 		})
 	default:
 		return nil, fmt.Errorf("CP_PROVIDER precisa ser \"docker\" ou \"kubernetes\", veio %q", name)

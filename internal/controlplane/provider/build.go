@@ -78,6 +78,8 @@ type ImageBuilder interface {
 	ResolveImage(ctx context.Context, image string) (string, error)
 	// ImageRef é como uma sandbox usa o conteúdo exato de uma imagem construída.
 	ImageRef(image, digest string) string
+	// ListImages lista as imagens guardadas, com o que segura cada uma.
+	ListImages(ctx context.Context) ([]StoredImage, error)
 	// RemoveImage apaga a imagem; pode devolver ErrInUse se uma
 	// sandbox ainda depende dela.
 	RemoveImage(ctx context.Context, tag string) error

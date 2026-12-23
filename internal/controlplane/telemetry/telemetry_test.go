@@ -155,8 +155,21 @@ func TestProvider(t *testing.T) {
 	if _, err := scanner.UpdateScanDB(ctx); err != nil {
 		t.Fatal(err)
 	}
+	if _, err := b.ListImages(ctx); err != nil {
+		t.Fatal(err)
+	}
+	compactor := b.(provider.RegistryCompactor)
+	if err := compactor.CompactRegistry(ctx, func() error { return nil }); err != nil || compactor.CanCompact() || compactor.OnRegistry() {
+		t.Fatal(err)
+	}
+	if err := compactor.StartRegistry(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if kept, err := compactor.HasLayer(ctx, "x", "y"); err != nil || kept {
+		t.Fatal(err)
+	}
 	var want []string
-	for _, op := range []string{"create", "start", "stop", "running", "copy_volume", "snapshot_volume", "delete_volume", "delete", "build_image", "resolve_image", "remove_image", "scan_image", "update_scan_db"} {
+	for _, op := range []string{"create", "start", "stop", "running", "copy_volume", "snapshot_volume", "delete_volume", "delete", "build_image", "resolve_image", "remove_image", "scan_image", "update_scan_db", "list_images", "compact_registry", "start_registry", "has_layer"} {
 		want = append(want, `provider_requests_total{operation="`+op+`",result="ok"} 1`)
 	}
 	f.has(t, append(want, `provider_requests_total{operation="build_image",result="error"} 1`, `provider_requests_total{operation="build_image",result="refused"} 1`)...)
@@ -273,4 +286,15 @@ func TestEntregasDosWebhooks(t *testing.T) {
 	f.WebhookDelivery(webhooks.ResultDelivered, 200*time.Millisecond)
 	f.WebhookDelivery(webhooks.ResultDiscarded, 0) // nem saiu
 	f.has(t, `webhook_deliveries_total{result="delivered"} 1`, `webhook_deliveries_total{result="discarded"} 1`, `webhook_delivery_duration_seconds_count 1`)
+}
+
+func TestLimpezaDasImagensNaMetrica(t *testing.T) {
+	f := setup()
+	f.ImagesRemoved(2)
+	f.ImagesRemoved(3)
+	f.ImageLeftovers(12, 18e9)
+	f.RegistryStopped(true)
+	f.has(t, `images_removed_total 5`, `image_leftovers 12`, `image_leftover_bytes 1.8e+10`, `registry_stopped 1`)
+	f.RegistryStopped(false)
+	f.has(t, `registry_stopped 0`)
 }

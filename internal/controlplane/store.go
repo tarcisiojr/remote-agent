@@ -432,4 +432,5 @@ type Store interface {
 	WebhookStore
 	UsageStore
 	BudgetStore
+	ImageCleanupStore
 }

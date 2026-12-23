@@ -65,7 +65,8 @@ func (t *Telemetry) Provider(inner provider.Provider) provider.Provider {
 	p := &prov{inner, t}
 	if builder, ok := inner.(provider.ImageBuilder); ok {
 		scanner, _ := inner.(provider.ImageScanner)
-		return &buildingProv{p, builder, scanner}
+		compactor, _ := inner.(provider.RegistryCompactor)
+		return &buildingProv{p, builder, scanner, compactor}
 	}
 	return p
 }
@@ -81,7 +82,7 @@ func (p *prov) done(operation string, err error) error {
 		return nil
 	}
 	result := resultError
-	for _, expected := range []error{provider.ErrNotFound, provider.ErrInUse, provider.ErrDockerUnavailable, provider.ErrCredentialsFound, provider.ErrVolumeMissing, provider.ErrVolumeDoubt, provider.ErrRemoving, provider.ErrNameTaken, context.Canceled} {
+	for _, expected := range []error{provider.ErrNotFound, provider.ErrInUse, provider.ErrDockerUnavailable, provider.ErrCredentialsFound, provider.ErrVolumeMissing, provider.ErrVolumeDoubt, provider.ErrRemoving, provider.ErrNameTaken, provider.ErrRegistryBusy, context.Canceled} {
 		if errors.Is(err, expected) {
 			result = resultRefused
 		}
@@ -150,6 +151,8 @@ type buildingProv struct {
 	*prov
 	builder provider.ImageBuilder
 	scanner provider.ImageScanner // nil se o provider não verifica
+	// compactor é nil se apagar uma imagem já devolve o disco.
+	compactor provider.RegistryCompactor
 }
 
 func (p *buildingProv) CanBuild() bool { return p.builder.CanBuild() }
@@ -172,6 +175,28 @@ func (p *buildingProv) ImageRef(image, digest string) string {
 
 func (p *buildingProv) RemoveImage(ctx context.Context, tag string) error {
 	return p.done("remove_image", p.builder.RemoveImage(ctx, tag))
+}
+
+func (p *buildingProv) ListImages(ctx context.Context) ([]provider.StoredImage, error) {
+	list, err := p.builder.ListImages(ctx)
+	return list, p.done("list_images", err)
+}
+
+func (p *buildingProv) OnRegistry() bool { return p.compactor != nil && p.compactor.OnRegistry() }
+
+func (p *buildingProv) CanCompact() bool { return p.compactor != nil && p.compactor.CanCompact() }
+
+func (p *buildingProv) CompactRegistry(ctx context.Context, stopping func() error) error {
+	return p.done("compact_registry", p.compactor.CompactRegistry(ctx, stopping))
+}
+
+func (p *buildingProv) StartRegistry(ctx context.Context) error {
+	return p.done("start_registry", p.compactor.StartRegistry(ctx))
+}
+
+func (p *buildingProv) HasLayer(ctx context.Context, image, layer string) (bool, error) {
+	found, err := p.compactor.HasLayer(ctx, image, layer)
+	return found, p.done("has_layer", err)
 }
 
 func (p *buildingProv) CanScan() bool { return p.scanner != nil && p.scanner.CanScan() }

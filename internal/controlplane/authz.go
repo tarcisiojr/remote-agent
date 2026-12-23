@@ -39,6 +39,9 @@ const (
 	ManageImageExceptions Action = "images:exceptions"
 	// RotateSigningKey troca a chave que assina as imagens.
 	RotateSigningKey Action = "images:signing_key"
+	// CleanImages apaga na hora uma imagem sem uso e para o registry para recuperar o
+	// disco.
+	CleanImages Action = "images:clean"
 	// ManageWebhooks muda as regras dos webhooks e cria os da organização, que
 	// recebem eventos de todos.
 	ManageWebhooks Action = "webhooks:manage"
@@ -189,6 +192,7 @@ var rules = map[Action][]Relation{
 	UseAnyImage:           {IsOrgAdmin},
 	RotateSigningKey:      {IsOrgAdmin},
 	ManageImageExceptions: {IsOrgAdmin},
+	CleanImages:           {IsOrgAdmin},
 	ReadAudit:             {IsOrgAdmin, IsAuditor},
 	ReadUsage:             {IsOrgAdmin, IsAuditor},
 	ManageBudgets:         {IsOrgAdmin},

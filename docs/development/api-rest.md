@@ -269,6 +269,10 @@ Endereços relativos a `/api/v1`.
 | `DELETE /image-exceptions/{id}` | Encerra antes do prazo (administrador; sem token) |
 | `GET /image-security` | Chave de assinatura, base de falhas e imagem base (administrador; sem token) |
 | `POST /image-security/signing-key/rotate` | Troca a chave que assina as imagens; com `leaked`, a anterior deixa de valer na hora (administrador; sem token) |
+| `GET /image-cleanup` | A [limpeza das imagens](../operations/limpeza-de-imagens.md): modo, última lista e recuperação do disco (administrador; sem token) |
+| `PUT /image-cleanup` | Escolhe o `mode` (`off`, `report` ou `delete`, que exige um relatório antes) e a `compactHour`, em `timeZone`, em que o registry pode parar (administrador; sem token) |
+| `DELETE /image-cleanup/leftovers` | Apaga agora a imagem `ref` da lista; 409 se algo voltou a usá-la (administrador; sem token) |
+| `POST /image-cleanup/compact` | Pede a recuperação do disco do registry do cluster; 409 sem `registry.compact.enabled` (administrador; sem token) |
 | `GET /blueprint-proposals` | Propostas dos agentes |
 | `POST /blueprint-proposals/{id}/approve` | Aprova |
 | `DELETE /blueprint-proposals/{id}` | Recusa |

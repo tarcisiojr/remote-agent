@@ -100,7 +100,7 @@ var browserRoutes = []string{
 	"GET /connections", "POST /connections", "GET /connections/match", "GET /connections/servers",
 	"PATCH /connections/{id}", "DELETE /connections/{id}", "GET /connections/{id}/permissions", "GET /connections/{id}/usage",
 	// A segurança das imagens: aceitar uma falha e trocar a chave são decisões de gente.
-	"POST /image-exceptions", "DELETE /image-exceptions/{id}", "GET /image-security", "POST /image-security/signing-key/rotate",
+	"POST /image-exceptions", "DELETE /image-exceptions/{id}", "GET /image-cleanup", "PUT /image-cleanup", "DELETE /image-cleanup/leftovers", "POST /image-cleanup/compact", "GET /image-security", "POST /image-security/signing-key/rotate",
 	// As listas de repositórios: um token não muda o que o limita, nem procura com a conta.
 	"GET /connections/{id}/repositories", "POST /connections/{id}/repositories/impact",
 	"GET /organization/repositories", "PUT /organization/repositories", "POST /organization/repositories/impact",

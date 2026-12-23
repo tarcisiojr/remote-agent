@@ -3,6 +3,7 @@ package provider
 import (
 	"bufio"
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -13,7 +14,6 @@ import (
 	"net/http"
 	"os"
 	"strings"
-	"time"
 
 	"remote-agents/internal/ids"
 )
@@ -94,6 +94,8 @@ func (k *Kubernetes) BuildImage(ctx context.Context, req BuildRequest, log io.Wr
 	if !k.CanBuild() {
 		return Built{}, ErrDockerUnavailable
 	}
+	k.registry.RLock() // espera, se o registry está parado para recuperar o disco
+	defer k.registry.RUnlock()
 	aliases, err := k.hostAliases(ctx)
 	if err != nil {
 		return Built{}, err
@@ -355,20 +357,9 @@ func inUse(sets json.RawMessage, image, digest string) bool {
 		digest != "" && bytes.Contains(sets, []byte("@"+digest+`"`))
 }
 
-// registryDo fala com o registry do cluster.
+// registryDo pede algo sobre um manifesto; só a resposta importa, não o corpo.
 func (k *Kubernetes) registryDo(ctx context.Context, method, repo, ref string) (*http.Response, error) {
-	url := "http://" + k.cfg.RegistryIP + registryPort(k.cfg.Registry) + "/v2/" + repo + "/manifests/" + ref
-	req, err := http.NewRequestWithContext(ctx, method, url, nil)
-	if err != nil {
-		return nil, err
-	}
-	// Sem o tipo certo no Accept, o registry responde 404 e a imagem ficaria.
-	req.Header.Set("Accept", strings.Join([]string{
-		"application/vnd.oci.image.index.v1+json", "application/vnd.oci.image.manifest.v1+json",
-		"application/vnd.docker.distribution.manifest.list.v2+json", "application/vnd.docker.distribution.manifest.v2+json",
-	}, ", "))
-	client := &http.Client{Timeout: 15 * time.Second}
-	resp, err := client.Do(req)
+	resp, err := k.registryCall(ctx, method, "/v2/"+repo+"/manifests/"+ref)
 	if err == nil {
 		resp.Body.Close()
 	}
@@ -398,6 +389,8 @@ func (k *Kubernetes) RemoveImage(ctx context.Context, tag string) error {
 	if !ok || k.cfg.RegistryIP == "" {
 		return nil // não está no registry do cluster
 	}
+	k.registry.RLock()
+	defer k.registry.RUnlock()
 	var sets json.RawMessage
 	if err := k.do(ctx, http.MethodGet, k.statefulSet(""), nil, &sets); err != nil {
 		return err
@@ -415,6 +408,9 @@ func (k *Kubernetes) RemoveImage(ctx context.Context, tag string) error {
 	}
 	if inUse(sets, tag, digest) { // o mesmo conteúdo, com outro nome
 		return ErrInUse
+	}
+	if same, err := k.sameContent(ctx, sets, repo, digest); err != nil || same {
+		return cmp.Or(err, ErrInUse)
 	}
 	resp, err := k.registryDo(ctx, http.MethodDelete, repo, digest)
 	if err != nil {

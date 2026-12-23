@@ -18,6 +18,9 @@ import (
 
 // Store é o que a conferência das imagens guarda e consulta.
 type Store interface {
+	cp.ImageCleanupStore
+	AgentLeftovers(ctx context.Context) ([]string, error)
+
 	ListBlueprints(ctx context.Context) ([]cp.Blueprint, error)
 	ImageVersions(ctx context.Context) ([]cp.BlueprintVersion, error)
 	SetBlueprintProof(ctx context.Context, blueprintID string, version int, p cp.ImageProof) error
@@ -79,6 +82,12 @@ type Meter interface {
 	ImageScanned(result string, took time.Duration)
 	// ScanDB diz de quando é a base de falhas.
 	ScanDB(at time.Time)
+	// ImagesRemoved conta as imagens que a limpeza apagou, e ImageLeftovers diz quantas
+	// estão sem uso e quanto ocupam.
+	ImagesRemoved(count int)
+	ImageLeftovers(count int, bytes int64)
+	// RegistryStopped diz se o registry está parado para recuperar o disco.
+	RegistryStopped(stopped bool)
 }
 
 type noMeter struct{}
@@ -87,6 +96,9 @@ func (noMeter) Routine(string, error)              {}
 func (noMeter) SignatureRefused()                  {}
 func (noMeter) ImageScanned(string, time.Duration) {}
 func (noMeter) ScanDB(time.Time)                   {}
+func (noMeter) ImagesRemoved(int)                  {}
+func (noMeter) ImageLeftovers(int, int64)          {}
+func (noMeter) RegistryStopped(bool)               {}
 
 // Service assina, confere e verifica as imagens.
 type Service struct {
@@ -101,6 +113,11 @@ type Service struct {
 	dbMu      sync.Mutex
 	db        scanDB
 	woken     chan struct{} // há o que verificar
+
+	cleaning   sync.Mutex    // uma lista, limpeza ou parada do registry por vez
+	cleanWoken chan struct{} // o modo mudou, ou alguém pediu o disco de volta
+	tried      time.Time     // a última lista tentada
+	stopTried  time.Time     // a última parada do registry tentada na hora marcada
 }
 
 var _ cp.ImageGuard = (*Service)(nil)
@@ -110,7 +127,7 @@ func New(d Deps) *Service {
 	if d.Meter == nil {
 		d.Meter = noMeter{}
 	}
-	s := &Service{Deps: d, now: time.Now, woken: make(chan struct{}, 1)}
+	s := &Service{Deps: d, now: time.Now, woken: make(chan struct{}, 1), cleanWoken: make(chan struct{}, 1)}
 	if d.Keys != nil {
 		s.keys = &keys{store: d.Keys, now: func() time.Time { return s.now() }}
 	}

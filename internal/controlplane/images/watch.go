@@ -45,10 +45,18 @@ func (s *Service) every(ctx context.Context, interval time.Duration, woken <-cha
 	}
 }
 
+// WatchCleanup religa o registry que uma queda deixou parado, relata e apaga as imagens
+// sem uso e recupera o disco, até ctx terminar.
+func (s *Service) WatchCleanup(ctx context.Context, interval time.Duration) {
+	s.every(ctx, interval, s.cleanWoken, cp.RoutineImageCleanup, s.Clean)
+}
+
 // wake adianta a próxima rodada de WatchScans.
-func (s *Service) wake() {
+func (s *Service) wake() { signal(s.woken) }
+
+func signal(c chan struct{}) {
 	select {
-	case s.woken <- struct{}{}:
+	case c <- struct{}{}:
 	default: // já há uma pedida
 	}
 }

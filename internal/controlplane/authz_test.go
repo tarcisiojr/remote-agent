@@ -117,7 +117,7 @@ var teamMatrix = map[Action]string{
 
 var orgMatrix = map[Action]string{
 	ManageAccess: "admin", ManageAgents: "admin", ManageLimits: "admin", ManageNetwork: "admin",
-	ManageOrganization: "admin", ManageThemes: "admin", CreateTeam: "admin", UseAnyImage: "admin", RotateSigningKey: "admin", ManageImageExceptions: "admin", ManageWebhooks: "admin",
+	ManageOrganization: "admin", ManageThemes: "admin", CreateTeam: "admin", UseAnyImage: "admin", RotateSigningKey: "admin", ManageImageExceptions: "admin", CleanImages: "admin", ManageWebhooks: "admin",
 	ReadAudit: join("admin", "auditor", former),
 	ReadUsage: join("admin", "auditor", former),
 

@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -219,6 +220,16 @@ type Builder struct {
 	// ele, cada nome tem o próprio conteúdo.
 	Content func(provider.BuildRequest) string
 
+	// InUse são as imagens que o provider diz que uma sandbox usa, por nome, e Size, o
+	// tamanho da parte própria de cada uma.
+	InUse map[string]bool
+	Size  int64
+	// Compactable liga a recuperação do disco, que Compact faz.
+	Compactable bool
+	Compact     func(stopping func() error) error
+	// Kept são as partes que continuam no registry depois dela.
+	Kept map[string]bool
+
 	images sync.Map // nome da imagem → digest
 }
 
@@ -320,6 +331,51 @@ func (f *Builder) RemoveImage(_ context.Context, tag string) error {
 		return true
 	})
 	return nil
+}
+
+// baseLayer é a parte que todas as imagens dividem.
+const baseLayer = "sha256:base"
+
+// ListImages lista o que foi construído ou posto com Push, em ordem de nome.
+func (f *Builder) ListImages(context.Context) ([]provider.StoredImage, error) {
+	if err := f.Record("images"); err != nil {
+		return nil, err
+	}
+	var out []provider.StoredImage
+	f.images.Range(func(name, digest any) bool {
+		if digest != "" {
+			out = append(out, provider.StoredImage{Name: name.(string), Digest: digest.(string), InUse: f.InUse[name.(string)],
+				Layers: map[string]int64{baseLayer: 1 << 30, digest.(string): f.Size}})
+		}
+		return true
+	})
+	slices.SortFunc(out, func(a, b provider.StoredImage) int { return strings.Compare(a.Name, b.Name) })
+	return out, nil
+}
+
+// OnRegistry implementa provider.RegistryCompactor.
+func (f *Builder) OnRegistry() bool { return f.Compactable }
+
+// CanCompact implementa provider.RegistryCompactor.
+func (f *Builder) CanCompact() bool { return f.Compactable }
+
+// CompactRegistry implementa provider.RegistryCompactor.
+func (f *Builder) CompactRegistry(_ context.Context, stopping func() error) error {
+	if err := f.Record("compact"); err != nil {
+		return err
+	}
+	if f.Compact != nil {
+		return f.Compact(stopping)
+	}
+	return stopping()
+}
+
+// StartRegistry implementa provider.RegistryCompactor.
+func (f *Builder) StartRegistry(context.Context) error { return f.Record("start-registry") }
+
+// HasLayer implementa provider.RegistryCompactor.
+func (f *Builder) HasLayer(_ context.Context, _, layer string) (bool, error) {
+	return f.Kept[layer], f.Record("layer " + layer)
 }
 
 // repoOf tira a tag do nome da imagem.

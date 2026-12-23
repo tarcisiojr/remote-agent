@@ -18,6 +18,7 @@ import (
 	"net/url"
 	"os"
 	"strings"
+	"sync"
 	"time"
 
 	"remote-agents/internal/ids"
@@ -64,6 +65,9 @@ type KubernetesConfig struct {
 	// DockerImage, a plataforma constrói as imagens dos blueprints.
 	Registry   string
 	RegistryIP string
+	// RegistryNamespace é onde roda o Deployment do registry, se a plataforma pode
+	// pará-lo para recuperar o disco. Vazio, não pode.
+	RegistryNamespace string
 	// Scan é como as imagens são verificadas; o volume da base é um PVC que a
 	// instalação cria.
 	Scan ScanConfig
@@ -82,6 +86,8 @@ type Kubernetes struct {
 	poll   time.Duration
 	// lookup resolve um nome na rede do control plane.
 	lookup func(ctx context.Context, network, host string) ([]netip.Addr, error)
+	// registry é de quem usa o registry; parar o registry o pede só para si.
+	registry sync.RWMutex
 }
 
 var _ Provider = (*Kubernetes)(nil)

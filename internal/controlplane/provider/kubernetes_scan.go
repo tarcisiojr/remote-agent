@@ -25,6 +25,8 @@ func (k *Kubernetes) ScanImage(ctx context.Context, ref string) (ScanReport, err
 	}
 	ctx, cancel := context.WithTimeout(ctx, scanTimeout)
 	defer cancel()
+	k.registry.RLock()
+	defer k.registry.RUnlock()
 	out, err := k.runScanner(ctx, "scan", true, []string{trivyScript, "scan", "image", "--image-src", "remote", "--insecure", ref}, nil,
 		[]object{{"ip": k.cfg.RegistryIP, "hostnames": []string{registryHost(k.cfg.Registry)}}}, scanTimeout)
 	if err != nil {
@@ -37,6 +39,8 @@ func (k *Kubernetes) ScanImage(ctx context.Context, ref string) (ScanReport, err
 func (k *Kubernetes) UpdateScanDB(ctx context.Context) (time.Time, error) {
 	ctx, cancel := context.WithTimeout(ctx, updateTimeout)
 	defer cancel()
+	k.registry.RLock()
+	defer k.registry.RUnlock()
 	aliases, err := k.hostAliases(ctx)
 	if err != nil {
 		return time.Time{}, err

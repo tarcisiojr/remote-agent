@@ -25,6 +25,8 @@ const (
 	RoutineBudgets     = "budgets"
 	RoutineImages      = "images"
 	RoutineImageScans  = "image_scans"
+	// RoutineImageCleanup relata e apaga as imagens sem uso.
+	RoutineImageCleanup = "image_cleanup"
 )
 
 // Meter recebe as medidas do domínio. Os nomes são os das constantes acima:

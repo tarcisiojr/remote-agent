@@ -31,6 +31,24 @@ func (i *ImageRoutes) Register(mux *http.ServeMux, s *Server) {
 			body: rotateBody{}, out: images.Rotation{},
 			note: "Com `leaked`, a chave anterior deixa de valer na hora, e cada imagem precisa ser construída de novo.",
 		},
+		route{
+			pattern: "GET /api/v1/image-cleanup", summary: "Mostra a limpeza das imagens sem uso", handler: i.handleCleanup, action: cp.ManageOrganization, out: images.Cleanup{},
+			note: "Traz o modo, a última lista, com o tamanho e desde quando cada imagem está sem uso, e a recuperação do disco do registry.",
+		},
+		route{
+			pattern: "PUT /api/v1/image-cleanup", summary: "Escolhe o que a limpeza das imagens faz", handler: i.handleConfigureCleanup, action: cp.ManageOrganization,
+			body: images.CleanupSettings{}, needs: []string{"mode"}, out: images.Cleanup{},
+			note: "`mode` é `off`, `report` (só relata) ou `delete` (apaga depois de 7 dias sem uso), que só é aceito depois de um relatório.",
+		},
+		route{
+			pattern: "DELETE /api/v1/image-cleanup/leftovers", summary: "Apaga agora uma imagem sem uso", handler: i.handleDeleteLeftover, action: cp.CleanImages,
+			query: []param{{name: "ref", about: "A imagem, como na lista", required: true}},
+			note:  "O uso é conferido de novo: responde 409 se algo voltou a usá-la.",
+		},
+		route{
+			pattern: "POST /api/v1/image-cleanup/compact", summary: "Recupera o disco do registry do cluster", handler: i.handleCompact, action: cp.CleanImages, status: http.StatusAccepted,
+			note: "O registry para por alguns minutos, assim que nenhuma imagem estiver sendo construída ou verificada.",
+		},
 	)
 }
 
@@ -88,4 +106,42 @@ func (i *ImageRoutes) handleRotate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, out)
+}
+
+// handleCleanup devolve a situação da limpeza, também depois de mudá-la.
+func (i *ImageRoutes) handleCleanup(w http.ResponseWriter, r *http.Request) {
+	out, err := i.Images.Cleanup(r.Context(), UserFrom(r))
+	if err != nil {
+		writeDomainError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+func (i *ImageRoutes) handleConfigureCleanup(w http.ResponseWriter, r *http.Request) {
+	var body images.CleanupSettings
+	if !DecodeJSON(w, r, &body) {
+		return
+	}
+	if err := i.Images.Configure(r.Context(), UserFrom(r), body); err != nil {
+		writeDomainError(w, err)
+		return
+	}
+	i.handleCleanup(w, r)
+}
+
+func (i *ImageRoutes) handleDeleteLeftover(w http.ResponseWriter, r *http.Request) {
+	if err := i.Images.DeleteNow(r.Context(), UserFrom(r), r.URL.Query().Get("ref")); err != nil {
+		writeDomainError(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (i *ImageRoutes) handleCompact(w http.ResponseWriter, r *http.Request) {
+	if err := i.Images.RequestCompact(r.Context(), UserFrom(r)); err != nil {
+		writeDomainError(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusAccepted)
 }

@@ -305,6 +305,10 @@ var organizationRoutes = map[string]struct {
 	"POST /image-exceptions":                  {"{}", []string{"admin"}},
 	"GET /image-security":                     {"", []string{"admin"}},
 	"POST /image-security/signing-key/rotate": {"{}", []string{"admin"}},
+	"GET /image-cleanup":                      {"", []string{"admin"}},
+	"PUT /image-cleanup":                      {"{}", []string{"admin"}},
+	"DELETE /image-cleanup/leftovers":         {"", []string{"admin"}},
+	"POST /image-cleanup/compact":             {"{}", []string{"admin"}},
 }
 
 // openRoutes atendem qualquer pessoa logada, e por que isso não mostra nem muda o

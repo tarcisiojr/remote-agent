@@ -32,6 +32,8 @@ type Store struct {
 	versions       []cp.BlueprintVersion           // na ordem de criação
 	imageScans     map[string]cp.ImageScan         // por digest
 	exceptions     []cp.ImageException             // na ordem de criação
+	cleanup        cp.ImageCleanup
+	leftovers      map[string]cp.ImageLeftover // por nome
 	audit          []cp.AuditEntry
 	triggers       map[string]cp.Trigger
 	tasks          map[string]cp.Task
@@ -104,6 +106,7 @@ func New() *Store {
 		connections: map[string]cp.Connection{},
 		imports:     map[string]bool{},
 		org:         cp.DefaultOrganization,
+		cleanup:     cp.ImageCleanup{Mode: cp.CleanupOff},
 		orgRepos:    cp.AllRepos,
 		teamRepos:   map[string]cp.RepoRule{},
 		teams:       map[string]cp.Team{},

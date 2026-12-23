@@ -112,24 +112,31 @@ func (s *Service) Discard(ctx context.Context, images []string) []error {
 		return out
 	}
 	u, err := s.inUse(ctx, builder)
+	removed := false
 	for i, image := range images {
 		if out[i] = err; err == nil {
-			out[i] = discard(ctx, builder, u, image)
+			var gone bool
+			gone, out[i] = discard(ctx, builder, u, image)
+			removed = removed || gone
 		}
+	}
+	if removed {
+		s.owe(ctx, 0, "")
 	}
 	return out
 }
 
-func discard(ctx context.Context, builder provider.ImageBuilder, u used, image string) error {
+// discard apaga a imagem, se nada depende dela, e diz se ela existia.
+func discard(ctx context.Context, builder provider.ImageBuilder, u used, image string) (bool, error) {
 	digest, err := builder.ResolveImage(ctx, image)
 	if err == nil && u.holds(image, digest) {
-		return provider.ErrInUse
+		return false, provider.ErrInUse
 	}
 	if err == nil {
 		err = builder.RemoveImage(ctx, image)
 	}
 	if errors.Is(err, provider.ErrNotFound) {
-		return nil
+		return false, nil
 	}
-	return err
+	return err == nil, err
 }

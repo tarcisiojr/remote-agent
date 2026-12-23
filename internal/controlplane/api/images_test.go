@@ -5,6 +5,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
 
@@ -119,4 +120,51 @@ func TestVerificarDeNovoPelaAPI(t *testing.T) {
 			t.Fatalf("esperava %d: %d %s", want, status, body)
 		}
 	}
+}
+
+// Relatar, ler a lista e só então apagar, pela API.
+func TestLimpezaDasImagensPelaAPI(t *testing.T) {
+	log := slog.New(slog.NewTextHandler(io.Discard, nil))
+	store := memstore.New()
+	prov := &cptest.Builder{Provider: cptest.NewProvider(), Build: func(provider.BuildRequest, io.Writer) error { return nil }, Size: 7, Compactable: true}
+	services := testServicesOn(prov, cp.Config{AgentKeys: agenttoken.Keys{Current: testKey}, SandboxImage: "img:dev"}, store, nil, nil)
+	svc, authn := services.Sandboxes, auth.NewDev("/api/auth/callback")
+	guard := svc.Images().(*images.Service)
+	ts := httptest.NewServer(handler(t, New(Config{PublicURL: "/"}, services, authn, &fakeRelay{}, log, &ImageRoutes{Images: guard})))
+	t.Cleanup(ts.Close)
+	h := harness{ts: ts, svc: svc, store: store, authn: authn}
+	admin, dev := h.login(t, ops), h.login(t, ana)
+	expect := func(c *http.Client, method, path, body string, status int, contains ...string) {
+		t.Helper()
+		got, out := do(t, c, method, ts.URL+"/api/v1/image-cleanup"+path, body, csrf)
+		for _, text := range contains {
+			if !strings.Contains(out, text) {
+				t.Errorf("%s %s sem %s: %s", method, path, text, out)
+			}
+		}
+		if got != status {
+			t.Fatalf("%s %s: %d %s", method, path, got, out)
+		}
+	}
+	const old = "remote-agents/blueprint-antigo:1-aaaa"
+	prov.Push(old, cptest.DigestOf(old))
+	leftover := "/leftovers?ref=" + url.QueryEscape(old)
+	for _, c := range [][3]string{{"GET", "", ""}, {"PUT", "", `{"mode":"report"}`}, {"DELETE", leftover, ""}, {"POST", "/compact", ""}} {
+		expect(dev, c[0], c[1], c[2], 403)
+	}
+	expect(admin, "GET", "", "", 200, `"supported":true`, `"mode":"off"`, `"waitDays":7`, `"leftovers":[]`, `"disk":{"available":true`)
+	expect(admin, "PUT", "", `{`, 400)
+	expect(admin, "PUT", "", `{"mode":"tudo"}`, 422)
+	expect(admin, "PUT", "", `{"mode":"delete"}`, 409, "leia a lista")
+	expect(admin, "PUT", "", `{"mode":"report","compactHour":3,"timeZone":"America/Sao_Paulo"}`, 200, `"mode":"report"`, `"hour":3`)
+	if err := guard.Clean(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	expect(admin, "GET", "", "", 200, `"ref":"`+old+`"`, `"totalBytes":`)
+	expect(admin, "PUT", "", `{"mode":"delete"}`, 200, `"deletesAt":`)
+	expect(admin, "DELETE", "/leftovers?ref=outra", "", 404)
+	expect(admin, "DELETE", leftover, "", 204)
+	expect(admin, "GET", "", "", 200, `"leftovers":[]`, `"pending":true`)
+	expect(admin, "POST", "/compact", "", 202)
+	expect(admin, "POST", "/compact", "", 409, "já foi pedida")
 }

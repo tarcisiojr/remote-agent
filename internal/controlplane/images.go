@@ -94,10 +94,21 @@ func BuiltImage(image string) bool {
 	return strings.HasPrefix(repo, blueprintImagePrefix) || strings.HasPrefix(repo, agentImagePrefix)
 }
 
+// IsBlueprintImage diz se a imagem é de uma versão de blueprint construída aqui.
+func IsBlueprintImage(image string) bool {
+	return strings.HasPrefix(ImageRepo(image), blueprintImagePrefix)
+}
+
+// AgentOfImage é o agente de quem a imagem é uma instalação.
+func AgentOfImage(image string) (string, bool) {
+	repo, _, _ := strings.Cut(ImageRepo(image), ":")
+	return strings.CutPrefix(repo, agentImagePrefix)
+}
+
 // IsAgentImage diz se a imagem é de uma instalação do agente id.
 func IsAgentImage(image, id string) bool {
-	repo, _, _ := strings.Cut(ImageRepo(image), ":")
-	return repo == agentImagePrefix+id
+	agent, ok := AgentOfImage(image)
+	return ok && agent == id
 }
 
 // BlueprintImageName é o nome da imagem de uma versão. O sufixo evita reusar a de um
