@@ -146,7 +146,7 @@ API do Relay para a interface:
 | `DELETE /v1/sandboxes/{id}/sessions/{name}` | Encerra sessão |
 | `GET /v1/sandboxes/{id}/sessions/{name}/terminal` | WebSocket do terminal |
 | `GET /v1/sandboxes/{id}/sessions/{name}/watch` | WebSocket de quem acompanha a sessão (só o control plane chama; ADR 0021). O que vier do outro lado é descartado; 409 `sandbox_outdated` se o `agentd` não o conhece |
-| `GET /v1/sandboxes/{id}/sessions/{name}/drive?driver=` | WebSocket de quem conduz a sessão (só o control plane chama; ADR 0034). Exige o dono com o terminal aberto (409 `owner_away`) e fecha com 4410 quando ele digita e 4411 quando ele sai |
+| `GET /v1/sandboxes/{id}/sessions/{name}/drive?driver=&control=` | WebSocket de quem conduz a sessão (só o control plane chama; ADR 0034). Exige o dono com o terminal aberto (409 `owner_away`) e fecha com 4410 quando ele digita e 4411 quando ele sai. O controle que ele tirou não abre de novo (409 `owner_typed` ou `owner_away`), e a lista de sandboxes o traz em `driveEnds` |
 | `POST /v1/sandboxes/{id}/sessions/{name}/suggest` | Digita um texto que o dono aceitou, se o agente espera uma instrução (só o control plane chama; ADR 0025). Devolve o que houve; 409 com o motivo se nada foi digitado, ou `sandbox_outdated` se o `agentd` não o conhece |
 | `POST /v1/sandboxes/{id}/uploads?name=` | Anexo (corpo bruto, até 25 MB); devolve o caminho na sandbox |
 | `GET /v1/sandboxes/{id}/ports/{port}` | WebSocket ligado a uma porta TCP da sandbox, para o preview (só o control plane chama; ADR 0010) |

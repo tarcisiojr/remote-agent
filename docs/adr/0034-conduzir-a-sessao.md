@@ -35,8 +35,12 @@ Ainda assim, trabalhar junto às vezes pede isso, e sem o recurso as pessoas o f
 
 - **Dar o controle é confiar.** O que a pessoa leu ou fez não se desfaz ao retomar. A tela diz isso antes, e ao fim sugere conferir o trabalho e trocar o que a sandbox alcança.
 - **A pessoa pode deixar algo para depois**, como um processo em segundo plano, que segue com as contas do dono. Retomar corta as teclas, não o que já começou.
-- **A tecla com que o dono retoma cai sobre o que houver na linha.** Um Enter enviaria o que a pessoa escreveu e não mandou. O botão **Retomar o controle** não digita nada.
+- **A tecla com que o dono retoma cai sobre o que houver na linha.** O Enter é a exceção: o Relay não o repassa, porque ele enviaria o que a pessoa escreveu e não mandou. Vale também nos 15 segundos depois de a conexão dela cair. O botão **Retomar o controle** não digita nada.
+- **O Relay guarda o último controle de cada sessão**, e não só a conexão: a tecla do dono, ou a saída dele, o encerra mesmo com a pessoa desconectada por um instante. O control plane lê esse fim na conferência seguinte e, antes dela, a volta da pessoa é recusada.
+- **O que parece resposta automática do terminal não chega à sessão.** Não dá para saber quem escreveu aqueles bytes, e repassá-los sem a marca daria a um cliente próprio um jeito de digitar sem constar.
+- **Tela aberta não prova que há alguém olhando.** O Relay confere que o navegador do dono responde, e não que ele está ali. O guia diz isso.
+- Trocar o blueprint encerra o controle e leva o registro de quem digitou para a sandbox nova.
 - A marca não sai da sandbox. É informação, e não prova, como as outras do [ADR 0019](0019-autoria-do-agente-no-git.md): quem tem um shell pode apagá-la do commit. O rodapé e a auditoria são do servidor.
 - As conexões ficam na memória do control plane e do Relay. Reiniciar o control plane encerra os controles; a pessoa continua vendo.
 - A restauração de um backup encerra os controles em aberto e mantém a marca.
-- Sandboxes criadas antes deste recurso têm um `agentd` que não o conhece: nelas, só dá para acompanhar.
+- Sandboxes criadas antes deste recurso têm um `agentd` que não o conhece: nelas, só dá para acompanhar, e dar o controle é recusado com o motivo.

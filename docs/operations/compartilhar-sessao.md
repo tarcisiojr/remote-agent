@@ -68,8 +68,10 @@ Uma faixa acima do seu terminal diz quem está no controle e até quando. **Mais
 
 ### Retomar
 
-- **Digite no terminal.** O controle volta antes de a sua tecla chegar. Ela cai sobre o que já estiver na linha: se a pessoa deixou um comando escrito, o seu Enter o envia.
+- **Digite no terminal.** O controle volta antes de a sua tecla chegar, mesmo que a pessoa esteja sem conexão. A tecla cai sobre o que já estiver na linha. Se for o Enter, ele só retoma, para não enviar o que a pessoa deixou escrito: confira a linha e aperte de novo.
 - Ou clique em **Retomar o controle**, que não digita nada.
+
+**Sessão aberta não prova que há alguém olhando.** A plataforma confere que a sua tela responde, e não que você está diante dela. Antes de sair de perto, retome o controle ou feche a sessão.
 
 A pessoa volta a só ver. O controle acaba também quando:
 
@@ -201,6 +203,7 @@ Em **Configurações → Auditoria** ficam quem convidou quem e até quando, que
 | "O texto está na linha do terminal, sem enviar" | Algo mudou entre a colagem e o Enter, como um pedido de permissão. Confira a linha e tecle Enter, ou apague |
 | "Não foi possível confirmar se chegou" | A sandbox não respondeu a tempo. Olhe o terminal antes de repetir: a plataforma nunca envia de novo sozinha |
 | **Dar o controle** não aparece | A organização ou o time não liga a opção, ou a pessoa não divide um time com você |
+| "esta sandbox é de antes deste recurso" | Crie outra sandbox. Nesta, a pessoa só acompanha |
 | "Só dá para dar o controle a quem está vendo" | Peça para a pessoa abrir a sessão |
 | "há sugestões demais" | Espere uma resposta, ou retire uma das que enviou |
 | O botão **Compartilhar** não aparece | A organização ou o time desligou a opção, ou a sessão não é sua |

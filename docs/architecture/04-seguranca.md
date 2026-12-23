@@ -338,7 +338,7 @@ Com o controle ([ADR 0034](../adr/0034-conduzir-a-sessao.md)), a pessoa digita. 
 | O dono retoma ao digitar | O Relay corta antes de repassar a tecla dele |
 | Ninguém conduz sem o dono | O Relay só abre o canal com o terminal do dono aberto, confere que ele responde e fecha quando ele sai |
 | O controle não abre mais nada | Canal próprio, só com teclas e tela. As outras rotas continuam só do dono |
-| Os commits dizem quem conduziu | A primeira tecla é gravada antes de passar. O rodapé e a auditoria do push são do servidor; a linha do commit, da sandbox |
+| Os commits dizem quem conduziu | A primeira tecla é gravada antes de passar, e o que parece resposta automática do terminal não passa. O rodapé e a auditoria do push são do servidor; a linha do commit, da sandbox |
 | O que se digita não é gravado | A auditoria traz quem, quando e o motivo do fim |
 
 **O que o controle não garante:** a pessoa tem um shell com as contas do dono. O que ela leu, publicou ou deixou rodando não se desfaz ao retomar.
