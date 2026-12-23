@@ -181,3 +181,65 @@ func TestCookieDaPlataformaComHTTPS(t *testing.T) {
 		t.Fatalf("cookie: %+v", c)
 	}
 }
+
+// Com HTTPS, entrar, usar e sair passam pelo cookie com o prefixo. O sem prefixo, que um
+// vizinho pode plantar, não entra: ao entrar, o login dele acaba e ele é apagado.
+func TestLoginComHTTPS(t *testing.T) {
+	h := newHarnessWith(t, Config{PublicURL: "/", SecureCookies: true})
+	h.authn.Identity = ana
+	ask := func(method, path string, cookies ...string) *http.Response {
+		t.Helper()
+		req, _ := http.NewRequestWithContext(testContext(t), method, h.ts.URL+path, nil)
+		req.Header.Set("X-Requested-With", "teste")
+		req.Header.Set("Cookie", strings.Join(cookies, "; "))
+		resp, err := noRedirect(&http.Client{}).Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		return resp
+	}
+	given := func(resp *http.Response, name string) *http.Cookie {
+		t.Helper()
+		for _, c := range resp.Cookies() {
+			if c.Name == name {
+				return c
+			}
+		}
+		t.Fatalf("%s não veio: %d %v", name, resp.StatusCode, resp.Cookies())
+		return nil
+	}
+	signIn := func(extra ...string) *http.Response {
+		t.Helper()
+		start := ask(http.MethodGet, "/api/auth/login")
+		state := given(start, "__Host-ra_oauth")
+		return ask(http.MethodGet, start.Header.Get("Location"), append(extra, state.Name+"="+state.Value)...)
+	}
+	me := func(cookie string) int { t.Helper(); return ask(http.MethodGet, "/api/v1/me", cookie).StatusCode }
+
+	first := given(signIn(), "__Host-ra_session").Value
+	if got := me("__Host-ra_session=" + first); got != http.StatusOK {
+		t.Fatalf("com o login: %d", got)
+	}
+	if got := me("ra_session=" + first); got != http.StatusUnauthorized {
+		t.Errorf("sem o prefixo: %d", got)
+	}
+	// Dois cookies antigos: um plantado, sem login, e o do login de antes da atualização.
+	again := signIn("ra_session=plantado", "ra_session="+first)
+	if old := given(again, "ra_session"); old.Value != "" || old.MaxAge >= 0 {
+		t.Errorf("o cookie antigo ficou: %+v", old)
+	}
+	if got := me("__Host-ra_session=" + first); got != http.StatusUnauthorized {
+		t.Errorf("o login antigo continua: %d", got)
+	}
+	session := "__Host-ra_session=" + given(again, "__Host-ra_session").Value
+	if got := me(session); got != http.StatusOK {
+		t.Errorf("o login novo: %d", got)
+	}
+	if out := ask(http.MethodPost, "/api/auth/logout", session); out.StatusCode != http.StatusOK || given(out, "__Host-ra_session").Value != "" {
+		t.Errorf("sair: %d", out.StatusCode)
+	}
+	if got := me(session); got != http.StatusUnauthorized {
+		t.Errorf("depois de sair: %d", got)
+	}
+}

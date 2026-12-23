@@ -354,7 +354,23 @@ func (s *Server) startSession(w http.ResponseWriter, r *http.Request, user cp.Us
 		return err
 	}
 	s.setCookie(w, webcookie.Session, token, ttl)
+	s.endOldLogin(w, r)
 	return nil
+}
+
+// endOldLogin encerra o login guardado no cookie sem o prefixo, de antes de ele existir. Um
+// preview vizinho pode ter plantado esse cookie: ele nunca serve para entrar.
+func (s *Server) endOldLogin(w http.ResponseWriter, r *http.Request) {
+	old := r.CookiesNamed(webcookie.Session)
+	if !s.cfg.SecureCookies || len(old) == 0 {
+		return
+	}
+	for _, c := range old {
+		if err := s.sessions.End(r.Context(), c.Value); err != nil {
+			s.log.WarnContext(r.Context(), "login antigo não encerrado: acaba no prazo dele", "erro", err)
+		}
+	}
+	http.SetCookie(w, &http.Cookie{Name: webcookie.Session, Path: "/", HttpOnly: true, Secure: true, SameSite: http.SameSiteLaxMode, MaxAge: -1})
 }
 
 // cookie é o valor de um dos cookies de webcookie; vazio, o pedido não o tem.
