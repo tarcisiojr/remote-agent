@@ -1,0 +1,19 @@
+# Valores do ensaio da atualização (make kube-upgrade-check), iguais na versão de
+# partida e na nova; as imagens vêm do test-upgrade.sh. Nunca use em produção.
+publicURL: http://localhost:18080
+existingSecret: remote-agents
+auth: { mode: dev, secureCookies: false }
+relay: { tlsSecret: relay-tls }
+# Sem a verificação das imagens: a base de falhas tem uns 3,3 GB.
+images: { scanner: "" }
+sandboxes:
+  runtimeClass: kata # no kind, um contêiner comum: veja o test-upgrade.sh
+  workspaceSize: 1Gi
+  homeSize: 1Gi
+  maxPerUser: 10
+  docker: { enabled: true, size: 5Gi }
+registry: { enabled: true, clusterIP: 10.96.250.250, size: 10Gi }
+catalog:
+  blueprints:
+    linux-claude: { hostRequirements: { memory: 1gb } }
+    acme: { name: Acme, hostRequirements: { memory: 1gb }, customizations: { remote-agents: { agent: claude } } }

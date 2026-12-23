@@ -124,6 +124,7 @@ Issues e pull requests são bem-vindos. Para mudanças maiores, abra antes uma i
    | `make e2e` | A plataforma de ponta a ponta, numa cópia descartável e com um navegador de verdade (requer Docker, Go, Node.js 22.18+ e pnpm) |
    | `make backup-check` | Backup de uma plataforma descartável restaurado em outra, e os casos de falha (requer o mesmo que o `make e2e`) |
    | `make kube-check` | O chart Helm, num cluster kind descartável |
+   | `make kube-upgrade-check` | A atualização da última versão publicada, num cluster kind descartável |
    | `make migrations-check` | Se nenhuma migração do banco já presente na `main` mudou (requer Python 3) |
    | `make vm-check` | Os scripts da VM de teste, com comandos simulados |
    | `make deps-check` | Vulnerabilidades conhecidas, e com correção, nas dependências do Go e da web (requer Docker) |

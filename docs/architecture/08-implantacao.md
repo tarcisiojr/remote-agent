@@ -89,6 +89,8 @@ Pontos de atenção:
 
 `make kube-check` instala o chart num cluster kind descartável. Ele entra pela interface, cria, suspende, retoma e apaga uma sandbox, e testa o RBAC, as políticas de rede e os snapshots.
 
+`make kube-upgrade-check` ensaia, em outro cluster, a [atualização](../operations/versoes.md#atualizar) da última versão publicada para o código atual: a sandbox ligada continua com a sessão, a suspensa volta com o arquivo e uma nova abre. No mesmo cluster, prova a rede por blueprint, o teste de uma versão antes de ela valer e a [recuperação do disco do registry](../operations/limpeza-de-imagens.md#o-disco-do-registry-do-cluster). O kind não tem microVM, e o ensaio usa o runc no lugar dela: o isolamento é provado só na [VM de teste](../../deploy/vm/README.md).
+
 ### Docker nas sandboxes
 
 `sandboxes.docker.enabled=true` liga o recurso e exige `sandboxes.runtimeClass` de microVM. O chart cria a `ValidatingAdmissionPolicy` que só aceita o `dockerd` da plataforma como contêiner privilegiado. A imagem dele é a `images.dockerd`; ao atualizar, as sandboxes que já existem precisam da anterior em `images.previousDockerd` ([versões](../operations/versoes.md#atualizar)). `sandboxes.docker.allow` libera o Docker Hub no proxy; ele aceita envio de imagens, então prefira um espelho interno.

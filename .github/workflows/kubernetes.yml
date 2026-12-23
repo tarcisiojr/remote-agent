@@ -1,5 +1,6 @@
 # Instala o chart num cluster descartável e testa a plataforma nele, inclusive as
-# políticas de rede. Quem chama: o CI, quando muda algo que afeta o chart, e a
+# políticas de rede. Em outro, ao mesmo tempo, ensaia a atualização da última versão
+# publicada. Quem chama: o CI, quando muda algo que afeta o chart ou as migrações, e a
 # conferência semanal. Uma versão passa por aqui dentro do CI.
 name: Kubernetes
 
@@ -26,4 +27,19 @@ jobs:
         with:
           go-version-file: go.mod
           cache: false
-      - run: make env kube-check
+      - run: make env kube-check 2>&1 | tee "$RUNNER_TEMP/testes.log"
+      - if: failure()
+        run: test ! -f "$RUNNER_TEMP/testes.log" || sh scripts/ci-failures.sh "Teste do chart" "$RUNNER_TEMP/testes.log"
+
+  # Parte da última versão publicada e chega a este código, com dados.
+  upgrade:
+    name: Atualização
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: make env kube-upgrade-check 2>&1 | tee "$RUNNER_TEMP/testes.log"
+      - if: failure()
+        run: test ! -f "$RUNNER_TEMP/testes.log" || sh scripts/ci-failures.sh "Ensaio da atualização" "$RUNNER_TEMP/testes.log"

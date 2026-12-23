@@ -120,6 +120,14 @@ kube-check: ## Instala o chart num cluster kind descartável e testa tudo
 	docker build -q -t remote-agents/web:dev -f deploy/images/web.Dockerfile .
 	sh deploy/k8s/test.sh
 
+.PHONY: kube-upgrade-check
+kube-upgrade-check: ## Ensaia num cluster kind descartável a atualização da última versão publicada para este código
+	helm lint deploy/helm/remote-agents -f deploy/k8s/test-upgrade-values.yaml
+	$(COMPOSE) --profile build build -q sandbox-image agent-claude-image relay egress controlplane
+	docker build -q -t remote-agents/web:dev -f deploy/images/web.Dockerfile .
+	docker build -q -t remote-agents/dockerd:dev -f deploy/images/dockerd.Dockerfile .
+	sh deploy/k8s/test-upgrade.sh
+
 .PHONY: openapi
 openapi: ## Regrava docs/api/openapi.json a partir das rotas (o go-check confere)
 	go test ./internal/controlplane/api -run '^TestEspecificacaoEmDia$$' -count=1 -update

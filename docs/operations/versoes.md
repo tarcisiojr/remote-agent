@@ -238,11 +238,13 @@ O workflow confere a tag, o chart e o changelog, roda os testes, constrói, proc
 
 Se falhar no meio, use **Re-run failed jobs**, em até 30 dias: ele reaproveita as imagens já construídas. Não use *Re-run all jobs*: ele constrói de novo, com outros digests, e a publicação recusa o que já tiver tag.
 
+Publicada a versão, ponha-a em `FROM`, no começo de `deploy/k8s/test-upgrade.sh`: é dela que o ensaio da atualização (`make kube-upgrade-check`) passa a partir. Se a API mudou, ajuste também o `before` de `test-upgrade.py`, que roda na versão publicada.
+
 Depois da primeira publicação, confira sem login se os sete pacotes estão públicos: num fork, o GitHub pode criá-los como privados.
 
 ### Vulnerabilidades
 
-A varredura reprova em gravidade alta ou crítica quando já existe correção. O mesmo agendamento semanal instala o chart num cluster descartável (`make kube-check`), como no pull request que muda algo dele e a cada versão. As dependências (`make deps-check`) são examinadas no pull request que as muda, a cada versão e toda semana. As imagens, a cada versão e toda semana, junto com as da última publicada. O Dependabot propõe atualizações semanais, inclusive das imagens base, fixadas por digest. Ele não alcança duas versões escritas nos Dockerfiles: confira-as antes de lançar.
+A varredura reprova em gravidade alta ou crítica quando já existe correção. O mesmo agendamento semanal instala o chart num cluster descartável (`make kube-check`) e, em outro, ensaia a atualização da última versão publicada (`make kube-upgrade-check`), como no pull request que muda algo dele ou as migrações e a cada versão. As dependências (`make deps-check`) são examinadas no pull request que as muda, a cada versão e toda semana. As imagens, a cada versão e toda semana, junto com as da última publicada. O Dependabot propõe atualizações semanais, inclusive das imagens base, fixadas por digest. Ele não alcança duas versões escritas nos Dockerfiles: confira-as antes de lançar.
 
 - `MISE_VERSION`, em `sandbox.Dockerfile`;
 - o `pnpm` do `npm install`, em `web.Dockerfile`.
