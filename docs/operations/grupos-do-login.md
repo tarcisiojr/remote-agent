@@ -26,7 +26,7 @@ No provedor, faça o campo sair no ID token do client da plataforma, como uma li
 - **Quem entrou pelo grupo não muda à mão.** A tela mostra **pelo grupo**, sem os botões, e a API recusa: para mudar, mude o grupo no provedor.
 - **Cada provedor só vale para as ligações dele.** Um grupo de mesmo nome em outro provedor não dá nada.
 
-Nada muda entre um login e outro. Quem perdeu o grupo continua no time até entrar de novo, e isso pode levar toda a [validade do login](login.md#os-prazos). Para cortar na hora, bloqueie a pessoa ou encerre os logins dela.
+Nada muda entre um login e outro. Quem perdeu o grupo continua no time até entrar de novo, e isso pode levar toda a [validade do login](login.md#os-prazos). Para cortar na hora, bloqueie a pessoa ou encerre os logins dela. O [SCIM](contas-pelo-provedor.md) avisa quem saiu da empresa, e ainda não leva os grupos: eles continuam vindo só do login.
 
 ## Quando os grupos não vêm
 

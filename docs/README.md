@@ -38,6 +38,7 @@ Plataforma para provisionar ambientes remotos (VMs e pods) e operar **clients de
 | [Políticas de segurança](operations/politicas-de-seguranca.md) | Branches protegidos, opções de push, Docker, preview, navegador e variáveis de time, por organização e time, e o que o token precisa |
 | [Grupos do login e times](operations/grupos-do-login.md) | Que grupo do provedor de login dá que time, o que acontece a cada login e quando os grupos não vêm |
 | [Segundo fator](operations/segundo-fator.md) | Ligar o seu, exigir de todos ou do SSO, e o que fazer quando alguém perde o celular |
+| [Contas pelo provedor (SCIM)](operations/contas-pelo-provedor.md) | O provedor de login avisa quem entrou, mudou ou saiu: ligar, trocar o token, o que ele alcança, o freio e o que fazer depois de restaurar um backup |
 | [Login no navegador](operations/login.md) | Validade e tempo sem uso, onde cada um está conectado, encerrar os logins de alguém e o que sair faz no provedor |
 | [Rede](operations/rede.md) | A que destinos da internet as sandboxes chegam: a lista da organização, a de cada blueprint, os destinos de cada time, os pedidos e o que o cluster precisa garantir |
 | [Navegador da sandbox](operations/navegador.md) | O agente abre a aplicação, testa e tira prints: oferecer a imagem, ligar no blueprint, quem vê, publicar no MR e o que fica de fora |
@@ -122,5 +123,6 @@ Plataforma para provisionar ambientes remotos (VMs e pods) e operar **clients de
 | [0055](adr/0055-dono-ausente-e-relay-antigo.md) | Quem conduz uma sessão, com o dono ausente ou o Relay de versão anterior: o uso da interface como presença, e o corte no servidor | Aceito |
 | [0056](adr/0056-aproveitar-a-aprovacao-do-ci.md) | A versão aproveita o CI que já aprovou o mesmo commit | Aceito |
 | [0057](adr/0057-segundo-fator.md) | Segundo fator nas contas com senha: códigos por tempo, um login à espera que não é login, e a prova do provedor no SSO | Aceito |
+| [0059](adr/0059-contas-pelo-provedor.md) | Contas criadas e desligadas pelo provedor, por SCIM: o login prova de quem é a conta, o bloqueio tem dois donos, e um freio segura o engano | Aceito |
 
 Modelo de ADR: [adr/template.md](adr/template.md).

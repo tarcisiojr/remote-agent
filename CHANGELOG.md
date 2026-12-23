@@ -18,6 +18,8 @@ Uma segunda réplica do control plane pode ficar de reserva e assumir sozinha qu
 - **Reserva do control plane**, com `highAvailability.enabled` no chart. A segunda réplica assume cerca de 16 segundos depois de a primeira cair, travar ou perder a rede, e em 1 a 2 numa parada pedida sem nada no meio. Nunca há duas trabalhando, e o que foi revogado durante a troca continua revogado. As sandboxes continuam, e as telas reconectam: [como ligar e o que não cobre](docs/operations/alta-disponibilidade.md).
 - Com a reserva ligada, a interface também roda em duas réplicas.
 - `GET /api/readyz` diz o papel da réplica, e há métricas e alertas para quando não há reserva ou ninguém assumiu.
+- **O provedor de login pode criar e desligar pessoas por SCIM 2.0.** Quem é desligado lá perde o acesso aqui na hora: logins, tokens de API, convites, terminais e previews abertos, gatilhos e agendamentos. As sandboxes e o resto ficam. Ligue em **Configurações → Acesso**, com um token só para isso: [como usar](docs/operations/contas-pelo-provedor.md). Os grupos continuam vindo do login. Testado com um provedor simulado, e ainda não com um de verdade.
+- **Um freio segura desligamentos em massa.** De fábrica, um provedor desliga até 10 pessoas por hora; o resto é recusado, e quem administra é avisado. Desligar uma pessoa não espera.
 
 ### Corrigido
 
@@ -28,8 +30,13 @@ Uma segunda réplica do control plane pode ficar de reserva e assumir sozinha qu
 - **Nada muda no login até alguém ligar o segundo fator.**
 - **O perfil Restrito passa a exigir o segundo fator.** Quem já o aplicou continua como está. Para aplicá-lo de novo, ligue antes o seu.
 - **Restaurar um backup** também apaga os códigos de recuperação do segundo fator, que cada pessoa gera de novo.
+<<<<<<< HEAD
 - **A reserva não muda nada até você ligá-la.** Antes de ligar, [marque o pod que está no ar](docs/operations/alta-disponibilidade.md#ligar): sem isso, uma réplica nova que não sobe tira a plataforma do ar. Ela pede Kubernetes 1.30 ou mais novo, dois nós, OpenBao e uma conexão direta com o Postgres, sem PgBouncer. O Docker Compose continua com uma réplica.
 - **O Relay continua com uma réplica.** Se o nó dele cai, os terminais ficam fora até o Kubernetes o refazer.
+=======
+- **Quem o provedor bloqueou só ele libera.** A tela **Pessoas** diz quando é o caso. Quem já estava bloqueada continua, pela administração.
+- **Para devolver o acesso de administrador direto no banco**, o comando agora limpa também quem bloqueou: [o passo](docs/architecture/04-seguranca.md#papéis-e-times).
+>>>>>>> cddb9156 (docs: contar como o provedor cria e desliga contas por SCIM)
 
 ## [0.8.0] - 2026-12-23
 

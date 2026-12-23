@@ -33,6 +33,6 @@ O ID token pode trazer os grupos da pessoa, mas cada provedor usa um nome de cam
 
 ## Consequências
 
-- Entre um login e outro, nada muda: a demora máxima é a validade do login. Ser avisada pelo provedor na hora é o papel do SCIM, que ainda não existe.
+- Entre um login e outro, nada muda: a demora máxima é a validade do login. Ser avisada pelo provedor na hora é o papel do SCIM, que por ora só leva as pessoas ([ADR 0059](0059-contas-pelo-provedor.md)).
 - Um provedor que omite o campo de quem não tem grupo nenhum não tira a pessoa do último time. A documentação diz como contornar.
 - A confiança no campo é do provedor: se a pessoa puder editá-lo lá, escolhe os próprios times.

@@ -22,10 +22,10 @@ Só `metrics` conhece a biblioteca do Prometheus. No control plane, `telemetry` 
 ```mermaid
 flowchart TB
     main[cmd/controlplane] --> api
-    api[api<br/>HTTP e ferramentas MCP] --> automation & blueprints & connections & memory & profiles & mcpservers & access & teams & sharing & tokens & themes & webhooks & cp
+    api[api<br/>HTTP e ferramentas MCP] --> automation & blueprints & connections & memory & profiles & mcpservers & access & scim & teams & sharing & tokens & themes & webhooks & cp
     automation --> blueprints
     teams --> policyfile --> cp
-    automation & blueprints & connections & memory & profiles & mcpservers & access & teams & sharing & tokens & themes & webhooks --> cp
+    automation & blueprints & connections & memory & profiles & mcpservers & access & scim & teams & sharing & tokens & themes & webhooks --> cp
     mcpservers & webhooks --> outbound
     cp[controlplane<br/>domínio comum e ciclo de vida das sandboxes] --> scm & provider
     pgstore & relayclient & secrets --> cp
@@ -40,6 +40,7 @@ As dependências seguem as setas, nunca o contrário. `controlplane` não conhec
 | `authorship` | O texto que identifica o agente em commits, MRs e comentários. Só compõe: não conhece o domínio |
 | `gitpush` | O que um `git push` muda, lido do começo do pedido |
 | `access` | Contas, senhas, segundo fator, provedores de login, os grupos deles e sessões do navegador |
+| `scim` | O SCIM 2.0 dos provedores de login: configuração, tokens, pessoas e o protocolo. Quem decide o bloqueio é `controlplane` (`directory.go`), junto com o banco |
 | `teams` | Organização, times e membros |
 | `policyfile` | As regras de segurança num arquivo: leitura, comparação e os perfis prontos |
 | `sharing` | Convites para acompanhar uma sessão: quem recebe, quando acabam e quem está vendo. Também as sugestões que o dono aceita, o controle que ele dá e os trabalhos passados adiante |

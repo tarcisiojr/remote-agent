@@ -159,6 +159,7 @@ Detalhes no [ADR 0026](../adr/0026-verificacao-e-assinatura-das-imagens.md) e no
   - no Google, a lista de domínios e e-mails é obrigatória, e o domínio vale pela organização da conta (`hd`), não pelo texto do e-mail. Nos demais provedores, a lista só aceita e-mail verificado;
   - contas de provedores diferentes nunca se juntam, mesmo com o mesmo e-mail;
   - os grupos de um provedor podem dar e tirar times a cada login ([ADR 0053](../adr/0053-grupos-do-login-ligados-a-times.md), [como usar](../operations/grupos-do-login.md)). Um grupo só vale no provedor em que foi ligado, e um campo ausente ou ilegível não tira ninguém. **Limite:** quem perde o grupo continua no time até o próximo login, e a plataforma confia que a pessoa não edita o campo no provedor;
+  - um provedor pode criar e desligar pessoas por SCIM ([ADR 0059](../adr/0059-contas-pelo-provedor.md), [como usar](../operations/contas-pelo-provedor.md)). O token dele só serve ao SCIM, e só o hash fica no banco. Ele só alcança contas do próprio provedor, achadas pelo identificador que o login traz, nunca pelo e-mail; não dá papel, não desliga o último administrador e tem um freio de desligamentos por hora. **Limite:** quem tem o token pode bloquear, dentro do freio, as pessoas daquele provedor, e religar quem ele desligou. A conta da mesma pessoa em outro login continua ativa, e a tela a mostra;
   - bloquear uma pessoa encerra as sessões dela na hora e para os gatilhos de que ela é dona.
 - **O login no navegador tem prazo** ([ADR 0045](../adr/0045-login-no-navegador.md), [como usar](../operations/login.md)): 12 horas de fábrica, e a organização escolhe a validade e o tempo sem uso. Só o que a pessoa faz conta como uso. Quando ele acaba, o terminal, os previews e as sessões compartilhadas abertos com ele caem.
 - **Segundo fator no login com senha** ([ADR 0057](../adr/0057-segundo-fator.md), [como usar](../operations/segundo-fator.md)): códigos por tempo, opcionais de fábrica, que a organização pode exigir de quem administra ou de todos.
@@ -224,7 +225,7 @@ Um token deixa um script agir como a pessoa, com um pedaço das permissões dela
 - **Auditoria:** criar, revogar e mudar as regras, e toda ação feita com um token, com o nome e o ID dele.
 - **Um token recusado nunca vira sessão**: com o cabeçalho dele, o cookie é ignorado. A API não tem CORS.
 
-> **Quem sai da empresa:** a plataforma não é avisada quando alguém é desligado ou rebaixado no provedor de login. Até o prazo do login recente acabar, o token segue valendo, com o papel do último login; o navegador, até a validade do login. Aumentar qualquer um dos dois aumenta essa espera. **Bloqueie a pessoa em Configurações → Acesso**: corta na hora o navegador e os tokens.
+> **Quem sai da empresa:** sem o [SCIM](../operations/contas-pelo-provedor.md), a plataforma não é avisada quando alguém é desligado no provedor de login; com ele, o corte é na hora, e os tokens são apagados. Um rebaixamento só chega no próximo login, com ou sem ele. Até o prazo do login recente acabar, o token segue valendo, com o papel do último login; o navegador, até a validade do login. Aumentar qualquer um dos dois aumenta essa espera. **Bloqueie a pessoa em Configurações → Acesso**: corta na hora o navegador e os tokens.
 
 > **O que o escopo não limita:** quem pode criar sandboxes, gatilhos, agendamentos ou blueprints pode fazer um agente agir com as contas da pessoa, e com as variáveis dela nas sandboxes e nos gatilhos que já as recebem. Trate um token de escrita como uma senha.
 
@@ -330,7 +331,7 @@ Sandbox, gatilho, agendamento, blueprint salvo e nota são pessoais, a não ser 
 - A organização nunca fica sem administrador: a plataforma não rebaixa nem bloqueia o último ativo. Se o SSO mandar rebaixá-lo no login, ele continua administrador, e isso vai para a auditoria (`person.last_admin`) e para o log.
 - **Risco: um administrador pode tomar a plataforma.** Os administradores têm o mesmo poder, e um deles pode bloquear ou rebaixar todos os outros. Como último ativo, ele resiste ao rebaixamento pelo SSO. Para resolver:
   1. Veja na auditoria quem bloqueou quem (`person.access`) e se o SSO já tentou rebaixá-lo (`person.last_admin`).
-  2. Com acesso ao banco, devolva o papel a alguém de confiança: `UPDATE users SET role = 'admin', disabled = false WHERE email = 'pessoa@example.com';`.
+  2. Com acesso ao banco, devolva o papel a alguém de confiança: `UPDATE users SET role = 'admin', disabled = false, blocked_by_admin = false, blocked_by_provider = false WHERE email = 'pessoa@example.com';`.
   3. Essa pessoa entra e bloqueia o outro em **Configurações > Acesso**. Sendo dois, o SSO também volta a poder rebaixá-lo. Se o papel dela vem do SSO, dê a ela o de administrador lá antes: ele é refeito a cada login.
 
   Só quem opera a instalação faz o passo 2: a plataforma não tem um caminho para isso, de propósito.

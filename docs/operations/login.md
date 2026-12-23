@@ -19,7 +19,7 @@ No mesmo lugar, a organização pode exigir o [segundo fator](segundo-fator.md) 
 
 ### Antes de aumentar a validade
 
-- **O papel, os [times por grupo](grupos-do-login.md) e o acesso vêm do provedor só na entrada.** Quem saiu da empresa, ou perdeu o papel ou o grupo lá, continua com o de antes até entrar de novo. Com 30 dias de validade, pode ser um mês: bloqueie a pessoa em **Configurações → Acesso**.
+- **O papel, os [times por grupo](grupos-do-login.md) e o acesso vêm do provedor só na entrada.** Quem saiu da empresa, ou perdeu o papel ou o grupo lá, continua com o de antes até entrar de novo. Com 30 dias de validade, pode ser um mês: bloqueie a pessoa em **Configurações → Acesso**, ou deixe o provedor [avisar por SCIM](contas-pelo-provedor.md) quem saiu.
 - **Os [tokens de API](../development/api-tokens.md) têm validade própria, mas contam a última entrada.** Os de quem usa um provedor param 30 dias depois dela, ou no prazo da organização, e continuar conectado não conta como entrar. Se o login durar esse prazo ou mais, os tokens param com a pessoa ainda na plataforma: é preciso sair e entrar de novo. A tela avisa quando os dois prazos se encontram.
 
 ## Quando o login acaba
@@ -60,6 +60,6 @@ Na auditoria: `auth.login` para cada entrada, `auth.logout_place` quando a pesso
 
 **Um prazo que vence, ou um login encerrado de outro lugar, não sai do provedor.** Se a sessão de lá ainda vale, a pessoa entra de novo sem digitar a senha. Num computador que não é seu, use **Sair** e feche a sessão do provedor. Para exigir a senha a cada vez, encurte a sessão no próprio provedor.
 
-A plataforma também não é avisada quando a pessoa sai do provedor ou é desligada lá: bloqueie-a em **Configurações → Acesso**.
+A plataforma também não é avisada quando a pessoa sai do provedor. Quando ela é desligada lá, só se o provedor avisar [por SCIM](contas-pelo-provedor.md); senão, bloqueie-a em **Configurações → Acesso**.
 
 O porquê do desenho está no [ADR 0045](../adr/0045-login-no-navegador.md).
