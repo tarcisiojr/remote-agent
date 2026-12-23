@@ -82,5 +82,6 @@ Plataforma para provisionar ambientes remotos (VMs e pods) e operar **clients de
 | [0029](adr/0029-rede-por-blueprint.md) | Rede por blueprint: a lista só reduz, a sandbox é reconhecida pelo IP de origem, e ampliar pede aprovação | Aceito |
 | [0030](adr/0030-manutencao-dos-blueprints.md) | Cada versão de blueprint é testada numa sandbox descartável, com a conta de uma pessoa que escolheu emprestá-la | Aceito |
 | [0031](adr/0031-limpeza-das-imagens.md) | Limpeza das imagens sem uso: relatar antes de apagar, e parar o registry para recuperar o disco | Aceito |
+| [0032](adr/0032-endereco-dos-destinos-liberados.md) | O proxy de saída confere o endereço do destino, e o nome exato vale mais que o curinga | Aceito |
 
 Modelo de ADR: [adr/template.md](adr/template.md).

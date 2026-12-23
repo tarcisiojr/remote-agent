@@ -101,7 +101,7 @@ Todas têm o rótulo `component`. Nenhuma leva e-mail, id, título, repositório
 | `remote_agents_db_pool_waits_total` | Vezes em que alguém esperou por uma conexão |
 | `remote_agents_relay_agents` | Sandboxes conectadas ao Relay |
 | `remote_agents_relay_terminals` | Terminais abertos no navegador |
-| `remote_agents_egress_connections_total` | Pedidos de saída por `decision`: `allowed`, `denied_host`, `denied_blueprint` (a organização libera, a sandbox é mais restrita), `denied_unknown_caller` (não se sabe de que sandbox é a conexão), `denied_ip_or_port`, `denied_tls_name`, `upstream_error` |
+| `remote_agents_egress_connections_total` | Pedidos de saída por `decision`: `allowed`, `denied_host`, `denied_blueprint` (a organização libera, a sandbox é mais restrita), `denied_unknown_caller` (não se sabe de que sandbox é a conexão), `denied_ip_or_port`, `denied_internal_address` (o nome está liberado, mas [aponta para a rede interna](rede.md#destinos-na-rede-interna)), `denied_tls_name`, `upstream_error` |
 | `remote_agents_egress_caller_lookups_total` | Perguntas do proxy sobre de quem é uma conexão, por `result`: `sandbox`, `build`, `unknown`, `ambiguous`, `stale` (sem resposta, valeu a última) e `error` (sem resposta, a conexão foi recusada). Sem listas por blueprint, ele só pergunta ao recusar |
 | `remote_agents_egress_tunnels_closed_total` | Conexões abertas que o proxy cortou, por `reason`: `list` (o destino saiu da lista) e `caller` (o endereço mudou de dono) |
 | `remote_agents_network_requests_pending` | [Pedidos de destinos](rede.md#pedir-um-destino) à espera de resposta |

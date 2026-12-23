@@ -148,6 +148,7 @@ Defina em `deploy/compose/.env` e rode `make up`:
 
 - `CP_MAX_SANDBOXES_PER_USER` (padrão 5).
 - `CP_IDLE_TIMEOUT` (padrão `0`, desligado; ex.: `4h`) é só o valor inicial: o administrador muda este e outros tempos em **Configurações → Tempos e limites**. Suspende sandboxes sem terminal aberto e sem atividade do agente; um comando rodando conta como atividade, mesmo sem escrever nada. Ao retomar, as sessões abertas com o agente do blueprint voltam com a mesma conversa; comandos que estavam rodando são interrompidos. Vale a conversa atual, mesmo depois de um `/clear` ou `/resume` dentro do agente.
+- `EGRESS_ALLOWED_CIDRS` (vazio) declara faixas internas a que um destino liberado por curinga também pode levar ([rede](../operations/rede.md#destinos-na-rede-interna)).
 - `CP_WEBHOOK_ALLOWED_CIDRS` (vazio) libera redes internas para os [webhooks de saída](webhooks.md#destinos-internos). Para testar um receptor na sua máquina, use a rede em que o control plane o alcança.
 
 ### Contas de código
@@ -168,7 +169,7 @@ Se ainda houver dúvida, **Nova sandbox** e **Novo gatilho** pedem a escolha. O 
 ### GitHub
 
 1. Em **Configurações → Contas de código**, conecte o GitHub com um token *fine-grained* que tenha acesso aos repositórios e as permissões `Contents`, `Pull requests` e `Issues` de leitura e escrita (`Issues` deixa o agente comentar, fechar e pôr labels na issue que o acionou). Para o agente alterar arquivos em `.github/workflows`, inclua `Workflows`.
-2. Para um GitHub Enterprise Server, informe o endereço dele (ex.: `https://git.empresa.com`) e libere o domínio em `EGRESS_ALLOW`. O endereço sugerido vem de `CP_GITHUB_URL`.
+2. Para um GitHub Enterprise Server, informe o endereço dele (ex.: `https://git.empresa.com`) e libere o nome exato em `EGRESS_ALLOW`: por curinga, um endereço da rede interna [é recusado](../operations/rede.md#destinos-na-rede-interna). O endereço sugerido vem de `CP_GITHUB_URL`.
 3. Crie uma sandbox com um repositório desse endereço. O botão da sessão passa a ser **Abrir PR**.
 
 O PR abre sempre como draft. Se o plano do repositório não aceita drafts, o GitHub recusa e a interface mostra o motivo.

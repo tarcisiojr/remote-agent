@@ -25,10 +25,12 @@ O que muda para quem instala e usa o Remote Agents. O formato segue o [Keep a Ch
 
 ### Segurança
 
+- **Um destino liberado podia levar à rede interna.** O proxy de saída conferia só o nome: quem controla o DNS de um domínio liberado, inclusive por curinga, o apontava para os metadados da nuvem, o banco ou o cofre. Afeta a 0.1.0, principalmente com Docker; no Kubernetes, a NetworkPolicy do chart já barrava. Agora o endereço é conferido na hora de conectar, e a recusa diz o motivo a quem está na sandbox: [como funciona](docs/operations/rede.md#destinos-na-rede-interna).
 - **Uma sandbox conseguia travar a lista de rede.** Um pedido a um destino com um nome gigante impedia o proxy de saída de receber mudanças até reiniciar: um destino fechado pelo administrador continuava aberto. Afeta a 0.1.0. Agora o nome é conferido, e o relato das recusas nunca segura a política.
 
 ### O que muda ao atualizar
 
+- **Um servidor interno liberado só por curinga deixa de responder pelo proxy.** Se o seu git está numa faixa privada e o que o libera é `.example.com`, libere o nome exato em **Configurações → Rede** ou declare a faixa em `EGRESS_ALLOWED_CIDRS`. Quem já o liberou pelo nome exato não precisa fazer nada, nem quem usa `egress.allowedCIDRs` no chart, que agora vale também para o proxy: confira só se nenhuma faixa ali é maior que `/8` (IPv4) ou `/48` (IPv6), porque ele não inicia. Um servidor na mesma rede do proxy não é mais alcançado de jeito nenhum.
 - **As falhas só avisam.** Numa instalação que já tem pessoas, nenhuma imagem é impedida até a organização escolher; numa nova, as falhas críticas com correção impedem. As imagens que já existem são assinadas na primeira partida.
 - **O verificador vem ligado** no Compose e, com o registry do cluster, no chart. Ele baixa uma base de uns 3,3 GB de `ghcr.io`, e o dobro cabe no disco durante a troca: deixe 8 GB livres, ou desligue com `CP_SCAN_IMAGE` ou `images.scanner` vazios. Nada sobre as suas imagens é enviado.
 - **Nada muda na rede até alguém restringir um blueprint.** Atualize o proxy de saída junto com o control plane: um proxy antigo não conhece as listas e, enquanto houver uma, deixa de receber destinos novos.

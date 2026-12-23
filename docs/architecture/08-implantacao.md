@@ -154,7 +154,7 @@ O que saber antes de usar:
 - **Para trocar a `AGENT_KEY`, siga o [guia](../operations/chave-dos-agentes.md#trocar-a-chave)**, que mantém a anterior aceita durante a troca. Trocada de uma vez, os webhooks são recusados até cada dono copiar o segredo novo, e as sandboxes ligadas ficam sem conexão até renovarem o token.
 - Control plane e Relay rodam com uma réplica. Uma atualização interrompe a interface por alguns segundos; as sessões continuam e os terminais reconectam.
 - Desinstalar mantém o namespace das sandboxes, com os workspaces. Apague-o à mão se for o caso.
-- O proxy de saída não alcança IPs internos. Para um GitLab ou GitHub Enterprise na rede da empresa, inclua o domínio em `egress.allow` e o IP em `egress.allowedCIDRs`.
+- O proxy de saída não alcança IPs internos. Para um GitLab ou GitHub Enterprise na rede da empresa, inclua o domínio em `egress.allow` e o IP em `egress.allowedCIDRs`, que vale para a NetworkPolicy e para o [próprio proxy](../operations/rede.md#destinos-na-rede-interna).
 - O ingress precisa aceitar WebSocket de longa duração e uploads de 30 MB.
 
 ## Por que dois clusters

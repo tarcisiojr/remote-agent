@@ -13,7 +13,7 @@ Cada processo tem um `cmd/` que só lê a configuração e monta as partes.
 | `agentd` | `internal/agentd` | Roda dentro da sandbox |
 | `egress` | `internal/egress` | Proxy de saída |
 
-Um processo não importa o pacote de outro. O que eles compartilham fica em pacotes neutros: `protocol` (mensagens e caminhos), `claudecode` (linha de comando e variáveis do Claude Code), `agenttoken`, `tlsconf`, `ids`, `logging` (registros e número do pedido), `httpwatch` (acompanha os pedidos HTTP) e `metrics`.
+Um processo não importa o pacote de outro. O que eles compartilham fica em pacotes neutros: `protocol` (mensagens e caminhos), `claudecode` (linha de comando e variáveis do Claude Code), `agenttoken`, `tlsconf`, `netguard` (que endereços de rede são da internet, internos ou proibidos), `ids`, `logging` (registros e número do pedido), `httpwatch` (acompanha os pedidos HTTP) e `metrics`.
 
 Só `metrics` conhece a biblioteca do Prometheus. No control plane, `telemetry` mede por fora, com decoradores do cofre, do provider, do banco e dos servidores de código; o que só o domínio sabe chega pela interface `Meter`. Métrica nova declara os valores de cada rótulo e ganha uma linha em [observabilidade](../operations/observabilidade.md), que um teste cobra.
 
