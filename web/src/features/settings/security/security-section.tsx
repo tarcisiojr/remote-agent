@@ -170,6 +170,20 @@ function OtherRules({ policy, onOpen }: { policy: Policy; onOpen?: (section: Set
           <p className="text-sm">{sharing.watch.value ? invited : "Proibido"}</p>
         </RuleRow>
         <RuleRow
+          label="Mostrar as mudanças a quem acompanha"
+          help="O dono escolhe para quem. Mostra os commits e os arquivos da sandbox inteira, só para ler."
+          origin={sharing.watch.value ? sharing.changes.origin : sharing.watch.origin}
+        >
+          <p className="text-sm">{sharing.watch.value && sharing.changes.value ? "Permitido" : "Proibido"}</p>
+        </RuleRow>
+        <RuleRow
+          label="Mostrar os anexos a quem acompanha"
+          help="O dono escolhe para quem. Os arquivos enviados na sessão podem ser baixados, e podem ter segredos."
+          origin={sharing.watch.value ? sharing.attachments.origin : sharing.watch.origin}
+        >
+          <p className="text-sm">{sharing.watch.value && sharing.attachments.value ? "Permitido" : "Proibido"}</p>
+        </RuleRow>
+        <RuleRow
           label="Dar o controle de uma sessão"
           help="Quem acompanha digita no terminal do dono, com as contas dele, por pouco tempo e com o dono presente."
           origin={sharing.watch.value ? sharing.drive.origin : sharing.watch.origin}

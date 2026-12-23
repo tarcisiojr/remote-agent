@@ -10,7 +10,7 @@ afterEach(() => vi.restoreAllMocks())
 
 function setup() {
   const terminal = { current: { focus: vi.fn(), type: vi.fn() } satisfies Pick<TerminalHandle, "focus" | "type"> }
-  const { result } = renderHook(() => useAttachments("sbx-api", terminal))
+  const { result } = renderHook(() => useAttachments("sbx-api", "fix", terminal))
   return { upload: result.current, terminal }
 }
 
@@ -27,6 +27,7 @@ describe("useAttachments", () => {
 
     expect(send).toHaveBeenCalledTimes(2)
     expect(terminal.current.type).toHaveBeenNthCalledWith(1, `'/anexos/log'\\''s.txt' `)
+    expect(send.mock.calls.map(([, , session]) => session)).toEqual(["fix", "fix"])
     const printName = send.mock.calls[1][1].name
     expect(printName).toMatch(/^print-\d{8}-\d{6}\.png$/)
     expect(success).toHaveBeenCalledTimes(2)

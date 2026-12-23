@@ -542,6 +542,10 @@ export interface Sharing {
   watch?: boolean
   /** Quem acompanha pode sugerir, se o convite disser. */
   suggest?: boolean
+  /** O dono pode mostrar as mudanças da sandbox a quem acompanha. */
+  changes?: boolean
+  /** O dono pode mostrar os anexos da sessão a quem acompanha. */
+  attachments?: boolean
   /** O dono pode passar o trabalho de uma sandbox a outra pessoa. */
   handoff?: boolean
   /** Também quem não divide um time com o dono. */
@@ -559,6 +563,10 @@ export interface SharingPolicy {
   watch: Setting<boolean>
   /** Só tem efeito com `watch`. */
   suggest: Setting<boolean>
+  /** Só tem efeito com `watch`. */
+  changes: Setting<boolean>
+  /** Só tem efeito com `watch`. */
+  attachments: Setting<boolean>
   handoff: Setting<boolean>
   outsideTeam: Setting<boolean>
   /** Só tem efeito com `watch`. */
@@ -631,6 +639,12 @@ export interface SessionShare {
   email: string
   teamId?: string
   level: ShareLevel
+  /** Convidada pelo nome, e não por um time inteiro. */
+  byName: boolean
+  /** Vê as mudanças da sandbox. */
+  changes: boolean
+  /** Vê e baixa os anexos da sessão. */
+  attachments: boolean
   expiresAt: string
   /** A pessoa está vendo a sessão agora. */
   watching: boolean
@@ -683,6 +697,20 @@ export type ShareRequest = { level?: ShareLevel } & (
   { email: string; seconds?: number } | { teamId: string; seconds: number }
 )
 
+/** O que o dono mostra além da tela. */
+export type SharePart = "changes" | "attachments"
+
+/** O que um convite, ou todos os de um time, passa a mostrar; o conjunto vai inteiro. */
+export type ShareAccess = Record<SharePart, boolean> & ({ shareId: string } | { teamId: string })
+
+/** Arquivo que o dono anexou na sessão. */
+export interface SharedAttachment {
+  id: string
+  name: string
+  size: number
+  at: string
+}
+
 /** Sessão de outra pessoa que se pode acompanhar. */
 export interface SharedSession {
   id: string
@@ -692,6 +720,10 @@ export interface SharedSession {
   expiresAt: string
   /** Quem recebeu pode escrever sugestões. */
   canSuggest: boolean
+  /** Quem recebeu vê as mudanças da sandbox. */
+  canSeeChanges: boolean
+  /** Quem recebeu vê e baixa os anexos da sessão. */
+  canSeeAttachments: boolean
   /** Até quando quem recebeu pode conduzir a sessão, se o dono deixou. */
   controlUntil?: string
 }
@@ -2198,7 +2230,8 @@ export interface PlatformApi {
   /** Abre uma sessão; sem `agent`, vale o do blueprint, se homologado, ou o padrão. */
   createSession(sandboxId: string, name?: string, agent?: string, options?: SessionOptions): Promise<{ name: string }>
   killSession(sandboxId: string, name: string): Promise<void>
-  uploadAttachment(sandboxId: string, file: File): Promise<UploadResult>
+  /** `session` é onde o arquivo foi anexado: só com ela quem o dono deixar o vê. */
+  uploadAttachment(sandboxId: string, file: File, session: string): Promise<UploadResult>
   listConnections(): Promise<Connection[]>
   listConnectionServers(): Promise<ConnectionServer[]>
   /** Contas de um time. Nas operações seguintes, `teamId` diz que a conta é dele. */
@@ -2342,6 +2375,7 @@ export interface PlatformApi {
   getSessionShares(sandboxId: string, session: string): Promise<SessionShares>
   /** Quem já tem convite fica com o prazo e o nível novos. */
   shareSession(sandboxId: string, session: string, req: ShareRequest): Promise<SessionShare[]>
+  setShareAccess(sandboxId: string, session: string, access: ShareAccess): Promise<void>
   stopSharing(sandboxId: string, session: string): Promise<void>
   stopShare(sandboxId: string, shareId: string): Promise<void>
   /** Dá o controle da sessão a quem a acompanha, ou troca o prazo, a contar de agora. */
@@ -2350,6 +2384,11 @@ export interface PlatformApi {
   /** Devolve o controle recebido por um convite. */
   returnControl(shareId: string): Promise<void>
   listSharedSessions(): Promise<SharedSession[]>
+  /** As mudanças da sandbox de outra pessoa, sem o diário do agente. */
+  getSharedChanges(shareId: string): Promise<WorkspaceChanges>
+  getSharedFileDiff(shareId: string, path: string): Promise<FileDiff>
+  listSharedAttachments(shareId: string): Promise<SharedAttachment[]>
+  downloadSharedAttachment(shareId: string, id: string, signal: AbortSignal): Promise<Blob>
   /** Só para quem é dono da sandbox. */
   getHandoff(sandboxId: string): Promise<HandoffOverview>
   offerHandoff(sandboxId: string, req: HandoffRequest): Promise<HandoffOffer>

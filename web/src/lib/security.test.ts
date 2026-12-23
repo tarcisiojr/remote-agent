@@ -83,12 +83,12 @@ describe("o que vale", () => {
       teamAccountsAnyRepo: true,
       boardMovers: true,
       git: { protectDefault: "off" as const, pushOptions: "off" as const },
-      sharing: { outsideTeam: true, drive: true, maxSeconds: 7 * 86_400 },
+      sharing: { outsideTeam: true, drive: true, attachments: true, maxSeconds: 7 * 86_400 },
     }
-    expect(looserThanFactory(effectiveRules(open))).toHaveLength(8)
+    expect(looserThanFactory(effectiveRules(open))).toHaveLength(9)
     // Um branch protegido já recusa as opções de push.
     const guarded = { ...open, git: { ...open.git, protected: ["main"] } }
-    expect(looserThanFactory(effectiveRules(guarded))).toHaveLength(7)
+    expect(looserThanFactory(effectiveRules(guarded))).toHaveLength(8)
     expect(looserThanFactory(effectiveRules({ git: { protectDefault: "tasks" } }))).toEqual([
       "Nas sandboxes das pessoas, dá para publicar direto no branch padrão.",
     ])

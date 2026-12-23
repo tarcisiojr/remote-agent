@@ -1,4 +1,14 @@
-import type { PolicyOrigin, SessionShare, Setting, ShareRequest, Sharing, SharingPolicy, Suggestion } from "./api/types"
+import type {
+  PolicyOrigin,
+  SessionShare,
+  Setting,
+  ShareAccess,
+  SharePart,
+  ShareRequest,
+  Sharing,
+  SharingPolicy,
+  Suggestion,
+} from "./api/types"
 import { DAY, formatDuration, HOUR, MINUTE } from "./duration"
 
 /** Prazos oferecidos; o maior de todos é o limite da API. */
@@ -18,6 +28,8 @@ export function effectiveSharing(organization: Sharing = {}, team: Sharing = {})
   const byTeam = <T>(value: T) => ({ value, origin: "team" as PolicyOrigin })
   const watch = setting(true, organization.watch)
   const suggest = setting(true, organization.suggest)
+  const changes = setting(true, organization.changes)
+  const attachments = setting(false, organization.attachments)
   const handoff = setting(true, organization.handoff)
   const outsideTeam = setting(false, organization.outsideTeam)
   const drive = setting(false, organization.drive)
@@ -26,6 +38,8 @@ export function effectiveSharing(organization: Sharing = {}, team: Sharing = {})
   return {
     watch: watch.value && team.watch === false ? byTeam(false) : watch,
     suggest: suggest.value && team.suggest === false ? byTeam(false) : suggest,
+    changes: changes.value && team.changes === false ? byTeam(false) : changes,
+    attachments: attachments.value && team.attachments === false ? byTeam(false) : attachments,
     handoff: handoff.value && team.handoff === false ? byTeam(false) : handoff,
     outsideTeam: outsideTeam.value && team.outsideTeam === false ? byTeam(false) : outsideTeam,
     drive: drive.value && team.drive === false ? byTeam(false) : drive,
@@ -55,6 +69,19 @@ function timesUpTo(max: number, offered: number[], proposed: number) {
 /** O pedido que troca o que a pessoa pode fazer. Sem prazo, a API mantém o do convite. */
 export function changeLevel(share: SessionShare): ShareRequest {
   return { email: share.email, level: share.level === "suggest" ? "watch" : "suggest" }
+}
+
+/**
+ * Os pedidos que ligam ou desligam uma parte para estes convites. O pedido leva o conjunto
+ * inteiro: o do time todo só serve se a outra parte está igual para todos.
+ */
+export function accessRequests(shares: SessionShare[], teamId: string | undefined, part: SharePart, on: boolean) {
+  const access = (s: SessionShare) => ({ changes: s.changes, attachments: s.attachments, [part]: on })
+  const other: SharePart = part === "changes" ? "attachments" : "changes"
+  if (teamId && shares.every((s) => s[other] === shares[0][other])) {
+    return [{ teamId, ...access(shares[0]) }] satisfies ShareAccess[]
+  }
+  return shares.map((s) => ({ shareId: s.id, ...access(s) })) satisfies ShareAccess[]
 }
 
 /** O que houve com uma sugestão, para quem a escreveu. */

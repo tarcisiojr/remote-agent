@@ -30,6 +30,7 @@ import {
 } from "@/lib/terminal-protocol"
 import type { DriveFactory, WatchFactory, WatchHandlers } from "@/lib/terminal-transport"
 import { fitFont } from "./fit-font"
+import { SharedParts } from "./shared-parts"
 import { SuggestField } from "./suggest-field"
 import { useSharedSessions } from "./use-sharing"
 
@@ -128,24 +129,27 @@ export function WatchView({ shareId, now, connect, drive, onLeave }: WatchViewPr
             </>
           )}
         </p>
-        {driving ? (
-          <Button
-            key="return" // outro botão: o foco de "Assumir" não passa para ele
-            variant="outline"
-            size="sm"
-            className="pointer-coarse:h-11"
-            disabled={giveBack.isPending}
-            onClick={() => giveBack.mutate()}
-          >
-            Devolver o controle
-          </Button>
-        ) : (
-          last?.controlUntil && (
-            <Button key="take" size="sm" className="pointer-coarse:h-11" onClick={() => turn(true)}>
-              Assumir o controle
+        <div className="flex flex-wrap items-center gap-2 empty:hidden">
+          {last && <SharedParts share={last} now={now} />}
+          {driving ? (
+            <Button
+              key="return" // outro botão: o foco de "Assumir" não passa para ele
+              variant="outline"
+              size="sm"
+              className="pointer-coarse:h-11"
+              disabled={giveBack.isPending}
+              onClick={() => giveBack.mutate()}
+            >
+              Devolver o controle
             </Button>
-          )
-        )}
+          ) : (
+            last?.controlUntil && (
+              <Button key="take" size="sm" className="pointer-coarse:h-11" onClick={() => turn(true)}>
+                Assumir o controle
+              </Button>
+            )
+          )}
+        </div>
       </div>
       <Screen
         key={driving ? "drive" : "watch"}

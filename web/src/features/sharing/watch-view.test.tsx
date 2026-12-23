@@ -60,6 +60,8 @@ const received: SharedSession = {
   ownerName: "Ana",
   expiresAt: new Date(2026, 11, 22, 16, 0).toISOString(),
   canSuggest: false,
+  canSeeChanges: false,
+  canSeeAttachments: false,
 }
 let opened: { handlers: WatchHandlers; close: ReturnType<typeof vi.fn> }[] = []
 const connect = vi.fn((_id: string, handlers: WatchHandlers) => {

@@ -1,8 +1,22 @@
 import { expect, it } from "vitest"
 
+import type { SessionShare } from "./api/types"
 import { DAY, HOUR, MINUTE } from "./duration"
-import { answerText, changeLevel, driveTimes, effectiveSharing, shareTimes, untilText, watchingText } from "./sharing"
+import {
+  accessRequests,
+  answerText,
+  changeLevel,
+  driveTimes,
+  effectiveSharing,
+  shareTimes,
+  untilText,
+  watchingText,
+} from "./sharing"
 
+const parts = {
+  changes: { value: true, origin: "installation" },
+  attachments: { value: false, origin: "installation" },
+}
 const noDrive = {
   drive: { value: false, origin: "installation" },
   driveSeconds: { value: 30 * MINUTE, origin: "installation" },
@@ -14,6 +28,7 @@ it("o time desliga e encurta; o que ampliaria não conta", () => {
     suggest: { value: true, origin: "installation" },
     handoff: { value: true, origin: "installation" },
     outsideTeam: { value: false, origin: "installation" },
+    ...parts,
     ...noDrive,
     maxSeconds: { value: DAY, origin: "installation" },
   })
@@ -24,6 +39,7 @@ it("o time desliga e encurta; o que ampliaria não conta", () => {
     suggest: { value: true, origin: "installation" },
     handoff: { value: true, origin: "installation" },
     outsideTeam: { value: false, origin: "team" },
+    ...parts,
     ...noDrive,
     maxSeconds: { value: HOUR, origin: "team" },
   })
@@ -32,6 +48,7 @@ it("o time desliga e encurta; o que ampliaria não conta", () => {
     suggest: { value: true, origin: "installation" },
     handoff: { value: true, origin: "installation" },
     outsideTeam: { value: false, origin: "installation" },
+    ...parts,
     ...noDrive,
     maxSeconds: { value: DAY, origin: "installation" },
   })
@@ -75,7 +92,16 @@ it("diz quem está acompanhando", () => {
 })
 
 it("trocar o nível não fala de prazo: fica o do convite", () => {
-  const share = { id: "shr1", userId: "duda", name: "Duda", email: "duda@x.com", watching: false, expiresAt: "" }
+  const none = { byName: true, changes: false, attachments: false }
+  const share = {
+    id: "shr1",
+    userId: "duda",
+    name: "Duda",
+    email: "duda@x.com",
+    watching: false,
+    expiresAt: "",
+    ...none,
+  }
   expect(changeLevel({ ...share, level: "watch" })).toEqual({ email: "duda@x.com", level: "suggest" })
   expect(changeLevel({ ...share, level: "suggest" })).toEqual({ email: "duda@x.com", level: "watch" })
 })
@@ -111,4 +137,39 @@ it("o controle vem desligado, e o time só o fecha", () => {
     options: [{ value: String(5 * MINUTE), label: "5 minutos" }],
     proposed: 5 * MINUTE,
   })
+})
+
+it("o time desliga mudanças e anexos, e não os liga", () => {
+  const { changes, attachments } = effectiveSharing({ attachments: true }, { changes: false, attachments: false })
+  expect([changes, attachments]).toEqual([
+    { value: false, origin: "team" },
+    { value: false, origin: "team" },
+  ])
+  expect(effectiveSharing({}, { attachments: true }).attachments.value).toBe(false)
+})
+
+it("muda uma parte sem mexer na outra, de uma vez ou convite a convite", () => {
+  const made = (id: string, attachments: boolean): SessionShare => ({
+    id,
+    userId: id,
+    name: id,
+    email: `${id}@x.com`,
+    level: "watch",
+    byName: false,
+    changes: false,
+    attachments,
+    expiresAt: "",
+    watching: false,
+  })
+  expect(accessRequests([made("a", true), made("b", true)], "web", "changes", true)).toEqual([
+    { teamId: "web", changes: true, attachments: true },
+  ])
+  // A outra parte difere: um pedido só a igualaria.
+  expect(accessRequests([made("a", true), made("b", false)], "web", "changes", true)).toEqual([
+    { shareId: "a", changes: true, attachments: true },
+    { shareId: "b", changes: true, attachments: false },
+  ])
+  expect(accessRequests([made("a", true)], undefined, "attachments", false)).toEqual([
+    { shareId: "a", changes: false, attachments: false },
+  ])
 })

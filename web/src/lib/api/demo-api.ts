@@ -2551,23 +2551,7 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
     },
     async getFileDiff(sandboxId, path) {
       find(sandboxId)
-      return {
-        path,
-        patch: [
-          `diff --git a/${path} b/${path}`,
-          `--- a/${path}`,
-          `+++ b/${path}`,
-          "@@ -10,4 +10,7 @@ export function login() {",
-          "   const session = start()",
-          "-  session.timeout = 60",
-          "+  // Uma hora: o SSO renova antes de expirar.",
-          "+  session.timeout = 3600",
-          "+  session.renew = true",
-          "   return session",
-          " }",
-          "",
-        ].join("\n"),
-      }
+      return { path, patch: demoPatch(path) }
     },
     async getWork(sandboxId) {
       const ago = (minutes: number) => new Date(t0 - minutes * 60_000).toISOString()
@@ -2716,6 +2700,9 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
             email,
             teamId,
             level: "watch",
+            byName: "email" in req,
+            changes: false,
+            attachments: false,
             expiresAt,
             watching: false,
             since: now(),
@@ -2726,6 +2713,17 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
         share.level = req.level ?? "watch"
         return toShare(share)
       })
+    },
+    async setShareAccess(sandboxId, session, { changes, attachments, ...to }) {
+      const policy = sharingPolicyOf(find(sandboxId))
+      if ((changes && !policy.changes.value) || (attachments && !policy.attachments.value)) {
+        throw new ApiError(403, "access_not_offered", "a organização ou o time não deixa mostrar isto")
+      }
+      const chosen = sessionShares(sandboxId, session).filter((s) =>
+        "shareId" in to ? s.id === to.shareId : !s.byName && s.teamId === to.teamId
+      )
+      if (chosen.length === 0) throw new ApiError(404, "not_found", "não encontrado")
+      chosen.forEach((s) => Object.assign(s, { changes, attachments }))
     },
     async stopSharing(sandboxId, session) {
       shares.delete(`${sandboxId}/${session}`)
@@ -2764,9 +2762,39 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
           ownerName: "Bia Campos",
           expiresAt: new Date(t0 + 2 * 3_600_000).toISOString(),
           canSuggest: true,
+          canSeeChanges: true,
+          canSeeAttachments: true,
           ...(demoControl && Date.parse(demoControl) > now() && { controlUntil: demoControl }),
         },
       ]
+    },
+    async getSharedChanges() {
+      return {
+        repo: true,
+        branch: "feat/relatorio-csv",
+        base: "origin/main",
+        commits: [
+          { hash: "9d1c4b7a20", at: new Date(t0 - 18 * 60_000).toISOString(), subject: "Exporta o relatório em CSV" },
+        ],
+        files: [
+          { path: "src/relatorio/exportar.ts", status: "modified", added: 4, removed: 1 },
+          { path: "src/relatorio/exportar.test.ts", status: "added", added: 31, removed: 0 },
+        ],
+        activity: [],
+      }
+    },
+    async getSharedFileDiff(_shareId, path) {
+      return { path, patch: demoPatch(path) }
+    },
+    async listSharedAttachments() {
+      const ago = (minutes: number) => new Date(t0 - minutes * 60_000).toISOString()
+      return [
+        { id: "print-20261222-101500.png", name: "print-20261222-101500.png", size: 184_320, at: ago(12) },
+        { id: "modelo-do-relatorio.csv", name: "modelo-do-relatorio.csv", size: 2_140, at: ago(41) },
+      ]
+    },
+    async downloadSharedAttachment(_shareId, id) {
+      return new Blob([`Arquivo de demonstração: ${id}\n`], { type: "application/octet-stream" })
     },
     async getHandoff(sandboxId) {
       const policy = sharingPolicyOf(find(sandboxId))
@@ -2858,6 +2886,22 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
   }
   return api
 }
+
+const demoPatch = (path: string) =>
+  [
+    `diff --git a/${path} b/${path}`,
+    `--- a/${path}`,
+    `+++ b/${path}`,
+    "@@ -10,4 +10,7 @@ export function login() {",
+    "   const session = start()",
+    "-  session.timeout = 60",
+    "+  // Uma hora: o SSO renova antes de expirar.",
+    "+  session.timeout = 3600",
+    "+  session.renew = true",
+    "   return session",
+    " }",
+    "",
+  ].join("\n")
 
 /** Versão simples da validação do servidor, só para a demonstração. */
 function demoHost(raw: string): string {

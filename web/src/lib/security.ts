@@ -130,6 +130,9 @@ export function looserThanFactory(rules: Rules): string[] {
     sharing.watch.value &&
       sharing.drive.value &&
       "O dono pode deixar outra pessoa digitar na sessão dele, com as contas dele.",
+    sharing.watch.value &&
+      sharing.attachments.value &&
+      "O dono pode deixar quem acompanha baixar os anexos da sessão, que podem ter segredos.",
     sharing.maxSeconds.value > DAY && "Um convite para uma sessão pode durar mais de um dia.",
   ].filter((text) => text !== false)
 }

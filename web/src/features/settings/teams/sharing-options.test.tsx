@@ -110,3 +110,21 @@ it("dar o controle vem desligado, e o time só o fecha ou encurta", async () => 
   await choose("Deixar dar o controle", "Desligado")
   expect(onChange).toHaveBeenLastCalledWith({ drive: false })
 })
+
+it("mudanças vêm ligadas e anexos, desligados; o time só desliga", async () => {
+  const onChange = vi.fn()
+  render(<OrganizationSharing disabled={false} onChange={onChange} />)
+  expect(screen.getByRole("switch", { name: "Deixar mostrar as mudanças" })).toBeChecked()
+  expect(screen.getByRole("switch", { name: "Deixar mostrar os anexos" })).not.toBeChecked()
+  await userEvent.click(screen.getByRole("switch", { name: "Deixar mostrar os anexos" }))
+  expect(onChange).toHaveBeenLastCalledWith({ attachments: true })
+  await userEvent.click(screen.getByRole("switch", { name: "Deixar mostrar as mudanças" }))
+  expect(onChange).toHaveBeenLastCalledWith({ changes: false })
+})
+
+it("o time não vê o que a organização não oferece", async () => {
+  const onChange = openTeam()
+  expect(screen.queryByLabelText("Deixar mostrar os anexos")).toBeNull()
+  await choose("Deixar mostrar as mudanças", "Desligado")
+  expect(onChange).toHaveBeenLastCalledWith({ changes: false })
+})

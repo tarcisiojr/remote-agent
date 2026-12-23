@@ -13,6 +13,7 @@ const { api, toast } = vi.hoisted(() => ({
   api: {
     getSessionShares: vi.fn(),
     shareSession: vi.fn(),
+    setShareAccess: vi.fn(),
     stopSharing: vi.fn(),
     stopShare: vi.fn(),
     giveControl: vi.fn(),
@@ -33,6 +34,9 @@ const share = (p: Partial<SessionShare> = {}): SessionShare => ({
   email: "duda@x.com",
   teamId: TEAM_WEB.id,
   level: "watch",
+  byName: true,
+  changes: false,
+  attachments: false,
   expiresAt: until,
   watching: false,
   ...p,
@@ -269,4 +273,55 @@ it("antes de a pessoa assumir, a faixa só oferece cancelar, e cancelar não avi
   await userEvent.click(await button("Cancelar"))
   await waitFor(() => expect(screen.queryByRole("status")).toBeNull())
   expect(toast.info).not.toHaveBeenCalled()
+})
+
+it("mostra e tira as mudanças e os anexos de uma pessoa, dizendo antes o que ela verá", async () => {
+  api.getSessionShares.mockResolvedValue(overview([share()], { attachments: true }))
+  api.setShareAccess.mockResolvedValue(undefined)
+  const panel = await open()
+  await userEvent.click(await panel.findByRole("button", { name: "Mudanças e anexos para Duda: não vê" }))
+  const changes = panel.getByRole("switch", { name: "Mudanças para Duda" })
+  const files = panel.getByRole("switch", { name: "Anexos para Duda" })
+  expect(changes).not.toBeChecked()
+  expect(changes).toHaveAccessibleDescription(/da sandbox inteira, também os das outras sessões/)
+  expect(files).toHaveAccessibleDescription(/Confira se há senhas ou chaves/)
+  api.getSessionShares.mockResolvedValue(overview([share({ changes: true })], { attachments: true }))
+  await userEvent.click(changes)
+  expect(api.setShareAccess).toHaveBeenLastCalledWith("sbx-1", "fix", {
+    shareId: "shr1",
+    changes: true,
+    attachments: false,
+  })
+  expect(await panel.findByRole("button", { name: "Mudanças e anexos para Duda: só mudanças" })).toBeTruthy()
+  api.setShareAccess.mockRejectedValue(new ApiError(403, "access_not_offered", "o time não deixa"))
+  await userEvent.click(panel.getByRole("switch", { name: "Anexos para Duda" }))
+  expect(toast.error).toHaveBeenCalledWith("Não foi possível mudar o que o convite mostra", {
+    description: "o time não deixa",
+  })
+})
+
+it("só oferece o que a política deixa", async () => {
+  api.getSessionShares.mockResolvedValue(overview([share({ changes: true })]))
+  const panel = await open()
+  await userEvent.click(await panel.findByRole("button", { name: "Mudanças para Duda: vê" }))
+  expect(panel.queryByRole("switch", { name: /Anexos/ })).toBeNull()
+})
+
+it("sem nada a oferecer, não fala do assunto", async () => {
+  api.getSessionShares.mockResolvedValue(overview([share()], { changes: false }))
+  const panel = await open()
+  await panel.findByText("Até 16:00")
+  expect(panel.queryByRole("button", { name: /Mudanças/ })).toBeNull()
+})
+
+it("muda de uma vez para quem veio pelo time, e deixa quem foi convidado pelo nome", async () => {
+  const bia = share({ id: "shr2", userId: "bia", name: "Bia", byName: false })
+  const caio = share({ id: "shr3", userId: "caio", name: "Caio", byName: false, changes: true })
+  api.getSessionShares.mockResolvedValue(overview([share(), bia, caio]))
+  const panel = await open()
+  await userEvent.click(await panel.findByRole("button", { name: "Mudanças para todos do time Web: alguns veem" }))
+  await userEvent.click(panel.getByRole("switch", { name: "Mudanças para todos do time Web" }))
+  expect(api.setShareAccess.mock.calls).toEqual([
+    ["sbx-1", "fix", { teamId: TEAM_WEB.id, changes: true, attachments: false }],
+  ])
 })

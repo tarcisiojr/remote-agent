@@ -123,15 +123,15 @@ describe("createHttpApi", () => {
     const fetcher = vi.fn().mockImplementation(async () => jsonResponse(201, { path: "/anexos/a.png" }))
     const api = createHttpApi(fetcher)
     const file = new File(["x"], "a b.png")
-    await expect(api.uploadAttachment("sbx-api", file)).resolves.toEqual({ path: "/anexos/a.png" })
-    expect(fetcher.mock.calls[0][0]).toBe("/api/v1/sandboxes/sbx-api/uploads?name=a+b.png")
+    await expect(api.uploadAttachment("sbx-api", file, "fix")).resolves.toEqual({ path: "/anexos/a.png" })
+    expect(fetcher.mock.calls[0][0]).toBe("/api/v1/sandboxes/sbx-api/uploads?name=a+b.png&session=fix")
 
     const big = new File(["x"], "big.bin")
     Object.defineProperty(big, "size", { value: MAX_UPLOAD_BYTES + 1 })
-    await expect(api.uploadAttachment("sbx-api", big)).rejects.toMatchObject({ code: "too_large" })
+    await expect(api.uploadAttachment("sbx-api", big, "fix")).rejects.toMatchObject({ code: "too_large" })
 
     const unnamed = new File(["x"], "")
-    await api.uploadAttachment("sbx-api", unnamed)
+    await api.uploadAttachment("sbx-api", unnamed, "fix")
     expect(fetcher.mock.calls[1][0]).toContain("name=anexo")
   })
 })
@@ -886,4 +886,32 @@ it("exporta a auditoria e muda os prazos dos registros", async () => {
     ["POST /api/v1/retention/preview", { auditDays: 180, taskDays: 0, usageDays: 400 }],
     ["PUT /api/v1/retention", { ...next, confirm: true }],
   ])
+})
+
+it("liga o que um convite mostra e lê mudanças e anexos por ele", async () => {
+  const fetcher = vi.fn<typeof fetch>(async (url, init) => {
+    if (init?.method === "PUT") return new Response(null, { status: 204 })
+    if (String(url).endsWith("/attachments")) return jsonResponse(200, { attachments: [{ id: "a b.txt" }] })
+    if (String(url).includes("/attachments/")) return new Response("oi")
+    return jsonResponse(200, { repo: true })
+  })
+  const api = createHttpApi(fetcher)
+  const { signal } = new AbortController()
+  await api.setShareAccess("s1", "fix", { shareId: "shr1", changes: true, attachments: false })
+  await api.getSharedChanges("shr1")
+  await api.getSharedFileDiff("shr1", "src/a b.go")
+  await expect(api.listSharedAttachments("shr1")).resolves.toEqual([{ id: "a b.txt" }])
+  await expect((await api.downloadSharedAttachment("shr1", "a b.txt", signal)).text()).resolves.toBe("oi")
+  expect(fetcher.mock.calls.map(([url, init]) => `${init?.method ?? "GET"} ${String(url)}`)).toEqual([
+    "PUT /api/v1/sandboxes/s1/sessions/fix/shares/access",
+    "GET /api/v1/shared-sessions/shr1/changes",
+    "GET /api/v1/shared-sessions/shr1/changes?path=src%2Fa%20b.go",
+    "GET /api/v1/shared-sessions/shr1/attachments",
+    "GET /api/v1/shared-sessions/shr1/attachments/a%20b.txt",
+  ])
+  expect(fetcher.mock.calls[0][1]?.body).toBe('{"shareId":"shr1","changes":true,"attachments":false}')
+  // O corte no meio não vira um arquivo curto.
+  const broken = new Response(new ReadableStream({ start: (c) => c.error(new TypeError("network error")) }))
+  fetcher.mockResolvedValueOnce(broken)
+  await expect(api.downloadSharedAttachment("shr1", "x", signal)).rejects.toMatchObject({ code: "interrupted" })
 })

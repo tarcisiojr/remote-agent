@@ -22,7 +22,7 @@ import { Skeleton } from "@/components/ui/skeleton"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { usePanel, type PanelProps } from "@/features/header/use-panel"
 import { LoadError } from "@/features/settings/load-error"
-import { api, type BrowserPrint, type ChangedFile, type WorkspaceChanges } from "@/lib/api"
+import { api, type BrowserPrint, type ChangedFile, type FileDiff, type WorkspaceChanges } from "@/lib/api"
 import { queryKeys } from "@/lib/query-keys"
 import { formatRelative } from "@/lib/session-status"
 import { cn } from "@/lib/utils"
@@ -97,7 +97,14 @@ function ChangesBody({ sandboxId, now }: { sandboxId: string; now: Date }) {
     return <PrintView print={print} now={now} onBack={() => setPrint(null)} />
   }
   if (selected) {
-    return <FileDiffView sandboxId={sandboxId} file={selected} onBack={() => setSelected(null)} />
+    return (
+      <FileDiffView
+        file={selected}
+        queryKey={queryKeys.fileDiff(sandboxId, selected.path)}
+        load={() => api.getFileDiff(sandboxId, selected.path)}
+        onBack={() => setSelected(null)}
+      />
+    )
   }
   const data = changes.data
   // Quem não usa o navegador não vê nada sobre ele.
@@ -158,20 +165,20 @@ function ChangesBody({ sandboxId, now }: { sandboxId: string; now: Date }) {
   )
 }
 
-function summary(c: WorkspaceChanges): string {
+export function summary(c: WorkspaceChanges): string {
   if (!c.repo) return "O workspace não é um repositório git; aparece só o que o agente fez."
   const branch = c.branch ? `Branch ${c.branch}` : "Sem branch"
   const base = c.base ? `, comparada com ${c.base}` : ", só o que não foi commitado"
   return `${branch}${base}.`
 }
 
-function Timeline({
+export function Timeline({
   changes,
   audit,
   now,
 }: {
   changes: WorkspaceChanges
-  audit: Parameters<typeof timeline>[1]
+  audit?: Parameters<typeof timeline>[1]
   now: Date
 }) {
   const items = timeline(changes, audit)
@@ -228,7 +235,7 @@ function Timeline({
   )
 }
 
-function FileList({ changes, onOpen }: { changes: WorkspaceChanges; onOpen: (f: ChangedFile) => void }) {
+export function FileList({ changes, onOpen }: { changes: WorkspaceChanges; onOpen: (f: ChangedFile) => void }) {
   if (changes.files.length === 0) {
     return (
       <p className="px-2 py-1 text-sm text-muted-foreground">
@@ -284,11 +291,18 @@ const LINE_STYLE: Record<DiffLineKind, string> = {
   meta: "text-muted-foreground",
 }
 
-function FileDiffView({ sandboxId, file, onBack }: { sandboxId: string; file: ChangedFile; onBack: () => void }) {
-  const diff = useQuery({
-    queryKey: queryKeys.fileDiff(sandboxId, file.path),
-    queryFn: () => api.getFileDiff(sandboxId, file.path),
-  })
+export function FileDiffView({
+  file,
+  queryKey,
+  load,
+  onBack,
+}: {
+  file: ChangedFile
+  queryKey: readonly string[]
+  load: () => Promise<FileDiff>
+  onBack: () => void
+}) {
+  const diff = useQuery({ queryKey, queryFn: load })
   return (
     <>
       <SheetHeader className="flex-row items-center gap-2 pr-12">

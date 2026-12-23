@@ -61,7 +61,7 @@ function FocusSession({
   const fileInputRef = useRef<HTMLInputElement>(null)
   const touch = useIsTouch()
   const [dragging, setDragging] = useState(false)
-  const upload = useAttachments(session.sandboxId, terminalRef)
+  const upload = useAttachments(session.sandboxId, session.name, terminalRef)
 
   // Exposto ao App para o botão de anexar do cabeçalho e os atalhos de teclado.
   useImperativeHandle(ref, () => ({

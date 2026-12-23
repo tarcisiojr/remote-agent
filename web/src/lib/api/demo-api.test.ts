@@ -44,7 +44,7 @@ describe("createDemoApi", () => {
 
   it("simula anexos e recusa sandbox desconhecida", async () => {
     const api = createDemoApi({ now: fixedNow })
-    await expect(api.uploadAttachment("sbx-api", new File(["x"], "a.png"))).resolves.toEqual({
+    await expect(api.uploadAttachment("sbx-api", new File(["x"], "a.png"), "s1")).resolves.toEqual({
       path: "/home/dev/.remote-agents/anexos/a.png",
     })
     await expect(api.killSession("nao-existe", "x")).rejects.toMatchObject({ code: "not_found" })
@@ -786,6 +786,26 @@ it("dá, retoma e devolve o controle de uma sessão", async () => {
   expect((await api.listSharedSessions())[0].controlUntil).toBeTruthy()
   await api.returnControl("shrdemo")
   expect((await api.listSharedSessions())[0].controlUntil).toBeUndefined()
+})
+
+it("mostra mudanças e anexos a quem acompanha", async () => {
+  const api = createDemoApi()
+  const [made] = await api.shareSession("sbx-api", "fix-auth", { email: "bia@example.com", seconds: 600 })
+  const see = { shareId: made.id, changes: true, attachments: true }
+  await expect(api.setShareAccess("sbx-api", "fix-auth", see)).rejects.toMatchObject({ code: "access_not_offered" })
+  await api.setShareAccess("sbx-api", "fix-auth", { ...see, attachments: false })
+  expect((await api.getSessionShares("sbx-api", "fix-auth")).shares[0]).toMatchObject({
+    changes: true,
+    attachments: false,
+  })
+  // Quem foi convidado pelo nome não entra no que se faz com o time.
+  const team = { teamId: made.teamId!, changes: false, attachments: false }
+  await expect(api.setShareAccess("sbx-api", "fix-auth", team)).rejects.toMatchObject({ code: "not_found" })
+  const { files } = await api.getSharedChanges("shrdemo")
+  expect((await api.getSharedFileDiff("shrdemo", files[0].path)).patch).toContain(files[0].path)
+  const [file] = await api.listSharedAttachments("shrdemo")
+  const { signal } = new AbortController()
+  expect(await (await api.downloadSharedAttachment("shrdemo", file.id, signal)).text()).toContain(file.name)
 })
 
 it("mostra e apaga os prints da sandbox da demonstração", async () => {

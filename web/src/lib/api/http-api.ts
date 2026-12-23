@@ -30,6 +30,7 @@ import {
   type SessionShare,
   type ReceivedHandoff,
   type SandboxBrief,
+  type SharedAttachment,
   type SharedSession,
   type Suggestion,
   type Task,
@@ -139,6 +140,7 @@ const sbx = (id: string) => `/v1/sandboxes/${encodeURIComponent(id)}`
 
 const usage = (query: UsageQuery) => new URLSearchParams(Object.entries(query).filter(([, value]) => value))
 
+const sharedSession = (shareId: string) => `/v1/shared-sessions/${encodeURIComponent(shareId)}`
 const received = (shareId: string) => `/v1/shared-sessions/${encodeURIComponent(shareId)}/suggestions`
 const control = (sandboxId: string, shareId: string) =>
   `${sbx(sandboxId)}/shares/${encodeURIComponent(shareId)}/control`
@@ -474,6 +476,8 @@ export function createHttpApi(fetcher: typeof fetch = fetch): PlatformApi {
     getSessionShares: (sandboxId, session) => request(shares(sandboxId, session), undefined, fetcher),
     shareSession: async (sandboxId, session, req) =>
       (await mutate<{ shares: SessionShare[] }>(shares(sandboxId, session), "POST", req, fetcher)).shares,
+    setShareAccess: (sandboxId, session, access) =>
+      mutate(`${shares(sandboxId, session)}/access`, "PUT", access, fetcher),
     stopSharing: (sandboxId, session) => mutate(shares(sandboxId, session), "DELETE", undefined, fetcher),
     stopShare: (sandboxId, shareId) =>
       mutate(`${sbx(sandboxId)}/shares/${encodeURIComponent(shareId)}`, "DELETE", undefined, fetcher),
@@ -482,6 +486,23 @@ export function createHttpApi(fetcher: typeof fetch = fetch): PlatformApi {
     returnControl: (shareId) =>
       mutate(`/v1/shared-sessions/${encodeURIComponent(shareId)}/control`, "DELETE", undefined, fetcher),
     listSharedSessions: () => listAll<SharedSession>("/v1/shared-sessions", fetcher),
+    getSharedChanges: (shareId) => request(`${sharedSession(shareId)}/changes`, undefined, fetcher),
+    getSharedFileDiff: (shareId, path) =>
+      request(`${sharedSession(shareId)}/changes?path=${encodeURIComponent(path)}`, undefined, fetcher),
+    listSharedAttachments: async (shareId) =>
+      (await request<{ attachments: SharedAttachment[] }>(`${sharedSession(shareId)}/attachments`, undefined, fetcher))
+        .attachments,
+    downloadSharedAttachment: async (shareId, id, signal) => {
+      const path = `${sharedSession(shareId)}/attachments/${encodeURIComponent(id)}`
+      const res = await send(path, { signal }, fetcher)
+      return res.blob().catch(() => {
+        throw new ApiError(
+          0,
+          "interrupted",
+          "O download foi interrompido. O dono pode ter deixado de mostrar os anexos."
+        )
+      })
+    },
     getHandoff: (sandboxId) => request(handoff(sandboxId), undefined, fetcher),
     offerHandoff: (sandboxId, req) => mutate(handoff(sandboxId), "POST", req, fetcher),
     cancelHandoff: (sandboxId) => mutate(handoff(sandboxId), "DELETE", undefined, fetcher),
@@ -504,11 +525,11 @@ export function createHttpApi(fetcher: typeof fetch = fetch): PlatformApi {
     acceptSuggestion: (sandboxId, id, req) => mutate(`${suggestion(sandboxId, id)}/accept`, "POST", req, fetcher),
     refuseSuggestion: (sandboxId, id) => mutate(`${suggestion(sandboxId, id)}/refuse`, "POST", undefined, fetcher),
     openPreview: (sandboxId, port) => mutate(`${sbx(sandboxId)}/previews`, "POST", { port }, fetcher),
-    uploadAttachment(sandboxId, file) {
+    uploadAttachment(sandboxId, file, session) {
       if (file.size > MAX_UPLOAD_BYTES) {
         return Promise.reject(new ApiError(413, "too_large", "O arquivo passa do limite de 25 MB."))
       }
-      const query = new URLSearchParams({ name: file.name || "anexo" })
+      const query = new URLSearchParams({ name: file.name || "anexo", session })
       return request<UploadResult>(
         `${sbx(sandboxId)}/uploads?${query}`,
         { method: "POST", body: file, headers: { ...CSRF_HEADER } },

@@ -17,6 +17,7 @@ import { queryKeys } from "@/lib/query-keys"
 import { changeLevel, shareTimes, untilText, watchingText } from "@/lib/sharing"
 import { toastError } from "@/lib/toast-error"
 import { GiveControl } from "./give-control"
+import { ShareAccess, TeamAccess } from "./share-access"
 import { useArrivals, useSessionShares, useStopSharing } from "./use-sharing"
 
 interface Shared {
@@ -234,6 +235,7 @@ function InviteForm({ sandboxId, session, teamIds, policy }: Shared & { policy: 
 function ShareList({
   sandboxId,
   session,
+  teamIds,
   now,
   shares,
   policy,
@@ -270,6 +272,7 @@ function ShareList({
           </Button>
         )}
       </div>
+      <TeamAccess sandboxId={sandboxId} session={session} teamIds={teamIds} shares={shares} policy={policy} />
       <ul>
         {shares.map((s) => (
           <li key={s.id} className="flex flex-wrap items-center gap-2 py-1">
@@ -311,6 +314,7 @@ function ShareList({
             >
               Parar
             </Button>
+            <ShareAccess sandboxId={sandboxId} session={session} name={s.name} shares={[s]} policy={policy} />
             {canDrive(s) && (
               <GiveControl
                 sandboxId={sandboxId}

@@ -13,6 +13,12 @@ const INTRO =
   "Segredos que aparecem na tela são vistos."
 const NOW = "Restringir encerra na hora os convites e as ofertas que deixarem de valer."
 const OUTSIDE = "Convidar quem é de fora do time"
+const CHANGES = "Deixar mostrar as mudanças"
+const CHANGES_HELP =
+  "O dono escolhe quem, entre os convidados, também lê os commits e os arquivos da sandbox, inclusive os de outras sessões dela."
+const ATTACHMENTS = "Deixar mostrar os anexos"
+const ATTACHMENTS_HELP =
+  "O dono escolhe quem, entre os convidados, também baixa os arquivos enviados na sessão. Eles podem ter segredos, e o que foi baixado não volta."
 const DRIVE = "Deixar dar o controle"
 const DRIVE_HELP =
   "O dono deixa quem acompanha digitar no terminal dele, por pouco tempo. Quem digita alcança os segredos da sandbox " +
@@ -62,6 +68,20 @@ export function OrganizationSharing({
               checked={policy.suggest.value}
               disabled={disabled}
               onChange={(suggest) => onChange({ ...sharing, suggest })}
+            />
+            <PolicySwitch
+              label={CHANGES}
+              help={`${CHANGES_HELP} Cada time pode desligar.`}
+              checked={policy.changes.value}
+              disabled={disabled}
+              onChange={(changes) => onChange({ ...sharing, changes })}
+            />
+            <PolicySwitch
+              label={ATTACHMENTS}
+              help={`${ATTACHMENTS_HELP} Cada time pode desligar.`}
+              checked={policy.attachments.value}
+              disabled={disabled}
+              onChange={(attachments) => onChange({ ...sharing, attachments })}
             />
             <Field>
               <FieldLabel htmlFor={id}>Prazo máximo do convite</FieldLabel>
@@ -162,7 +182,11 @@ export function TeamSharing({
       </Field>
     )
   }
-  const onOff = (key: "watch" | "suggest" | "handoff" | "outsideTeam" | "drive", label: string, help: string) => (
+  const onOff = (
+    key: "watch" | "suggest" | "changes" | "attachments" | "handoff" | "outsideTeam" | "drive",
+    label: string,
+    help: string
+  ) => (
     <Field>
       <FieldLabel htmlFor={`${id}-${key}`}>{label}</FieldLabel>
       <div className="max-w-64">
@@ -194,6 +218,8 @@ export function TeamSharing({
           <>
             {allowed.suggest.value &&
               onOff("suggest", "Deixar sugerir", "Desligado, quem é convidado só vê as sandboxes deste time.")}
+            {allowed.changes.value && onOff("changes", CHANGES, CHANGES_HELP)}
+            {allowed.attachments.value && onOff("attachments", ATTACHMENTS, ATTACHMENTS_HELP)}
             {limit("maxSeconds", "Prazo máximo do convite", SHARE_TIMES)}
             {allowed.drive.value && onOff("drive", DRIVE, DRIVE_HELP)}
             {policy.drive.value && limit("driveSeconds", DRIVE_MAX, DRIVE_TIMES)}
