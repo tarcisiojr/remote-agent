@@ -278,8 +278,8 @@ func (s *Service) put(ctx context.Context, user cp.User, item cp.ProfileItem, po
 	return s.Item(ctx, user, item.ID, 0)
 }
 
-// refuseSavedValues impede que o valor de uma variável de quem salva, ou de um time dela, vá para um
-// perfil.
+// refuseSavedValues impede que o valor de uma variável de quem salva, ou de um time dela,
+// vá para um perfil.
 func (s *Service) refuseSavedValues(ctx context.Context, user cp.User, files map[string]string) error {
 	name, err := s.sandboxes.SavedValueIn(ctx, user.ID, strings.Join(slices.Collect(maps.Values(files)), "\n"))
 	if err == nil && name != "" {

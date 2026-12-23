@@ -48,7 +48,7 @@ func TestVariaveisPelaAPI(t *testing.T) {
 	}
 	team := call(admin, "PUT", "/teams/web/variables", body("TOKEN", ""), 200, `"name":"TOKEN"`)
 	call(member, "PUT", "/teams/web/variables", body("OUTRA", ""), 404, "")
-	call(admin, "PUT", "/teams/web/variables", body("LD_PRELOAD", ""), 422, "não valem para um time")
+	call(admin, "PUT", "/teams/web/variables", body("LD_PRELOAD", ""), 422, "com que login o agente entra")
 	call(admin, "PUT", "/teams/web/variables", `{"nome":1}`, 400, "")
 	call(member, "GET", "/teams/web/variables", "", 200, `"enabled":{"value":true`)
 	own := call(member, "PUT", "/variables", body("TOKEN", "gitlab.example.com/acme/api"), 200, `"repo":"gitlab.example.com/acme/api"`)

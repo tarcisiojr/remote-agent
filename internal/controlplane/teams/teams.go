@@ -322,7 +322,8 @@ func (s *Service) followVariables(ctx context.Context, teamID string, from, to c
 	return s.audit.TeamVariablesHeld(ctx, teamID, "")
 }
 
-// Delete apaga o time, as contas de código e as variáveis dele. Os recursos dele voltam a ser pessoais de cada dono.
+// Delete apaga o time, as contas de código e as variáveis dele. Os recursos dele voltam a
+// ser pessoais de cada dono.
 func (s *Service) Delete(ctx context.Context, user cp.User, id string) error {
 	t, err := s.Get(ctx, user, cp.EditTeam, id)
 	if err != nil {
@@ -335,6 +336,7 @@ func (s *Service) Delete(ctx context.Context, user cp.User, id string) error {
 		drop = func() error { return held.DropTeam(ctx, id, then) }
 	}
 	if err := drop(); err != nil {
+		variables() // parte delas pode já não valer
 		return err
 	}
 	left(ctx)

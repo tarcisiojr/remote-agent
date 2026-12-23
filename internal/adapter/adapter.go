@@ -54,6 +54,9 @@ type Adapter interface {
 	// "NOME_*" é um prefixo. Uma variável de time não pode ter esses nomes: ela
 	// mandaria no agente de cada membro, com o login dele.
 	SteeringEnv() []string
+	// LoginEnv são as variáveis que tomam o lugar do login da pessoa no agente. Também
+	// não valem num time: cada membro passaria a usar, e a gastar, a conta de outro.
+	LoginEnv() []string
 }
 
 // SharedSkillsDir é onde as skills dos perfis ficam para qualquer agente.
@@ -129,3 +132,4 @@ func (generic) LauncherOptions() string                 { return "" }
 func (generic) Env(string, string) map[string]string    { return nil }
 func (generic) SkillsDir() string                       { return "" }
 func (generic) SteeringEnv() []string                   { return nil }
+func (generic) LoginEnv() []string                      { return nil }

@@ -26,6 +26,14 @@ func (f *Faulty) PutVariable(ctx context.Context, v cp.Variable, limit int) (sav
 	return saved, created, err
 }
 
+func (f *Faulty) ConfirmVariable(ctx context.Context, id, savedBy string) (cp.Variable, error) {
+	return query(f, "ConfirmVariable", func() (cp.Variable, error) { return f.Store.ConfirmVariable(ctx, id, savedBy) })
+}
+
+func (f *Faulty) EmptyVariable(ctx context.Context, id string) error {
+	return run(f, "EmptyVariable", func() error { return f.Store.EmptyVariable(ctx, id) })
+}
+
 func (f *Faulty) DeleteVariable(ctx context.Context, id string) error {
 	return run(f, "DeleteVariable", func() error { return f.Store.DeleteVariable(ctx, id) })
 }

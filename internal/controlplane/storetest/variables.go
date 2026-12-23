@@ -56,11 +56,27 @@ func testVariables(t *testing.T, s cp.Store) {
 
 	// Outra com o mesmo nome no mesmo lugar é a mesma: também no limite.
 	saved, created, err := s.PutVariable(ctx, cp.Variable{ID: "z", TeamID: "web", Name: "TOKEN", Repo: api, SavedBy: bia.ID}, 3)
-	if err != nil || created || saved.ID != "c" || saved.SavedBy != bia.ID || saved.UpdatedAt.Before(saved.CreatedAt) {
-		t.Errorf("%+v %v %v", saved, created, err)
+	if err != nil || created || saved.ID != "c" || saved.SavedBy != "" || saved.HasValue {
+		t.Errorf("sem o cofre confirmar, ninguém a salvou: %+v %v %v", saved, created, err)
+	}
+	saved, err = s.ConfirmVariable(ctx, "c", bia.ID)
+	if err != nil || !saved.HasValue || saved.SavedBy != bia.ID || saved.UpdatedAt.Before(saved.CreatedAt) {
+		t.Errorf("confirmada: %+v %v", saved, err)
+	}
+	if again, _, err := put(cp.Variable{ID: "z", TeamID: "web", Name: "TOKEN", Repo: api}, 3); err != nil || again != saved {
+		t.Errorf("pedir de novo não muda nada: %+v %v", again, err)
 	}
 	if got, err := s.GetVariable(ctx, "c"); err != nil || got.SavedBy != bia.ID || got.Repo != api || got.TeamID != "web" || got.OwnerID != "" {
 		t.Errorf("%+v %v", got, err)
+	}
+	if err := s.EmptyVariable(ctx, "c"); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := s.GetVariable(ctx, "c"); err != nil || got.HasValue || got.SavedBy != bia.ID {
+		t.Errorf("sem valor: %+v %v", got, err)
+	}
+	if _, err := s.ConfirmVariable(ctx, "nenhuma", ana.ID); !errors.Is(err, cp.ErrNotFound) || !errors.Is(s.EmptyVariable(ctx, "nenhuma"), cp.ErrNotFound) {
+		t.Errorf("a que não existe: %v", err)
 	}
 	if _, _, err := put(cp.Variable{ID: "z", TeamID: "web", Name: "NOVA"}, 3); !errors.Is(err, cp.ErrVariableLimit) {
 		t.Errorf("no limite: %v", err)

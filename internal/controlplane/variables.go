@@ -10,8 +10,8 @@ import (
 	"strings"
 	"time"
 
-	"remote-agents/internal/adapter"
 	"remote-agents/internal/controlplane/scm"
+	"remote-agents/internal/protocol"
 )
 
 // Este arquivo é o único lugar que decide que variáveis uma sandbox recebe, e de quem é
@@ -46,6 +46,8 @@ type Variable struct {
 	// Repo é "servidor/caminho", em minúsculas; vazio, vale em todos.
 	Repo string `json:"repo"`
 	Name string `json:"name"`
+	// HasValue diz que o cofre confirmou o valor. Sem isso, ela não chega a nenhuma sandbox.
+	HasValue bool `json:"hasValue"`
 	// SavedBy é quem guardou o valor de agora.
 	SavedBy   string    `json:"-"`
 	CreatedAt time.Time `json:"createdAt"`
@@ -72,10 +74,14 @@ type VariableStore interface {
 	OwnVariables(ctx context.Context, ownerID string) ([]Variable, error)
 	TeamVariables(ctx context.Context, teamID string) ([]Variable, error)
 	GetVariable(ctx context.Context, id string) (Variable, error)
-	// PutVariable cria a variável ou, se o titular já tem uma com o nome no mesmo
-	// repositório, fica com ela e troca quem a guardou; created diz qual foi. Com limit
-	// variáveis, recusa outra com ErrVariableLimit. ErrNotFound se o time não existe.
+	// PutVariable cria a variável, ainda sem valor, ou devolve a que o titular já tem com o
+	// nome no mesmo repositório, como está; created diz qual foi. Com limit variáveis,
+	// recusa outra com ErrVariableLimit. ErrNotFound se o time não existe.
 	PutVariable(ctx context.Context, v Variable, limit int) (saved Variable, created bool, err error)
+	// ConfirmVariable diz que o cofre tem o valor, e quem o guardou.
+	ConfirmVariable(ctx context.Context, id, savedBy string) (Variable, error)
+	// EmptyVariable diz que ela está sem valor.
+	EmptyVariable(ctx context.Context, id string) error
 	DeleteVariable(ctx context.Context, id string) error
 }
 
@@ -112,36 +118,6 @@ func sandboxRepo(repoURL string) string {
 	return strings.ToLower(RepoName(repoURL))
 }
 
-// Nomes que mudam como os programas rodam, ou para onde falam. Quem guarda um deles no
-// time mandaria na sandbox de cada membro, com o login dele; na própria, cada um pode.
-var (
-	steeringPrefixes = []string{"LD_", "DYLD_", "GIT_", "BASH_", "NPM_CONFIG_", "PYTHON", "XDG_", "TMUX", "GLIBC_", "MISE_"}
-	steeringNames    = []string{
-		"ENV", "SHELL", "SHELLOPTS", "IFS", "PS1", "PS4", "PROMPT_COMMAND", "CDPATH", "TMPDIR", "USER", "LOGNAME", "TERM",
-		"EDITOR", "VISUAL", "PAGER", "BROWSER", "LESSOPEN", "LESSCLOSE", "MANPAGER",
-		"NODE_OPTIONS", "NODE_PATH", "NODE_EXTRA_CA_CERTS", "NODE_TLS_REJECT_UNAUTHORIZED", "PERL5LIB", "PERL5OPT", "PERL5DB", "RUBYOPT", "RUBYLIB",
-		"SSH_AUTH_SOCK", "SSH_ASKPASS", "DOCKER_HOST", "DOCKER_CONFIG", "DOCKER_CONTEXT", "DOCKER_CERT_PATH", "DOCKER_TLS_VERIFY",
-		"JAVA_TOOL_OPTIONS", "_JAVA_OPTIONS", "JDK_JAVA_OPTIONS", "MAVEN_OPTS", "MAVEN_ARGS", "GRADLE_OPTS",
-		"GOFLAGS", "GOENV", "GOSUMDB", "GONOSUMDB", "GOTOOLCHAIN", "RUSTC_WRAPPER", "RUSTFLAGS", "CARGO_HOME", "MAKEFLAGS", "CC", "CXX", "LD",
-		"SSL_CERT_FILE", "SSL_CERT_DIR", "CURL_CA_BUNDLE", "REQUESTS_CA_BUNDLE", "CURL_HOME", "PIP_INDEX_URL", "PIP_EXTRA_INDEX_URL", "PIP_CONFIG_FILE", "UV_INDEX_URL",
-	}
-)
-
-// ValidTeamEnvName informa se o nome serve a uma variável de time: é mais restrito que
-// ValidEnvName, e inclui o que cada agente declara em SteeringEnv.
-func ValidTeamEnvName(name string) bool {
-	starts := func(p string) bool { return strings.HasPrefix(name, p) }
-	if !ValidEnvName(name) || slices.Contains(steeringNames, name) || slices.ContainsFunc(steeringPrefixes, starts) {
-		return false
-	}
-	return !slices.ContainsFunc(adapter.All(), func(a adapter.Adapter) bool {
-		return slices.ContainsFunc(a.SteeringEnv(), func(p string) bool {
-			prefix, any := strings.CutSuffix(p, "*")
-			return any && starts(prefix) || p == name
-		})
-	})
-}
-
 // VariableOrigin é de onde vem um valor.
 type VariableOrigin struct {
 	Scope VariableScope `json:"scope"`
@@ -166,15 +142,6 @@ type SandboxVariables struct {
 	// Outdated diz que a sandbox, ligada, é de antes das variáveis de time e de
 	// repositório: ela só recebe as da pessoa que valem em todos.
 	Outdated bool `json:"outdated"`
-}
-
-// values são os valores por nome.
-func (v SandboxVariables) values() map[string]string {
-	out := make(map[string]string, len(v.Items))
-	for _, item := range v.Items {
-		out[item.Name] = item.value
-	}
-	return out
 }
 
 func (v SandboxVariables) find(name string) (SandboxVariable, bool) {
@@ -218,7 +185,7 @@ func (s *Service) resolveVariables(ctx context.Context, sb Sandbox, owner User) 
 	var names []string
 	found := map[string][]variableCandidate{}
 	add := func(name string, c variableCandidate) {
-		if !ValidEnvName(name) || taken[name] {
+		if !ValidEnvName(name) || taken[name] || !c.general && !c.HasValue {
 			return
 		}
 		if found[name] == nil {
@@ -269,8 +236,8 @@ func (c variableCandidate) origin() VariableOrigin {
 	return VariableOrigin{Scope: c.Scope(), Repo: c.Repo}
 }
 
-// winner lê o valor da mais forte. A que ficou sem valor no cofre, por uma queda no meio
-// da gravação, não conta.
+// winner lê o valor da mais forte. A que o banco diz ter um valor que o cofre perdeu não
+// conta.
 func (s *Service) winner(ctx context.Context, name string, from []variableCandidate) (SandboxVariable, bool, error) {
 	for i, c := range from {
 		value, ok := c.value, c.general
@@ -341,15 +308,26 @@ func (s *Service) SandboxVariables(ctx context.Context, user User, id string) (S
 	return out, nil
 }
 
-// StartingVariables são as variáveis que o agentd busca ao partir e quando algo muda. O
+// StartingVariables são as variáveis que o agentd busca ao partir, antes de cada sessão e
+// quando algo muda. O
 // id vem do token conferido pelo Relay.
-func (s *Service) StartingVariables(ctx context.Context, sandboxID string) (map[string]string, error) {
+func (s *Service) StartingVariables(ctx context.Context, sandboxID string) (protocol.Variables, error) {
 	sb, owner, err := s.StartingSandbox(ctx, sandboxID)
 	if err != nil {
-		return nil, err
+		return protocol.Variables{}, err
 	}
 	vars, err := s.resolveVariables(ctx, sb, owner)
-	return vars.values(), err
+	if err != nil {
+		return protocol.Variables{}, err
+	}
+	out := protocol.Variables{Values: map[string]string{}, Team: []string{}}
+	for _, item := range vars.Items {
+		out.Values[item.Name] = item.value
+		if item.From.Scope == VariableTeam || item.From.Scope == VariableTeamRepo {
+			out.Team = append(out.Team, item.Name)
+		}
+	}
+	return out, nil
 }
 
 // AgentVariables são os nomes que a sandbox de um agente tem.
@@ -364,7 +342,9 @@ func (s *Service) AgentVariables(ctx context.Context, sb Sandbox, owner User) ([
 
 // SavedValueIn devolve o nome de uma variável cujo valor aparece no texto; vazio se
 // nenhuma. Olha tudo o que as sandboxes da pessoa podem receber: as dela, em qualquer
-// repositório, e as dos times dela.
+// repositório, e as dos times dela. Das do time, só conta o que parece um segredo: um
+// valor comum, como "production", barraria os textos de todos os membros, e nenhum deles
+// pode trocá-lo.
 func (s *Service) SavedValueIn(ctx context.Context, userID, text string) (string, error) {
 	if s.secrets == nil {
 		return "", nil
@@ -399,7 +379,7 @@ func (s *Service) SavedValueIn(ctx context.Context, userID, text string) (string
 		if err != nil {
 			return "", fmt.Errorf("lendo a variável %s: %w", v.Name, err)
 		}
-		if carries(value) {
+		if carries(value) && (v.TeamID == "" || secretVariable(v.Name, value)) {
 			return v.Name, nil
 		}
 	}

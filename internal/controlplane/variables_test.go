@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"remote-agents/internal/adapter"
 	"remote-agents/internal/agenttoken"
 	cp "remote-agents/internal/controlplane"
 	"remote-agents/internal/controlplane/cptest"
@@ -54,6 +55,9 @@ func (e *varsEnv) put(t *testing.T, holder, repo, name, value string) cp.Variabl
 	if err == nil {
 		err = e.vault.SetVariableValue(ctx, v, value)
 	}
+	if err == nil {
+		v, err = e.Store.ConfirmVariable(ctx, v.ID, e.Bia.ID)
+	}
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -74,12 +78,12 @@ func (e *varsEnv) sandbox(t *testing.T, req cp.CreateSandboxRequest) cp.Sandbox 
 // gets escreve o que a sandbox recebe, em ordem: "NOME=valor".
 func (e *varsEnv) gets(t *testing.T, id string) string {
 	t.Helper()
-	values, err := e.Svc.StartingVariables(context.Background(), id)
+	vars, err := e.Svc.StartingVariables(context.Background(), id)
 	if err != nil {
 		t.Fatal(err)
 	}
 	out := []string{}
-	for name, value := range values {
+	for name, value := range vars.Values {
 		out = append(out, name+"="+value)
 	}
 	slices.Sort(out)
@@ -292,8 +296,34 @@ func TestVariavelNaoTomaONomeDaPlataforma(t *testing.T) {
 }
 
 func TestNomesDeVariavelDeTime(t *testing.T) {
+	// Famílias inteiras, com o que há de comum em cada uma.
+	for _, name := range strings.Fields(`RUSTC_WRAPPER CARGO_BUILD_RUSTC_WRAPPER CARGO_HOME PIP_INDEX_URL UV_DEFAULT_INDEX UV_INDEX_URL
+		DOTNET_STARTUP_HOOKS CORECLR_PROFILER CORECLR_ENABLE_PROFILING YARN_NPM_REGISTRY_SERVER YARN_RC_FILENAME NPM_CONFIG_REGISTRY COREPACK_NPM_REGISTRY
+		ZDOTDIR OPENSSL_CONF SSL_CERT_FILE CURL_CA_BUNDLE BUNDLE_GEMFILE GH_HOST GLAB_HOST AWS_ENDPOINT_URL AWS_CONFIG_FILE AWS_PROFILE KUBECONFIG
+		HELM_PLUGINS DOCKER_HOST GOAUTH GOCACHEPROG PLAYWRIGHT_DOWNLOAD_HOST PERL5OPT RUBYOPT PYTHONSTARTUP NODE_EXTRA_CA_CERTS
+		CLOUDSDK_CONFIG GRADLE_USER_HOME MAVEN_OPTS CMAKE_TOOLCHAIN_FILE TF_CLI_CONFIG_FILE`) {
+		if cp.ValidTeamEnvName(name) {
+			t.Errorf("%s mandaria na sandbox de cada membro", name)
+		}
+		if !cp.ValidEnvName(name) {
+			t.Errorf("%s: na própria sandbox, a pessoa pode", name)
+		}
+	}
+	for _, name := range strings.Fields(`GH_TOKEN CARGO_REGISTRY_TOKEN UV_PUBLISH_TOKEN YARN_NPM_AUTH_TOKEN NODE_AUTH_TOKEN NODE_ENV
+		AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY AWS_SESSION_TOKEN AWS_REGION DOCKER_PASSWORD GEM_HOST_API_KEY JAVA_HOME GOOGLE_API_KEY SENTRY_DSN`) {
+		if !cp.ValidTeamEnvName(name) {
+			t.Errorf("%s é só um dado ou uma credencial", name)
+		}
+	}
+	for _, a := range adapter.All() {
+		for _, name := range a.LoginEnv() {
+			if cp.ValidTeamEnvName(name) {
+				t.Errorf("%s: %s trocaria o login de cada membro", a.ID(), name)
+			}
+		}
+	}
 	for name, want := range map[string]bool{
-		"NPM_TOKEN": true, "ANTHROPIC_API_KEY": true, "OPENAI_API_KEY": true, "DATABASE_URL": true, "GITHUB_TOKEN": cp.ValidEnvName("GITHUB_TOKEN"),
+		"NPM_TOKEN": true, "ANTHROPIC_API_KEY": false, "ANTHROPIC_AUTH_TOKEN": false, "OPENAI_API_KEY": true, "DATABASE_URL": true, "GITHUB_TOKEN": cp.ValidEnvName("GITHUB_TOKEN"),
 		"AGENTD_TOKEN": false, "PATH": false, "minuscula": false, "NODE_OPTIONS": false, "GIT_SSH_COMMAND": false, "LD_PRELOAD": false, "BASH_ENV": false,
 		"ANTHROPIC_BASE_URL": false, "CLAUDE_CODE_USE_BEDROCK": false, "OPENCODE_CONFIG": false, "OPENAI_BASE_URL": false,
 	} {
@@ -318,6 +348,39 @@ func TestRepositorioDeUmaVariavel(t *testing.T) {
 		if got != want || (err == nil) != (want != "") || err != nil && !errors.Is(err, cp.ErrInvalidInput) {
 			t.Errorf("%q: %q %v", raw, got, err)
 		}
+	}
+}
+
+// O banco diz que ela está sem valor: mesmo que o cofre ainda tenha um, ele não sai.
+func TestVariavelSemValorConfirmadoNaoChega(t *testing.T) {
+	e := setupVars(t)
+	ctx := context.Background()
+	e.put(t, "web", "", "TOKEN", "geral")
+	stopped := e.put(t, "web", apiRepo, "TOKEN", "x")
+	own := e.put(t, e.Ana.ID, apiRepo, "MINHA", "y")
+	sb := e.sandbox(t, cp.CreateSandboxRequest{TeamID: "web", RepoURL: "https://" + apiRepo})
+	if got := e.gets(t, sb.ID); got != "MINHA=y TOKEN=x" {
+		t.Fatalf("%q", got)
+	}
+	if err := errors.Join(e.Store.EmptyVariable(ctx, stopped.ID), e.Store.EmptyVariable(ctx, own.ID)); err != nil {
+		t.Fatal(err)
+	}
+	if got := e.gets(t, sb.ID); got != "TOKEN=geral" {
+		t.Errorf("%q", got)
+	}
+}
+
+// Sem conseguir conferir, a sandbox tira só as do time: por isso ela sabe quais são.
+func TestSandboxSabeQuaisSaoDoTime(t *testing.T) {
+	e := setupVars(t)
+	e.put(t, "web", "", "DO_TIME", "1")
+	e.put(t, "web", apiRepo, "DO_TIME_NO_REPO", "2")
+	e.put(t, "web", "", "DOS_DOIS", "3")
+	e.put(t, e.Ana.ID, apiRepo, "DOS_DOIS", "4")
+	sb := e.sandbox(t, cp.CreateSandboxRequest{TeamID: "web", RepoURL: "https://" + apiRepo})
+	vars, err := e.Svc.StartingVariables(context.Background(), sb.ID)
+	if err != nil || !slices.Equal(vars.Team, []string{"DO_TIME", "DO_TIME_NO_REPO"}) || len(vars.Values) != 3 {
+		t.Errorf("%+v %v", vars, err)
 	}
 }
 
@@ -372,9 +435,18 @@ func TestValorDeVariavelNumTexto(t *testing.T) {
 		t.Fatal(err)
 	}
 	e.put(t, e.Ana.ID, siteRepo, "DO_REPO", "valor-do-repo-longo")
-	e.put(t, "web", apiRepo, "DO_TIME", "valor-do-time-longo")
+	e.put(t, "web", apiRepo, "SENHA_API_TOKEN", "valor-do-time-longo")
+	for name, value := range map[string]string{
+		"NODE_ENV": "production", "AWS_REGION": "us-east-1", "IMAGEM": "postgres15", "API_URL": "https://api.example.com/v1",
+		"GERADO": "q7Rk2mZp9sX4", "BANCO": "postgres://app:letras@db.example.com/app", "CONHECIDO": "glpat-abcdefghijkl",
+	} {
+		e.put(t, "web", "", name, value)
+	}
 	for text, want := range map[string]string{
-		"use valor-geral-longo": "GERAL", "use valor-do-repo-longo": "DO_REPO", "use valor-do-time-longo": "DO_TIME", "nada aqui": "",
+		"use valor-geral-longo": "GERAL", "use valor-do-repo-longo": "DO_REPO", "use valor-do-time-longo": "SENHA_API_TOKEN", "nada aqui": "",
+		// Um valor comum do time não barra o texto de ninguém.
+		"publique em production, na us-east-1, com postgres15 e https://api.example.com/v1": "",
+		"use q7Rk2mZp9sX4": "GERADO", "postgres://app:letras@db.example.com/app": "BANCO", "glpat-abcdefghijkl": "CONHECIDO",
 	} {
 		if got, err := e.Svc.SavedValueIn(ctx, e.Ana.ID, text); err != nil || got != want {
 			t.Errorf("%q: %q %v", text, got, err)

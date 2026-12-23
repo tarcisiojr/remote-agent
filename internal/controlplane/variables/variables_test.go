@@ -26,7 +26,7 @@ var ctx = context.Background()
 type vault struct {
 	*secrets.Store
 	mu    sync.Mutex
-	fail  string // "write" ou "delete"
+	fail  string // "write", "delete" ou os dois
 	after int
 	lost  bool
 }
@@ -36,7 +36,7 @@ var errDown = errors.New("cofre fora do ar")
 func (v *vault) broken(op string) bool {
 	v.mu.Lock()
 	defer v.mu.Unlock()
-	if v.fail != op {
+	if !strings.Contains(v.fail, op) {
 		return false
 	}
 	v.after--
@@ -266,6 +266,43 @@ func TestCofreForaDoArAoGuardar(t *testing.T) {
 	}
 }
 
+// O cofre recusa a gravação e a limpeza: o que sobra não finge que foi salvo.
+func TestCofreForaDoArAoGuardarEAoLimpar(t *testing.T) {
+	for _, lost := range []bool{false, true} {
+		e := setup(t)
+		if _, err := e.vars.PutTeam(ctx, e.Bia, "web", req("ANTIGA", "")); err != nil {
+			t.Fatal(err)
+		}
+		e.vault.fail, e.vault.lost = "write delete", lost
+		for _, name := range []string{"NOVA", "ANTIGA"} {
+			if _, err := e.vars.PutTeam(ctx, e.Admin, "web", req(name, "")); !errors.Is(err, cp.ErrSecretsUnavailable) {
+				t.Errorf("%s: %v", name, err)
+			}
+		}
+		seen := func() string {
+			list, err := e.vars.Team(ctx, e.Bia, "web")
+			if err != nil {
+				t.Fatal(err)
+			}
+			out := []string{}
+			for _, v := range list.Items {
+				out = append(out, fmt.Sprint(v.Name, " ", v.HasValue, " ", v.SavedBy))
+			}
+			return strings.Join(out, ", ")
+		}
+		if got := seen(); got != "ANTIGA true Bia, NOVA false " {
+			t.Errorf("%q", got)
+		}
+		e.vault.fail = ""
+		if _, err := e.vars.PutTeam(ctx, e.Admin, "web", req("NOVA", "")); err != nil {
+			t.Fatal(err)
+		}
+		if got := seen(); got != "ANTIGA true Bia, NOVA true Ops" {
+			t.Errorf("salva de novo: %q", got)
+		}
+	}
+}
+
 func TestCofreForaDoArAoApagar(t *testing.T) {
 	e := setup(t)
 	saved, err := e.vars.PutTeam(ctx, e.Bia, "web", req("TOKEN", ""))
@@ -275,6 +312,9 @@ func TestCofreForaDoArAoApagar(t *testing.T) {
 	e.vault.fail = "delete"
 	if err := e.vars.Delete(ctx, e.Bia, "web", saved.ID); !errors.Is(err, cp.ErrSecretsUnavailable) {
 		t.Errorf("%v", err)
+	}
+	if left, err := e.Store.GetVariable(ctx, saved.ID); err != nil || left.HasValue {
+		t.Errorf("pedida a exclusão, ela não vale mais: %+v %v", left, err)
 	}
 	e.vault.fail = ""
 	if err := e.vars.Delete(ctx, e.Bia, "web", saved.ID); err != nil || e.value(t, saved.Variable) != "" {
@@ -300,8 +340,12 @@ func TestApagarOTimeComOCofreCaindoNoMeio(t *testing.T) {
 	if err := drop(); !errors.Is(err, cp.ErrSecretsUnavailable) {
 		t.Fatalf("%v", err)
 	}
-	if left, err := e.Store.TeamVariables(ctx, "web"); err != nil || len(left) != 3 {
+	left, err := e.Store.TeamVariables(ctx, "web")
+	if err != nil || len(left) != 3 {
 		t.Fatalf("os registros apontam o que sobrou: %+v %v", left, err)
+	}
+	if left[0].HasValue || left[1].HasValue || !left[2].HasValue {
+		t.Errorf("a que saiu e a que parou no meio estão sem valor: %+v", left)
 	}
 	e.vault.fail = ""
 	if err := drop(); err != nil {
@@ -357,7 +401,7 @@ func TestFalhasDoBancoNasVariaveis(t *testing.T) {
 	}
 	for method, broken := range map[string][]string{
 		"TeamVariables": {"listar", "o time"}, "GetTeam": {"listar", "guardar"}, "Organization": {"listar", "guardar"}, "GetUser": {"listar"},
-		"PutVariable": {"guardar"}, "GetVariable": {"apagar"}, "DeleteVariable": {"apagar"},
+		"PutVariable": {"guardar"}, "ConfirmVariable": {"guardar"}, "EmptyVariable": {"apagar", "o time"}, "GetVariable": {"apagar"}, "DeleteVariable": {"apagar"},
 	} {
 		for _, name := range slices.Sorted(slices.Values(broken)) {
 			e.db.Fail(method)

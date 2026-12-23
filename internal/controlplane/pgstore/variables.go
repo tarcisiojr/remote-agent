@@ -9,11 +9,11 @@ import (
 	cp "remote-agents/internal/controlplane"
 )
 
-const variableCols = "id, coalesce(owner_id::text, ''), coalesce(team_id, ''), repo, name, coalesce(saved_by::text, ''), created_at, updated_at"
+const variableCols = "id, coalesce(owner_id::text, ''), coalesce(team_id, ''), repo, name, has_value, coalesce(saved_by::text, ''), created_at, updated_at"
 
 func scanVariable(row pgx.CollectableRow) (cp.Variable, error) {
 	var v cp.Variable
-	err := row.Scan(&v.ID, &v.OwnerID, &v.TeamID, &v.Repo, &v.Name, &v.SavedBy, &v.CreatedAt, &v.UpdatedAt)
+	err := row.Scan(&v.ID, &v.OwnerID, &v.TeamID, &v.Repo, &v.Name, &v.HasValue, &v.SavedBy, &v.CreatedAt, &v.UpdatedAt)
 	return v, err
 }
 
@@ -49,7 +49,7 @@ func (s *Store) GetVariable(ctx context.Context, id string) (cp.Variable, error)
 // PutVariable cria a variável, ou fica com a que o titular já tem com o nome.
 func (s *Store) PutVariable(ctx context.Context, v cp.Variable, limit int) (saved cp.Variable, created bool, err error) {
 	one := func(tx pgx.Tx, sql string, args ...any) error {
-		rows, err := tx.Query(ctx, sql+" RETURNING "+variableCols, args...)
+		rows, err := tx.Query(ctx, sql, args...)
 		if err != nil {
 			return err
 		}
@@ -61,8 +61,8 @@ func (s *Store) PutVariable(ctx context.Context, v cp.Variable, limit int) (save
 		if err := lockHolder(ctx, tx, cp.Connection{OwnerID: v.OwnerID, TeamID: v.TeamID}); err != nil {
 			return err
 		}
-		err := one(tx, `UPDATE variables SET saved_by = NULLIF($1, '')::uuid, updated_at = clock_timestamp()
-			WHERE coalesce(team_id, owner_id::text) = $2 AND repo = $3 AND name = $4`, v.SavedBy, v.Holder(), v.Repo, v.Name)
+		err := one(tx, "SELECT "+variableCols+" FROM variables WHERE coalesce(team_id, owner_id::text) = $1 AND repo = $2 AND name = $3",
+			v.Holder(), v.Repo, v.Name)
 		if !errors.Is(err, pgx.ErrNoRows) {
 			return mapErr(err)
 		}
@@ -74,10 +74,26 @@ func (s *Store) PutVariable(ctx context.Context, v cp.Variable, limit int) (save
 			return cp.ErrVariableLimit
 		}
 		created = true
-		return mapErr(one(tx, `INSERT INTO variables (id, owner_id, team_id, repo, name, saved_by)
-			VALUES ($1, NULLIF($2, '')::uuid, NULLIF($3, ''), $4, $5, NULLIF($6, '')::uuid)`, v.ID, v.OwnerID, v.TeamID, v.Repo, v.Name, v.SavedBy))
+		return mapErr(one(tx, `INSERT INTO variables (id, owner_id, team_id, repo, name)
+			VALUES ($1, NULLIF($2, '')::uuid, NULLIF($3, ''), $4, $5) RETURNING `+variableCols, v.ID, v.OwnerID, v.TeamID, v.Repo, v.Name))
 	})
 	return saved, created && err == nil, err
+}
+
+// ConfirmVariable diz que o cofre tem o valor, e quem o guardou.
+func (s *Store) ConfirmVariable(ctx context.Context, id, savedBy string) (cp.Variable, error) {
+	rows, err := s.pool.Query(ctx, `UPDATE variables SET has_value = true, saved_by = NULLIF($2, '')::uuid, updated_at = clock_timestamp()
+		WHERE id = $1 RETURNING `+variableCols, id, savedBy)
+	if err != nil {
+		return cp.Variable{}, err
+	}
+	v, err := pgx.CollectExactlyOneRow(rows, scanVariable)
+	return v, mapErr(err)
+}
+
+// EmptyVariable diz que ela está sem valor.
+func (s *Store) EmptyVariable(ctx context.Context, id string) error {
+	return s.changeOne(ctx, "UPDATE variables SET has_value = false WHERE id = $1", id)
 }
 
 // DeleteVariable apaga o registro; o valor é do cofre.

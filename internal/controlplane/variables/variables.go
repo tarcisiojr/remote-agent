@@ -163,7 +163,7 @@ func (s *Service) PutTeam(ctx context.Context, user cp.User, teamID string, req 
 		return Item{}, err
 	}
 	if !cp.ValidTeamEnvName(req.Name) {
-		return Item{}, fmt.Errorf("%w: use MAIÚSCULAS, números e _ no nome; os da plataforma e os que mudam como os programas rodam, como NODE_OPTIONS, não valem para um time", cp.ErrInvalidInput)
+		return Item{}, fmt.Errorf("%w: num time, use MAIÚSCULAS, números e _ no nome, e nenhum da plataforma nem dos que mudam como os programas rodam, para onde falam ou com que login o agente entra", cp.ErrInvalidInput)
 	}
 	return s.put(ctx, user, cp.Variable{TeamID: teamID}, req, cp.MaxTeamVariables)
 }
@@ -179,18 +179,23 @@ func (s *Service) put(ctx context.Context, user cp.User, v cp.Variable, req Requ
 		}
 		v.Repo = repo
 	}
-	v.ID, v.Name, v.SavedBy = ids.New("var-"), req.Name, user.ID
+	v.ID, v.Name = ids.New("var-"), req.Name
 	defer s.lock(v.Holder())()
 	// O registro antes: um valor que ele não aponta não seria achado para apagar.
 	saved, created, err := s.store.PutVariable(ctx, v, limit)
 	if err != nil {
 		return Item{}, err
 	}
-	if err := s.vault.SetVariableValue(ctx, saved, req.Value); err != nil {
+	// Só depois do cofre ela tem valor, e alguém que a salvou.
+	if err = s.vault.SetVariableValue(ctx, saved, req.Value); err != nil {
 		err = fmt.Errorf("%w: %w", cp.ErrSecretsUnavailable, err)
+	} else {
+		saved, err = s.store.ConfirmVariable(ctx, saved.ID, user.ID)
+	}
+	if err != nil {
 		if created {
 			// O cofre pode ter gravado e só a resposta se perdido.
-			err = errors.Join(err, s.drop(context.WithoutCancel(ctx), saved))
+			err = errors.Join(err, s.drop(context.WithoutCancel(ctx), v))
 		}
 		return Item{}, err
 	}
@@ -199,12 +204,24 @@ func (s *Service) put(ctx context.Context, user cp.User, v cp.Variable, req Requ
 }
 
 // drop apaga o valor e, sem ele, o registro. Se o cofre não responde, o registro fica,
-// para alguém poder apagar de novo.
+// sem valor, para alguém poder apagar de novo.
 func (s *Service) drop(ctx context.Context, v cp.Variable) error {
+	if err := s.empty(ctx, v); err != nil {
+		return err
+	}
+	return s.store.DeleteVariable(ctx, v.ID)
+}
+
+// empty tira o valor. O banco diz antes que ela não o tem: pare onde parar, ela não chega
+// a mais nenhuma sandbox.
+func (s *Service) empty(ctx context.Context, v cp.Variable) error {
+	if err := s.store.EmptyVariable(ctx, v.ID); err != nil {
+		return err
+	}
 	if err := s.vault.DeleteVariableValue(ctx, v.ID); err != nil {
 		return fmt.Errorf("%w: %w", cp.ErrSecretsUnavailable, err)
 	}
-	return s.store.DeleteVariable(ctx, v.ID)
+	return nil
 }
 
 // Delete apaga a variável de holder, que é a pessoa ou, com teamID, o time. A regra
@@ -222,10 +239,11 @@ func (s *Service) Delete(ctx context.Context, user cp.User, teamID, id string) e
 	if err == nil && (v.TeamID != teamID || v.Holder() != holder) {
 		err = cp.ErrNotFound
 	}
-	if err == nil {
-		err = s.drop(ctx, v)
-	}
 	if err != nil {
+		return err
+	}
+	if err := s.drop(ctx, v); err != nil {
+		s.refresh(v) // ela já pode não valer mais
 		return err
 	}
 	s.changed(ctx, user, "delete", v)
@@ -240,16 +258,24 @@ func (s *Service) changed(ctx context.Context, user cp.User, verb string, v cp.V
 	}
 	if v.TeamID == "" {
 		s.sandboxes.Audit(ctx, user, "secret."+verb, v.Name, "em "+v.Repo)
+	} else {
+		s.sandboxes.Audit(ctx, user, "team.variable_"+verb, v.TeamID, detail)
+	}
+	s.refresh(v)
+}
+
+func (s *Service) refresh(v cp.Variable) {
+	if v.TeamID == "" {
 		s.sandboxes.RefreshOwnVariables(v.OwnerID)
 		return
 	}
-	s.sandboxes.Audit(ctx, user, "team.variable_"+verb, v.TeamID, detail)
 	s.sandboxes.RefreshTeamVariables(v.TeamID)
 }
 
 // DropTeam apaga os valores do time e, com nenhum a mais podendo entrar, chama then, que
 // apaga o time e os registros. Se o cofre falha, mesmo no meio, o time fica: sem os
-// registros, ninguém mais acharia o que sobrou, e apagar de novo termina o serviço.
+// registros, ninguém mais acharia o que sobrou, e apagar de novo termina o serviço. As que
+// já perderam o valor aparecem sem ele.
 func (s *Service) DropTeam(ctx context.Context, teamID string, then func() error) error {
 	defer s.lock(teamID)()
 	vars, err := s.store.TeamVariables(ctx, teamID)
@@ -257,8 +283,8 @@ func (s *Service) DropTeam(ctx context.Context, teamID string, then func() error
 		return err
 	}
 	for _, v := range vars {
-		if err := s.vault.DeleteVariableValue(ctx, v.ID); err != nil {
-			return fmt.Errorf("%w: %w", cp.ErrSecretsUnavailable, err)
+		if err := s.empty(ctx, v); err != nil {
+			return err
 		}
 	}
 	return then()

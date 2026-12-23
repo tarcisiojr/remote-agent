@@ -29,3 +29,6 @@ func (openCode) SkillsDir() string { return SharedSkillsDir }
 func (openCode) SteeringEnv() []string {
 	return []string{"OPENCODE_*", "OPENAI_BASE_URL", "OPENAI_API_BASE"}
 }
+
+// LoginEnv é vazia: uma chave de provedor soma os modelos dele, e o login continua.
+func (openCode) LoginEnv() []string { return nil }

@@ -52,13 +52,11 @@ func (s *Store) PutVariable(_ context.Context, v cp.Variable, limit int) (cp.Var
 		return cp.Variable{}, false, cp.ErrNotFound
 	}
 	now, total := time.Now().UTC(), 0
-	for id, old := range s.variables {
+	for _, old := range s.variables {
 		if old.Holder() != v.Holder() {
 			continue
 		}
 		if old.Repo == v.Repo && old.Name == v.Name {
-			old.SavedBy, old.UpdatedAt = v.SavedBy, now
-			s.variables[id] = old
 			return old, false, nil
 		}
 		total++
@@ -66,9 +64,32 @@ func (s *Store) PutVariable(_ context.Context, v cp.Variable, limit int) (cp.Var
 	if total >= limit {
 		return cp.Variable{}, false, cp.ErrVariableLimit
 	}
-	v.CreatedAt, v.UpdatedAt = now, now
+	v.CreatedAt, v.UpdatedAt, v.HasValue, v.SavedBy = now, now, false, ""
 	s.variables[v.ID] = v
 	return v, true, nil
+}
+
+func (s *Store) changeVariable(id string, change func(*cp.Variable)) (cp.Variable, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	v, ok := s.variables[id]
+	if !ok {
+		return cp.Variable{}, cp.ErrNotFound
+	}
+	change(&v)
+	s.variables[id] = v
+	return v, nil
+}
+
+// ConfirmVariable diz que o cofre tem o valor, e quem o guardou.
+func (s *Store) ConfirmVariable(_ context.Context, id, savedBy string) (cp.Variable, error) {
+	return s.changeVariable(id, func(v *cp.Variable) { v.HasValue, v.SavedBy, v.UpdatedAt = true, savedBy, time.Now().UTC() })
+}
+
+// EmptyVariable diz que ela está sem valor.
+func (s *Store) EmptyVariable(_ context.Context, id string) error {
+	_, err := s.changeVariable(id, func(v *cp.Variable) { v.HasValue = false })
+	return err
 }
 
 // DeleteVariable apaga o registro; o valor é do cofre.

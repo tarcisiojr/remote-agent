@@ -28,6 +28,9 @@ func TestSandboxQueMudaDeTimeTrocaAsVariaveis(t *testing.T) {
 		if _, _, err := a.Store.PutVariable(ctx, cp.Variable{ID: "var-" + team, TeamID: team, Name: "TOKEN"}, 1); err != nil {
 			t.Fatal(err)
 		}
+		if _, err := a.Store.ConfirmVariable(ctx, "var-"+team, a.Admin.ID); err != nil {
+			t.Fatal(err)
+		}
 	}
 	req := cptest.ScheduleRequest()
 	req.TeamID = "web"
@@ -53,8 +56,8 @@ func TestSandboxQueMudaDeTimeTrocaAsVariaveis(t *testing.T) {
 		}
 		a.Svc.Wait()
 		got, err := a.Svc.StartingVariables(ctx, mine[0].ID)
-		if err != nil || got["TOKEN"] != c.want {
-			t.Errorf("no time %q: %q %v", c.team, got["TOKEN"], err)
+		if err != nil || got.Values["TOKEN"] != c.want {
+			t.Errorf("no time %q: %q %v", c.team, got.Values["TOKEN"], err)
 		}
 		if moved := c.team != "web"; moved != (len(relay.got) == 1) {
 			t.Errorf("no time %q, a sandbox avisada: %v", c.team, relay.got)

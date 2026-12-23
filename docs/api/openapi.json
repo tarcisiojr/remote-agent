@@ -8872,6 +8872,9 @@
           "name": {
             "type": "string"
           },
+          "hasValue": {
+            "type": "boolean"
+          },
           "createdAt": {
             "type": "string",
             "format": "date-time"
@@ -8888,6 +8891,7 @@
           "id",
           "repo",
           "name",
+          "hasValue",
           "createdAt",
           "updatedAt"
         ]

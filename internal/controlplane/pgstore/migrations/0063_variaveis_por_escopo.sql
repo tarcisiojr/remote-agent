@@ -7,6 +7,8 @@ CREATE TABLE variables (
     -- "servidor/caminho", em minúsculas; vazio, vale em todos os repositórios.
     repo       text NOT NULL DEFAULT '',
     name       text NOT NULL,
+    -- Se o cofre confirmou o valor: uma gravação ou exclusão que parou no meio deixa a linha sem ele.
+    has_value  boolean NOT NULL DEFAULT false,
     saved_by   uuid REFERENCES users (id) ON DELETE SET NULL,
     created_at timestamptz NOT NULL DEFAULT now(),
     updated_at timestamptz NOT NULL DEFAULT now(),

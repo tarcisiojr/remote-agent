@@ -73,12 +73,12 @@ func (s *Server) sandboxVariables(w http.ResponseWriter, r *http.Request) {
 // handleAgentVariables entrega à sandbox que o Relay autenticou as variáveis dela, com os
 // valores. É a única resposta que os traz.
 func (s *Server) handleAgentVariables(w http.ResponseWriter, r *http.Request) {
-	values, err := s.svc.StartingVariables(r.Context(), r.Header.Get(protocol.SandboxHeader))
+	vars, err := s.svc.StartingVariables(r.Context(), r.Header.Get(protocol.SandboxHeader))
 	if err != nil {
 		writeDomainError(w, err)
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Cache-Control", "no-store")
-	_ = json.NewEncoder(w).Encode(protocol.Variables{Values: values})
+	_ = json.NewEncoder(w).Encode(vars)
 }

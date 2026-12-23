@@ -380,9 +380,9 @@ func TestQuemPerdeAsVariaveisDoTimeFicaSabendo(t *testing.T) {
 		}
 	}
 
-	// Sem apagar os segredos, o time fica, e ninguém é avisado de um fim que não houve.
+	// Sem apagar todos os segredos, o time fica, e as sandboxes conferem o que sobrou.
 	h.got = nil
-	if err := s.Delete(ctx, e.Admin, "web"); !errors.Is(err, cp.ErrSecretsUnavailable) || strings.Join(h.got, ", ") != "antes web" {
+	if err := s.Delete(ctx, e.Admin, "web"); !errors.Is(err, cp.ErrSecretsUnavailable) || strings.Join(h.got, ", ") != "antes web, depois web" {
 		t.Errorf("%v %q", err, h.got)
 	}
 	if _, err := e.Store.GetTeam(ctx, "web"); err != nil {
