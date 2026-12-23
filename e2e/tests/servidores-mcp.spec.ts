@@ -90,11 +90,12 @@ test("o time cadastra um servidor na tela, e o agente o usa sem ver a credencial
     expect(JSON.stringify(calls[0].headers)).not.toMatch(/remote-agents-(local|session)/i)
   })
 
+  // Do lado do servidor, todos são a mesma conta: quem administra vê aqui quem usou o quê.
   await test.step("a credencial não está na sandbox, e os argumentos não ficam em registro nenhum", async () => {
     const search = `env; grep -rs -m1 "$1" /home/dev /etc /run /tmp /var || true`
     expect(await docker("exec", "-u", "0", await containerOf(id), "sh", "-c", search, "sh", key)).not.toContain(key)
-    const { results } = await admin.send<{ results: { action: string; detail: string }[] }>("GET", "/api/v1/audit?_limit=200")
-    const uses = results.filter((e) => e.action === "mcp.use" && e.detail.includes(name)).map((e) => e.detail)
+    const { results } = await admin.send<{ results: { action: string; detail?: string }[] }>("GET", "/api/v1/audit?_limit=200")
+    const uses = results.filter((e) => e.action === "mcp.use" && e.detail?.includes(name)).map((e) => e.detail)
     expect(uses).toHaveLength(2)
     expect(uses.join()).toContain("ferramenta buscar")
     for (const text of [JSON.stringify(results), await logsOf(`${platform.run}-controlplane-1`), await logsOf(`${platform.run}-relay-1`)]) {
@@ -188,7 +189,8 @@ test("uma tarefa sem ninguém por perto só alcança o servidor liberado para is
   // O endereço é o mesmo das ferramentas da plataforma, seguido do id.
   const base = Object.values(await configured(id)).sort((a, b) => a.url.length - b.url.length)[0]
   const entry = { url: `${base.url}/${server.id}`, headers: base.headers }
-  expect((await use(id, entry, "buscar")).status).toBe(403)
+  expect(Object.keys(await configured(id))).not.toContain(name)
+  expect((await use(id, entry, "buscar")).status).toBe(404)
   expect(await toolCallsTo(name)).toEqual([])
 
   // Quem cadastrou libera, sem escrever a credencial de novo.

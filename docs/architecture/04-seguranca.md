@@ -256,7 +256,7 @@ Um servidor do cadastro junta uma credencial, um destino de rede e um texto de t
 - **O teste não repete a resposta do servidor:** só o motivo, de uma lista fixa, ou os nomes e as descrições das ferramentas, em texto puro.
 - **Tarefas sem ninguém por perto** só usam o servidor em que alguém ligou isso. A origem da sandbox a plataforma sabe; a sessão é dita pela sandbox, e por isso, na dúvida, conta como tarefa.
 - **Limites:** tamanho e tempo por pedido, quantos por perfil e 8 pedidos ao mesmo tempo por sandbox.
-- **A auditoria** guarda servidor, ferramenta e sessão (`mcp.use`), nunca os argumentos nem a resposta.
+- **A auditoria** guarda servidor, ferramenta e sessão (`mcp.use`), nunca os argumentos nem a resposta. O dos servidores pessoais (`mcp.personal_use`) só a pessoa lê.
 
 > **O que resta:** o texto que o servidor devolve chega ao agente e pode tentar convencê-lo; o aviso que vai junto é uma orientação. Um agente pode mandar o que lê na sandbox como argumento de uma ferramenta liberada: cadastre só servidores em que se confia. Do lado do servidor, todos usam a mesma conta, inclusive quem [conduz a sessão](../adr/0034-conduzir-a-sessao.md) de outra pessoa, com os servidores dela. E uma ferramenta que muda de descrição é avisada, não bloqueada.
 

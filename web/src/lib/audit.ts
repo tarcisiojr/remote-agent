@@ -160,6 +160,7 @@ const ACTIONS: Record<string, string> = {
   "mcp.personal_update": "mudou um servidor MCP próprio",
   "mcp.personal_delete": "apagou um servidor MCP próprio",
   "mcp.personal_changed": "notou ferramentas diferentes num servidor MCP pessoal",
+  "mcp.personal_use": "usou um servidor MCP próprio na sandbox",
   "mcp.use": "usou um servidor MCP na sandbox",
   "profile.create": "criou no perfil",
   "profile.update": "mudou no perfil",

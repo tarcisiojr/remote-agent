@@ -29,8 +29,9 @@ var openDetails = []string{
 	"person.create", "person.access", "person.last_admin", "person.password_reset", "person.logins_end", "auth.logout_place", "login.password_change", "login.provider_create", "login.provider_update", "login.provider_delete",
 	"organization.update", "organization.policy_apply", "organization.repositories", "team.repositories", "team.create", "team.update", "team.delete", "team.member_add", "team.member_role", "team.member_remove",
 	"team.variable_put", "team.variable_delete",
-	// As do perfil pessoal (mcp.personal_*) e o uso, que conta o que a pessoa fez, ficam de fora.
-	"mcp.create", "mcp.update", "mcp.delete", "mcp.changed",
+	// As dos servidores pessoais (mcp.personal_*) ficam de fora. Do lado do servidor, todos são a
+	// mesma conta: só aqui se sabe quem usou o quê.
+	"mcp.create", "mcp.update", "mcp.delete", "mcp.changed", "mcp.use",
 	"platform.key_changed", "images.cleanup", "images.cleanup_mode", "images.compact", "limits.update", "agents.update", "agents.save", "network.allow", "network.block", "network.remove", "network.identity",
 	"network.request", "network.withdraw", "network.approve", "network.reject", "network.grant_revoke", "network.grant_expire",
 	"notifications.google_chat", "theme.install",
@@ -54,7 +55,7 @@ var closedDetails = []string{
 	"image.new_flaw", "image.signature_failed",
 	"image_exception.create", "image_exception.expire", "image_exception.revoke",
 	"login.local_disable", "login.local_enable",
-	"mcp.personal_changed", "mcp.personal_create", "mcp.personal_delete", "mcp.personal_update", "mcp.use",
+	"mcp.personal_changed", "mcp.personal_create", "mcp.personal_delete", "mcp.personal_update", "mcp.personal_use",
 	"memory.create", "memory.delete", "memory.disable", "memory.enable", "memory.update",
 	"profile.personal_create", "profile.personal_delete", "profile.personal_restore", "profile.personal_state", "profile.personal_update",
 	"sandbox.connection", "sandbox.delete_cancel", "sandbox.lost", "sandbox.lost_all", "sandbox.pin", "sandbox.profile_failed", "sandbox.recover", "sandbox.rename", "sandbox.resume", "sandbox.stopped_outside", "sandbox.suspend", "sandbox.suspend_access", "sandbox.suspend_done", "sandbox.suspend_idle", "sandbox.unpin",

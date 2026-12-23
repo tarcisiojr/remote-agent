@@ -200,7 +200,7 @@ func (a *Access) call(ctx context.Context, params *mcp.CallToolParamsRaw) (*mcp.
 func (a *Access) audit(ctx context.Context, tool, extra string) {
 	detail := fmt.Sprintf("%s, servidor %s (%s), ferramenta %s%s", a.server.Level, a.server.Name, a.server.ID, tool, extra)
 	if protocol.ValidID(a.session) {
-		detail += ", sessão " + a.session
+		detail += ", sessão=" + a.session // neste formato, o nome não sai da plataforma
 	}
-	a.service.sandboxes.Audit(context.WithoutCancel(ctx), a.owner, "mcp.use", a.sandbox.ID, detail)
+	a.service.sandboxes.Audit(context.WithoutCancel(ctx), a.owner, actions(a.server.Level)+"use", a.sandbox.ID, detail)
 }

@@ -98,7 +98,7 @@ São independentes das dos [webhooks](../development/webhooks.md#destinos-intern
 
 ## Auditoria
 
-O cadastro, a mudança e o apagar ficam na [auditoria](auditoria.md) (`mcp.create`, `mcp.update`, `mcp.delete`), assim como as ferramentas que mudaram (`mcp.changed`) e cada uso (`mcp.use`), com o servidor, a ferramenta e a sessão. Os argumentos e as respostas nunca são guardados. Dos servidores pessoais, a administração vê que houve a mudança (`mcp.personal_*`), sem o detalhe.
+O cadastro, a mudança e o apagar ficam na [auditoria](auditoria.md) (`mcp.create`, `mcp.update`, `mcp.delete`), assim como as ferramentas que mudaram (`mcp.changed`) e cada uso (`mcp.use`), com o servidor, a ferramenta e a sessão. Os argumentos e as respostas nunca são guardados. Dos servidores pessoais, a administração vê que houve a mudança ou o uso (`mcp.personal_*`), sem o detalhe. No arquivo exportado e nos webhooks, o nome da sessão não sai.
 
 ## Se o agente não vir o servidor
 

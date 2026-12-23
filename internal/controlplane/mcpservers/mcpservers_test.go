@@ -844,3 +844,36 @@ func TestPedidosAoMesmoTempo(t *testing.T) {
 		t.Error("com a vaga livre, passa")
 	}
 }
+
+// Quem administra sabe quem usou os servidores da organização e do time, porque do lado deles
+// todos são a mesma conta. O uso dos pessoais só a pessoa lê, e o nome da sessão não sai.
+func TestQuemLeOUso(t *testing.T) {
+	e := setup(t)
+	shared := e.create(t, e.Admin, org, request("docs"))
+	own := e.create(t, e.Ana, cp.ProfileRef{Level: cp.ProfilePerson, OwnerID: e.Ana.ID}, request("meu"))
+	sb := e.sandbox(t, "")
+	for _, id := range []string{shared.ID, own.ID} {
+		s, err := e.agent(t, sb.ID, "corrigir-login", id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		use(t, s, "docs")
+	}
+	page, err := e.Svc.PageAudit(ctx, e.Admin, cp.PageQuery{Limit: 100})
+	if err != nil {
+		t.Fatal(err)
+	}
+	seen := map[string]cp.AuditEntry{}
+	for _, a := range page {
+		seen[a.Action] = a
+	}
+	if a := seen["mcp.use"]; !strings.Contains(a.Detail, "servidor docs") || !strings.Contains(a.Detail, "ferramenta docs, sessão=corrigir-login") {
+		t.Errorf("o da organização: %+v", a)
+	}
+	if a := seen["mcp.use"].Outside(); strings.Contains(a.Detail, "corrigir") || !strings.Contains(a.Detail, "ferramenta docs") {
+		t.Errorf("para fora: %+v", a)
+	}
+	if a := seen["mcp.personal_use"]; a.ActorID != e.Ana.ID || a.Detail != "" || !a.DetailHidden {
+		t.Errorf("o pessoal: %+v", a)
+	}
+}

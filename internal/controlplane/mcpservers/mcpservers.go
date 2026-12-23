@@ -376,8 +376,16 @@ func (s *Service) DropTeam(ctx context.Context, teamID string, then func() error
 	return then()
 }
 
-// audit registra a mudança com o destino e os nomes, nunca com um valor. As pessoais têm
-// ações próprias, cujo detalhe só a pessoa lê.
+// actions é o começo do nome das ações de um nível na auditoria. As pessoais têm as suas, cujo
+// detalhe só a pessoa lê.
+func actions(level cp.ProfileLevel) string {
+	if level == cp.ProfilePerson {
+		return "mcp.personal_"
+	}
+	return "mcp."
+}
+
+// audit registra a mudança com o destino e os nomes, nunca com um valor.
 func (s *Service) audit(ctx context.Context, user cp.User, verb string, srv cp.MCPServer) {
 	tools := "todas as ferramentas"
 	if len(srv.Tools) > 0 {
@@ -387,15 +395,12 @@ func (s *Service) audit(ctx context.Context, user cp.User, verb string, srv cp.M
 }
 
 func (s *Service) record(ctx context.Context, user cp.User, verb string, srv cp.MCPServer, extra string) {
-	prefix, level := "mcp.", string(srv.Level)
-	switch srv.Level {
-	case cp.ProfilePerson:
-		prefix = "mcp.personal_"
-	case cp.ProfileTeam:
+	level := string(srv.Level)
+	if srv.Level == cp.ProfileTeam {
 		level += "=" + srv.TeamID
 	}
 	// A mudança já foi feita: o registro fica mesmo que a pessoa feche a aba.
-	s.sandboxes.Audit(context.WithoutCancel(ctx), user, prefix+verb, srv.ID, level+", servidor "+srv.Name+": "+extra)
+	s.sandboxes.Audit(context.WithoutCancel(ctx), user, actions(srv.Level)+verb, srv.ID, level+", servidor "+srv.Name+": "+extra)
 }
 
 // ForSandbox são os servidores que a sandbox recebe agora: os da organização, os do time
