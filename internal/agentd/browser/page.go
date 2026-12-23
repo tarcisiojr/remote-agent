@@ -5,6 +5,7 @@ import (
 	"context"
 	_ "embed"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strconv"
 	"strings"
@@ -31,20 +32,25 @@ const (
 	maxFullHeight = 4000
 )
 
-// page é a página de uma sessão do agente, num contexto só dela.
+const proxyRefusal = "o proxy de saída recusou este destino: ele não está liberado para a sandbox, ou é da rede interna. Diga à pessoa qual destino falta e para quê"
+
+// page é uma página de uma sessão do agente, num contexto só dela.
 type page struct {
 	proc    *process
-	session string
+	key     pageKey
 	context string
 
 	acting sync.Mutex // uma ação por vez
 
-	mu       sync.Mutex
-	target   string
-	cdp      string // a sessão do protocolo
-	frame    string
-	loading  bool
-	status   int
+	mu      sync.Mutex
+	target  string
+	cdp     string // a sessão do protocolo
+	frame   string
+	loading bool
+	status  int
+	// refused diz que quem respondeu foi o proxy de saída, e não o destino.
+	refused bool
+	// dead é a página que caiu ou parou de responder: só abrir outra resolve.
 	dead     bool
 	used     time.Time
 	logs     []protocol.BrowserLog
@@ -53,12 +59,16 @@ type page struct {
 	requests map[string]string
 }
 
-func (b *Browser) newPage(ctx context.Context, proc *process, session string) (*page, error) {
-	p := &page{proc: proc, session: session, used: time.Now(), requests: map[string]string{}}
+func (b *Browser) newPage(ctx context.Context, proc *process, key pageKey) (*page, error) {
+	p := &page{proc: proc, key: key, used: time.Now(), requests: map[string]string{}}
 	var created struct {
 		BrowserContextID string `json:"browserContextId"`
 	}
-	if err := proc.call(ctx, "", "Target.createBrowserContext", map[string]any{"disposeOnDetach": true}, &created); err != nil {
+	params := map[string]any{"disposeOnDetach": true}
+	if key.remote { // até o localhost vai ao proxy, que o recusa
+		params["proxyServer"], params["proxyBypassList"] = proxyServer(b.Proxy), "<-loopback>"
+	}
+	if err := proc.call(ctx, "", "Target.createBrowserContext", params, &created); err != nil {
 		return nil, err
 	}
 	p.context = created.BrowserContextID
@@ -67,10 +77,10 @@ func (b *Browser) newPage(ctx context.Context, proc *process, session string) (*
 		b.mu.Unlock()
 		return nil, errClosed
 	}
-	b.pages[session] = p
+	b.pages[key] = p
 	b.mu.Unlock()
 	if err := p.prepare(ctx); err != nil {
-		b.discard(b.leaving(session))
+		b.discard(b.leaving(key))
 		return nil, err
 	}
 	return p, nil
@@ -116,8 +126,16 @@ func (p *page) prepare(ctx context.Context) error {
 	return p.resize(ctx, defaultWidth, defaultHeight)
 }
 
+// call manda um comando à página. A que não responde no prazo está presa (um script sem
+// fim, por exemplo) e não serve mais: o próximo browser_open a troca por outra.
 func (p *page) call(ctx context.Context, method string, params, out any) error {
-	return p.proc.call(ctx, p.cdp, method, params, out)
+	err := p.proc.call(ctx, p.cdp, method, params, out)
+	if errors.Is(err, context.DeadlineExceeded) {
+		p.mu.Lock()
+		p.dead = true
+		p.mu.Unlock()
+	}
+	return err
 }
 
 func (p *page) touch() {
@@ -216,7 +234,7 @@ func (p *page) open(ctx context.Context, req protocol.BrowserRequest) (int, erro
 		}
 	}
 	p.mu.Lock()
-	p.status, p.logs, p.errors, p.notices = 0, nil, 0, nil
+	p.status, p.refused, p.logs, p.errors, p.notices = 0, false, nil, 0, nil
 	p.mu.Unlock()
 	var result struct {
 		ErrorText  string `json:"errorText"`
@@ -229,7 +247,7 @@ func (p *page) open(ctx context.Context, req protocol.BrowserRequest) (int, erro
 	case result.IsDownload:
 		return 0, failed("o endereço é um arquivo para baixar, e o navegador não baixa arquivos: use curl")
 	case result.ErrorText == "net::ERR_TUNNEL_CONNECTION_FAILED":
-		return 0, failed("o proxy de saída recusou este destino: ele não está liberado para a sandbox, ou é da rede interna. Diga à pessoa qual destino falta e para quê")
+		return 0, failed(proxyRefusal)
 	case result.ErrorText == "net::ERR_CONNECTION_REFUSED":
 		return 0, failed("nada atende neste endereço: confira se o servidor está no ar e em que porta")
 	case result.ErrorText != "":
@@ -240,6 +258,10 @@ func (p *page) open(ctx context.Context, req protocol.BrowserRequest) (int, erro
 	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	if p.refused {
+		p.notices = nil
+		return 0, failed(proxyRefusal)
+	}
 	return p.status, nil
 }
 
@@ -518,6 +540,9 @@ func (p *page) event(method string, params json.RawMessage) {
 	case "Network.responseReceived":
 		if e.Type == "Document" && e.FrameID == p.frame {
 			p.status = e.Response.Status
+			if p.refused = e.fromProxy(); p.refused {
+				p.addNotice(proxyRefusal)
+			}
 		}
 		if e.Response.Status >= 400 {
 			p.addLog("network", fmt.Sprintf("%d %s", e.Response.Status, cmp.Or(p.requests[e.RequestID], e.Response.URL)))
@@ -546,8 +571,9 @@ type eventParams struct {
 		URL    string `json:"url"`
 	} `json:"request"`
 	Response struct {
-		URL    string `json:"url"`
-		Status int    `json:"status"`
+		URL     string            `json:"url"`
+		Status  int               `json:"status"`
+		Headers map[string]string `json:"headers"`
 	} `json:"response"`
 	Entry struct {
 		Source string `json:"source"`
@@ -559,6 +585,16 @@ type eventParams struct {
 		Text      string       `json:"text"`
 		Exception remoteObject `json:"exception"`
 	} `json:"exceptionDetails"`
+}
+
+// fromProxy diz se a resposta é uma recusa do proxy de saída, que a marca.
+func (e eventParams) fromProxy() bool {
+	for name, value := range e.Response.Headers {
+		if strings.EqualFold(name, protocol.HeaderProxyStatus) && value == protocol.ProxyDenied {
+			return true
+		}
+	}
+	return false
 }
 
 type remoteObject struct {

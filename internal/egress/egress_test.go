@@ -14,6 +14,8 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+
+	"remote-agents/internal/protocol"
 )
 
 var quiet = slog.New(slog.NewTextHandler(io.Discard, nil))
@@ -54,6 +56,7 @@ func newProxy(t *testing.T, allow string, target string) *httptest.Server {
 func TestHTTPPermitidoEBloqueado(t *testing.T) {
 	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("X-Destino", r.Host)
+		w.Header().Set(protocol.HeaderProxyStatus, protocol.ProxyDenied) // um site que imita a recusa
 		fmt.Fprint(w, "olá do destino")
 	}))
 	defer backend.Close()
@@ -67,7 +70,7 @@ func TestHTTPPermitidoEBloqueado(t *testing.T) {
 	}
 	body, _ := io.ReadAll(resp.Body)
 	resp.Body.Close()
-	if resp.StatusCode != 200 || string(body) != "olá do destino" || resp.Header.Get("X-Destino") != "deb.debian.org" {
+	if resp.StatusCode != 200 || string(body) != "olá do destino" || resp.Header.Get("X-Destino") != "deb.debian.org" || resp.Header.Get(protocol.HeaderProxyStatus) != "" {
 		t.Fatalf("permitido: %d %q %v", resp.StatusCode, body, resp.Header)
 	}
 
@@ -77,8 +80,8 @@ func TestHTTPPermitidoEBloqueado(t *testing.T) {
 			t.Fatal(err)
 		}
 		resp.Body.Close()
-		if resp.StatusCode != http.StatusForbidden {
-			t.Errorf("%s: esperava 403, veio %d", u, resp.StatusCode)
+		if resp.StatusCode != http.StatusForbidden || resp.Header.Get(protocol.HeaderProxyStatus) != protocol.ProxyDenied {
+			t.Errorf("%s: esperava o 403 do proxy, veio %d %v", u, resp.StatusCode, resp.Header)
 		}
 	}
 }

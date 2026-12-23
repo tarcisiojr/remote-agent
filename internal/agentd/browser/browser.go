@@ -26,12 +26,20 @@ const (
 	// deixar para o agente: abaixo dela, fecha.
 	memoryToOpen = 512 << 20
 	memoryToKeep = 128 << 20
-	// maxPages é quantas sessões têm página ao mesmo tempo; a mais parada dá lugar.
+	// maxPages é quantas páginas ficam abertas ao mesmo tempo; a mais parada dá lugar.
 	maxPages = 4
 
 	defaultWidth  = 1280
 	defaultHeight = 800
 )
+
+// pageKey separa as páginas de uma sessão do agente. As de fora ficam num contexto que
+// não alcança o localhost: sem isso, um site aberto pelo agente chamaria os serviços da
+// sandbox pelo navegador.
+type pageKey struct {
+	session string
+	remote  bool
+}
 
 // Error é uma recusa que o agente lê, com o código do protocolo.
 type Error struct{ Code, Message string }
@@ -58,7 +66,7 @@ type Browser struct {
 	starting sync.Mutex
 	mu       sync.Mutex
 	proc     *process
-	pages    map[string]*page // por sessão do agente
+	pages    map[pageKey]*page
 	used     time.Time
 	// closed diz por que o navegador fechou sozinho, para contar a quem o usava.
 	closed map[string]string
@@ -114,22 +122,31 @@ func (b *Browser) explain(session string, err error) error {
 }
 
 func (b *Browser) do(ctx context.Context, session string, req protocol.BrowserRequest) (protocol.BrowserReply, error) {
-	p, err := b.page(ctx, session, req.Action == protocol.BrowserOpen)
+	p, err := b.page(ctx, session, req)
 	if err != nil {
 		return protocol.BrowserReply{}, err
 	}
 	p.acting.Lock()
 	defer p.acting.Unlock()
+	if ctx.Err() != nil { // o prazo foi embora na fila, e não por culpa da página
+		return protocol.BrowserReply{}, failed("outra ação desta página demorou a terminar; tente de novo")
+	}
 	return p.do(ctx, req)
 }
 
-// page devolve a página da sessão; open a cria, abrindo o navegador se preciso.
-func (b *Browser) page(ctx context.Context, session string, open bool) (*page, error) {
+// page devolve a página da sessão: a do endereço, se o pedido é abrir um, ou a última
+// usada. Abrir a cria, com o navegador se preciso.
+func (b *Browser) page(ctx context.Context, session string, req protocol.BrowserRequest) (*page, error) {
+	open := req.Action == protocol.BrowserOpen
+	key := pageKey{session, open && !isLocal(req.URL)}
 	b.starting.Lock()
 	defer b.starting.Unlock()
 	b.mu.Lock()
 	b.used = time.Now()
-	p, proc, why := b.pages[session], b.proc, b.closed[session]
+	p, proc, why := b.pages[key], b.proc, b.closed[session]
+	if other := b.pages[pageKey{session, true}]; !open && other != nil && (p == nil || other.lastUse().After(p.lastUse())) {
+		p = other
+	}
 	b.mu.Unlock()
 	switch {
 	case p != nil && !p.crashed():
@@ -152,41 +169,46 @@ func (b *Browser) page(ctx context.Context, session string, open bool) (*page, e
 	}
 	if proc == nil {
 		var err error
-		if proc, err = b.open(); err != nil {
+		if proc, err = b.open(ctx); err != nil {
 			return nil, err
 		}
 	}
-	b.discard(b.leaving(session))
+	b.discard(b.leaving(key))
 	b.mu.Lock()
 	delete(b.closed, session)
 	b.mu.Unlock()
-	return b.newPage(ctx, proc, session)
+	return b.newPage(ctx, proc, key)
 }
 
-// open abre o navegador e passa a vigiá-lo.
-func (b *Browser) open() (*process, error) {
+// open abre o navegador, espera ele responder e passa a vigiá-lo.
+func (b *Browser) open(ctx context.Context) (*process, error) {
 	proc, err := b.start()
 	if err != nil {
 		return nil, err
 	}
+	if err := proc.call(ctx, "", "Target.setDiscoverTargets", map[string]any{"discover": true}, nil); err != nil {
+		proc.kill()
+		<-proc.exited
+		b.Log.Error("o navegador não iniciou", "erro", err, "saida", proc.stderr.String())
+		return nil, failed("o navegador não iniciou nesta sandbox. Tentar de novo não deve resolver: diga à pessoa que avise quem opera a plataforma")
+	}
 	b.mu.Lock()
-	b.proc, b.pages = proc, map[string]*page{}
+	b.proc, b.pages = proc, map[pageKey]*page{}
 	if b.closed == nil {
 		b.closed = map[string]string{}
 	}
 	b.mu.Unlock()
-	proc.post("", "Target.setDiscoverTargets", map[string]any{"discover": true})
 	go b.watch(proc)
 	return proc, nil
 }
 
-// leaving são as páginas que dão lugar à da sessão: a antiga dela e, no limite, a que
+// leaving são as páginas que dão lugar à nova: a que ela substitui e, no limite, a que
 // está parada há mais tempo.
-func (b *Browser) leaving(session string) []*page {
+func (b *Browser) leaving(key pageKey) []*page {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	if p := b.pages[session]; p != nil {
-		delete(b.pages, session)
+	if p := b.pages[key]; p != nil {
+		delete(b.pages, key)
 		return []*page{p}
 	}
 	if len(b.pages) < maxPages {
@@ -198,7 +220,7 @@ func (b *Browser) leaving(session string) []*page {
 			oldest = p
 		}
 	}
-	delete(b.pages, oldest.session)
+	delete(b.pages, oldest.key)
 	return []*page{oldest}
 }
 
@@ -244,8 +266,8 @@ func (b *Browser) forget(proc *process, why string) {
 		return
 	}
 	if why != "" {
-		for session := range b.pages {
-			b.closed[session] = why
+		for key := range b.pages {
+			b.closed[key.session] = why
 		}
 	}
 	b.proc, b.pages = nil, nil

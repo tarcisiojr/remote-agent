@@ -1,6 +1,7 @@
 package browser
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -78,6 +79,57 @@ func (n *bench) running() *process {
 	return n.proc
 }
 
+func (n *bench) current(session string) *page {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	return n.pages[pageKey{session, false}]
+}
+
+// O prazo que acaba na fila, atrás de outra ação, não é culpa da página.
+func TestFilaNaoCondenaAPagina(t *testing.T) {
+	t.Parallel()
+	n := newBench(t, nil)
+	n.open("s1", "/")
+	p := n.current("s1")
+	p.acting.Lock()
+	time.AfterFunc(50*time.Millisecond, p.acting.Unlock)
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Millisecond)
+	defer cancel()
+	if _, err := n.Answer(ctx, "s1", protocol.BrowserRequest{Action: "read"}); err == nil || !strings.Contains(err.Error(), "outra ação") {
+		t.Errorf("na fila: %v", err)
+	}
+	n.must("s1", protocol.BrowserRequest{Action: "read"})
+}
+
+// O site de fora abre num contexto que manda até o localhost ao proxy. A página da
+// aplicação continua aberta ao lado.
+func TestPaginaDeForaNaoAlcancaASandbox(t *testing.T) {
+	t.Parallel()
+	n := newBench(t, nil)
+	n.open("s1", "/app")
+	if out := n.must("s1", protocol.BrowserRequest{Action: "open", URL: "http://site.example.com/"}); !strings.HasSuffix(out.Title, " http://egress:3128 <-loopback>") {
+		t.Errorf("contexto da página de fora: %q", out.Title)
+	}
+	if out := n.must("s1", protocol.BrowserRequest{Action: "read"}); out.URL != "http://site.example.com/" {
+		t.Errorf("a ação foi para %s", out.URL)
+	}
+	app := n.current("s1")
+	if out := n.open("s1", "/app"); strings.Contains(out.Title, "egress") || n.current("s1") != app {
+		t.Errorf("a aplicação perdeu a página dela: %q", out.Title)
+	}
+	if out := n.must("s1", protocol.BrowserRequest{Action: "read"}); out.URL != "http://localhost/app" {
+		t.Errorf("a ação foi para %s", out.URL)
+	}
+	for address, want := range map[string]bool{
+		"http://localhost:3000/": true, "http://LOCALHOST/": true, "http://app.localhost:3000/": true, "http://127.0.0.1/": true, "http://[::1]:80/": true,
+		"http://localhost.example.com/": false, "http://10.0.0.1/": false, "http://%zz/": false, "http://localhost@example.com/": false,
+	} {
+		if isLocal(address) != want {
+			t.Errorf("isLocal(%s) = %v", address, !want)
+		}
+	}
+}
+
 func TestInstalled(t *testing.T) {
 	t.Parallel()
 	dir, _ := fakeInstall(t)
@@ -89,7 +141,7 @@ func TestInstalled(t *testing.T) {
 func TestAbreSemPortaESemOAmbienteDaPessoa(t *testing.T) {
 	t.Setenv("SEGREDO_DA_PESSOA", "abc")
 	n := newBench(t, nil)
-	if out := n.open("s1", "/"); out.Status != 200 || out.Title != "Loja" || out.URL != "http://localhost/" || out.Notices != nil {
+	if out := n.open("s1", "/"); out.Status != 200 || !strings.HasPrefix(out.Title, "Loja") || out.URL != "http://localhost/" || out.Notices != nil {
 		t.Errorf("open = %+v", out)
 	}
 	data, err := os.ReadFile(n.opened)
@@ -102,8 +154,8 @@ func TestAbreSemPortaESemOAmbienteDaPessoa(t *testing.T) {
 	}
 	list := strings.Split(args, "\n")
 	for _, want := range []string{
-		"--remote-debugging-pipe", "--proxy-server=http://egress:3128", "--proxy-bypass-list=<-loopback>;localhost;127.0.0.1;[::1]",
-		"--host-resolver-rules=MAP * ~NOTFOUND , EXCLUDE localhost , EXCLUDE 127.0.0.1 , EXCLUDE [::1] , EXCLUDE egress",
+		"--remote-debugging-pipe", "--proxy-server=http://egress:3128", "--proxy-bypass-list=<-loopback>;localhost;*.localhost;127.0.0.1;[::1]",
+		"--host-resolver-rules=MAP * ~NOTFOUND , EXCLUDE localhost , EXCLUDE *.localhost , EXCLUDE 127.0.0.1 , EXCLUDE ::1 , EXCLUDE egress",
 		"--force-webrtc-ip-handling-policy=disable_non_proxied_udp",
 	} {
 		if !slices.Contains(list, want) {
@@ -155,7 +207,7 @@ func TestPaginaQueNaoAbre(t *testing.T) {
 	t.Parallel()
 	n := newBench(t, nil)
 	for path, want := range map[string]string{
-		"/baixar": "não baixa arquivos", "/recusada": "proxy de saída recusou", "/fechada": "nada atende", "/quebrada": "net::ERR_ABORTED", "/recusa": "Cannot navigate",
+		"/baixar": "não baixa arquivos", "/recusada": "proxy de saída recusou", "/negada": "proxy de saída recusou", "/fechada": "nada atende", "/quebrada": "net::ERR_ABORTED", "/recusa": "Cannot navigate",
 	} {
 		n.refused("s1", protocol.BrowserRequest{Action: "open", URL: "http://localhost" + path}, protocol.ErrCodeBrowser, want)
 	}
@@ -171,6 +223,13 @@ func TestPaginaQueNaoAbre(t *testing.T) {
 	defer cancel()
 	if _, err := n.Answer(ctx, "s1", protocol.BrowserRequest{Action: "open", URL: "http://localhost/calada"}); err == nil || !strings.Contains(err.Error(), "não respondeu a tempo") {
 		t.Errorf("navegador calado: %v", err)
+	}
+	// A página que não respondeu está presa: abrir de novo a troca, e não insiste nela.
+	n.refused("s1", protocol.BrowserRequest{Action: "read"}, protocol.ErrCodeBrowser, "a página travou")
+	before := n.current("s1")
+	n.open("s1", "/")
+	if n.current("s1") == before {
+		t.Error("abrir de novo insistiu na página presa")
 	}
 }
 
@@ -313,8 +372,18 @@ func TestFechaSemUso(t *testing.T) {
 }
 
 func TestNavegadorQueNaoAbre(t *testing.T) {
-	n := newBench(t, func(b *Browser) { b.Dir = t.TempDir() })
-	n.refused("s1", protocol.BrowserRequest{Action: "open", URL: "http://localhost/"}, protocol.ErrCodeBrowser, "o navegador fechou")
+	var log bytes.Buffer
+	n := newBench(t, func(b *Browser) { b.Dir, b.Log = t.TempDir(), slog.New(slog.NewTextHandler(&log, nil)) })
+	n.refused("s1", protocol.BrowserRequest{Action: "open", URL: "http://localhost/"}, protocol.ErrCodeBrowser, "o navegador não iniciou")
+	if !strings.Contains(log.String(), binary) {
+		t.Errorf("o registro não diz por quê: %s", &log)
+	}
+	var end tail
+	_, _ = end.Write(bytes.Repeat([]byte("x"), maxTail))
+	_, _ = end.Write([]byte("fim"))
+	if out := end.String(); len(out) != maxTail || !strings.HasSuffix(out, "xfim") {
+		t.Errorf("fim da saída: %d bytes", len(out))
+	}
 	t.Setenv("TMPDIR", filepath.Join(t.TempDir(), "nada"))
 	eventually(t, "o processo que falhou continua em uso", func() bool { return n.running() == nil })
 	n.refused("s1", protocol.BrowserRequest{Action: "open", URL: "http://localhost/"}, protocol.ErrCodeBrowser, "criando o perfil")

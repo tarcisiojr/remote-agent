@@ -267,6 +267,8 @@ func (p *Proxy) deny(w http.ResponseWriter, r *http.Request, v verdict, details 
 	case DecisionDeniedHost, DecisionDeniedBlueprint, DecisionDeniedAddress:
 		text = fmt.Sprintf(reasons[v.cause], v.host)
 	}
+	// Num pedido http, sem isto não dá para saber se quem respondeu 403 foi o destino.
+	w.Header().Set(protocol.HeaderProxyStatus, protocol.ProxyDenied)
 	http.Error(w, text, http.StatusForbidden)
 }
 
@@ -393,6 +395,7 @@ func (p *Proxy) handleHTTP(w http.ResponseWriter, r *http.Request) {
 	defer resp.Body.Close()
 	p.decided(DecisionAllowed)
 	p.Log.Info("egress permitido", "destino", addr, "origem", r.RemoteAddr)
+	resp.Header.Del(protocol.HeaderProxyStatus) // só este proxy diz que recusou
 	for k, vs := range resp.Header {
 		for _, v := range vs {
 			w.Header().Add(k, v)

@@ -69,6 +69,13 @@ type EgressLayer struct {
 	Allow []string `json:"allow"`
 }
 
+// HeaderProxyStatus (RFC 9209) marca com ProxyDenied o 403 que é do proxy de saída, e não
+// do destino.
+const (
+	HeaderProxyStatus = "Proxy-Status"
+	ProxyDenied       = "remote-agents-egress; error=http_request_denied"
+)
+
 // Causas de uma recusa.
 const (
 	// CauseOrganization: a organização não libera o destino.

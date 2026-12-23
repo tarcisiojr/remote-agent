@@ -1,6 +1,7 @@
 package browser
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"net/url"
@@ -8,7 +9,9 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"syscall"
+	"time"
 )
 
 // binary é o executável dentro da pasta montada.
@@ -16,22 +19,34 @@ const binary = "chromium/chromium-headless-shell"
 
 // loopback são os nomes que o navegador alcança sem o proxy: a aplicação que roda na
 // própria sandbox.
-var loopback = []string{"localhost", "127.0.0.1", "[::1]"}
+var loopback = []string{"localhost", "*.localhost", "127.0.0.1", "[::1]"}
+
+// isLocal diz se o endereço é da própria sandbox.
+func isLocal(address string) bool {
+	u, err := url.Parse(address)
+	if err != nil {
+		return false
+	}
+	host := strings.ToLower(u.Hostname())
+	return host == "localhost" || strings.HasSuffix(host, ".localhost") || host == "127.0.0.1" || host == "::1"
+}
+
+// proxyServer é o proxy em uso. Sem um configurado, nada sai: o endereço não atende
+// ninguém.
+func proxyServer(proxy string) string { return cmp.Or(proxy, "http://127.0.0.1:9") }
 
 // arguments são as opções do Chromium. Tudo o que não é a própria sandbox sai pelo
 // proxy, que confere a lista do blueprint e recusa a rede interna.
 func arguments(profile, proxy string) []string {
-	// Sem proxy configurado, nada sai: o endereço não atende ninguém.
-	if proxy == "" {
-		proxy = "http://127.0.0.1:9"
-	}
+	proxy = proxyServer(proxy)
 	direct := loopback
 	if u, err := url.Parse(proxy); err == nil && u.Hostname() != "" {
 		direct = append(direct[:len(direct):len(direct)], u.Hostname())
 	}
 	rules := "MAP * ~NOTFOUND"
 	for _, host := range direct {
-		rules += " , EXCLUDE " + host
+		// Estas regras querem o IPv6 sem os colchetes.
+		rules += " , EXCLUDE " + strings.Trim(host, "[]")
 	}
 	return []string{
 		"--remote-debugging-pipe",
@@ -74,6 +89,29 @@ type process struct {
 	cmd     *exec.Cmd
 	profile string
 	exited  chan struct{}
+	stderr  tail
+}
+
+// tail guarda o fim do que o navegador escreveu, para dizer por que ele não abriu.
+type tail struct {
+	mu   sync.Mutex
+	data []byte
+}
+
+const maxTail = 2 << 10
+
+func (t *tail) Write(p []byte) (int, error) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.data = append(t.data, p...)
+	t.data = t.data[max(0, len(t.data)-maxTail):]
+	return len(p), nil
+}
+
+func (t *tail) String() string {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return strings.ToValidUTF8(string(t.data), "")
 }
 
 // start abre o navegador com um perfil vazio. O shell só marca o processo como o
@@ -105,6 +143,9 @@ func (p *process) run(b *Browser) error {
 	p.cmd.Env = environment(b.Dir, p.profile)
 	p.cmd.Dir = p.profile
 	p.cmd.ExtraFiles = []*os.File{fromUs, toUs} // 3 e 4, os que o Chromium espera
+	p.cmd.Stderr = &p.stderr
+	// Um filho que sobrasse com a saída aberta prenderia o Wait para sempre.
+	p.cmd.WaitDelay = time.Second
 	p.cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	err = p.cmd.Start()
 	_, _ = fromUs.Close(), toUs.Close()

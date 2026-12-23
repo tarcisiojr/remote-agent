@@ -2,15 +2,18 @@ package browser
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"image"
 	_ "image/jpeg"
 	_ "image/png"
 	"log/slog"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -28,6 +31,13 @@ const realPage = `<!doctype html><meta charset="utf-8"><title>Loja</title>
 <button onclick="fetch('/nada'); throw new Error('quebrou')">Quebrar</button><a href="/segunda">Segunda</a>
 <p id="saida"></p><div style="height:6000px"></div>`
 
+// hostilePage tenta alcançar um serviço da sandbox de todo jeito que não pede uma falha
+// do navegador.
+const hostilePage = `<!doctype html><title>Hostil</title><p id="fim"></p><img src="ALVO"><iframe src="ALVO"></iframe><script>
+const tenta = [fetch("ALVO", {mode: "no-cors", method: "POST"}), new Promise((r) => { const w = new WebSocket("ALVO".replace("http", "ws")); w.onopen = w.onerror = r })]
+Promise.allSettled(tenta).then(() => setTimeout(() => { document.querySelector("#fim").textContent = "acabou" }, 500))
+</script>`
+
 // TestRealBrowser usa o Chromium da imagem do navegador, onde ele existir: ver "make
 // browser-test". Os outros testes usam um imitador.
 func TestRealBrowser(t *testing.T) {
@@ -35,12 +45,17 @@ func TestRealBrowser(t *testing.T) {
 	if dir == "" {
 		t.Skip("BROWSER_DIR não diz onde está o navegador")
 	}
+	var attacked atomic.Int32 // pedidos de uma página de fora a um serviço da sandbox
 	app := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/":
 			_, _ = w.Write([]byte(realPage))
 		case "/segunda":
 			_, _ = w.Write([]byte("<title>Segunda</title>chegou " + r.Header.Get("Cookie")))
+		case "/presa":
+			_, _ = w.Write([]byte("<title>Presa</title><script>while (true);</script>"))
+		case "/alvo":
+			attacked.Add(1)
 		case "/cookie":
 			http.SetCookie(w, &http.Cookie{Name: "sessao", Value: "s1"})
 		default:
@@ -49,10 +64,18 @@ func TestRealBrowser(t *testing.T) {
 	}))
 	defer app.Close()
 	base := strings.Replace(app.URL, "127.0.0.1", "localhost", 1)
+	var seen sync.Mutex
 	var proxied atomic.Value
 	proxied.Store("")
 	proxy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		seen.Lock()
 		proxied.Store(proxied.Load().(string) + r.Host + " ")
+		seen.Unlock()
+		if r.Host == "site.example.com" {
+			_, _ = w.Write([]byte(strings.ReplaceAll(hostilePage, "ALVO", base+"/alvo")))
+			return
+		}
+		w.Header().Set(protocol.HeaderProxyStatus, protocol.ProxyDenied)
 		w.WriteHeader(http.StatusForbidden)
 	}))
 	defer proxy.Close()
@@ -140,8 +163,8 @@ func TestRealBrowser(t *testing.T) {
 
 	// O que não é a sandbox vai ao proxy, inclusive nomes internos e link-local.
 	for _, url := range []string{"http://relay:8080/", "http://169.254.169.254/latest", "http://10.0.0.1/", "http://app.localhost.example.com/"} {
-		if out, err := do("s2", protocol.BrowserRequest{Action: "open", URL: url}); err == nil && out.Status != 403 {
-			t.Errorf("%s: %+v", url, out)
+		if out, err := do("s2", protocol.BrowserRequest{Action: "open", URL: url}); err == nil || !strings.Contains(err.Error(), "proxy de saída recusou") {
+			t.Errorf("%s: %+v %v", url, out, err)
 		}
 	}
 	if _, err := do("s2", protocol.BrowserRequest{Action: "open", URL: "https://postgres:5432/"}); err == nil || !strings.Contains(err.Error(), "proxy de saída recusou") {
@@ -154,5 +177,50 @@ func TestRealBrowser(t *testing.T) {
 	}
 	if _, err := do("s2", protocol.BrowserRequest{Action: "open", URL: "http://localhost:1/"}); err == nil {
 		t.Error("abriu uma porta fechada")
+	}
+
+	// Os outros nomes da própria sandbox. O IPv6 pode não existir no container do teste.
+	port := app.URL[strings.LastIndex(app.URL, ":"):]
+	if out := must("s2", protocol.BrowserRequest{Action: "open", URL: "http://app.localhost" + port + "/segunda"}); out.Title != "Segunda" {
+		t.Errorf("app.localhost: %+v", out)
+	}
+	if ln, err := net.Listen("tcp", "[::1]:0"); err != nil {
+		t.Logf("sem IPv6: %v", err)
+	} else {
+		six := &http.Server{Handler: app.Config.Handler}
+		go func() { _ = six.Serve(ln) }()
+		defer six.Close()
+		if out := must("s2", protocol.BrowserRequest{Action: "open", URL: "http://" + ln.Addr().String() + "/segunda"}); out.Title != "Segunda" {
+			t.Errorf("[::1]: %+v", out)
+		}
+	}
+
+	// Uma página de fora não chama os serviços da sandbox; a da aplicação, sim.
+	if out := must("s2", protocol.BrowserRequest{Action: "open", URL: "http://site.example.com/"}); out.Title != "Hostil" {
+		t.Fatalf("página de fora: %+v", out)
+	}
+	must("s2", protocol.BrowserRequest{Action: "wait", Text: "acabou", Seconds: 10})
+	if n := attacked.Load(); n != 0 {
+		t.Errorf("a página de fora fez %d pedidos à sandbox", n)
+	}
+	must("s2", protocol.BrowserRequest{Action: "open", URL: base + "/alvo"})
+	if attacked.Load() == 0 {
+		t.Error("o alvo não responde nem à aplicação: o teste acima não prova nada")
+	}
+
+	// Uma página em laço não prende a sessão: a ação falha, e a seguinte abre outra.
+	for range 2 {
+		ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+		_, opened := b.Answer(ctx, "s1", protocol.BrowserRequest{Action: "open", URL: base + "/presa"})
+		cancel()
+		ctx, cancel = context.WithTimeout(t.Context(), 3*time.Second)
+		_, read := b.Answer(ctx, "s1", protocol.BrowserRequest{Action: "read"})
+		cancel()
+		if read == nil {
+			t.Errorf("a página em laço respondeu (abrir: %v)", opened)
+		}
+		if out := must("s1", protocol.BrowserRequest{Action: "open", URL: base + "/segunda"}); out.Title != "Segunda" {
+			t.Errorf("depois do laço: %+v", out)
+		}
 	}
 }

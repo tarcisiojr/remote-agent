@@ -62,6 +62,8 @@ type fakeParams struct {
 	URL       string `json:"url"`
 	TargetID  string `json:"targetId"`
 	Context   string `json:"browserContextId"`
+	Proxy     string `json:"proxyServer"`
+	Bypass    string `json:"proxyBypassList"`
 	Format    string `json:"format"`
 	Text      string `json:"text"`
 	Accept    bool   `json:"accept"`
@@ -102,7 +104,11 @@ func (f *fakeChromium) answer(session, method string, p fakeParams) (result map[
 	switch method {
 	case "Target.createBrowserContext":
 		f.next++
-		return map[string]any{"browserContextId": fmt.Sprintf("ctx-%d", f.next)}, ""
+		id := fmt.Sprintf("ctx-%d", f.next)
+		if p.Proxy != "" {
+			id += " " + p.Proxy + " " + p.Bypass
+		}
+		return map[string]any{"browserContextId": id}, ""
 	case "Target.createTarget":
 		id := "alvo-" + p.Context
 		f.event("", "Target.targetCreated", map[string]any{"targetInfo": map[string]any{"targetId": id, "type": "page", "browserContextId": p.Context}})
@@ -115,7 +121,7 @@ func (f *fakeChromium) answer(session, method string, p fakeParams) (result map[
 	case "Page.getFrameTree":
 		return map[string]any{"frameTree": map[string]any{"frame": map[string]any{"id": "quadro"}}}, ""
 	case "Page.getNavigationHistory":
-		return map[string]any{"currentIndex": 0, "entries": []any{map[string]any{"url": f.url[session], "title": "Loja"}}}, ""
+		return map[string]any{"currentIndex": 0, "entries": []any{map[string]any{"url": f.url[session], "title": "Loja " + session}}}, ""
 	case "Page.navigate":
 		return f.navigate(session, p.URL)
 	case "Page.createIsolatedWorld":
@@ -162,6 +168,12 @@ func (f *fakeChromium) navigate(session, raw string) (map[string]any, string) {
 		return nil, "Cannot navigate"
 	case "/cai":
 		os.Exit(1)
+	case "/negada":
+		f.event(session, "Network.responseReceived", map[string]any{"requestId": "d", "type": "Document", "frameId": "quadro", "response": map[string]any{
+			"status": 403, "headers": map[string]any{"proxy-status": protocol.ProxyDenied},
+		}})
+		f.event(session, "Page.frameStoppedLoading", map[string]any{"frameId": "quadro"})
+		return map[string]any{}, ""
 	case "/calada":
 		return nil, "calado"
 	case "/trava":
