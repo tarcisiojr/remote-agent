@@ -326,6 +326,9 @@ func (s *Store) createSandbox(ctx context.Context, tx pgx.Tx, sb cp.Sandbox, quo
 			return err
 		}
 	}
+	if err := checkTeamQuota(ctx, tx, sb.TeamID, quota); err != nil {
+		return err
+	}
 	_, err := tx.Exec(ctx, `
 	INSERT INTO sandboxes (id, owner_id, blueprint, repo_url, branch, save_wip, state, provider_ref, last_error, title, title_by_user, pool, team_id, origin_team, connection_id, size, pinned, suspended_at, keep_on_until, keep_on_since, origin_task, account_team, docker, cpus, memory_mb, image_digest, network_limit)
 	VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, NULLIF($13, ''), $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27)`,
@@ -341,17 +344,12 @@ func (s *Store) createSandbox(ctx context.Context, tx pgx.Tx, sb cp.Sandbox, quo
 
 func (s *Store) ClaimWarmSandbox(ctx context.Context, pool, blueprint, connectionID string, running int) (sb cp.Sandbox, err error) {
 	err = s.inTx(ctx, func(tx pgx.Tx) (err error) {
-		if running > 0 {
-			var owner string
-			if err := tx.QueryRow(ctx, "SELECT owner_id::text FROM sandboxes WHERE pool = $1 AND pool <> '' LIMIT 1", pool).Scan(&owner); err != nil {
-				return mapErr(err)
-			}
-			if err := lockOwner(ctx, tx, owner); err != nil {
-				return err
-			}
-			if err := checkQuota(ctx, tx, owner, cp.Quota{Running: running}); err != nil {
-				return err
-			}
+		var owner, team string
+		if err := tx.QueryRow(ctx, "SELECT owner_id::text, coalesce(team_id, '') FROM sandboxes WHERE pool = $1 AND pool <> '' LIMIT 1", pool).Scan(&owner, &team); err != nil {
+			return mapErr(err)
+		}
+		if err := checkTurnOn(ctx, tx, owner, team, running); err != nil {
+			return err
 		}
 		// SKIP LOCKED: duas tarefas ao mesmo tempo pegam reservas diferentes.
 		sb, err = scanSandbox(tx.QueryRow(ctx, `

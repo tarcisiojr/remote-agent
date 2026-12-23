@@ -83,7 +83,11 @@ func (a *Service) ReceiveTool(ctx context.Context, triggerID string, body []byte
 			return done("ignorado: aviso de que o problema foi resolvido")
 		}
 		task, err := a.StartEventTask(ctx, t, ev)
+		var budget *cp.TeamBudgetError
 		switch {
+		case errors.As(err, &budget):
+			a.svc.BudgetBlocked()
+			return done("ignorado: o time atingiu o orçamento de %s", budget.MonthText())
 		case errors.Is(err, cp.ErrConflict):
 			return done("ignorado: este evento já abriu uma tarefa")
 		case errors.Is(err, ErrTooManyEvents):

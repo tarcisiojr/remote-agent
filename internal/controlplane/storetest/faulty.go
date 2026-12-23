@@ -365,6 +365,15 @@ func (f *Faulty) SetTriggerWarm(ctx context.Context, id string, warm int) error 
 	return run(f, "SetTriggerWarm", func() error { return f.Store.SetTriggerWarm(ctx, id, warm) })
 }
 
+func (f *Faulty) SetWaitingDetail(ctx context.Context, id, from, to string) (bool, error) {
+	var ok bool
+	err := run(f, "SetWaitingDetail", func() (err error) {
+		ok, err = f.Store.SetWaitingDetail(ctx, id, from, to)
+		return err
+	})
+	return ok, err
+}
+
 func (f *Faulty) ClaimWarmSandbox(ctx context.Context, pool, blueprint, connectionID string, running int) (cp.Sandbox, error) {
 	var sb cp.Sandbox
 	err := run(f, "ClaimWarmSandbox", func() (err error) {

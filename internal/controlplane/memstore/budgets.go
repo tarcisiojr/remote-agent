@@ -11,6 +11,8 @@ import (
 
 type teamBudget struct {
 	amount       int64
+	block        bool
+	running      int
 	noticedMonth time.Time
 	noticedLevel int
 }
@@ -45,23 +47,23 @@ func (s *Store) SetUsagePrice(_ context.Context, p *cp.Price) error {
 	return nil
 }
 
-// TeamBudgets traz a verba de cada time que tem uma.
+// TeamBudgets traz a verba e a quota de cada time que tem uma das duas.
 func (s *Store) TeamBudgets(context.Context) ([]cp.TeamBudget, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	out := []cp.TeamBudget{}
 	for id, b := range s.budgets {
-		out = append(out, cp.TeamBudget{TeamID: id, Amount: b.amount})
+		out = append(out, cp.TeamBudget{TeamID: id, Amount: b.amount, Block: b.block, Running: b.running})
 	}
 	slices.SortFunc(out, func(a, b cp.TeamBudget) int { return cmp.Compare(a.TeamID, b.TeamID) })
 	return out, nil
 }
 
-// SetTeamBudget troca a verba do time; 0 a remove.
+// SetTeamBudget troca a verba e a quota do time.
 func (s *Store) SetTeamBudget(_ context.Context, b cp.TeamBudget) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if b.Amount == 0 {
+	if b.Amount == 0 && b.Running == 0 {
 		delete(s.budgets, b.TeamID)
 		return nil
 	}
@@ -72,6 +74,7 @@ func (s *Store) SetTeamBudget(_ context.Context, b cp.TeamBudget) error {
 	if saved.amount != b.Amount {
 		saved.amount, saved.noticedLevel = b.Amount, 0
 	}
+	saved.block, saved.running = b.Block, b.Running
 	s.budgets[b.TeamID] = saved
 	return nil
 }

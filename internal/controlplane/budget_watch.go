@@ -39,14 +39,14 @@ func (s *Service) WatchBudgets(ctx context.Context, interval time.Duration) {
 }
 
 // NotifyBudgets avisa dos times que chegaram perto da verba do mês ou a atingiram,
-// uma vez por mês cada nível. Nada é interrompido.
+// uma vez por mês cada nível.
 func (s *Service) NotifyBudgets(ctx context.Context) error {
 	price, err := s.store.UsagePrice(ctx)
 	if err != nil || price == nil {
 		return err
 	}
 	budgets, err := s.store.TeamBudgets(ctx)
-	if err != nil || len(budgets) == 0 {
+	if budgets = withAmount(budgets); err != nil || len(budgets) == 0 {
 		return err
 	}
 	first, from, to, err := price.month(s.now())
@@ -94,19 +94,25 @@ func (s *Service) NotifyBudgets(ctx context.Context) error {
 
 var monthNames = [...]string{"janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"}
 
+func monthOf(t time.Time) string { return monthNames[t.Month()-1] }
+
 // notifyBudget manda só totais: nunca quem gastou, nem em que sandbox.
 func (s *Service) notifyBudget(people []User, team Team, price Price, b TeamBudget, month time.Time, spent int64, level int) {
-	name, when := notify.Plain(team.Name), monthNames[month.Month()-1]
+	name, when := notify.Plain(team.Name), monthOf(month)
 	values := fmt.Sprintf("%s de %s %s", money(cents(spent)), money(b.Amount), notify.Plain(price.Currency))
+	effect := "Nada foi interrompido."
+	if b.Block {
+		effect = fmt.Sprintf("O que está ligado continua, e as pessoas ainda retomam as suas; novas sandboxes esperam até 1º de %s.", monthOf(month.AddDate(0, 1, 0)))
+	}
 	for _, p := range budgetReaders(people, b.TeamID, level) {
 		var text string
 		switch {
 		case level < 100:
 			text = fmt.Sprintf("O time %s usou %d%% do orçamento de %s: %s. Nada foi interrompido. Veja em Configurações > Uso.", name, spent*100/b.Amount, when, values)
 		case Can(p, ManageBudgets, team.Resource()):
-			text = fmt.Sprintf("O time %s atingiu o orçamento de %s: %s. Nada foi interrompido. Você muda o valor em Configurações > Uso.", name, when, values)
+			text = fmt.Sprintf("O time %s atingiu o orçamento de %s: %s. %s Você muda o valor em Configurações > Uso.", name, when, values, effect)
 		default:
-			text = fmt.Sprintf("O time %s atingiu o orçamento de %s: %s. Nada foi interrompido. Para mudar o valor, fale com a administração.", name, when, values)
+			text = fmt.Sprintf("O time %s atingiu o orçamento de %s: %s. %s Para mudar o valor, fale com a administração.", name, when, values, effect)
 		}
 		s.Notify(p.ID, text)
 	}

@@ -213,6 +213,9 @@ func (s *Store) createSandbox(sb cp.Sandbox, quota cp.Quota) error {
 	if err := s.checkQuota(sb.OwnerID, quota); err != nil {
 		return err
 	}
+	if err := s.checkTeamQuota(sb.TeamID, quota); err != nil {
+		return err
+	}
 	now := time.Now().UTC()
 	sb.CreatedAt, sb.UpdatedAt = now, now
 	s.setSandbox(sb)
@@ -237,6 +240,9 @@ func (s *Store) ClaimWarmSandbox(_ context.Context, pool, blueprint, connectionI
 		return cp.Sandbox{}, cp.ErrNotFound
 	}
 	if err := s.checkQuota(found.OwnerID, cp.Quota{Running: running}); err != nil {
+		return cp.Sandbox{}, err
+	}
+	if err := s.checkTeamQuota(found.TeamID, cp.Quota{}); err != nil {
 		return cp.Sandbox{}, err
 	}
 	reserve := *found

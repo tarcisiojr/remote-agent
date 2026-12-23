@@ -57,15 +57,25 @@ func PinLimitError(limit int) error {
 // quota é o que a pessoa pode ter. extra é quantas a mais cabem por um instante,
 // na troca em que a anterior some no fim.
 func (l Limits) quota(extra int) Quota {
-	q := Quota{Owned: l.SandboxesPerUser + extra, Running: l.RunningPerUser}
+	q := Quota{Owned: l.SandboxesPerUser + extra, Running: l.RunningPerUser, Extra: extra}
 	if q.Running > 0 {
 		q.Running += extra
 	}
 	return q
 }
 
-// nameRunning completa a recusa com as ligadas do dono que quem pediu vê.
-func (s *Service) nameRunning(ctx context.Context, user User, ownerID string, err error) error {
+// nameRunning completa a recusa: no limite da pessoa, com as ligadas do dono que quem
+// pediu vê; na quota do time, com as do time que ele pode suspender.
+func (s *Service) nameRunning(ctx context.Context, user User, ownerID, teamID string, err error) error {
+	var team *TeamRunningLimitError
+	if errors.As(err, &team) {
+		list, listErr := s.store.ListSandboxes(ctx, sharedWith(teamID))
+		if listErr != nil {
+			s.log.WarnContext(ctx, "não foi possível listar as sandboxes ligadas do time", "erro", listErr)
+			return err
+		}
+		return &TeamRunningLimitError{TeamName: team.TeamName, Limit: team.Limit, Sandboxes: occupying(list, user, SuspendSandbox)}
+	}
 	var full *RunningLimitError
 	if !errors.As(err, &full) {
 		return err
@@ -75,33 +85,17 @@ func (s *Service) nameRunning(ctx context.Context, user User, ownerID string, er
 		s.log.WarnContext(ctx, "não foi possível listar as sandboxes ligadas", "erro", listErr)
 		return err
 	}
-	named := &RunningLimitError{Limit: full.Limit}
-	for _, sb := range list {
-		if sb.State.On() && sb.Pool == "" && Can(user, ViewSandbox, sb.Resource()) {
-			named.Sandboxes = append(named.Sandboxes, OnSandbox{sb.ID, sb.Title})
-		}
-	}
-	return named
+	return &RunningLimitError{Limit: full.Limit, Sandboxes: occupying(list, user, ViewSandbox)}
 }
 
-// HasSlot diz se a pessoa pode ligar mais uma sandbox agora. Quem decide é o
-// banco, ao ligar: isto só evita a tentativa que não daria certo.
-func (s *Service) HasSlot(ctx context.Context, ownerID string) (bool, error) {
-	limits, err := s.Limits(ctx)
-	if err != nil || limits.RunningPerUser == 0 {
-		return err == nil, err
-	}
-	list, err := s.store.ListSandboxes(ctx, OwnedBy(ownerID))
-	if err != nil {
-		return false, err
-	}
-	on := 0
+// occupying são as que ocupam vaga e em que a pessoa pode fazer a ação.
+func occupying(list []Sandbox, user User, action Action) (out []OnSandbox) {
 	for _, sb := range list {
-		if sb.State.On() && sb.Pool == "" {
-			on++
+		if sb.State.On() && sb.Pool == "" && Can(user, action, sb.Resource()) {
+			out = append(out, OnSandbox{sb.ID, sb.Title})
 		}
 	}
-	return on < limits.RunningPerUser, nil
+	return out
 }
 
 // YieldReserves suspende as reservas prontas do dono que, com as sandboxes dele,
@@ -118,6 +112,11 @@ func (s *Service) YieldReserves(ctx context.Context, ownerID string) error {
 	if err != nil {
 		return err
 	}
+	return s.yieldOver(ctx, list, limits.RunningPerUser)
+}
+
+// yieldOver cede as reservas prontas de list até sobrarem limit ligadas.
+func (s *Service) yieldOver(ctx context.Context, list []Sandbox, limit int) (err error) {
 	slices.SortStableFunc(list, func(a, b Sandbox) int {
 		if a.Trial() == b.Trial() {
 			return 0
@@ -126,7 +125,7 @@ func (s *Service) YieldReserves(ctx context.Context, ownerID string) error {
 		}
 		return 1
 	})
-	over := -limits.RunningPerUser
+	over := -limit
 	for _, sb := range list {
 		if sb.State.On() {
 			over++
@@ -175,12 +174,15 @@ func (s *Service) DeleteReserve(ctx context.Context, user User, sb Sandbox) erro
 	})
 }
 
-// yieldReserves abre espaço para a que a pessoa acabou de ligar.
+// yieldReserves abre espaço, na pessoa e no time, para a que ela acabou de ligar.
 func (s *Service) yieldReserves(ctx context.Context, sb Sandbox) {
 	if sb.Pool != "" {
 		return
 	}
 	if err := s.YieldReserves(ctx, sb.OwnerID); err != nil {
 		s.log.WarnContext(ctx, "as reservas não cederam a vaga", "dono", sb.OwnerID, "erro", err)
+	}
+	if err := s.YieldTeamReserves(ctx, sb.TeamID); err != nil {
+		s.log.WarnContext(ctx, "as reservas do time não cederam a vaga", "time", sb.TeamID, "erro", err)
 	}
 }

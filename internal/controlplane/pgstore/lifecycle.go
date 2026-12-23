@@ -21,19 +21,52 @@ func checkQuota(ctx context.Context, tx pgx.Tx, ownerID string, quota cp.Quota) 
 	return quota.Check(owned, on, warm)
 }
 
+// checkTeamQuota confere se cabe mais uma no time, com a linha da quota travada: quem
+// liga outra no mesmo time espera. A pessoa é sempre travada antes. Sem quota, nada é
+// travado.
+func checkTeamQuota(ctx context.Context, tx pgx.Tx, teamID string, quota cp.Quota) error {
+	if teamID == "" {
+		return nil
+	}
+	var limit, on, warm int
+	var name string
+	err := tx.QueryRow(ctx, `SELECT b.running, t.name FROM team_budgets b JOIN teams t ON t.id = b.team_id
+		WHERE b.team_id = $1 AND b.running IS NOT NULL FOR NO KEY UPDATE OF b`, teamID).Scan(&limit, &name)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	err = tx.QueryRow(ctx, `SELECT count(*) FILTER (WHERE pool = ''), count(*) FILTER (WHERE pool <> '')
+		FROM sandboxes WHERE team_id = $1 AND state IN ('provisioning', 'running', 'resuming')`, teamID).Scan(&on, &warm)
+	if err != nil {
+		return err
+	}
+	return quota.CheckTeam(name, limit, on, warm)
+}
+
+// checkTurnOn confere a pessoa e o time de uma sandbox que já existe.
+func checkTurnOn(ctx context.Context, tx pgx.Tx, ownerID, teamID string, running int) error {
+	if running > 0 {
+		if err := lockOwner(ctx, tx, ownerID); err != nil {
+			return err
+		}
+		if err := checkQuota(ctx, tx, ownerID, cp.Quota{Running: running}); err != nil {
+			return err
+		}
+	}
+	return checkTeamQuota(ctx, tx, teamID, cp.Quota{})
+}
+
 func (s *Store) ResumeSandbox(ctx context.Context, id string, from cp.SandboxState, running int) error {
 	return s.inTx(ctx, func(tx pgx.Tx) error {
-		if running > 0 {
-			var owner string
-			if err := tx.QueryRow(ctx, "SELECT owner_id::text FROM sandboxes WHERE id = $1", id).Scan(&owner); err != nil {
-				return mapErr(err)
-			}
-			if err := lockOwner(ctx, tx, owner); err != nil {
-				return err
-			}
-			if err := checkQuota(ctx, tx, owner, cp.Quota{Running: running}); err != nil {
-				return err
-			}
+		var owner, team string
+		if err := tx.QueryRow(ctx, "SELECT owner_id::text, coalesce(team_id, '') FROM sandboxes WHERE id = $1", id).Scan(&owner, &team); err != nil {
+			return mapErr(err)
+		}
+		if err := checkTurnOn(ctx, tx, owner, team, running); err != nil {
+			return err
 		}
 		var lastError string
 		if err := tx.QueryRow(ctx, "SELECT last_error FROM sandboxes WHERE id = $1 FOR UPDATE", id).Scan(&lastError); err != nil {
@@ -188,6 +221,12 @@ func (s *Store) WaitTask(ctx context.Context, id, pending, detail string) error 
 		}
 		return s.emit(ctx, tx, cp.SlotFacts(t))
 	})
+}
+
+// SetWaitingDetail troca o que a tarefa espera, se ela ainda espera.
+func (s *Store) SetWaitingDetail(ctx context.Context, id, from, to string) (bool, error) {
+	tag, err := s.pool.Exec(ctx, "UPDATE tasks SET detail = $3, updated_at = now() WHERE id = $1 AND state = 'waiting' AND detail = $2", id, from, to)
+	return tag.RowsAffected() == 1, err
 }
 
 func (s *Store) WaitingTasks(ctx context.Context) ([]cp.Task, error) {

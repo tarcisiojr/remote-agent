@@ -263,6 +263,20 @@ func testWaitingTasks(t *testing.T, s cp.Store) {
 	if got, _ := s.FindTaskByIssue(ctx, "trg-e", 2); got.Pending != "" {
 		t.Errorf("começou: nada mais a dizer: %+v", got)
 	}
+	for _, c := range []struct {
+		id, from, to string
+		want         bool
+	}{
+		{"tsk-e1", "outro motivo", "sem verba", false}, {"tsk-e1", "sem vaga", "sem verba", true}, {"tsk-e1", "sem vaga", "sem verba", false},
+		{"tsk-e2", "", "sem verba", false}, {"nao", "", "sem verba", false}, // já começou, e não existe
+	} {
+		if ok, err := s.SetWaitingDetail(ctx, c.id, c.from, c.to); err != nil || ok != c.want {
+			t.Errorf("motivo de %s: %v %v", c.id, ok, err)
+		}
+	}
+	if got, _ := s.FindTaskByIssue(ctx, "trg-e", 1); got.Detail != "sem verba" || got.State != cp.TaskWaiting || got.Pending != "comece" {
+		t.Errorf("só o motivo muda: %+v", got)
+	}
 	if err := s.WaitTask(ctx, "nao", "", ""); !errors.Is(err, cp.ErrNotFound) {
 		t.Errorf("tarefa que não existe: %v", err)
 	}

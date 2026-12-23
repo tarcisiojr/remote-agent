@@ -309,6 +309,9 @@ func TestMigracaoDoPrecoComBancoPopulado(t *testing.T) {
 		"verba zerada":   "INSERT INTO team_budgets (team_id, amount) VALUES ('t1', 0)",
 		"verba sem time": "INSERT INTO team_budgets (team_id, amount) VALUES ('t9', 1)",
 		"verba sem teto": "INSERT INTO team_budgets (team_id, amount) VALUES ('t1', 1000000000000001)",
+		"linha sem nada": "INSERT INTO team_budgets (team_id) VALUES ('t1')",
+		"quota zerada":   "INSERT INTO team_budgets (team_id, running) VALUES ('t1', 0)",
+		"impedir à toa":  "INSERT INTO team_budgets (team_id, running, block) VALUES ('t1', 1, true)",
 	} {
 		if _, err := conn.Exec(ctx, sql); err == nil {
 			t.Errorf("%s: o banco aceitou", name)

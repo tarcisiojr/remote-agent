@@ -80,10 +80,10 @@ func (s *Service) MoveSandbox(ctx context.Context, user User, id, blueprintID st
 	// ligadas, só há o que descontar se ela está ligada.
 	quota := limits.quota(1)
 	if !old.State.On() {
-		quota.Running = limits.RunningPerUser
+		quota.Running, quota.Extra = limits.RunningPerUser, 0
 	}
 	if err := s.store.CreateSandbox(ctx, moved, quota); err != nil {
-		return Sandbox{}, s.nameRunning(ctx, user, old.OwnerID, err)
+		return Sandbox{}, s.nameRunning(ctx, user, old.OwnerID, old.TeamID, err)
 	}
 	s.Audit(ctx, user, "sandbox.move", moved.ID, fmt.Sprintf("de %s para blueprint=%s", old.ID, bp.ID))
 	s.yieldReserves(ctx, moved)

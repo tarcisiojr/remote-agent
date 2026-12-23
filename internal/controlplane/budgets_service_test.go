@@ -76,8 +76,10 @@ func (b *budgetEnv) must(t *testing.T, err error) {
 func (b *budgetEnv) set(t *testing.T, amount int64) {
 	t.Helper()
 	b.must(t, b.Svc.SetPrice(context.Background(), b.Admin, brl, false))
-	b.must(t, b.Svc.SetTeamBudget(context.Background(), b.Admin, "t1", amount*unit))
+	b.must(t, b.Svc.SetTeamBudget(context.Background(), b.Admin, "t1", amountOf(amount*unit)))
 }
+
+func amountOf(v int64) cp.TeamBudgetChange { return cp.TeamBudgetChange{Amount: &v} }
 
 // round roda a conferência e devolve os avisos novos.
 func (b *budgetEnv) round(t *testing.T) []string {
@@ -335,17 +337,17 @@ func TestTrocarAMoedaPedeConfirmacao(t *testing.T) {
 func TestOrcamentoDeUmTime(t *testing.T) {
 	ctx := context.Background()
 	b := setupBudgets(t)
-	if err := b.Svc.SetTeamBudget(ctx, b.Admin, "t1", unit); !errors.Is(err, cp.ErrInvalidInput) || !strings.Contains(err.Error(), "preço") {
+	if err := b.Svc.SetTeamBudget(ctx, b.Admin, "t1", amountOf(unit)); !errors.Is(err, cp.ErrInvalidInput) || !strings.Contains(err.Error(), "preço") {
 		t.Errorf("sem preço: %v", err)
 	}
 	b.set(t, 10)
 	b.set(t, 10) // o mesmo valor não vai para a auditoria
 	for _, amount := range []int64{0, -1, 1_000_000_000*unit + 1} {
-		if err := b.Svc.SetTeamBudget(ctx, b.Admin, "t1", amount); !errors.Is(err, cp.ErrInvalidInput) {
+		if err := b.Svc.SetTeamBudget(ctx, b.Admin, "t1", amountOf(amount)); !errors.Is(err, cp.ErrInvalidInput) {
 			t.Errorf("%d: %v", amount, err)
 		}
 	}
-	if err := b.Svc.SetTeamBudget(ctx, b.Admin, "t9", unit); !errors.Is(err, cp.ErrNotFound) {
+	if err := b.Svc.SetTeamBudget(ctx, b.Admin, "t9", amountOf(unit)); !errors.Is(err, cp.ErrNotFound) {
 		t.Errorf("time inexistente: %v", err)
 	}
 	b.db.hours["t1"] = 2.5
@@ -379,7 +381,7 @@ func TestOrcamentosComOBancoForaDoAr(t *testing.T) {
 		"TeamBudget":       func() error { _, err := b.Svc.TeamBudget(ctx, b.leo, "t1"); return err },
 		"SetPrice":         func() error { return b.Svc.SetPrice(ctx, b.Admin, usd, false) },
 		"DeletePrice":      func() error { return b.Svc.DeletePrice(ctx, b.Admin) },
-		"SetTeamBudget":    func() error { return b.Svc.SetTeamBudget(ctx, b.Admin, "t1", unit) },
+		"SetTeamBudget":    func() error { return b.Svc.SetTeamBudget(ctx, b.Admin, "t1", amountOf(unit)) },
 		"DeleteTeamBudget": func() error { return b.Svc.DeleteTeamBudget(ctx, b.Admin, "t1") },
 		"SandboxCost":      func() error { _, err := b.Svc.SandboxCost(ctx, b.Ana, sb.ID); return err },
 		"Usage":            func() error { _, err := b.Svc.Usage(ctx, b.Ana, cp.UsageRequest{}); return err },
@@ -514,7 +516,7 @@ func TestQuemNaoAlcancaPrecoEOrcamento(t *testing.T) {
 	}
 	for name, op := range map[string]func() error{
 		"membro vê o do time":     func() error { _, err := b.Svc.TeamBudget(ctx, b.Ana, "t1"); return err },
-		"maintainer muda o seu":   func() error { return b.Svc.SetTeamBudget(ctx, b.leo, "t1", unit) },
+		"maintainer muda o seu":   func() error { return b.Svc.SetTeamBudget(ctx, b.leo, "t1", amountOf(unit)) },
 		"maintainer remove o seu": func() error { return b.Svc.DeleteTeamBudget(ctx, b.leo, "t1") },
 		"time que não existe":     func() error { _, err := b.Svc.TeamBudget(ctx, b.Admin, "t9"); return err },
 	} {

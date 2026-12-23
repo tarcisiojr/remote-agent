@@ -11,8 +11,9 @@ import (
 )
 
 // Este arquivo dá preço ao que as sandboxes reservaram e guarda a verba mensal dos
-// times. O custo não é o do modelo, que a plataforma não conhece, e o orçamento só
-// avisa: os avisos estão em budget_watch.go. Ver ADR 0028.
+// times. O custo não é o do modelo, que a plataforma não conhece. O orçamento avisa
+// (budget_watch.go) e, se a organização quiser, impede o que é novo (teamroom.go). Ver
+// ADR 0028.
 
 const (
 	// moneyUnit é quanto vale uma unidade da moeda: os valores são inteiros em
@@ -24,6 +25,8 @@ const (
 	// sem perder precisão.
 	maxCost     = 1<<53 - 1
 	maxCurrency = 12
+	// maxTeamRunning é a maior quota de ligadas de um time.
+	maxTeamRunning = 10_000
 )
 
 // Price é o preço do recurso reservado, um só para a organização. Vale também para
@@ -113,10 +116,15 @@ func money(v int64) string {
 	return digits + "," + short
 }
 
-// TeamBudget é a verba mensal de um time, em milionésimos da moeda.
+// TeamBudget é o que a organização dá a um time; 0 é não ter.
 type TeamBudget struct {
 	TeamID string
+	// Amount é a verba mensal, em milionésimos da moeda.
 	Amount int64
+	// Block impede o que é novo quando a verba do mês acaba. Só existe com uma verba.
+	Block bool
+	// Running é quantas sandboxes o time pode ter ligadas ao mesmo tempo.
+	Running int
 }
 
 // BudgetStore guarda o preço e a verba dos times.
@@ -127,8 +135,8 @@ type BudgetStore interface {
 	UsagePrice(ctx context.Context) (*Price, error)
 	SetUsagePrice(ctx context.Context, p *Price) error
 	TeamBudgets(ctx context.Context) ([]TeamBudget, error)
-	// SetTeamBudget troca a verba, e com ela os avisos do mês podem se repetir; 0 a
-	// remove. Devolve ErrNotFound se o time não existe.
+	// SetTeamBudget troca tudo o que o time tem. Se a verba muda, os avisos do mês
+	// podem se repetir. Devolve ErrNotFound se o time não existe.
 	SetTeamBudget(ctx context.Context, b TeamBudget) error
 	// MarkBudget registra que o nível foi avisado no mês que começa em month. Só
 	// devolve true a quem registrou: false se este nível ou um maior já foi avisado,
@@ -148,6 +156,12 @@ type MonthBudget struct {
 	// Amount é a verba, e Spent, o gasto até agora, em milionésimos da moeda.
 	Amount *int64 `json:"amount,omitempty"`
 	Spent  *int64 `json:"spent,omitempty"`
+	// Block impede novas sandboxes ao atingir a verba.
+	Block bool `json:"block,omitempty"`
+	// Running é o limite de sandboxes ligadas ao mesmo tempo no time; ausente, não há
+	// um. On são as que contam nele agora.
+	Running int `json:"running,omitempty"`
+	On      int `json:"on"`
 	// UnknownResources diz que parte do tempo não tem os recursos registrados: o
 	// gasto real é maior.
 	UnknownResources bool `json:"unknownResources,omitempty"`
@@ -210,10 +224,26 @@ func (s *Service) monthBudgets(ctx context.Context, teams []Team) (Budgets, erro
 		}
 	}
 	out.Price = price
+	reach := Reach{}
 	for _, t := range teams {
-		row := MonthBudget{TeamID: t.ID, TeamName: t.Name, Month: month}
+		reach.TeamIDs = append(reach.TeamIDs, t.ID)
+	}
+	sandboxes, err := s.store.ListSandboxes(ctx, reach)
+	if err != nil {
+		return out, err
+	}
+	byTeam := map[string][]Sandbox{}
+	for _, sb := range sandboxes {
+		byTeam[sb.TeamID] = append(byTeam[sb.TeamID], sb)
+	}
+	for _, t := range teams {
+		row := MonthBudget{TeamID: t.ID, TeamName: t.Name, Month: month, On: countOn(byTeam[t.ID])}
 		if i := slices.IndexFunc(budgets, func(b TeamBudget) bool { return b.TeamID == t.ID }); i >= 0 {
-			row.Amount = &budgets[i].Amount
+			b := budgets[i]
+			row.Block, row.Running = b.Block, b.Running
+			if b.Amount > 0 {
+				row.Amount = &b.Amount
+			}
 		}
 		if price != nil {
 			used := spent[t.ID]
@@ -279,8 +309,8 @@ func (s *Service) SetPrice(ctx context.Context, user User, p Price, confirmCurre
 		if err != nil {
 			return err
 		}
-		if len(budgets) > 0 {
-			return &CurrencyChangeError{Teams: len(budgets), From: from, To: p.Currency}
+		if n := len(withAmount(budgets)); n > 0 {
+			return &CurrencyChangeError{Teams: n, From: from, To: p.Currency}
 		}
 	}
 	if err := s.store.SetUsagePrice(ctx, &p); err != nil {
@@ -290,8 +320,13 @@ func (s *Service) SetPrice(ctx context.Context, user User, p Price, confirmCurre
 	return nil
 }
 
-// DeletePrice remove o preço: o custo some e os avisos param. Os orçamentos ficam
-// guardados.
+// withAmount são os que têm uma verba.
+func withAmount(budgets []TeamBudget) []TeamBudget {
+	return slices.DeleteFunc(slices.Clone(budgets), func(b TeamBudget) bool { return b.Amount == 0 })
+}
+
+// DeletePrice remove o preço: o custo some, os avisos param e nenhum orçamento impede
+// nada. Os orçamentos ficam guardados.
 func (s *Service) DeletePrice(ctx context.Context, user User) error {
 	if err := Authorize(user, ManageBudgets, OrgWide); err != nil {
 		return err
@@ -307,25 +342,51 @@ func (s *Service) DeletePrice(ctx context.Context, user User) error {
 	return nil
 }
 
-// SetTeamBudget troca a verba mensal do time.
-func (s *Service) SetTeamBudget(ctx context.Context, user User, teamID string, amount int64) error {
-	return s.changeTeamBudget(ctx, user, teamID, func(price *Price) (int64, error) {
-		switch {
-		case price == nil:
-			return 0, fmt.Errorf("%w: defina antes o preço da vCPU·h e do GB·h", ErrInvalidInput)
-		case amount < 1 || amount > maxMoney:
-			return 0, fmt.Errorf("%w: o orçamento é maior que zero e vai até um bilhão", ErrInvalidInput)
+// TeamBudgetChange é o que mudar no que o time tem; nil fica como está.
+type TeamBudgetChange struct {
+	Amount *int64
+	Block  *bool
+	// Running 0 deixa o time sem quota.
+	Running *int
+}
+
+// SetTeamBudget troca a verba mensal do time, se ela impede e a quota de ligadas. Uma
+// quota menor que as ligadas não desliga nenhuma.
+func (s *Service) SetTeamBudget(ctx context.Context, user User, teamID string, c TeamBudgetChange) error {
+	return s.changeTeamBudget(ctx, user, teamID, func(b *TeamBudget, price *Price) error {
+		if c.Amount != nil {
+			b.Amount = *c.Amount
 		}
-		return amount, nil
+		if c.Block != nil {
+			b.Block = *c.Block
+		}
+		if c.Running != nil {
+			b.Running = *c.Running
+		}
+		switch {
+		case c.Amount != nil && price == nil:
+			return fmt.Errorf("%w: defina antes o preço da vCPU·h e do GB·h", ErrInvalidInput)
+		case c.Amount != nil && (b.Amount < 1 || b.Amount > maxMoney):
+			return fmt.Errorf("%w: o orçamento é maior que zero e vai até um bilhão", ErrInvalidInput)
+		case b.Block && b.Amount == 0:
+			return fmt.Errorf("%w: para impedir novas sandboxes, dê antes um orçamento ao time", ErrInvalidInput)
+		case b.Running < 0 || b.Running > maxTeamRunning:
+			return fmt.Errorf("%w: o limite de ligadas do time vai de 1 a 10.000; 0 o remove", ErrInvalidInput)
+		}
+		return nil
 	})
 }
 
-// DeleteTeamBudget deixa o time sem orçamento.
+// DeleteTeamBudget deixa o time sem orçamento e, com isso, sem impedir nada. A quota de
+// ligadas fica.
 func (s *Service) DeleteTeamBudget(ctx context.Context, user User, teamID string) error {
-	return s.changeTeamBudget(ctx, user, teamID, func(*Price) (int64, error) { return 0, nil })
+	return s.changeTeamBudget(ctx, user, teamID, func(b *TeamBudget, _ *Price) error {
+		b.Amount, b.Block = 0, false
+		return nil
+	})
 }
 
-func (s *Service) changeTeamBudget(ctx context.Context, user User, teamID string, next func(*Price) (int64, error)) error {
+func (s *Service) changeTeamBudget(ctx context.Context, user User, teamID string, change func(*TeamBudget, *Price) error) error {
 	if err := Authorize(user, ManageBudgets, Resource{TeamID: teamID}); err != nil {
 		return err
 	}
@@ -337,35 +398,36 @@ func (s *Service) changeTeamBudget(ctx context.Context, user User, teamID string
 	if err != nil {
 		return err
 	}
-	amount, err := next(price)
+	old, err := s.teamBudget(ctx, teamID)
 	if err != nil {
 		return err
 	}
-	budgets, err := s.store.TeamBudgets(ctx)
-	if err != nil {
+	next := old
+	if err := change(&next, price); err != nil || next == old {
 		return err
 	}
-	var old int64
-	if i := slices.IndexFunc(budgets, func(b TeamBudget) bool { return b.TeamID == teamID }); i >= 0 {
-		old = budgets[i].Amount
-	}
-	if old == amount {
-		return nil
-	}
-	if err := s.store.SetTeamBudget(ctx, TeamBudget{TeamID: teamID, Amount: amount}); err != nil {
+	if err := s.store.SetTeamBudget(ctx, next); err != nil {
 		return err
 	}
-	show := func(v int64) string {
-		switch {
-		case v == 0:
-			return "nenhum"
-		case price == nil:
-			return money(v)
-		}
-		return money(v) + " " + price.Currency
-	}
-	s.Audit(ctx, user, "budget.team", teamID, team.Name+": de "+show(old)+" para "+show(amount))
+	s.Audit(ctx, user, "budget.team", teamID, team.Name+": de "+old.describe(price)+" para "+next.describe(price))
 	return nil
+}
+
+func (b TeamBudget) describe(price *Price) string {
+	out := "nenhum"
+	if b.Amount > 0 {
+		out = money(b.Amount)
+		if price != nil {
+			out += " " + price.Currency
+		}
+	}
+	if b.Block {
+		out += ", impedindo novas"
+	}
+	if b.Running > 0 {
+		out += fmt.Sprintf(", até %d ligadas", b.Running)
+	}
+	return out
 }
 
 // SandboxCost é o custo de uma sandbox até agora. Sem preço, vem vazio.

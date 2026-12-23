@@ -99,11 +99,10 @@ func (a *Service) backToOld(ctx context.Context, owner cp.User, old cp.Sandbox, 
 // continueMoved abre, na sandbox que ficou, a sessão que segue a conversa.
 func (a *Service) continueMoved(ctx context.Context, owner cp.User, old, target cp.Sandbox, task cp.Task, hasTask bool, reason string, moveErr error) {
 	prompt := movedPrompt(old, target, moveErr)
-	var full *cp.RunningLimitError
-	if errors.As(moveErr, &full) { // outra sandbox tomou a vaga da anterior
+	if noRunningRoom(moveErr) { // outra sandbox tomou a vaga da anterior
 		if !hasTask || !a.waits(ctx, task, prompt, moveErr) {
 			a.log.Warn("sem vaga para religar a sandbox anterior", "sandbox", old.ID)
-			a.svc.NotifyMoveStuck(old, full.Limit)
+			a.svc.NotifyMoveStuck(old, moveErr)
 		}
 		return
 	}

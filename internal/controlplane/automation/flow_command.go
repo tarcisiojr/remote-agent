@@ -217,7 +217,7 @@ func (a *Service) enter(ctx context.Context, b boardAccess, card cp.FlowCard, by
 // vaga. Assim, muitos cartões de uma vez não disputam as sandboxes.
 func (a *Service) queueIssue(ctx context.Context, owner cp.User, t cp.Trigger, in IssueInput) (cp.Task, error) {
 	defer a.lockTask("fila:" + owner.ID)()
-	free, err := a.queueFree(ctx, owner.ID)
+	free, err := a.queueFree(ctx, owner.ID, t.TeamID)
 	if err != nil {
 		return cp.Task{}, err
 	}
@@ -235,8 +235,8 @@ func (a *Service) queueIssue(ctx context.Context, owner cp.User, t cp.Trigger, i
 	return task, nil
 }
 
-// queueFree diz se a pessoa tem vaga e nenhuma outra tarefa dela a disputa.
-func (a *Service) queueFree(ctx context.Context, ownerID string) (bool, error) {
+// queueFree diz se a pessoa tem vaga no time e nenhuma outra tarefa dela a disputa.
+func (a *Service) queueFree(ctx context.Context, ownerID, teamID string) (bool, error) {
 	starting, err := a.store.StartingTasks(ctx)
 	if err != nil {
 		return false, err
@@ -248,7 +248,11 @@ func (a *Service) queueFree(ctx context.Context, ownerID string) (bool, error) {
 	if slices.ContainsFunc(slices.Concat(starting, waiting), func(t cp.Task) bool { return t.OwnerID == ownerID }) {
 		return false, nil
 	}
-	return a.svc.HasSlot(ctx, ownerID)
+	err = a.svc.Room(ctx, ownerID, teamID)
+	if cp.NoRoom(err) {
+		return false, nil
+	}
+	return err == nil, err
 }
 
 // tellQueue avisa o dono, uma vez até a fila andar, que as tarefas do quadro

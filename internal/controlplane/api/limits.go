@@ -17,7 +17,7 @@ func (s *Server) limitRoutes(mux *http.ServeMux) {
 		},
 		route{
 			pattern: "GET /api/v1/policy", summary: "Mostra a política em vigor, com a origem de cada valor", handler: s.handlePolicy,
-			query: []param{{name: "teamId", about: "Time de que se quer a política; sem ele, a dos recursos pessoais"}}, out: cp.Policy{},
+			query: []param{{name: "teamId", about: "Time de que se quer a política; sem ele, a dos recursos pessoais"}}, out: cp.PolicyView{},
 		},
 		route{
 			pattern: "GET /api/v1/policy/docker", summary: "Conta as sandboxes com Docker, que o mantêm se a regra o proibir", handler: s.handleDockerInUse, action: cp.ManageOrganization,

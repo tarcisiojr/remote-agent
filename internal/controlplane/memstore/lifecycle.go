@@ -28,12 +28,34 @@ func (s *Store) checkQuota(ownerID string, quota cp.Quota) error {
 	return quota.Check(owned, on, warm)
 }
 
+// checkTeamQuota confere se cabe mais uma sandbox no time.
+func (s *Store) checkTeamQuota(teamID string, quota cp.Quota) error {
+	limit := s.budgets[teamID].running
+	if limit == 0 {
+		return nil
+	}
+	on, warm := 0, 0
+	for _, sb := range s.sandboxes {
+		switch {
+		case sb.TeamID != teamID || !sb.State.On():
+		case sb.Pool != "":
+			warm++
+		default:
+			on++
+		}
+	}
+	return quota.CheckTeam(s.teams[teamID].Name, limit, on, warm)
+}
+
 // ResumeSandbox confere as ligadas e retoma.
 func (s *Store) ResumeSandbox(_ context.Context, id string, from cp.SandboxState, running int) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if sb, ok := s.sandboxes[id]; ok {
 		if err := s.checkQuota(sb.OwnerID, cp.Quota{Running: running}); err != nil {
+			return err
+		}
+		if err := s.checkTeamQuota(sb.TeamID, cp.Quota{}); err != nil {
 			return err
 		}
 	}
@@ -192,6 +214,19 @@ func (s *Store) WaitTask(_ context.Context, id, pending, detail string) error {
 		s.emit(cp.SlotFacts(t))
 	}
 	return nil
+}
+
+// SetWaitingDetail troca o que a tarefa espera.
+func (s *Store) SetWaitingDetail(_ context.Context, id, from, to string) (bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	t, ok := s.tasks[id]
+	if !ok || t.State != cp.TaskWaiting || t.Detail != from {
+		return false, nil
+	}
+	t.Detail, t.UpdatedAt = to, time.Now().UTC()
+	s.tasks[id] = t
+	return true, nil
 }
 
 // WaitingTasks traz as tarefas que esperam, na ordem da fila.

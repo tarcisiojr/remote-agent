@@ -840,3 +840,23 @@ func TestAListaDizOQuePedeAtencao(t *testing.T) {
 	}
 	e.db.Fail()
 }
+
+// Sem vaga, o teste espera até 24 horas e então diz por quê.
+func TestTesteSemVagaDesisteEm24Horas(t *testing.T) {
+	e := upkeepSetup(t, nil)
+	l := e.Svc.DefaultLimits()
+	l.RunningPerUser = 1 // o teste só usa a vaga que sobra além dele
+	if err := e.Store.SetLimits(t.Context(), &l); err != nil {
+		t.Fatal(err)
+	}
+	e.save(t, e.Ana, 0, onlyFiles, "")
+	e.pass(t, 2)
+	if run := e.last(t); run.State != cp.RunWaiting || len(e.trials(t)) != 0 {
+		t.Fatalf("espera a vaga: %+v", run)
+	}
+	e.clock = 25 * time.Hour
+	e.pass(t, 1)
+	if run := e.last(t); run.State != cp.RunFailed || run.Error != "não sobrou uma vaga entre as sandboxes em 24 horas" {
+		t.Errorf("%+v", run)
+	}
+}

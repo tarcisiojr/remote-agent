@@ -16,7 +16,12 @@ type (
 	}
 	teamBudgetBody struct {
 		// Amount é a verba do mês, em milionésimos da moeda.
-		Amount int64 `json:"amount"`
+		Amount *int64 `json:"amount,omitempty"`
+		// Block impede novas sandboxes ao atingir a verba.
+		Block *bool `json:"block,omitempty"`
+		// Running é quantas sandboxes o time pode ter ligadas ao mesmo tempo; 0 tira
+		// o limite.
+		Running *int `json:"running,omitempty"`
 	}
 )
 
@@ -35,18 +40,19 @@ func (s *Server) budgetRoutes(mux *http.ServeMux) {
 			handler: s.handleSetPrice, action: cp.ManageBudgets, body: priceBody{}, needs: []string{"currency", "cpuHour", "gbHour", "timeZone"},
 		},
 		route{
-			pattern: "DELETE /api/v1/budgets/price", summary: "Remove o preço", note: "O custo some e os avisos param. Os orçamentos ficam guardados.",
+			pattern: "DELETE /api/v1/budgets/price", summary: "Remove o preço", note: "O custo some, os avisos param e nenhum orçamento impede nada. Os orçamentos ficam guardados.",
 			handler: s.handleDeletePrice, action: cp.ManageBudgets,
 		},
 		route{
-			pattern: "GET /api/v1/teams/{id}/budget", summary: "Mostra o orçamento do mês de um time", note: money + " Para o maintainer do time, administradores e auditores.",
+			pattern: "GET /api/v1/teams/{id}/budget", summary: "Mostra o orçamento do mês e o limite de ligadas de um time", note: money + " Para o maintainer do time, administradores e auditores.",
 			handler: s.handleTeamBudget, scopes: scopes, out: cp.MonthBudget{},
 		},
 		route{
-			pattern: "PUT /api/v1/teams/{id}/budget", summary: "Troca o orçamento mensal de um time", note: money + " Exige um preço. Só avisa: nada é interrompido.",
-			handler: s.handleSetTeamBudget, body: teamBudgetBody{}, needs: []string{"amount"},
+			pattern: "PUT /api/v1/teams/{id}/budget", summary: "Troca o orçamento mensal e o limite de ligadas de um time",
+			note:    money + " Campo ausente fica como está. `amount` exige um preço, e `block`, um orçamento. Nada do que está ligado é interrompido.",
+			handler: s.handleSetTeamBudget, body: teamBudgetBody{},
 		},
-		route{pattern: "DELETE /api/v1/teams/{id}/budget", summary: "Deixa o time sem orçamento", handler: s.handleDeleteTeamBudget},
+		route{pattern: "DELETE /api/v1/teams/{id}/budget", summary: "Deixa o time sem orçamento", note: "O limite de ligadas fica.", handler: s.handleDeleteTeamBudget},
 		route{
 			pattern: "GET /api/v1/sandboxes/{id}/cost", summary: "Diz ao dono quanto a sandbox custou até agora", note: money + " Sem um preço definido, vem vazio.",
 			handler: s.handleSandboxCost, scopes: scopes, out: cp.SandboxCost{},
@@ -83,7 +89,7 @@ func (s *Server) handleSetTeamBudget(w http.ResponseWriter, r *http.Request) {
 	if !DecodeJSON(w, r, &req) {
 		return
 	}
-	respondEmpty(w, s.svc.SetTeamBudget(r.Context(), UserFrom(r), r.PathValue("id"), req.Amount))
+	respondEmpty(w, s.svc.SetTeamBudget(r.Context(), UserFrom(r), r.PathValue("id"), cp.TeamBudgetChange(req)))
 }
 
 func (s *Server) handleDeleteTeamBudget(w http.ResponseWriter, r *http.Request) {

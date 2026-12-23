@@ -82,7 +82,8 @@ type WebSessionStore interface {
 type SandboxStore interface {
 	// CreateSandbox devolve ErrConflict se o dono já tiver quota.Owned sandboxes
 	// e RunningLimitError se tiver quota.Running ligadas. A conferência e a
-	// criação são uma coisa só.
+	// criação são uma coisa só. A quota do time (TeamBudget.Running) vale sempre,
+	// aqui, em ResumeSandbox e em ClaimWarmSandbox: TeamRunningLimitError.
 	CreateSandbox(ctx context.Context, s Sandbox, quota Quota) error
 	// ResumeSandbox passa a sandbox de from para StateResuming, como
 	// UpdateSandbox, se o dono tiver menos que running ligadas; 0 não limita.
@@ -164,6 +165,9 @@ type Quota struct {
 	// Reserve é a criação de uma reserva da automação: conta as outras reservas e
 	// deixa uma vaga livre. Para a pessoa, as reservas não contam: elas cedem.
 	Reserve bool
+	// Extra é quantas cabem no time além da quota dele, que quem guarda conhece: a
+	// troca liga a nova antes de a anterior sair. Owned e Running já a trazem.
+	Extra int
 }
 
 // LinkStore guarda a que cada sandbox está ligada.
@@ -383,6 +387,9 @@ type TaskStore interface {
 	// agente. Quem já esperava mantém o lugar na fila, e o texto novo vai depois
 	// do que já estava guardado. Pending some quando ela começa ou falha.
 	WaitTask(ctx context.Context, id, pending, detail string) error
+	// SetWaitingDetail troca o que a tarefa espera, de from para to, se ela ainda
+	// espera. Só devolve true a quem trocou.
+	SetWaitingDetail(ctx context.Context, id, from, to string) (bool, error)
 	// WaitingTasks traz as tarefas que esperam, da que espera há mais tempo.
 	WaitingTasks(ctx context.Context) ([]Task, error)
 	// StartWaiting tira a tarefa da espera e a devolve. Só um leva cada uma:

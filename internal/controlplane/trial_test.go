@@ -86,7 +86,7 @@ func TestSandboxDeTesteSoUsaAVagaQueSobra(t *testing.T) {
 	first := startTrial(t, e, "run-1")
 	common := cptest.RunningSandbox(t, e)
 	_, err := e.Svc.StartTrial(ctx, cp.Trial{RunID: "run-2", User: e.Ana, Blueprint: cptest.Builtin[0]})
-	if !cp.NoSlot(err) {
+	if !cp.NoRoom(err) {
 		t.Fatalf("com uma ligada e um teste, não sobra vaga: %v", err)
 	}
 	// A pessoa liga mais duas: o teste sai, e nunca fica suspenso.

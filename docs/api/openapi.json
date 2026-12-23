@@ -1607,6 +1607,21 @@
           "origin"
         ]
       },
+      "BudgetBlock": {
+        "type": "object",
+        "properties": {
+          "month": {
+            "type": "string"
+          },
+          "returnsOn": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "month",
+          "returnsOn"
+        ]
+      },
       "Budgets": {
         "type": "object",
         "properties": {
@@ -3858,13 +3873,23 @@
               "integer"
             ]
           },
+          "block": {
+            "type": "boolean"
+          },
+          "running": {
+            "type": "integer"
+          },
+          "on": {
+            "type": "integer"
+          },
           "unknownResources": {
             "type": "boolean"
           }
         },
         "required": [
           "teamId",
-          "teamName"
+          "teamName",
+          "on"
         ]
       },
       "MyTeam": {
@@ -4517,7 +4542,25 @@
           "webhook"
         ]
       },
-      "Policy": {
+      "PolicyBodyInput": {
+        "type": "object",
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          },
+          "maxDays": {
+            "type": "integer"
+          },
+          "loginDays": {
+            "type": [
+              "null",
+              "integer"
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "PolicyView": {
         "type": "object",
         "properties": {
           "idleSuspend": {
@@ -4576,6 +4619,16 @@
           },
           "blueprints": {
             "$ref": "#/components/schemas/BlueprintPolicy"
+          },
+          "budget": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BudgetBlock"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -4599,24 +4652,6 @@
           "sharing",
           "blueprints"
         ]
-      },
-      "PolicyBodyInput": {
-        "type": "object",
-        "properties": {
-          "enabled": {
-            "type": "boolean"
-          },
-          "maxDays": {
-            "type": "integer"
-          },
-          "loginDays": {
-            "type": [
-              "null",
-              "integer"
-            ]
-          }
-        },
-        "additionalProperties": false
       },
       "PreviewLinkView": {
         "type": "object",
@@ -6913,7 +6948,22 @@
         "type": "object",
         "properties": {
           "amount": {
-            "type": "integer"
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "block": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
+          "running": {
+            "type": [
+              "null",
+              "integer"
+            ]
           }
         },
         "additionalProperties": false
@@ -11814,7 +11864,7 @@
     },
     "/api/v1/budgets/price": {
       "delete": {
-        "description": "O custo some e os avisos param. Os orçamentos ficam guardados.\n\nSó pelo navegador: não aceita token de API.",
+        "description": "O custo some, os avisos param e nenhum orçamento impede nada. Os orçamentos ficam guardados.\n\nSó pelo navegador: não aceita token de API.",
         "operationId": "deleteBudgetsPrice",
         "responses": {
           "204": {
@@ -16076,7 +16126,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Policy"
+                  "$ref": "#/components/schemas/PolicyView"
                 }
               }
             },
@@ -20591,7 +20641,7 @@
     },
     "/api/v1/teams/{id}/budget": {
       "delete": {
-        "description": "Só pelo navegador: não aceita token de API.",
+        "description": "O limite de ligadas fica.\n\nSó pelo navegador: não aceita token de API.",
         "operationId": "deleteTeamsByIdBudget",
         "parameters": [
           {
@@ -20665,13 +20715,13 @@
             ]
           }
         ],
-        "summary": "Mostra o orçamento do mês de um time",
+        "summary": "Mostra o orçamento do mês e o limite de ligadas de um time",
         "tags": [
           "teams"
         ]
       },
       "put": {
-        "description": "Os valores são inteiros em milionésimos da moeda: 1500000 é 1,50. Exige um preço. Só avisa: nada é interrompido.\n\nSó pelo navegador: não aceita token de API.",
+        "description": "Os valores são inteiros em milionésimos da moeda: 1500000 é 1,50. Campo ausente fica como está. `amount` exige um preço, e `block`, um orçamento. Nada do que está ligado é interrompido.\n\nSó pelo navegador: não aceita token de API.",
         "operationId": "putTeamsByIdBudget",
         "parameters": [
           {
@@ -20687,16 +20737,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "allOf": [
-                  {
-                    "$ref": "#/components/schemas/TeamBudgetBodyInput"
-                  },
-                  {
-                    "required": [
-                      "amount"
-                    ]
-                  }
-                ]
+                "$ref": "#/components/schemas/TeamBudgetBodyInput"
               }
             }
           },
@@ -20718,7 +20759,7 @@
             "session": []
           }
         ],
-        "summary": "Troca o orçamento mensal de um time",
+        "summary": "Troca o orçamento mensal e o limite de ligadas de um time",
         "tags": [
           "teams"
         ]

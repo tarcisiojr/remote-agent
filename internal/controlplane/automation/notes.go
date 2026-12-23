@@ -201,6 +201,12 @@ func (a *Service) answer(ctx context.Context, t cp.Trigger, task cp.Task, in Not
 	if in.IssueIID == 0 {
 		reply = "Recebido. O agente está cuidando disso."
 	}
+	if now, currentErr := a.currentTask(ctx, task); currentErr == nil && now.State == cp.TaskWaiting {
+		if in.IssueIID > 0 && task.State != cp.TaskWaiting && strings.HasPrefix(now.Detail, waitingBudget) {
+			return // foi este comentário que a pôs na fila, e tellNoBudget já contou na issue
+		}
+		reply = "Recebido. A tarefa está na fila, e o agente lê isto quando ela começar."
+	}
 	if err != nil {
 		// O motivo pode ter dados do ambiente, e a issue pode ser pública.
 		reply = "Não consegui levar este comentário ao agente. O motivo está no Remote Agents, em Configurações > Automação."
@@ -352,6 +358,10 @@ func (a *Service) reopen(ctx context.Context, owner cp.User, t cp.Trigger, task 
 	if sb.State == cp.StateSuspended || sb.State == cp.StateFailed {
 		if cp.VolumeInDoubt(sb) {
 			return fmt.Errorf("%w: a sandbox espera uma pessoa conferir o workspace e retomá-la: %s", cp.ErrConflict, sb.LastError)
+		}
+		// Uma pessoa retoma mesmo sem verba, para salvar o que fez; a automação espera.
+		if err := a.svc.CheckTeamBudget(ctx, sb.TeamID); err != nil {
+			return err
 		}
 		if _, err := a.svc.Resume(ctx, owner, sb.ID); err != nil {
 			return err

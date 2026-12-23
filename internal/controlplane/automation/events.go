@@ -79,7 +79,8 @@ func (a *Service) RecordEvent(ctx context.Context, triggerID, result string) {
 }
 
 // StartEventTask abre a tarefa de um evento de ferramenta. Quem aciona é a
-// ferramenta que tem o segredo. Lembretes do mesmo evento não abrem outra.
+// ferramenta que tem o segredo. Lembretes do mesmo evento não abrem outra. Sem verba no
+// time, o evento é recusado: uma fila de alertas de semanas começaria toda no dia 1.
 func (a *Service) StartEventTask(ctx context.Context, t cp.Trigger, ev toolhook.Event) (cp.Task, error) {
 	// Ferramentas reenviam em paralelo: a conferência e a criação são uma coisa só.
 	a.events.Lock()
@@ -108,6 +109,9 @@ func (a *Service) StartEventTask(ctx context.Context, t cp.Trigger, ev toolhook.
 	owner, err := a.owner(ctx, t)
 	if err == nil {
 		err = a.accounts.CheckTrigger(ctx, t)
+	}
+	if err == nil {
+		err = a.svc.CheckTeamBudget(ctx, t.TeamID)
 	}
 	if err != nil {
 		return cp.Task{}, err

@@ -41,14 +41,8 @@ type Trial struct {
 // ErrTrialUnsupported é a imagem da plataforma com um agentd que não conhece o teste.
 var ErrTrialUnsupported = errors.New("a imagem da sandbox desta instalação é anterior a este recurso")
 
-// NoSlot diz se err é a falta de vaga entre as sandboxes da pessoa.
-func NoSlot(err error) bool {
-	var running *RunningLimitError
-	var owned *SandboxLimitError
-	return errors.As(err, &running) || errors.As(err, &owned)
-}
-
-// StartTrial abre a sandbox de teste, que só cabe se sobrar uma vaga além dela.
+// StartTrial abre a sandbox de teste, que só cabe se sobrar uma vaga além dela, para a
+// pessoa e no time.
 func (s *Service) StartTrial(ctx context.Context, t Trial) (Sandbox, error) {
 	bp := t.Blueprint
 	if err := CheckOperator(t.User); err != nil {
@@ -68,6 +62,9 @@ func (s *Service) StartTrial(ctx context.Context, t Trial) (Sandbox, error) {
 	}
 	conn, err := s.TrialConnection(ctx, t.User, bp.TeamID, t.RepoURL, t.Branch, t.ConnectionID)
 	if err != nil {
+		return Sandbox{}, err
+	}
+	if err := s.CheckTeamBudget(ctx, teamID); err != nil {
 		return Sandbox{}, err
 	}
 	limits, err := s.Limits(ctx)

@@ -56,13 +56,15 @@ const (
 	DecisionRecovered   = "container_recovered" // refeito ao retomar
 	// DecisionBudgetNotice é sobre um time: ele chegou perto da verba do mês, ou a atingiu.
 	DecisionBudgetNotice = "budget_notice"
+	// DecisionBudgetBlock é o que a automação não fez porque o time atingiu a verba.
+	DecisionBudgetBlock = "budget_block"
 )
 
 // Decisions são todas: as de uma sandbox, na ordem em que ela passa por elas, e as
 // de um time.
 var Decisions = []string{
 	DecisionSuspendIdle, DecisionSuspendDone, DecisionNotice, DecisionHold, DecisionDelete, DecisionDeleteDone, DecisionWait,
-	DecisionLost, DecisionStopped, DecisionRecovered, DecisionBudgetNotice,
+	DecisionLost, DecisionStopped, DecisionRecovered, DecisionBudgetNotice, DecisionBudgetBlock,
 }
 
 type noMeter struct{}

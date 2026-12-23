@@ -2,6 +2,7 @@ package storetest
 
 import (
 	"errors"
+	"strconv"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -16,6 +17,9 @@ func RunBudgets(t *testing.T, newBench func(t *testing.T) UsageBench) {
 		"preço":                      testPrice,
 		"verba":                      testBudgets,
 		"verba de um time apagado":   testBudgetOfDeletedTeam,
+		"quota sem verba":            testQuotaWithoutAmount,
+		"quota do time":              testTeamQuota,
+		"quota do time em disputa":   testTeamQuotaRace,
 		"avisos do mês":              testBudgetMarks,
 		"avisos ao mesmo tempo":      testBudgetMarkRace,
 		"avisos e o preço":           testPriceResetsMarks,
@@ -91,6 +95,127 @@ func testBudgetOfDeletedTeam(u *usageTest) {
 	u.must(u.SetTeamBudget(ctx, cp.TeamBudget{TeamID: "t1", Amount: 5}))
 	u.must(u.DeleteTeam(ctx, "t1"))
 	u.budgets()
+}
+
+// Um time pode ter só a quota, só a verba ou as duas; sem nenhuma, a linha some.
+func testQuotaWithoutAmount(u *usageTest) {
+	u.team("t1")
+	u.must(u.SetUsagePrice(ctx, &somePrice))
+	for _, b := range []cp.TeamBudget{
+		{TeamID: "t1", Running: 3}, {TeamID: "t1", Amount: 5, Block: true, Running: 3}, {TeamID: "t1", Amount: 5, Block: true}, {TeamID: "t1", Amount: 5, Running: 1},
+	} {
+		u.must(u.SetTeamBudget(ctx, b))
+		u.budgets(b)
+	}
+	marked, err := u.MarkBudget(ctx, cp.TeamBudget{TeamID: "t1", Amount: 5}, somePrice, november, 80)
+	if err != nil || !marked {
+		u.Fatalf("primeiro aviso: %v %v", marked, err)
+	}
+	u.must(u.SetTeamBudget(ctx, cp.TeamBudget{TeamID: "t1", Amount: 5, Block: true, Running: 9}))
+	if marked, err := u.MarkBudget(ctx, cp.TeamBudget{TeamID: "t1", Amount: 5}, somePrice, november, 80); err != nil || marked {
+		u.Errorf("mudar só a quota ou o bloqueio não avisa de novo: %v %v", marked, err)
+	}
+	u.must(u.SetTeamBudget(ctx, cp.TeamBudget{TeamID: "t1"}))
+	u.budgets()
+}
+
+func testTeamQuota(u *usageTest) {
+	u.team("t1", u.ana, u.bia)
+	u.team("t2", u.ana)
+	create := func(id, owner, team, pool string, extra int) error {
+		return u.CreateSandbox(ctx, cp.Sandbox{ID: id, OwnerID: owner, TeamID: team, Pool: pool, Blueprint: "linux", State: cp.StateRunning}, cp.Quota{Reserve: pool != "", Extra: extra})
+	}
+	full := func(what string, err error) {
+		u.Helper()
+		var limit *cp.TeamRunningLimitError
+		if !errors.As(err, &limit) || limit.Limit != 2 || limit.TeamName != "t1" || !errors.Is(err, cp.ErrConflict) {
+			u.Errorf("%s: %v", what, err)
+		}
+	}
+	u.must(create("parada", u.ana, "t1", "", 0))
+	u.off("parada")
+	u.must(u.SetTeamBudget(ctx, cp.TeamBudget{TeamID: "t1", Running: 2}))
+	u.must(create("a", u.ana, "t1", "", 0))
+	full("a reserva deixa uma vaga livre", create("r", u.bia, "t1", "trg", 0))
+	u.must(u.SetTeamBudget(ctx, cp.TeamBudget{TeamID: "t1", Running: 3}))
+	u.must(create("r", u.bia, "t1", "trg", 0))
+	u.must(u.SetTeamBudget(ctx, cp.TeamBudget{TeamID: "t1", Running: 2}))
+	u.must(create("b", u.bia, "t1", "", 0)) // a reserva não conta contra as pessoas
+	full("criar", create("c", u.ana, "t1", "", 0))
+	full("retomar", u.ResumeSandbox(ctx, "parada", cp.StateSuspended, 0))
+	_, err := u.ClaimWarmSandbox(ctx, "trg", "linux", "", 0)
+	full("pegar a reserva", err)
+	u.must(create("d", u.ana, "t2", "", 0)) // o limite é de cada time
+	u.must(create("e", u.ana, "", "", 0))   // e não vale para o que é pessoal
+	u.must(create("troca", u.ana, "t1", "", 1))
+	full("a troca cabe uma vez", create("troca-2", u.ana, "t1", "", 1))
+	u.off("a")
+	u.off("b")
+	u.must(u.ResumeSandbox(ctx, "parada", cp.StateSuspended, 0))
+	// Diminuir não desliga nada; tirar a quota libera.
+	u.must(u.SetTeamBudget(ctx, cp.TeamBudget{TeamID: "t1"}))
+	if sb, err := u.ClaimWarmSandbox(ctx, "trg", "linux", "", 0); err != nil || sb.ID != "r" {
+		u.Errorf("sem quota: %+v %v", sb, err)
+	}
+}
+
+// testTeamQuotaRace pede muito mais do que cabe, ao mesmo tempo, por pessoas diferentes e
+// por todos os caminhos que ligam, enquanto a quota é regravada. Ficam exatamente limit
+// ligadas, e ninguém trava ninguém.
+func testTeamQuotaRace(u *usageTest) {
+	const limit, extra = 4, 20
+	owners := []string{u.ana, u.bia, u.person("Caio"), u.person("Duda")}
+	u.team("t1", owners...)
+	sandbox := func(id string, i int, state cp.SandboxState, pool string) cp.Sandbox {
+		return cp.Sandbox{ID: id + strconv.Itoa(i), OwnerID: owners[i%len(owners)], TeamID: "t1", Pool: pool, Blueprint: "linux", State: state}
+	}
+	const each = (limit + extra) / 3
+	for i := range each {
+		u.must(u.CreateSandbox(ctx, sandbox("suspensa", i, cp.StateSuspended, ""), cp.Quota{}))
+		u.must(u.CreateSandbox(ctx, sandbox("reserva", i, cp.StateSuspended, "trg"+strconv.Itoa(i)), cp.Quota{}))
+	}
+	quota := cp.TeamBudget{TeamID: "t1", Running: limit}
+	u.must(u.SetTeamBudget(ctx, quota))
+	var wg sync.WaitGroup
+	for i := range each {
+		for _, turnOn := range []func() error{
+			func() error {
+				return u.CreateSandbox(ctx, sandbox("nova", i, cp.StateProvisioning, ""), cp.Quota{Running: 50})
+			},
+			func() error { return u.ResumeSandbox(ctx, "suspensa"+strconv.Itoa(i), cp.StateSuspended, 50) },
+			func() error {
+				sb, err := u.ClaimWarmSandbox(ctx, "trg"+strconv.Itoa(i), "linux", "", 50)
+				if err != nil {
+					return err
+				}
+				return u.ResumeSandbox(ctx, sb.ID, cp.StateSuspended, 50)
+			},
+		} {
+			wg.Go(func() {
+				var full *cp.TeamRunningLimitError
+				if err := turnOn(); err != nil && !errors.As(err, &full) {
+					u.Errorf("só a quota recusa: %v", err)
+				}
+			})
+		}
+		wg.Go(func() {
+			if err := u.SetTeamBudget(ctx, quota); err != nil {
+				u.Errorf("regravar a quota: %v", err)
+			}
+		})
+	}
+	wg.Wait()
+	list, err := u.ListSandboxes(ctx, cp.Reach{TeamIDs: []string{"t1"}})
+	u.must(err)
+	on := 0
+	for _, sb := range list {
+		if sb.State.On() {
+			on++
+		}
+	}
+	if on != limit {
+		u.Errorf("ligadas no time: %d, esperado %d", on, limit)
+	}
 }
 
 var somePrice = cp.Price{Currency: "BRL", CPUHour: 1, TimeZone: "UTC"}

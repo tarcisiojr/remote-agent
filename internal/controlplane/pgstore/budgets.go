@@ -48,24 +48,24 @@ func (s *Store) SetUsagePrice(ctx context.Context, p *cp.Price) error {
 	})
 }
 
-// TeamBudgets traz a verba de cada time que tem uma.
+// TeamBudgets traz a verba e a quota de cada time que tem uma das duas.
 func (s *Store) TeamBudgets(ctx context.Context) ([]cp.TeamBudget, error) {
-	rows, err := s.pool.Query(ctx, "SELECT team_id, amount FROM team_budgets ORDER BY team_id")
+	rows, err := s.pool.Query(ctx, "SELECT team_id, coalesce(amount, 0), block, coalesce(running, 0) FROM team_budgets ORDER BY team_id")
 	if err != nil {
 		return nil, err
 	}
 	return pgx.CollectRows(rows, pgx.RowToStructByPos[cp.TeamBudget])
 }
 
-// SetTeamBudget troca a verba do time; 0 a remove.
+// SetTeamBudget troca a verba e a quota do time.
 func (s *Store) SetTeamBudget(ctx context.Context, b cp.TeamBudget) error {
-	if b.Amount == 0 {
+	if b.Amount == 0 && b.Running == 0 {
 		_, err := s.pool.Exec(ctx, "DELETE FROM team_budgets WHERE team_id = $1", b.TeamID)
 		return err
 	}
-	return s.changeOne(ctx, `INSERT INTO team_budgets (team_id, amount) SELECT id, $2 FROM teams WHERE id = $1
-		ON CONFLICT (team_id) DO UPDATE SET amount = $2,
-			noticed_level = CASE WHEN team_budgets.amount = $2 THEN team_budgets.noticed_level ELSE 0 END`, b.TeamID, b.Amount)
+	return s.changeOne(ctx, `INSERT INTO team_budgets (team_id, amount, block, running) SELECT id, nullif($2::bigint, 0), $3, nullif($4::integer, 0) FROM teams WHERE id = $1
+		ON CONFLICT (team_id) DO UPDATE SET amount = excluded.amount, block = excluded.block, running = excluded.running,
+			noticed_level = CASE WHEN team_budgets.amount = excluded.amount THEN team_budgets.noticed_level ELSE 0 END`, b.TeamID, b.Amount, b.Block, b.Running)
 }
 
 // MarkBudget registra o nível avisado, se ele ainda não foi. Um mês que volta, porque

@@ -9,26 +9,54 @@ import (
 	cp "remote-agents/internal/controlplane"
 )
 
-// Com o limite de sandboxes ligadas da pessoa cheio, a tarefa espera a vez em
-// vez de falhar. O que falta dizer ao agente fica no banco: um reinício não
-// perde a tarefa, nem o que chegou enquanto ela esperava.
+// Sem lugar para mais uma sandbox (o limite da pessoa, a quota do time ou a verba dele),
+// a tarefa espera a vez em vez de falhar. O que falta dizer ao agente fica no banco: um
+// reinício não perde a tarefa, nem o que chegou enquanto ela esperava.
 
-// waits põe a tarefa na fila se foi o limite de ligadas que a impediu.
+// waitingBudget começa o detalhe de quem espera a verba do time.
+const waitingBudget = "esperando o orçamento do time: "
+
+// waitDetail é o que a tarefa mostra enquanto espera pelo motivo err; vazio, ela não tem
+// o que esperar.
+func waitDetail(err error) string {
+	var full *cp.RunningLimitError
+	var total *cp.SandboxLimitError
+	var team *cp.TeamRunningLimitError
+	var budget *cp.TeamBudgetError
+	switch {
+	case errors.As(err, &full):
+		return fmt.Sprintf("esperando uma vaga: o limite é de %d sandboxes ligadas ao mesmo tempo", full.Limit)
+	case errors.As(err, &total):
+		return fmt.Sprintf("esperando uma vaga: o limite é de %d sandboxes por pessoa, e é preciso remover uma", total.Limit)
+	case errors.As(err, &team):
+		return fmt.Sprintf("esperando uma vaga no time: o limite dele é de %d sandboxes ligadas ao mesmo tempo", team.Limit)
+	case errors.As(err, &budget):
+		return waitingBudget + "volta em " + budget.ReturnsText() + ", ou quando a administração aumentar"
+	}
+	return ""
+}
+
+// noRunningRoom diz se err é a falta de lugar para mais uma ligada. O limite de quantas a
+// pessoa tem fica de fora: esperar não o resolve.
+func noRunningRoom(err error) bool {
+	var total *cp.SandboxLimitError
+	return cp.NoRoom(err) && !errors.As(err, &total)
+}
+
+// waits põe a tarefa na fila se foi a falta de lugar que a impediu.
 func (a *Service) waits(ctx context.Context, task cp.Task, prompt string, err error) bool {
 	var full *cp.RunningLimitError
 	var total *cp.SandboxLimitError
-	detail := ""
-	switch {
-	case errors.As(err, &full):
-		detail = fmt.Sprintf("esperando uma vaga: o limite é de %d sandboxes ligadas ao mesmo tempo", full.Limit)
-	case errors.As(err, &total):
+	var budget *cp.TeamBudgetError
+	detail := waitDetail(err)
+	if detail == "" {
+		return false
+	}
+	if errors.As(err, &total) {
 		// Fora do quadro, quem acionou está ali para remover uma e tentar de novo.
 		if _, ok := a.flowOf(ctx, task); !ok {
 			return false
 		}
-		detail = fmt.Sprintf("esperando uma vaga: o limite é de %d sandboxes por pessoa, e é preciso remover uma", total.Limit)
-	default:
-		return false
 	}
 	again := task.Pending != ""
 	if again {
@@ -38,13 +66,20 @@ func (a *Service) waits(ctx context.Context, task cp.Task, prompt string, err er
 		a.log.Error("não foi possível pôr a tarefa em espera", "tarefa", task.ID, "erro", err)
 		return false
 	}
-	if !again {
+	switch {
+	case errors.As(err, &budget): // também na volta à fila: a verba acabou depois que ela saiu
+		a.tellNoBudget(ctx, task, detail)
+	case !again:
 		a.svc.Decided(ctx, cp.DecisionWait, "task.wait", task.ID, detail)
 	}
-	if !again && full != nil {
-		a.svc.NotifyTaskWaiting(task.OwnerID, task.Title, full.Limit)
-	} else if total != nil {
+	switch {
+	case total != nil:
 		a.tellQueue(task, detail)
+	case again || budget != nil:
+	case errors.As(err, &full):
+		a.svc.NotifyTaskWaiting(task.OwnerID, task.Title, full.Limit)
+	default:
+		a.svc.NotifyTaskHeld(task.OwnerID, task.Title, detail)
 	}
 	a.changeCard(ctx, task, func(card *cp.FlowCard) string {
 		card.Stage = cp.StageQueue // o cartão só anda quando ela começar
@@ -53,15 +88,47 @@ func (a *Service) waits(ctx context.Context, task cp.Task, prompt string, err er
 	return true
 }
 
+// tellNoBudget conta que a tarefa passou a esperar a verba do time, o que pode levar
+// semanas: ao dono e, se ela veio de uma issue, nela.
+func (a *Service) tellNoBudget(ctx context.Context, task cp.Task, detail string) {
+	a.svc.Decided(ctx, cp.DecisionBudgetBlock, "task.wait", task.ID, detail)
+	if _, ok := a.flowOf(ctx, task); ok {
+		a.tellQueue(task, detail)
+	} else {
+		a.svc.NotifyTaskHeld(task.OwnerID, task.Title, detail)
+	}
+	a.inBackground(func(ctx context.Context) { a.commentHeld(ctx, task) })
+}
+
+// commentHeld conta na issue que a tarefa está na fila. O motivo não vai: a issue pode
+// ser pública.
+func (a *Service) commentHeld(ctx context.Context, task cp.Task) {
+	if task.IssueIID == 0 {
+		return
+	}
+	t, err := a.store.GetTrigger(ctx, task.TriggerID)
+	if err != nil || a.client(t) == nil {
+		return
+	}
+	account, err := a.accounts.TriggerAccount(ctx, t)
+	if err != nil {
+		a.log.Warn("sem conta para contar na issue que a tarefa espera", "gatilho", t.ID, "erro", err)
+		return
+	}
+	text := a.signed(ctx, t, account, a.noticeMark(ctx, t, task), "Esta tarefa está na fila e começa sozinha. O motivo da espera está no Remote Agents, em Configurações > Automação.", "")
+	a.commentFailed(ctx, t, account, a.client(t).CommentIssue(ctx, account.BaseURL, account.Token, task.Project, task.IssueIID, text))
+}
+
 // StartWaiting começa as tarefas cuja vez chegou: uma por pessoa a cada rodada,
-// na ordem da fila dela. Quem está sem vaga não atrasa as outras pessoas.
+// na ordem da fila dela. Quem está sem vaga não atrasa as outras pessoas, e um time sem
+// lugar não atrasa as tarefas da pessoa nos outros.
 func (a *Service) StartWaiting(ctx context.Context) error {
 	tasks, err := a.store.WaitingTasks(ctx)
 	if err != nil {
 		return err
 	}
 	var errs []error
-	seen := map[string]bool{}
+	seen, rooms := map[string]bool{}, rooms{}
 	a.queueTold.Range(func(owner, _ any) bool {
 		if !slices.ContainsFunc(tasks, func(t cp.Task) bool { return t.OwnerID == owner }) {
 			a.queueTold.Delete(owner)
@@ -72,30 +139,78 @@ func (a *Service) StartWaiting(ctx context.Context) error {
 		if seen[task.OwnerID] {
 			continue
 		}
-		ready, err := a.hasRoom(ctx, task)
+		held, err := a.held(ctx, task, rooms)
 		if err != nil {
 			errs = append(errs, fmt.Errorf("%s: %w", task.ID, err))
 			continue
 		}
-		if ready {
-			seen[task.OwnerID] = true
-			a.inBackground(func(ctx context.Context) { a.startWaiting(ctx, task) })
-		} else if task.Detail == queueDetail {
-			a.tellQueue(task, "você já está no limite de sandboxes ligadas")
+		if held != nil {
+			errs = append(errs, a.keepWaiting(ctx, task, held))
+			continue
 		}
+		seen[task.OwnerID] = true
+		a.inBackground(func(ctx context.Context) { a.startWaiting(ctx, task) })
 	}
 	return errors.Join(errs...)
 }
 
-// hasRoom diz se a tarefa pode começar: há vaga, ou a sandbox dela já está
-// ligada porque alguém a retomou.
-func (a *Service) hasRoom(ctx context.Context, task cp.Task) (bool, error) {
-	if task.SandboxID != "" {
-		if sb, err := a.store.GetSandbox(ctx, task.SandboxID); err == nil && sb.State.On() {
-			return true, nil
+// rooms guarda, por pessoa e time, a resposta de Room numa rodada: somar o gasto do time
+// para cada tarefa da fila custaria caro.
+type rooms map[[2]string]error
+
+// held diz o que ainda impede a tarefa de começar; nil, nada: há lugar, ou a sandbox dela
+// já está ligada porque alguém a retomou.
+func (a *Service) held(ctx context.Context, task cp.Task, known rooms) (held, err error) {
+	teamID := ""
+	sb, err := a.store.GetSandbox(ctx, task.SandboxID)
+	switch {
+	case err == nil && sb.State.On():
+		return nil, nil
+	case err == nil && sb.State != cp.StateDeleting:
+		teamID = sb.TeamID
+	case err != nil && !errors.Is(err, cp.ErrNotFound):
+		return nil, err
+	default: // vai nascer outra, no time do gatilho
+		t, err := a.store.GetTrigger(ctx, task.TriggerID)
+		if err != nil && !errors.Is(err, cp.ErrNotFound) { // apagado: começar diz o que houve
+			return nil, err
 		}
+		teamID = t.TeamID
 	}
-	return a.svc.HasSlot(ctx, task.OwnerID)
+	key := [2]string{task.OwnerID, teamID}
+	held, ok := known[key]
+	if !ok {
+		held = a.svc.Room(ctx, task.OwnerID, teamID)
+		if held != nil && !cp.NoRoom(held) {
+			return nil, held
+		}
+		known[key] = held
+	}
+	return held, nil
+}
+
+// keepWaiting deixa a tarefa na fila e troca o motivo que ela mostra, se ele mudou.
+func (a *Service) keepWaiting(ctx context.Context, task cp.Task, held error) error {
+	var full *cp.RunningLimitError
+	if task.Detail == queueDetail && errors.As(held, &full) {
+		a.tellQueue(task, "você já está no limite de sandboxes ligadas")
+		return nil
+	}
+	detail := waitDetail(held)
+	if detail == task.Detail {
+		return nil
+	}
+	changed, err := a.store.SetWaitingDetail(ctx, task.ID, task.Detail, detail)
+	if err != nil || !changed {
+		return err
+	}
+	var budget *cp.TeamBudgetError
+	if errors.As(held, &budget) {
+		a.tellNoBudget(ctx, task, detail)
+	} else if task.Detail == queueDetail {
+		a.tellQueue(task, detail)
+	}
+	return nil
 }
 
 func (a *Service) startWaiting(ctx context.Context, waiting cp.Task) {

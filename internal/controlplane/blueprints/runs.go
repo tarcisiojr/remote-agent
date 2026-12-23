@@ -389,9 +389,6 @@ func (s *Service) openTrial(ctx context.Context, run cp.BlueprintRun, about subj
 		}
 		run.State, run.StateAt, run.SandboxID = cp.RunWaiting, s.now().UTC(), ""
 	}
-	if s.now().Sub(run.StateAt) > slotLimit {
-		return fail("não sobrou uma vaga entre as sandboxes em 24 horas", "")
-	}
 	user, err := s.store.GetUser(ctx, run.ResponsibleID)
 	if errors.Is(err, cp.ErrNotFound) {
 		return fail("quem emprestaria a conta não está mais na plataforma", "")
@@ -402,8 +399,14 @@ func (s *Service) openTrial(ctx context.Context, run cp.BlueprintRun, about subj
 	req := cp.Trial{RunID: run.ID, User: user, Blueprint: about.blueprint, RepoURL: run.RepoURL, Branch: run.RepoBranch, ConnectionID: run.ConnectionID}
 	sb, err := s.sandboxes.StartTrial(ctx, req)
 	switch {
-	case cp.NoSlot(err):
-		return nil // tenta de novo na próxima passada
+	case cp.NoRoom(err):
+		if s.now().Sub(run.StateAt) <= slotLimit {
+			return nil // tenta de novo na próxima passada
+		}
+		if _, ok := errors.AsType[*cp.TeamBudgetError](err); ok {
+			return fail("o orçamento do time impediu a sandbox de teste por 24 horas", "")
+		}
+		return fail("não sobrou uma vaga entre as sandboxes em 24 horas", "")
 	case refused(err): // o motivo pode citar o repositório, que só quem edita vê
 		return fail("a conta ou as regras não deixaram abrir a sandbox de teste", err.Error())
 	case err != nil:

@@ -209,8 +209,8 @@ func TestLimiteDeLigadas(t *testing.T) {
 	if _, err := e.Svc.Resume(ctx, e.Ana, first.ID); !errors.As(err, &full) || full.Sandboxes[0].ID != second.ID {
 		t.Fatalf("retomar também conta: %v", err)
 	}
-	if ok, err := e.Svc.HasSlot(ctx, e.Ana.ID); ok || err != nil {
-		t.Fatalf("sem vaga: %v %v", ok, err)
+	if err := e.Svc.Room(ctx, e.Ana.ID, ""); !errors.As(err, &full) {
+		t.Fatalf("sem vaga: %v", err)
 	}
 	setLimits(t, e, func(l *cp.Limits) { l.RunningPerUser = 0 })
 	if _, err := e.Svc.Resume(ctx, e.Ana, first.ID); err != nil {

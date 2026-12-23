@@ -289,6 +289,10 @@ func (a *Service) RunDue(ctx context.Context, now time.Time) error {
 			continue
 		}
 		if err := a.fire(ctx, cp.Platform, t); err != nil {
+			var budget *cp.TeamBudgetError
+			if errors.As(err, &budget) {
+				a.svc.BudgetBlocked()
+			}
 			a.stopped(t, err)
 			a.RecordEvent(ctx, t.ID, "não executou: "+err.Error())
 		}
@@ -316,15 +320,24 @@ func (a *Service) fire(ctx context.Context, actor cp.User, t cp.Trigger) error {
 		return err
 	}
 	task, err := a.store.FindTaskByBranch(ctx, t.ID, scheduleBranch(t))
-	switch {
-	case errors.Is(err, cp.ErrNotFound):
+	first := errors.Is(err, cp.ErrNotFound)
+	if err != nil && !first {
+		return err
+	}
+	if !first && a.busy(ctx, task) {
+		return ErrBusy
+	}
+	// Sem verba no time, a execução é pulada, e não guardada: a próxima vem na hora dela.
+	// Na sandbox que já está ligada, ela não liga nada novo.
+	if sb, err := a.store.GetSandbox(ctx, task.SandboxID); err != nil || !sb.State.On() {
+		if err := a.svc.CheckTeamBudget(ctx, t.TeamID); err != nil {
+			return err
+		}
+	}
+	if first {
 		if task, err = a.newScheduleTask(ctx, owner, t); err != nil {
 			return err
 		}
-	case err != nil:
-		return err
-	case a.busy(ctx, task):
-		return ErrBusy
 	}
 	if err := a.store.UpdateTask(ctx, task.ID, "", "", cp.TaskStarting, ""); err != nil {
 		return err

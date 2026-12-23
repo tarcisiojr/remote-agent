@@ -312,6 +312,9 @@ func (s *Service) CreateSandbox(ctx context.Context, user User, req CreateSandbo
 	if err != nil {
 		return Sandbox{}, err
 	}
+	if err := s.CheckTeamBudget(ctx, req.TeamID); err != nil {
+		return Sandbox{}, err
+	}
 	quota := limits.quota(0)
 	quota.Reserve = req.Pool != ""
 	id := ids.New("sbx-")
@@ -324,7 +327,7 @@ func (s *Service) CreateSandbox(ctx context.Context, user User, req CreateSandbo
 		save = func() error { return s.store.AcceptHandoff(ctx, h.ID, now, sb, h.brief(id, now), quota) }
 	}
 	if err := save(); err != nil {
-		return Sandbox{}, s.nameRunning(ctx, user, user.ID, err)
+		return Sandbox{}, s.nameRunning(ctx, user, user.ID, sb.TeamID, err)
 	}
 	s.yieldReserves(ctx, sb)
 	s.Audit(ctx, user, "sandbox.create", id, "blueprint="+bp.ID)
@@ -702,7 +705,8 @@ func (s *Service) suspend(ctx context.Context, user User, id, action, note strin
 
 // Resume religa a sandbox suspensa (ou tenta de novo uma que falhou).
 // Ela volta a trabalhar com a conta do dono, que precisa ainda ter acesso. Se o
-// container foi removido por fora, é refeito sobre os volumes que ficaram.
+// container foi removido por fora, é refeito sobre os volumes que ficaram. O orçamento
+// do time não a impede: quem parou precisa poder salvar o que fez.
 func (s *Service) Resume(ctx context.Context, user User, id string) (Sandbox, error) {
 	sb, err := s.Get(ctx, user, ResumeSandbox, id)
 	if err != nil {
@@ -721,7 +725,7 @@ func (s *Service) Resume(ctx context.Context, user User, id string) (Sandbox, er
 	}
 	enter := func(sb Sandbox) error {
 		if err := s.store.ResumeSandbox(ctx, id, sb.State, limits.RunningPerUser); err != nil {
-			return s.nameRunning(ctx, user, sb.OwnerID, err)
+			return s.nameRunning(ctx, user, sb.OwnerID, sb.TeamID, err)
 		}
 		s.yieldReserves(ctx, sb)
 		return nil

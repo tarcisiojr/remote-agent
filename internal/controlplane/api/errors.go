@@ -83,6 +83,8 @@ func writeDomainError(w http.ResponseWriter, err error) {
 	var rejected *cp.SCMError
 	var token *connections.RejectedError
 	var full *cp.RunningLimitError
+	var teamFull *cp.TeamRunningLimitError
+	var budget *cp.TeamBudgetError
 	var suggestion *sharing.Refusal
 	var image *cp.ImageError
 	var trial *blueprints.TrialRunningError
@@ -98,6 +100,12 @@ func writeDomainError(w http.ResponseWriter, err error) {
 		writeJSON(w, http.StatusConflict, errorBody{Error: errorDetail{
 			Code: "running_limit", Message: err.Error(), Sandboxes: full.Sandboxes, RequestID: w.Header().Get(requestIDHeader),
 		}})
+	case errors.As(err, &teamFull):
+		writeJSON(w, http.StatusConflict, errorBody{Error: errorDetail{
+			Code: "team_running_limit", Message: err.Error(), Sandboxes: teamFull.Sandboxes, RequestID: w.Header().Get(requestIDHeader),
+		}})
+	case errors.As(err, &budget):
+		writeError(w, http.StatusConflict, "team_budget_reached", err.Error())
 	case errors.As(err, &restricted):
 		writeError(w, http.StatusConflict, restricted.Code, err.Error())
 	case errors.As(err, &image):

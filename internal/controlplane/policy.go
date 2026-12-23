@@ -2,9 +2,11 @@ package controlplane
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
+	"time"
 	"unicode/utf8"
 )
 
@@ -245,13 +247,36 @@ func (s *Service) PolicyFor(ctx context.Context, teamID string) (Policy, error) 
 	return policies(teamID), nil
 }
 
+// PolicyView é a política em vigor e o que impede agora uma sandbox nova.
+type PolicyView struct {
+	Policy
+	// Budget vem quando o time atingiu a verba do mês e impede novas sandboxes. Não diz
+	// valores: o membro não vê o gasto do time.
+	Budget *BudgetBlock `json:"budget,omitempty"`
+}
+
+// BudgetBlock é o mês em que o time atingiu a verba e a data em que ele volta a criar.
+type BudgetBlock struct {
+	Month     string `json:"month"`     // AAAA-MM
+	ReturnsOn string `json:"returnsOn"` // AAAA-MM-DD
+}
+
 // ViewPolicy mostra a política em vigor a quem usa a plataforma: a dos recursos
 // pessoais ou a de um time que a pessoa vê.
-func (s *Service) ViewPolicy(ctx context.Context, user User, teamID string) (Policy, error) {
+func (s *Service) ViewPolicy(ctx context.Context, user User, teamID string) (PolicyView, error) {
 	if teamID != "" {
 		if err := Authorize(user, ViewTeam, Resource{TeamID: teamID}); err != nil {
-			return Policy{}, err
+			return PolicyView{}, err
 		}
 	}
-	return s.PolicyFor(ctx, teamID)
+	p, err := s.PolicyFor(ctx, teamID)
+	if err != nil {
+		return PolicyView{}, err
+	}
+	out := PolicyView{Policy: p}
+	var reached *TeamBudgetError
+	if errors.As(s.CheckTeamBudget(ctx, teamID), &reached) {
+		out.Budget = &BudgetBlock{Month: reached.Month.Format("2006-01"), ReturnsOn: reached.Returns.Format(time.DateOnly)}
+	}
+	return out, nil
 }

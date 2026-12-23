@@ -14,7 +14,7 @@ func (a *Service) claimWarm(ctx context.Context, owner cp.User, t cp.Trigger, ta
 	if t.Warm == 0 {
 		return cp.Sandbox{}, false
 	}
-	if room, err := a.svc.HasSlot(ctx, owner.ID); err != nil || !room {
+	if err := a.svc.Room(ctx, owner.ID, t.TeamID); err != nil {
 		return cp.Sandbox{}, false // a reserva fica para quando a tarefa tiver vaga
 	}
 	chosen, err := a.svc.ChooseBlueprint(ctx, owner, blueprint, t.RepoURL)
@@ -25,8 +25,7 @@ func (a *Service) claimWarm(ctx context.Context, owner cp.User, t cp.Trigger, ta
 		return cp.Sandbox{}, false // a criação diz o motivo
 	}
 	sb, err := a.svc.ClaimWarm(ctx, owner, t.ID, chosen, connectionID, taskTitle(task.Title))
-	var full *cp.RunningLimitError
-	if sb.ID == "" && (errors.Is(err, cp.ErrNotFound) || errors.As(err, &full)) {
+	if sb.ID == "" && (errors.Is(err, cp.ErrNotFound) || noRunningRoom(err)) {
 		return cp.Sandbox{}, false // sem reserva, ou sem vaga: a criação faz a tarefa esperar
 	}
 	if err == nil {
@@ -127,16 +126,15 @@ func (a *Service) keepPool(ctx context.Context, t cp.Trigger, pool []cp.Sandbox)
 		_, err := a.svc.CreateSandbox(ctx, owner, cp.CreateSandboxRequest{
 			Title: "Reserva de " + triggerName(t), Auto: true, Agent: t.Agent, Blueprint: t.Blueprint, RepoURL: t.RepoURL, ConnectionID: conn.ID, TeamID: t.TeamID, Pool: t.ID,
 		})
-		var full *cp.RunningLimitError
-		if errors.As(err, &full) {
-			break // a reserva espera sobrar uma vaga
+		if noRunningRoom(err) {
+			break // a reserva espera sobrar uma vaga, ou o time ter verba
 		}
 		if err != nil {
 			errs = append(errs, fmt.Errorf("criando a reserva do gatilho %s: %w", t.ID, err))
 			break // no limite de sandboxes, as outras também falhariam
 		}
 	}
-	errs = append(errs, ignoreBusy(a.svc.YieldReserves(ctx, owner.ID)))
+	errs = append(errs, ignoreBusy(a.svc.YieldReserves(ctx, owner.ID)), ignoreBusy(a.svc.YieldTeamReserves(ctx, t.TeamID)))
 	return errors.Join(errs...)
 }
 
