@@ -344,7 +344,7 @@ func TestPedidosDividemAVisita(t *testing.T) {
 // Quem desiste enquanto outro pedido confere não espera por ele.
 func TestDesistirDeEntrarNoPreview(t *testing.T) {
 	c := newPreviewScene(t)
-	checking, answer := make(chan struct{}), make(chan struct{})
+	checking, answer := make(chan struct{}, 1), make(chan struct{}) // com uma vaga: o aviso pode vir antes de alguém ouvir
 	done := make(chan error, 1)
 	go func() {
 		v, err := c.s.EnterPreview(ctx, c.guest(c.Bia), func(context.Context) error {
