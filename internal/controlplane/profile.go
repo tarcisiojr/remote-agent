@@ -56,7 +56,7 @@ const (
 // InstructionsFile é o arquivo único do item de instruções.
 const InstructionsFile = "instructions.md"
 
-// ProfileItem são as instruções ou uma skill de um perfil, na versão em vigor.
+// ProfileItem são as instruções, uma skill ou um playbook de um perfil, na versão em vigor.
 type ProfileItem struct {
 	ID string `json:"id"`
 	ProfileRef
@@ -74,6 +74,8 @@ type ProfileItem struct {
 	AuthorID string            `json:"authorId"`
 	SavedAt  time.Time         `json:"savedAt"`
 	Files    map[string]string `json:"files,omitempty"`
+	// Uses é quantas vezes o playbook foi usado, sem dizer por quem.
+	Uses int64 `json:"uses,omitempty"`
 }
 
 // ProfileVersion é uma versão guardada, sem o conteúdo.
@@ -99,11 +101,16 @@ type ProfilePolicy struct {
 	MaxFiles   int `json:"maxFiles"`
 	MaxSkills  int `json:"maxSkills"`
 	MaxLevelKB int `json:"maxLevelKb"`
+	// PersonalPlaybooks deixa cada pessoa ter os próprios playbooks.
+	PersonalPlaybooks bool `json:"personalPlaybooks"`
+	// MaxPlaybooks limita os playbooks de cada perfil. Eles não vão às sandboxes: não
+	// contam no tamanho.
+	MaxPlaybooks int `json:"maxPlaybooks"`
 }
 
 // DefaultProfilePolicy vale antes de alguém a configurar. Comandos nascem
 // desligados: rodam com a conta de quem usa a skill.
-var DefaultProfilePolicy = ProfilePolicy{PersonalSkills: true, MaxFileKB: 256, MaxFiles: 50, MaxSkills: 30, MaxLevelKB: 1024}
+var DefaultProfilePolicy = ProfilePolicy{PersonalSkills: true, MaxFileKB: 256, MaxFiles: 50, MaxSkills: 30, MaxLevelKB: 1024, PersonalPlaybooks: true, MaxPlaybooks: 50}
 
 // Check confere os limites.
 func (p ProfilePolicy) Check() error {
@@ -116,6 +123,7 @@ func (p ProfilePolicy) Check() error {
 		{"o número de skills por perfil", p.MaxSkills, 1, 100},
 		// Três perfis neste teto cabem em protocol.MaxProfileSize: é o limite do pacote.
 		{"o tamanho de cada perfil, em KB,", p.MaxLevelKB, 64, 4096},
+		{"o número de playbooks por perfil", p.MaxPlaybooks, 1, 200},
 	} {
 		if l.value < l.min || l.value > l.max {
 			return fmt.Errorf("%w: %s vai de %d a %d", ErrInvalidInput, l.name, l.min, l.max)
@@ -128,15 +136,18 @@ func (p ProfilePolicy) Check() error {
 type TeamProfilePolicy struct {
 	PersonalSkills bool `json:"personalSkills"`
 	Commands       bool `json:"commands"`
+	// PersonalPlaybooks deixa usar os pessoais no que é do time.
+	PersonalPlaybooks bool `json:"personalPlaybooks"`
 }
 
 // DefaultTeamProfilePolicy é a do time que só segue a organização.
-var DefaultTeamProfilePolicy = TeamProfilePolicy{PersonalSkills: true, Commands: true}
+var DefaultTeamProfilePolicy = TeamProfilePolicy{PersonalSkills: true, Commands: true, PersonalPlaybooks: true}
 
 // Restrict aplica a escolha do time sobre as regras da organização.
 func (p ProfilePolicy) Restrict(team TeamProfilePolicy) ProfilePolicy {
 	p.PersonalSkills = p.PersonalSkills && team.PersonalSkills
 	p.Commands = p.Commands && team.Commands
+	p.PersonalPlaybooks = p.PersonalPlaybooks && team.PersonalPlaybooks
 	return p
 }
 
@@ -166,7 +177,7 @@ type SandboxProfile struct {
 // Recusas da gravação de um item.
 var (
 	ErrProfileStale = fmt.Errorf("%w: alguém salvou outra versão enquanto isso; reveja-a antes de salvar", ErrConflict)
-	ErrProfileFull  = fmt.Errorf("%w: o perfil passaria do limite de tamanho ou de skills", ErrInvalidInput)
+	ErrProfileFull  = fmt.Errorf("%w: o perfil passaria do limite de tamanho, de skills ou de playbooks", ErrInvalidInput)
 )
 
 // ProfileStore guarda as instruções e as skills dos perfis.

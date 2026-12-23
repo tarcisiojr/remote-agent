@@ -146,6 +146,8 @@ type CreateSandboxRequest struct {
 	TeamID string `json:"teamId"`
 	// Size é um tamanho do catálogo; vazio, o do blueprint.
 	Size string `json:"size"`
+	// Prompt é o pedido com que a primeira sessão dela começa; só pelo navegador.
+	Prompt string `json:"prompt"`
 	// Auto marca o título que veio de uma tarefa: o agente pode melhorá-lo.
 	Auto bool `json:"-"`
 	// Agent é o agente da tarefa que a sandbox vai rodar; vazio, com Auto, é o do
@@ -163,6 +165,7 @@ type ServiceStore interface {
 	AgentCredentialStore
 	RepoBaseStore
 	LinkStore
+	FirstPromptStore
 	PrintStore
 	PrintPostStore
 	AuthorshipStore
@@ -311,6 +314,10 @@ func (s *Service) CreateSandbox(ctx context.Context, user User, req CreateSandbo
 	if err := validateBranch(req.Branch); err != nil {
 		return Sandbox{}, err
 	}
+	prompt, err := cleanFirstPrompt(user, req.Prompt)
+	if err != nil {
+		return Sandbox{}, err
+	}
 	bp, err := s.blueprints.Choose(ctx, user, req.Blueprint, req.RepoURL)
 	if err != nil {
 		return Sandbox{}, err
@@ -366,6 +373,11 @@ func (s *Service) CreateSandbox(ctx context.Context, user User, req CreateSandbo
 	}
 	if err := save(); err != nil {
 		return Sandbox{}, s.nameRunning(ctx, user, user.ID, sb.TeamID, err)
+	}
+	if prompt != "" { // ela já existe: sem o pedido, a pessoa ainda pode escrevê-lo na sessão
+		if err := s.store.SetFirstPrompt(ctx, id, prompt); err != nil {
+			s.log.ErrorContext(ctx, "o pedido da sandbox não foi guardado", "sandbox", id, "erro", err)
+		}
 	}
 	s.yieldReserves(ctx, sb)
 	s.Audit(ctx, user, "sandbox.create", id, "blueprint="+bp.ID)

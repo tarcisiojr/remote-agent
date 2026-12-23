@@ -76,6 +76,7 @@ type Store struct {
 	drives         []cp.SessionDrive // na ordem de criação
 	handoffs       []cp.Handoff      // na ordem de criação
 	briefs         map[string]cp.SandboxBrief
+	prompts        map[string]string       // por sandbox
 	prints         map[string][]savedPrint // por sandbox, do mais antigo para o mais novo
 	printPosts     []cp.PrintPost          // na ordem de criação
 	flowCards      map[cardKey]cp.FlowCard
@@ -96,6 +97,7 @@ func New() *Store {
 	return &Store{
 		users:         map[string]cp.User{},
 		upkeep:        map[string]cp.Upkeep{},
+		prompts:       map[string]string{},
 		prints:        map[string][]savedPrint{},
 		flowCards:     map[cardKey]cp.FlowCard{},
 		reviews:       map[string]cp.Review{},
@@ -290,6 +292,7 @@ func (s *Store) DeleteSandbox(_ context.Context, id string) error {
 	s.drives = slices.DeleteFunc(s.drives, func(d cp.SessionDrive) bool { return d.SandboxID == id })
 	s.dropHandoffs(func(h cp.Handoff) bool { return h.SandboxID == id })
 	delete(s.briefs, id)
+	delete(s.prompts, id)
 	delete(s.links, id)
 	delete(s.prints, id)
 	s.printPosts = slices.DeleteFunc(s.printPosts, func(p cp.PrintPost) bool { return p.SandboxID == id })
@@ -556,6 +559,7 @@ func (s *Store) UpdateSchedule(_ context.Context, old, next cp.Trigger) error {
 	t.TeamID = next.TeamID
 	t.Name, t.RepoURL, t.Blueprint, t.PermissionMode, t.Instructions = next.Name, next.RepoURL, next.Blueprint, next.PermissionMode, next.Instructions
 	t.Cron, t.TimeZone, t.NextRunAt, t.Agent = next.Cron, next.TimeZone, next.NextRunAt, next.Agent
+	t.Playbook = next.Playbook
 	t.ConnectionID = next.ConnectionID
 	s.triggers[t.ID] = t
 	if t.ConnectionID != old.ConnectionID {
@@ -589,14 +593,14 @@ func (s *Store) SetTriggerUsers(_ context.Context, id string, users []string) er
 	return nil
 }
 
-func (s *Store) SetTriggerInstructions(_ context.Context, id, text string) error {
+func (s *Store) SetTriggerInstructions(_ context.Context, id, text string, p *cp.TriggerPlaybook) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	t, ok := s.triggers[id]
 	if !ok {
 		return cp.ErrNotFound
 	}
-	t.Instructions = text
+	t.Instructions, t.Playbook = text, p
 	s.triggers[id] = t
 	return nil
 }

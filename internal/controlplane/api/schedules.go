@@ -30,6 +30,8 @@ type scheduleView struct {
 	OwnerID   string      `json:"ownerId"`
 	OwnerName string      `json:"ownerName"`
 	Can       []cp.Action `json:"can"`
+	// Content é o playbook na versão que o agendamento usa.
+	Content *cp.Playbook `json:"playbookContent,omitempty"`
 	// NextRunAt é nulo quando a tarefa está pausada.
 	NextRunAt   *time.Time `json:"nextRunAt"`
 	LastEvent   string     `json:"lastEvent"`
@@ -42,7 +44,7 @@ type scheduleView struct {
 
 func viewSchedule(r *http.Request, t cp.Trigger, owner string, state cp.TriggerState) scheduleView {
 	state = forToken(r, state)
-	return scheduleView{
+	view := scheduleView{
 		Blocked: state.Blocked, TeamAccount: state.TeamAccount,
 		ID: t.ID, OwnerID: t.OwnerID, OwnerName: owner, Can: cp.Allowed(UserFrom(r), "trigger:", t.Resource()), NextRunAt: t.NextRunAt, LastEvent: t.LastEvent, LastEventAt: t.LastEventAt,
 		ScheduleRequest: automation.ScheduleRequest{
@@ -50,6 +52,10 @@ func viewSchedule(r *http.Request, t cp.Trigger, owner string, state cp.TriggerS
 			Instructions: t.Instructions, Cron: t.Cron, TimeZone: t.TimeZone, Paused: t.NextRunAt == nil, TeamID: t.TeamID, ConnectionID: ownConnection(r, t),
 		},
 	}
+	if p := t.Playbook; p != nil {
+		view.Playbook, view.Content = &automation.PlaybookChoice{ID: p.ID, Version: p.Version, Values: p.Values, Event: p.Event}, &p.Content
+	}
+	return view
 }
 
 func (a *AutomationRoutes) listSchedules(w http.ResponseWriter, r *http.Request) {

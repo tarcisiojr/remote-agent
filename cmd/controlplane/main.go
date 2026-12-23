@@ -314,7 +314,7 @@ func run(log *slog.Logger) error {
 	profiles := profiles.New(store, svc, library, relay, log)
 	automation := automation.New(automation.Deps{
 		Keys: cfg.AgentKeys, Sandboxes: svc, Blueprints: library, Store: measures.AutomationStore(store), Sessions: relay, Typist: relay, Accounts: svc.Accounts(),
-		SCM: cfg.SCM, Log: log, PublicURL: publicURL, Profiles: profiles,
+		SCM: cfg.SCM, Log: log, PublicURL: publicURL, Profiles: profiles, Playbooks: profiles,
 	})
 	recheckShares(shares, people, automation)
 	if err := automation.AdoptKeys(ctx); err != nil {

@@ -59,16 +59,94 @@ func (s *Server) profileRoutes(mux *http.ServeMux) {
 		route{pattern: "GET /api/v1/profile-policy", summary: "Mostra as regras da organização para os perfis", handler: s.handleProfilePolicy, out: cp.ProfilePolicy{}},
 		route{
 			pattern: "PUT /api/v1/profile-policy", summary: "Troca as regras da organização para os perfis", handler: s.handleSetProfilePolicy, action: cp.ManageOrganization,
-			body: cp.ProfilePolicy{}, needs: []string{"personalSkills", "commands", "maxFileKb", "maxFiles", "maxSkills", "maxLevelKb"},
+			body: cp.ProfilePolicy{}, needs: []string{"personalSkills", "commands", "maxFileKb", "maxFiles", "maxSkills", "maxLevelKb", "personalPlaybooks", "maxPlaybooks"},
 		},
 		route{pattern: "GET /api/v1/teams/{id}/profile-policy", summary: "Mostra o que o time restringe nos perfis", handler: s.handleTeamProfilePolicy, out: cp.TeamProfilePolicy{}},
 		route{
 			pattern: "PUT /api/v1/teams/{id}/profile-policy", summary: "Restringe os perfis nas sandboxes do time", handler: s.handleSetTeamProfilePolicy,
-			body: cp.TeamProfilePolicy{}, needs: []string{"personalSkills", "commands"},
+			body: cp.TeamProfilePolicy{}, needs: []string{"personalSkills", "commands", "personalPlaybooks"},
 		},
 		route{pattern: "GET /api/v1/sandboxes/{id}/profile", summary: "Mostra o perfil em vigor na sandbox e se há um novo", handler: s.handleSandboxProfile, out: profiles.SandboxView{}},
 		route{pattern: "POST /api/v1/sandboxes/{id}/profile", summary: "Aplica o perfil de agora na sandbox ligada", handler: s.handleApplyProfile, status: http.StatusOK, out: profiles.SandboxView{}},
 	)
+}
+
+// playbookRoutes expõe os playbooks. Os do time e da organização seguem o perfil deles.
+func (s *Server) playbookRoutes(mux *http.ServeMux) {
+	read, write := []cp.Scope{cp.ProfileRead}, []cp.Scope{cp.ProfileWrite}
+	const mine = "Um token de API só alcança os do seu próprio perfil."
+	s.routes(mux,
+		route{pattern: "GET /api/v1/playbooks", summary: "Lista os playbooks que você pode usar", note: mine, handler: s.handlePlaybooks, scopes: read, out: playbookList{}},
+		route{pattern: "GET /api/v1/playbook-examples", summary: "Mostra os playbooks prontos, que só existem depois de salvos", handler: s.handlePlaybookExamples, scopes: read, out: playbookExamples{}},
+		route{
+			pattern: "POST /api/v1/profiles/{level}/playbooks", summary: "Cria um playbook", note: "`level` é `me`, `organization` ou o id de um time. " + mine,
+			handler: s.handleCreatePlaybook, scopes: write, body: cp.Playbook{}, needs: []string{"name", "text"}, status: http.StatusCreated, out: profileItemView{},
+		},
+		route{
+			pattern: "PUT /api/v1/profile-items/{id}/playbook", summary: "Grava uma versão nova do playbook", note: "Gatilhos e agendamentos continuam na versão deles. " + mine,
+			handler: s.handleUpdatePlaybook, scopes: write, body: profiles.PlaybookRequest{}, needs: []string{"playbook", "version"}, out: profileItemView{},
+		},
+		route{
+			pattern: "POST /api/v1/profile-items/{id}/render", summary: "Preenche o playbook e devolve o pedido pronto, sem enviar", note: mine,
+			handler: s.handleRenderPlaybook, scopes: read, body: profiles.RenderRequest{}, status: http.StatusOK, out: renderedPlaybook{},
+		},
+		route{pattern: "GET /api/v1/profile-items/{id}/uses", summary: "Mostra os gatilhos e agendamentos que usam o playbook", note: mine, handler: s.handlePlaybookUses, scopes: read, out: profiles.PlaybookUses{}},
+	)
+}
+
+type playbookList struct {
+	Playbooks []profiles.UsablePlaybook `json:"playbooks"`
+}
+
+type playbookExamples struct {
+	Playbooks []cp.Playbook `json:"playbooks"`
+}
+
+type renderedPlaybook struct {
+	Text string `json:"text"`
+}
+
+func (s *Server) handlePlaybooks(w http.ResponseWriter, r *http.Request) {
+	list, err := s.profiles.Playbooks(r.Context(), UserFrom(r))
+	respond(w, http.StatusOK)(playbookList{list}, err)
+}
+
+func (s *Server) handlePlaybookExamples(w http.ResponseWriter, _ *http.Request) {
+	list, err := profiles.Examples()
+	respond(w, http.StatusOK)(playbookExamples{list}, err)
+}
+
+func (s *Server) handleCreatePlaybook(w http.ResponseWriter, r *http.Request) {
+	var p cp.Playbook
+	if !DecodeJSON(w, r, &p) {
+		return
+	}
+	i, err := s.profiles.CreatePlaybook(r.Context(), UserFrom(r), profileRef(r), p)
+	if err != nil {
+		writeDomainError(w, err)
+		return
+	}
+	writeCreated(w, http.StatusCreated, "/api/v1/profile-items/"+i.ID, s.itemView(r, i))
+}
+
+func (s *Server) handleUpdatePlaybook(w http.ResponseWriter, r *http.Request) {
+	var req profiles.PlaybookRequest
+	if DecodeJSON(w, r, &req) {
+		i, err := s.profiles.UpdatePlaybook(r.Context(), UserFrom(r), r.PathValue("id"), req)
+		respond(w, http.StatusOK)(s.itemView(r, i), err)
+	}
+}
+
+func (s *Server) handleRenderPlaybook(w http.ResponseWriter, r *http.Request) {
+	var req profiles.RenderRequest
+	if DecodeJSON(w, r, &req) {
+		text, err := s.profiles.Render(r.Context(), UserFrom(r), r.PathValue("id"), req)
+		respond(w, http.StatusOK)(renderedPlaybook{text}, err)
+	}
+}
+
+func (s *Server) handlePlaybookUses(w http.ResponseWriter, r *http.Request) {
+	respond(w, http.StatusOK)(s.profiles.PlaybookUses(r.Context(), UserFrom(r), r.PathValue("id")))
 }
 
 type instructionsRequest struct {
@@ -98,6 +176,8 @@ type dismissRequest struct {
 type profileItemView struct {
 	cp.ProfileItem
 	AuthorName string `json:"authorName"`
+	// Playbook é o conteúdo, quando o item é um e ele foi pedido.
+	Playbook *cp.Playbook `json:"playbook,omitempty"`
 }
 
 type profileVersionView struct {
@@ -113,6 +193,7 @@ type profileView struct {
 	profiles.Profile
 	Instructions *profileItemView  `json:"instructions"`
 	Skills       []profileItemView `json:"skills"`
+	Playbooks    []profileItemView `json:"playbooks"`
 }
 
 func respondEmpty(w http.ResponseWriter, err error) {
@@ -128,7 +209,13 @@ func profileRef(r *http.Request) cp.ProfileRef {
 }
 
 func (s *Server) itemView(r *http.Request, i cp.ProfileItem) profileItemView {
-	return profileItemView{i, s.svc.OwnerNames(r.Context())(i.AuthorID)}
+	v := profileItemView{ProfileItem: i, AuthorName: s.svc.OwnerNames(r.Context())(i.AuthorID)}
+	if i.Kind == cp.ProfilePlaybook && i.Files != nil {
+		if p, err := cp.PlaybookOf(i); err == nil {
+			v.Playbook, v.Files = &p, nil
+		}
+	}
+	return v
 }
 
 func (s *Server) handleGetProfile(w http.ResponseWriter, r *http.Request) {
@@ -138,12 +225,15 @@ func (s *Server) handleGetProfile(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	names := s.svc.OwnerNames(r.Context())
-	out := profileView{Profile: p, Skills: make([]profileItemView, 0, len(p.Skills))}
+	out := profileView{Profile: p, Skills: make([]profileItemView, 0, len(p.Skills)), Playbooks: make([]profileItemView, 0, len(p.Playbooks))}
 	if p.Instructions != nil {
-		out.Instructions = &profileItemView{*p.Instructions, names(p.Instructions.AuthorID)}
+		out.Instructions = &profileItemView{ProfileItem: *p.Instructions, AuthorName: names(p.Instructions.AuthorID)}
 	}
 	for _, i := range p.Skills {
-		out.Skills = append(out.Skills, profileItemView{i, names(i.AuthorID)})
+		out.Skills = append(out.Skills, profileItemView{ProfileItem: i, AuthorName: names(i.AuthorID)})
+	}
+	for _, i := range p.Playbooks {
+		out.Playbooks = append(out.Playbooks, profileItemView{ProfileItem: i, AuthorName: names(i.AuthorID)})
 	}
 	writeJSON(w, http.StatusOK, out)
 }

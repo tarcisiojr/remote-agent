@@ -857,6 +857,16 @@
           "instructions": {
             "type": "string"
           },
+          "playbook": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AutomationPlaybookChoiceInput"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "listen": {
             "type": "string"
           },
@@ -956,6 +966,59 @@
         },
         "additionalProperties": false
       },
+      "AutomationPlaybookChoice": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "version": {
+            "type": "integer"
+          },
+          "values": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            }
+          },
+          "event": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "id",
+          "version",
+          "values",
+          "event"
+        ]
+      },
+      "AutomationPlaybookChoiceInput": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "version": {
+            "type": "integer"
+          },
+          "values": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            }
+          },
+          "event": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            }
+          }
+        },
+        "additionalProperties": false
+      },
       "AutomationPrintAudience": {
         "type": "object",
         "properties": {
@@ -987,6 +1050,16 @@
           },
           "instructions": {
             "type": "string"
+          },
+          "playbook": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AutomationPlaybookChoiceInput"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "cron": {
             "type": "string"
@@ -1084,6 +1157,16 @@
             "type": [
               "null",
               "string"
+            ]
+          },
+          "playbook": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AutomationPlaybookChoiceInput"
+              },
+              {
+                "type": "null"
+              }
             ]
           },
           "listen": {
@@ -2735,36 +2818,6 @@
           "sandboxes",
           "triggers"
         ]
-      },
-      "CreateSandboxRequestInput": {
-        "type": "object",
-        "properties": {
-          "title": {
-            "type": "string"
-          },
-          "blueprint": {
-            "type": "string"
-          },
-          "repoUrl": {
-            "type": "string"
-          },
-          "branch": {
-            "type": "string"
-          },
-          "saveWip": {
-            "type": "boolean"
-          },
-          "connectionId": {
-            "type": "string"
-          },
-          "teamId": {
-            "type": "string"
-          },
-          "size": {
-            "type": "string"
-          }
-        },
-        "additionalProperties": false
       },
       "CreatedSession": {
         "type": "object",
@@ -5203,6 +5256,42 @@
         },
         "additionalProperties": false
       },
+      "NewSandboxRequestInput": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string"
+          },
+          "blueprint": {
+            "type": "string"
+          },
+          "repoUrl": {
+            "type": "string"
+          },
+          "branch": {
+            "type": "string"
+          },
+          "saveWip": {
+            "type": "boolean"
+          },
+          "connectionId": {
+            "type": "string"
+          },
+          "teamId": {
+            "type": "string"
+          },
+          "size": {
+            "type": "string"
+          },
+          "prompt": {
+            "type": "string"
+          },
+          "playbookId": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
       "NewSessionInput": {
         "type": "object",
         "properties": {
@@ -5214,6 +5303,15 @@
           },
           "withBrief": {
             "type": "boolean"
+          },
+          "withPrompt": {
+            "type": "boolean"
+          },
+          "prompt": {
+            "type": "string"
+          },
+          "playbookId": {
+            "type": "string"
           }
         },
         "additionalProperties": false
@@ -5415,6 +5513,158 @@
         },
         "required": [
           "webhook"
+        ]
+      },
+      "Playbook": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "text": {
+            "type": "string"
+          },
+          "fields": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PlaybookField"
+            }
+          },
+          "repoUrl": {
+            "type": "string"
+          },
+          "blueprint": {
+            "type": "string"
+          },
+          "agent": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "description",
+          "text",
+          "fields"
+        ]
+      },
+      "PlaybookExamples": {
+        "type": "object",
+        "properties": {
+          "playbooks": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Playbook"
+            }
+          }
+        },
+        "required": [
+          "playbooks"
+        ]
+      },
+      "PlaybookField": {
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string"
+          },
+          "options": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "required": {
+            "type": "boolean"
+          },
+          "initial": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "label",
+          "type",
+          "required"
+        ]
+      },
+      "PlaybookFieldInput": {
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string"
+          },
+          "options": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "required": {
+            "type": "boolean"
+          },
+          "initial": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
+      "PlaybookInput": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "text": {
+            "type": "string"
+          },
+          "fields": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PlaybookFieldInput"
+            }
+          },
+          "repoUrl": {
+            "type": "string"
+          },
+          "blueprint": {
+            "type": "string"
+          },
+          "agent": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
+      "PlaybookList": {
+        "type": "object",
+        "properties": {
+          "playbooks": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ProfilesUsablePlaybook"
+            }
+          }
+        },
+        "required": [
+          "playbooks"
         ]
       },
       "PolicyApplicationInput": {
@@ -5909,6 +6159,9 @@
             "additionalProperties": {
               "type": "string"
             }
+          },
+          "uses": {
+            "type": "integer"
           }
         },
         "required": [
@@ -5979,8 +6232,21 @@
               "type": "string"
             }
           },
+          "uses": {
+            "type": "integer"
+          },
           "authorName": {
             "type": "string"
+          },
+          "playbook": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Playbook"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -6051,6 +6317,12 @@
           },
           "maxLevelKb": {
             "type": "integer"
+          },
+          "personalPlaybooks": {
+            "type": "boolean"
+          },
+          "maxPlaybooks": {
+            "type": "integer"
           }
         },
         "required": [
@@ -6059,7 +6331,9 @@
           "maxFileKb",
           "maxFiles",
           "maxSkills",
-          "maxLevelKb"
+          "maxLevelKb",
+          "personalPlaybooks",
+          "maxPlaybooks"
         ]
       },
       "ProfilePolicyInput": {
@@ -6081,6 +6355,12 @@
             "type": "integer"
           },
           "maxLevelKb": {
+            "type": "integer"
+          },
+          "personalPlaybooks": {
+            "type": "boolean"
+          },
+          "maxPlaybooks": {
             "type": "integer"
           }
         },
@@ -6179,6 +6459,12 @@
             "items": {
               "$ref": "#/components/schemas/ProfileItemView"
             }
+          },
+          "playbooks": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ProfileItemView"
+            }
           }
         },
         "required": [
@@ -6188,12 +6474,70 @@
           "policy",
           "size",
           "instructions",
-          "skills"
+          "skills",
+          "playbooks"
         ]
       },
       "ProfilesLabels": {
         "type": "object",
         "properties": {}
+      },
+      "ProfilesPlaybookRequestInput": {
+        "type": "object",
+        "properties": {
+          "playbook": {
+            "$ref": "#/components/schemas/PlaybookInput"
+          },
+          "version": {
+            "type": "integer"
+          }
+        },
+        "additionalProperties": false
+      },
+      "ProfilesPlaybookUse": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "repoUrl": {
+            "type": "string"
+          },
+          "schedule": {
+            "type": "boolean"
+          },
+          "version": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "repoUrl",
+          "schedule",
+          "version"
+        ]
+      },
+      "ProfilesPlaybookUses": {
+        "type": "object",
+        "properties": {
+          "uses": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ProfilesPlaybookUse"
+            }
+          },
+          "others": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "uses",
+          "others"
+        ]
       },
       "ProfilesPreview": {
         "type": "object",
@@ -6219,6 +6563,24 @@
           "skills",
           "context"
         ]
+      },
+      "ProfilesRenderRequestInput": {
+        "type": "object",
+        "properties": {
+          "version": {
+            "type": "integer"
+          },
+          "values": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            }
+          },
+          "teamId": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
       },
       "ProfilesSandboxView": {
         "type": "object",
@@ -6309,6 +6671,9 @@
               "type": "string"
             }
           },
+          "uses": {
+            "type": "integer"
+          },
           "state": {
             "type": "string"
           },
@@ -6347,6 +6712,82 @@
           }
         },
         "additionalProperties": false
+      },
+      "ProfilesUsablePlaybook": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "level": {
+            "type": "string"
+          },
+          "teamId": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "required": {
+            "type": "boolean"
+          },
+          "commands": {
+            "type": "boolean"
+          },
+          "version": {
+            "type": "integer"
+          },
+          "hash": {
+            "type": "string"
+          },
+          "size": {
+            "type": "integer"
+          },
+          "authorId": {
+            "type": "string"
+          },
+          "savedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "files": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            }
+          },
+          "uses": {
+            "type": "integer"
+          },
+          "playbook": {
+            "$ref": "#/components/schemas/Playbook"
+          }
+        },
+        "required": [
+          "id",
+          "level",
+          "kind",
+          "name",
+          "description",
+          "enabled",
+          "required",
+          "commands",
+          "version",
+          "hash",
+          "size",
+          "authorId",
+          "savedAt",
+          "playbook"
+        ]
       },
       "ProviderBodyInput": {
         "type": "object",
@@ -6482,6 +6923,17 @@
           "since",
           "can",
           "ownerName"
+        ]
+      },
+      "RenderedPlaybook": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "text"
         ]
       },
       "RepoRule": {
@@ -7464,6 +7916,16 @@
           "instructions": {
             "type": "string"
           },
+          "playbook": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AutomationPlaybookChoice"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "cron": {
             "type": "string"
           },
@@ -7490,6 +7952,16 @@
             "items": {
               "type": "string"
             }
+          },
+          "playbookContent": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Playbook"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "nextRunAt": {
             "type": [
@@ -7523,6 +7995,7 @@
           "agent",
           "permissionMode",
           "instructions",
+          "playbook",
           "cron",
           "timeZone",
           "paused",
@@ -8929,11 +9402,15 @@
           },
           "commands": {
             "type": "boolean"
+          },
+          "personalPlaybooks": {
+            "type": "boolean"
           }
         },
         "required": [
           "personalSkills",
-          "commands"
+          "commands",
+          "personalPlaybooks"
         ]
       },
       "TeamProfilePolicyInput": {
@@ -8943,6 +9420,9 @@
             "type": "boolean"
           },
           "commands": {
+            "type": "boolean"
+          },
+          "personalPlaybooks": {
             "type": "boolean"
           }
         },
@@ -9357,6 +9837,39 @@
         },
         "additionalProperties": false
       },
+      "TriggerPlaybook": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "version": {
+            "type": "integer"
+          },
+          "values": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            }
+          },
+          "event": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            }
+          },
+          "content": {
+            "$ref": "#/components/schemas/Playbook"
+          }
+        },
+        "required": [
+          "id",
+          "version",
+          "values",
+          "event",
+          "content"
+        ]
+      },
       "TriggerPrints": {
         "type": "object",
         "properties": {
@@ -9445,6 +9958,16 @@
           },
           "instructions": {
             "type": "string"
+          },
+          "playbook": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TriggerPlaybook"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "listen": {
             "type": "string"
@@ -9564,6 +10087,7 @@
           "permissionMode",
           "allowedUsers",
           "instructions",
+          "playbook",
           "listen",
           "mention",
           "warm",
@@ -19458,6 +19982,82 @@
         ]
       }
     },
+    "/api/v1/playbook-examples": {
+      "get": {
+        "description": "Token de API com `profile:read`.",
+        "operationId": "getPlaybookExamples",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlaybookExamples"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "apiToken": [
+              "profile:read"
+            ]
+          }
+        ],
+        "summary": "Mostra os playbooks prontos, que só existem depois de salvos",
+        "tags": [
+          "playbook-examples"
+        ]
+      }
+    },
+    "/api/v1/playbooks": {
+      "get": {
+        "description": "Um token de API só alcança os do seu próprio perfil.\n\nToken de API com `profile:read`.",
+        "operationId": "getPlaybooks",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlaybookList"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "apiToken": [
+              "profile:read"
+            ]
+          }
+        ],
+        "summary": "Lista os playbooks que você pode usar",
+        "tags": [
+          "playbooks"
+        ]
+      }
+    },
     "/api/v1/policy": {
       "get": {
         "description": "Só pelo navegador: não aceita token de API.",
@@ -19825,6 +20425,132 @@
         ]
       }
     },
+    "/api/v1/profile-items/{id}/playbook": {
+      "put": {
+        "description": "Gatilhos e agendamentos continuam na versão deles. Um token de API só alcança os do seu próprio perfil.\n\nToken de API com `profile:write`.",
+        "operationId": "putProfileItemsByIdPlaybook",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "allOf": [
+                  {
+                    "$ref": "#/components/schemas/ProfilesPlaybookRequestInput"
+                  },
+                  {
+                    "required": [
+                      "playbook",
+                      "version"
+                    ]
+                  }
+                ]
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProfileItemView"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "apiToken": [
+              "profile:write"
+            ]
+          }
+        ],
+        "summary": "Grava uma versão nova do playbook",
+        "tags": [
+          "profile-items"
+        ]
+      }
+    },
+    "/api/v1/profile-items/{id}/render": {
+      "post": {
+        "description": "Um token de API só alcança os do seu próprio perfil.\n\nToken de API com `profile:read`.",
+        "operationId": "postProfileItemsByIdRender",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProfilesRenderRequestInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RenderedPlaybook"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "apiToken": [
+              "profile:read"
+            ]
+          }
+        ],
+        "summary": "Preenche o playbook e devolve o pedido pronto, sem enviar",
+        "tags": [
+          "profile-items"
+        ]
+      }
+    },
     "/api/v1/profile-items/{id}/restore": {
       "post": {
         "description": "Um token de API só alcança o que é do seu próprio perfil.\n\nToken de API com `profile:write`.",
@@ -19960,6 +20686,54 @@
         ]
       }
     },
+    "/api/v1/profile-items/{id}/uses": {
+      "get": {
+        "description": "Um token de API só alcança os do seu próprio perfil.\n\nToken de API com `profile:read`.",
+        "operationId": "getProfileItemsByIdUses",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProfilesPlaybookUses"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "apiToken": [
+              "profile:read"
+            ]
+          }
+        ],
+        "summary": "Mostra os gatilhos e agendamentos que usam o playbook",
+        "tags": [
+          "profile-items"
+        ]
+      }
+    },
     "/api/v1/profile-items/{id}/versions": {
       "get": {
         "description": "Um token de API só alcança o que é do seu próprio perfil.\n\nToken de API com `profile:read`.",
@@ -20058,7 +20832,9 @@
                       "maxFileKb",
                       "maxFiles",
                       "maxSkills",
-                      "maxLevelKb"
+                      "maxLevelKb",
+                      "personalPlaybooks",
+                      "maxPlaybooks"
                     ]
                   }
                 ]
@@ -20305,6 +21081,74 @@
           }
         ],
         "summary": "Grava as instruções de um perfil; vazias, apaga",
+        "tags": [
+          "profiles"
+        ]
+      }
+    },
+    "/api/v1/profiles/{level}/playbooks": {
+      "post": {
+        "description": "`level` é `me`, `organization` ou o id de um time. Um token de API só alcança os do seu próprio perfil.\n\nToken de API com `profile:write`.",
+        "operationId": "postProfilesByLevelPlaybooks",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "level",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "allOf": [
+                  {
+                    "$ref": "#/components/schemas/PlaybookInput"
+                  },
+                  {
+                    "required": [
+                      "name",
+                      "text"
+                    ]
+                  }
+                ]
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProfileItemView"
+                }
+              }
+            },
+            "description": "Created"
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "apiToken": [
+              "profile:write"
+            ]
+          }
+        ],
+        "summary": "Cria um playbook",
         "tags": [
           "profiles"
         ]
@@ -21217,7 +22061,7 @@
               "schema": {
                 "allOf": [
                   {
-                    "$ref": "#/components/schemas/CreateSandboxRequestInput"
+                    "$ref": "#/components/schemas/NewSandboxRequestInput"
                   },
                   {
                     "required": [
@@ -22523,6 +23367,49 @@
         ]
       }
     },
+    "/api/v1/sandboxes/{id}/prompt": {
+      "get": {
+        "description": "Só para quem é dono dela; 404 se não há pedido ou se ele já foi usado.\n\nSó pelo navegador: não aceita token de API.",
+        "operationId": "getSandboxesByIdPrompt",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RenderedPlaybook"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Mostra o pedido com que a primeira sessão começa",
+        "tags": [
+          "sandboxes"
+        ]
+      }
+    },
     "/api/v1/sandboxes/{id}/resume": {
       "post": {
         "description": "Token de API com `sandboxes:write`.",
@@ -22573,7 +23460,7 @@
     },
     "/api/v1/sandboxes/{id}/sessions": {
       "post": {
-        "description": "Com `withBrief`, só pelo navegador, ela começa com o resumo de quem passou o trabalho adiante; o texto vem do servidor.\n\nToken de API com `sandboxes:write`.",
+        "description": "Com `withBrief`, só pelo navegador, ela começa com o resumo de quem passou o trabalho adiante; o texto vem do servidor. Com `prompt`, também só pelo navegador, começa com esse pedido; com `withPrompt`, com o que foi guardado ao criar a sandbox, que só serve uma vez.\n\nToken de API com `sandboxes:write`.",
         "operationId": "postSandboxesByIdSessions",
         "parameters": [
           {
@@ -26513,7 +27400,8 @@
                   {
                     "required": [
                       "personalSkills",
-                      "commands"
+                      "commands",
+                      "personalPlaybooks"
                     ]
                   }
                 ]

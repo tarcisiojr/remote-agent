@@ -26,6 +26,7 @@ const maxInstructions = 16000
 // Store é o que o serviço guarda e consulta.
 type Store interface {
 	cp.ProfileStore
+	cp.PlaybookStore
 	GetTeam(ctx context.Context, id string) (cp.Team, error)
 }
 
@@ -88,15 +89,16 @@ type Profile struct {
 	CanEdit      bool             `json:"canEdit"`
 	Instructions *cp.ProfileItem  `json:"instructions"`
 	Skills       []cp.ProfileItem `json:"skills"`
+	Playbooks    []cp.ProfileItem `json:"playbooks"`
 	// Dismissed são os ids das skills deste perfil que quem pediu dispensou.
 	Dismissed []string `json:"dismissed"`
 	// Policy são as regras que valem aqui, já com a escolha do time.
 	Policy cp.ProfilePolicy `json:"policy"`
-	// Size é quanto o perfil ocupa, em bytes.
+	// Size é quanto o perfil ocupa nas sandboxes, em bytes. Os playbooks não vão a elas.
 	Size int `json:"size"`
 }
 
-// Get devolve o perfil, sem o conteúdo das skills.
+// Get devolve o perfil, sem o conteúdo das skills e dos playbooks.
 func (s *Service) Get(ctx context.Context, user cp.User, ref cp.ProfileRef) (Profile, error) {
 	if err := authorize(user, ref, cp.ReadProfile); err != nil {
 		return Profile{}, err
@@ -115,9 +117,14 @@ func (s *Service) Get(ctx context.Context, user cp.User, ref cp.ProfileRef) (Pro
 	}
 	out := Profile{
 		Level: ref.Level, TeamID: ref.TeamID, CanEdit: authorize(user, ref, cp.WriteProfile) == nil,
-		Skills: []cp.ProfileItem{}, Dismissed: []string{}, Policy: policy,
+		Skills: []cp.ProfileItem{}, Playbooks: []cp.ProfileItem{}, Dismissed: []string{}, Policy: policy,
 	}
 	for _, i := range items {
+		if i.Kind == cp.ProfilePlaybook {
+			i.Files = nil
+			out.Playbooks = append(out.Playbooks, i)
+			continue
+		}
 		out.Size += i.Size
 		if i.Kind == cp.ProfileInstructions {
 			out.Instructions = &i
@@ -268,7 +275,9 @@ func (s *Service) put(ctx context.Context, user cp.User, item cp.ProfileItem, po
 	case errors.Is(err, cp.ErrConflict) && item.Kind == cp.ProfileInstructions:
 		return cp.ProfileItem{}, cp.ErrProfileStale // outra aba as criou primeiro
 	case errors.Is(err, cp.ErrConflict):
-		return cp.ProfileItem{}, fmt.Errorf("%w: este perfil já tem uma skill chamada %s", cp.ErrConflict, item.Name)
+		return cp.ProfileItem{}, fmt.Errorf("%w: este perfil já tem %s", cp.ErrConflict, map[string]string{cp.ProfileSkill: "uma skill chamada ", cp.ProfilePlaybook: "um playbook chamado "}[item.Kind]+item.Name)
+	case errors.Is(err, cp.ErrProfileFull) && item.Kind == cp.ProfilePlaybook:
+		return cp.ProfileItem{}, invalid("o perfil já tem %d playbooks, que é o limite; apague o que não se usa", policy.MaxPlaybooks)
 	case errors.Is(err, cp.ErrProfileFull):
 		return cp.ProfileItem{}, fmt.Errorf("%w (%d KB e %d skills); apague o que não se usa", err, policy.MaxLevelKB, policy.MaxSkills)
 	case err != nil:
@@ -298,13 +307,20 @@ func (s *Service) audit(ctx context.Context, user cp.User, action string, item c
 	case cp.ProfileTeam:
 		detail += "=" + item.TeamID
 	}
-	if item.Kind == cp.ProfileSkill {
-		detail += ", skill " + item.Name
-	} else {
-		detail += ", instruções"
-	}
+	detail += ", " + labelOf(item)
 	detail += fmt.Sprintf(", versão %d, sha256=%s%s", item.Version, item.Hash, extra)
 	s.sandboxes.Audit(ctx, user, prefix+action, item.ID, detail)
+}
+
+// labelOf é como o item aparece numa frase.
+func labelOf(item cp.ProfileItem) string {
+	switch item.Kind {
+	case cp.ProfileSkill:
+		return "skill " + item.Name
+	case cp.ProfilePlaybook:
+		return "playbook " + item.Name
+	}
+	return "instruções"
 }
 
 // Restore volta a uma versão guardada, que vira a mais nova. Ela passa pelas
@@ -320,6 +336,13 @@ func (s *Service) Restore(ctx context.Context, user cp.User, id string, version 
 	}
 	if now.Kind == cp.ProfileSkill {
 		return s.saveSkill(ctx, user, now, old.Files, "restore")
+	}
+	if now.Kind == cp.ProfilePlaybook {
+		p, err := cp.PlaybookOf(old)
+		if err != nil {
+			return cp.ProfileItem{}, err
+		}
+		return s.savePlaybook(ctx, user, now, p, "restore")
 	}
 	policy, err := s.effectivePolicy(ctx, now.TeamID)
 	if err != nil {

@@ -1,0 +1,4 @@
+{"name": "Criar um endpoint", "description": "Cria um endpoint no padrão do repositório, com validação, permissão e testes.", "fields": [
+  {"key": "metodo", "label": "Método", "type": "choice", "options": ["GET", "POST", "PUT", "PATCH", "DELETE"], "required": true, "initial": "GET"},
+  {"key": "caminho", "label": "Caminho", "type": "text", "required": true},
+  {"key": "comportamento", "label": "O que ele faz", "type": "text", "required": true}]}

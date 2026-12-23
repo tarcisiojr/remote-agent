@@ -74,12 +74,14 @@ var securityLoosens = map[string]func(from, to SecurityRules) bool{
 		}
 		return r.APITokens.LoginDays
 	}),
-	"profiles.personalSkills": turnsOn(func(r SecurityRules) bool { return r.Profiles.PersonalSkills }),
-	"profiles.commands":       turnsOn(func(r SecurityRules) bool { return r.Profiles.Commands }),
-	"profiles.maxFileKb":      grows(func(r SecurityRules) int { return r.Profiles.MaxFileKB }),
-	"profiles.maxFiles":       grows(func(r SecurityRules) int { return r.Profiles.MaxFiles }),
-	"profiles.maxSkills":      grows(func(r SecurityRules) int { return r.Profiles.MaxSkills }),
-	"profiles.maxLevelKb":     grows(func(r SecurityRules) int { return r.Profiles.MaxLevelKB }),
+	"profiles.personalSkills":    turnsOn(func(r SecurityRules) bool { return r.Profiles.PersonalSkills }),
+	"profiles.commands":          turnsOn(func(r SecurityRules) bool { return r.Profiles.Commands }),
+	"profiles.maxFileKb":         grows(func(r SecurityRules) int { return r.Profiles.MaxFileKB }),
+	"profiles.maxFiles":          grows(func(r SecurityRules) int { return r.Profiles.MaxFiles }),
+	"profiles.maxSkills":         grows(func(r SecurityRules) int { return r.Profiles.MaxSkills }),
+	"profiles.maxLevelKb":        grows(func(r SecurityRules) int { return r.Profiles.MaxLevelKB }),
+	"profiles.personalPlaybooks": turnsOn(func(r SecurityRules) bool { return r.Profiles.PersonalPlaybooks }),
+	"profiles.maxPlaybooks":      grows(func(r SecurityRules) int { return r.Profiles.MaxPlaybooks }),
 }
 
 func turnsOn(allows func(SecurityRules) bool) func(from, to SecurityRules) bool {

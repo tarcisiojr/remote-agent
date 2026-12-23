@@ -10,6 +10,7 @@ import (
 	"remote-agents/internal/controlplane/automation"
 	"remote-agents/internal/controlplane/github"
 	"remote-agents/internal/controlplane/gitlab"
+	"remote-agents/internal/controlplane/profiles"
 	"remote-agents/internal/controlplane/scm"
 	"remote-agents/internal/controlplane/storetest"
 )
@@ -45,6 +46,7 @@ func (a *AutoEnv) BuildAuto(db cp.Store, accounts cp.GitAccounts) {
 	a.Auto = automation.New(automation.Deps{
 		Keys: agenttoken.Keys{Current: Key}, Sandboxes: a.Svc, Blueprints: a.Blueprints.Library, Store: db, Sessions: a.Sessions, Typist: a.Typist,
 		Accounts: accounts, SCM: SCM(a.Commenter), Log: QuietLog(),
+		Playbooks: profiles.New(db, a.Svc, a.Blueprints.Library, nil, QuietLog()),
 	})
 	a.Auto.PollInterval, a.Auto.ReadyTimeout, a.Auto.SettleTime = 5*time.Millisecond, 2*time.Second, 0
 }

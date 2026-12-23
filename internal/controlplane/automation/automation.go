@@ -58,6 +58,8 @@ type Deps struct {
 	// Profiles atualiza a sandbox que já estava ligada quando a tarefa a pega;
 	// nil deixa o perfil da partida dela.
 	Profiles Refresher
+	// Playbooks são os pedidos prontos; nil, os gatilhos só têm instruções soltas.
+	Playbooks Playbooks
 }
 
 // Refresher leva a uma sandbox ligada o perfil de agora do dono dela.
@@ -77,6 +79,7 @@ type Service struct {
 	accounts   cp.GitAccounts
 	scm        scm.Registry
 	profiles   Refresher
+	playbooks  Playbooks
 	log        *slog.Logger
 	// PublicURL é o endereço da interface; vazio não publica links.
 	PublicURL string
@@ -109,7 +112,7 @@ type Service struct {
 // New cria o executor de tarefas.
 func New(d Deps) *Service {
 	return &Service{
-		keys: d.Keys, svc: d.Sandboxes, blueprints: d.Blueprints, store: d.Store, sessions: d.Sessions, typist: d.Typist, accounts: d.Accounts, scm: d.SCM, profiles: d.Profiles, log: d.Log, PublicURL: d.PublicURL,
+		keys: d.Keys, svc: d.Sandboxes, blueprints: d.Blueprints, store: d.Store, sessions: d.Sessions, typist: d.Typist, accounts: d.Accounts, scm: d.SCM, profiles: d.Profiles, playbooks: d.Playbooks, log: d.Log, PublicURL: d.PublicURL,
 		ReadyTimeout: 15 * time.Minute, PollInterval: 2 * time.Second, SettleTime: 8 * time.Second, ReviewRetry: time.Minute, FixSettle: 15 * time.Second, FixTimeout: 2 * time.Minute, fixTurns: make(chan struct{}, maxFixesAtOnce),
 	}
 }
@@ -214,6 +217,7 @@ func (a *Service) createIssueTask(ctx context.Context, owner cp.User, t cp.Trigg
 		return cp.Task{}, err
 	}
 	a.svc.Audit(ctx, owner, "task.start", task.ID, fmt.Sprintf("%s#%d por %s", in.Project, in.IID, cmp.Or(in.Author, "alguém")))
+	a.countPlaybook(ctx, t)
 	return task, nil
 }
 

@@ -36,6 +36,8 @@ type CreateTriggerRequest struct {
 	AllowedUsers []string `json:"allowedUsers"`
 	// Instructions dizem ao agente o que fazer com os eventos.
 	Instructions string `json:"instructions"`
+	// Playbook entra no lugar de Instructions; ausente, valem elas.
+	Playbook *PlaybookChoice `json:"playbook"`
 	// Listen e Mention dizem o que aciona o agente; ver Trigger.
 	Listen  string `json:"listen"`
 	Mention string `json:"mention"`
@@ -144,7 +146,11 @@ func (a *Service) CreateTrigger(ctx context.Context, user cp.User, req CreateTri
 	}
 	req.Name = strings.TrimSpace(req.Name)
 	if req.Source != "" {
-		if err := checkTool(req.Source, req.Name, req.Instructions); err != nil {
+		instructions := req.Instructions
+		if req.Playbook != nil { // o texto dele é conferido mais abaixo
+			instructions = req.Playbook.ID
+		}
+		if err := checkTool(req.Source, req.Name, instructions); err != nil {
 			return cp.Trigger{}, "", err
 		}
 		req.Label, req.AllowedUsers, req.Listen = "", nil, ""
@@ -195,6 +201,14 @@ func (a *Service) CreateTrigger(ctx context.Context, user cp.User, req CreateTri
 	if err := checkWaitDays(t.WaitDays); err != nil {
 		return cp.Trigger{}, "", err
 	}
+	if req.Playbook != nil {
+		if instructions != "" {
+			return cp.Trigger{}, "", errPlaybookOrText
+		}
+		if err := a.choosePlaybook(ctx, user, &t, *req.Playbook, t.TeamID); err != nil {
+			return cp.Trigger{}, "", err
+		}
+	}
 	if t.Review != nil {
 		if err := a.checkReview(ctx, t); err != nil {
 			return cp.Trigger{}, "", err
@@ -221,13 +235,18 @@ func (a *Service) CreateTrigger(ctx context.Context, user cp.User, req CreateTri
 	return created, secret, err
 }
 
+var errPlaybookOrText = fmt.Errorf("%w: envie um playbook ou as instruções, e não os dois", cp.ErrInvalidInput)
+
 // TriggerPatch traz só o que muda em um gatilho; nil mantém o valor atual.
 type TriggerPatch struct {
 	// AllowedUsers é quem, além do dono, aciona o gatilho.
 	AllowedUsers *[]string `json:"allowedUsers"`
 	Instructions *string   `json:"instructions"`
-	Listen       *string   `json:"listen"`
-	Mention      *string   `json:"mention"`
+	// Playbook troca o playbook, a versão ou os valores. Enviar Instructions volta às
+	// instruções soltas.
+	Playbook *PlaybookChoice `json:"playbook"`
+	Listen   *string         `json:"listen"`
+	Mention  *string         `json:"mention"`
 	// Agent troca o agente das próximas tarefas; "" volta ao padrão.
 	Agent *string `json:"agent"`
 	// Warm é quantas sandboxes de reserva o gatilho mantém prontas (0 a 2).
@@ -272,6 +291,15 @@ func (a *Service) UpdateTrigger(ctx context.Context, user cp.User, id string, p 
 	}
 	if p.Instructions != nil {
 		if t.Instructions, err = cleanInstructions(*p.Instructions); err != nil {
+			return cp.Trigger{}, err
+		}
+		if p.Playbook != nil {
+			return cp.Trigger{}, errPlaybookOrText
+		}
+		t.Playbook = nil
+	}
+	if p.Playbook != nil {
+		if err := a.choosePlaybook(ctx, user, &t, *p.Playbook, t.TeamID); err != nil {
 			return cp.Trigger{}, err
 		}
 	}
@@ -355,11 +383,11 @@ func (a *Service) UpdateTrigger(ctx context.Context, user cp.User, id string, p 
 		}
 		a.svc.Audit(ctx, user, "trigger.users", id, strings.Join(t.AllowedUsers, " "))
 	}
-	if p.Instructions != nil {
-		if err := a.store.SetTriggerInstructions(ctx, id, t.Instructions); err != nil {
+	if p.Instructions != nil || p.Playbook != nil {
+		if err := a.store.SetTriggerInstructions(ctx, id, t.Instructions, t.Playbook); err != nil {
 			return cp.Trigger{}, err
 		}
-		a.svc.Audit(ctx, user, "trigger.instructions", id, "")
+		a.svc.Audit(ctx, user, "trigger.instructions", id, playbookNote(t.Playbook))
 	}
 	if listens {
 		if err := a.store.SetTriggerListen(ctx, id, t.Listen, t.Mention); err != nil {

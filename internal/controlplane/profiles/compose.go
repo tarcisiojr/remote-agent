@@ -63,6 +63,9 @@ func compose(items []cp.ProfileItem, dismissed []string, policy cp.ProfilePolicy
 	})
 	winner := map[string]string{}
 	for _, i := range items {
+		if i.Kind == cp.ProfilePlaybook { // é um pedido: só vale quando alguém o escolhe
+			continue
+		}
 		if i.Kind == cp.ProfileInstructions {
 			out.Instructions = append(out.Instructions, i)
 			continue

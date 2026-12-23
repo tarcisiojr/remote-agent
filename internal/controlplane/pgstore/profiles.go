@@ -46,13 +46,13 @@ const inProfile = "(i.level = $1 AND coalesce(i.team_id, '') = $2 AND coalesce(i
 func refArgs(r cp.ProfileRef) []any { return []any{string(r.Level), r.TeamID, r.OwnerID} }
 
 const profileCols = `i.id, i.level, coalesce(i.team_id, ''), coalesce(i.owner_id::text, ''), i.kind, v.name, v.description, i.enabled, i.required,
-	v.commands, v.version, v.hash, v.size, v.author_id, v.saved_at`
+	v.commands, v.version, v.hash, v.size, v.author_id, v.saved_at, i.uses`
 
 func scanProfileItem(row pgx.Row, files bool) (cp.ProfileItem, error) {
 	var i cp.ProfileItem
 	into := []any{
 		&i.ID, &i.Level, &i.TeamID, &i.OwnerID, &i.Kind, &i.Name, &i.Description, &i.Enabled, &i.Required,
-		&i.Commands, &i.Version, &i.Hash, &i.Size, &i.AuthorID, &i.SavedAt,
+		&i.Commands, &i.Version, &i.Hash, &i.Size, &i.AuthorID, &i.SavedAt, &i.Uses,
 	}
 	if files {
 		into = append(into, &i.Files)
@@ -123,10 +123,18 @@ func (s *Store) SaveProfileItem(ctx context.Context, item cp.ProfileItem, limits
 }
 
 func checkProfileLimits(ctx context.Context, tx pgx.Tx, item cp.ProfileItem, limits cp.ProfilePolicy) error {
+	if item.Kind == cp.ProfilePlaybook { // não vão às sandboxes: só o número conta
+		var others int
+		err := tx.QueryRow(ctx, "SELECT count(*) FROM profile_items i WHERE "+inProfile+" AND i.id <> $4 AND i.kind = 'playbook'", append(refArgs(item.ProfileRef), item.ID)...).Scan(&others)
+		if err == nil && item.Version == 1 && others >= limits.MaxPlaybooks {
+			err = cp.ErrProfileFull
+		}
+		return err
+	}
 	var skills, size int
 	err := tx.QueryRow(ctx, `SELECT count(*) FILTER (WHERE i.kind = 'skill'), coalesce(sum(v.size), 0)
 		FROM profile_items i JOIN profile_versions v ON v.item_id = i.id AND v.version = i.version
-		WHERE `+inProfile+" AND i.id <> $4", append(refArgs(item.ProfileRef), item.ID)...).Scan(&skills, &size)
+		WHERE `+inProfile+" AND i.id <> $4 AND i.kind <> 'playbook'", append(refArgs(item.ProfileRef), item.ID)...).Scan(&skills, &size)
 	if err != nil {
 		return err
 	}

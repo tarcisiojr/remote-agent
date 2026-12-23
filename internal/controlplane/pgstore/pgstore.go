@@ -514,18 +514,18 @@ func (s *Store) audit(ctx context.Context, rest string, args ...any) ([]cp.Audit
 
 func (s *Store) CreateTrigger(ctx context.Context, t cp.Trigger) error {
 	_, err := s.pool.Exec(ctx, `
-		INSERT INTO triggers (id, provider, owner_id, repo_url, label, blueprint, permission_mode, secret_hash, allowed_users, instructions, name, listen, mention, cron, time_zone, next_run_at, agent, team_id, connection_id, review, fix, wait_days, prints)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, COALESCE($9::text[], '{}'), $10, $11, COALESCE(NULLIF($12, ''), 'task'), $13, $14, $15, $16, $17, NULLIF($18, ''), $19, $20, $21, $22, $23)`,
-		t.ID, t.Provider, t.OwnerID, t.RepoURL, t.Label, t.Blueprint, t.PermissionMode, t.SecretHash, t.AllowedUsers, t.Instructions, t.Name, t.Listen, t.Mention, t.Cron, t.TimeZone, t.NextRunAt, t.Agent, t.TeamID, t.ConnectionID, t.Review, t.Fix, cp.WaitDaysOr(t.WaitDays), t.Prints)
+		INSERT INTO triggers (id, provider, owner_id, repo_url, label, blueprint, permission_mode, secret_hash, allowed_users, instructions, name, listen, mention, cron, time_zone, next_run_at, agent, team_id, connection_id, review, fix, wait_days, prints, playbook)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, COALESCE($9::text[], '{}'), $10, $11, COALESCE(NULLIF($12, ''), 'task'), $13, $14, $15, $16, $17, NULLIF($18, ''), $19, $20, $21, $22, $23, $24)`,
+		t.ID, t.Provider, t.OwnerID, t.RepoURL, t.Label, t.Blueprint, t.PermissionMode, t.SecretHash, t.AllowedUsers, t.Instructions, t.Name, t.Listen, t.Mention, t.Cron, t.TimeZone, t.NextRunAt, t.Agent, t.TeamID, t.ConnectionID, t.Review, t.Fix, cp.WaitDaysOr(t.WaitDays), t.Prints, t.Playbook)
 	return mapErr(err)
 }
 
-const triggerCols = "id, provider, owner_id::text, repo_url, label, blueprint, permission_mode, secret_hash, allowed_users, instructions, created_at, name, last_event, last_event_at, listen, mention, cron, time_zone, next_run_at, agent, warm, coalesce(team_id, ''), connection_id, secret_drawn, flow, flow_error, review, fix, wait_days, turn_at, prints"
+const triggerCols = "id, provider, owner_id::text, repo_url, label, blueprint, permission_mode, secret_hash, allowed_users, instructions, created_at, name, last_event, last_event_at, listen, mention, cron, time_zone, next_run_at, agent, warm, coalesce(team_id, ''), connection_id, secret_drawn, flow, flow_error, review, fix, wait_days, turn_at, prints, playbook"
 
 func scanTrigger(row pgx.Row) (cp.Trigger, error) {
 	var t cp.Trigger
 	err := row.Scan(&t.ID, &t.Provider, &t.OwnerID, &t.RepoURL, &t.Label, &t.Blueprint, &t.PermissionMode, &t.SecretHash, &t.AllowedUsers, &t.Instructions, &t.CreatedAt,
-		&t.Name, &t.LastEvent, &t.LastEventAt, &t.Listen, &t.Mention, &t.Cron, &t.TimeZone, &t.NextRunAt, &t.Agent, &t.Warm, &t.TeamID, &t.ConnectionID, &t.SecretDrawn, &t.Flow, &t.FlowError, &t.Review, &t.Fix, &t.WaitDays, &t.TurnAt, &t.Prints)
+		&t.Name, &t.LastEvent, &t.LastEventAt, &t.Listen, &t.Mention, &t.Cron, &t.TimeZone, &t.NextRunAt, &t.Agent, &t.Warm, &t.TeamID, &t.ConnectionID, &t.SecretDrawn, &t.Flow, &t.FlowError, &t.Review, &t.Fix, &t.WaitDays, &t.TurnAt, &t.Prints, &t.Playbook)
 	return t, mapErr(err)
 }
 
@@ -549,10 +549,10 @@ func (s *Store) AdvanceSchedule(ctx context.Context, id string, from, to time.Ti
 func (s *Store) UpdateSchedule(ctx context.Context, old, t cp.Trigger) error {
 	return s.inTx(ctx, func(tx pgx.Tx) error {
 		tag, err := tx.Exec(ctx, `UPDATE triggers SET name = $2, repo_url = $3, blueprint = $4, permission_mode = $5, instructions = $6,
-			cron = $7, time_zone = $8, next_run_at = $9, agent = $10, team_id = NULLIF($11, ''), connection_id = $16
+			cron = $7, time_zone = $8, next_run_at = $9, agent = $10, team_id = NULLIF($11, ''), connection_id = $16, playbook = $18
 			WHERE id = $1 AND repo_url = $12 AND blueprint = $13 AND permission_mode = $14 AND coalesce(team_id, '') = $15 AND connection_id = $17`,
 			t.ID, t.Name, t.RepoURL, t.Blueprint, t.PermissionMode, t.Instructions, t.Cron, t.TimeZone, t.NextRunAt, t.Agent, t.TeamID,
-			old.RepoURL, old.Blueprint, old.PermissionMode, old.TeamID, t.ConnectionID, old.ConnectionID)
+			old.RepoURL, old.Blueprint, old.PermissionMode, old.TeamID, t.ConnectionID, old.ConnectionID, t.Playbook)
 		if err != nil {
 			return mapErr(err)
 		}
@@ -619,8 +619,8 @@ func (s *Store) SetTriggerWarm(ctx context.Context, id string, warm int) error {
 	return s.changeOne(ctx, "UPDATE triggers SET warm = $2 WHERE id = $1", id, warm)
 }
 
-func (s *Store) SetTriggerInstructions(ctx context.Context, id, text string) error {
-	return s.changeOne(ctx, "UPDATE triggers SET instructions = $2 WHERE id = $1", id, text)
+func (s *Store) SetTriggerInstructions(ctx context.Context, id, text string, p *cp.TriggerPlaybook) error {
+	return s.changeOne(ctx, "UPDATE triggers SET instructions = $2, playbook = $3 WHERE id = $1", id, text, p)
 }
 
 func (s *Store) SetTriggerEvent(ctx context.Context, id, result string) error {

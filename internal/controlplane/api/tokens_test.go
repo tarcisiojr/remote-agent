@@ -79,6 +79,12 @@ var tokenRoutes = map[string][]cp.Scope{
 	"PUT /profiles/{level}/instructions":         {cp.ProfileWrite},
 	"POST /profiles/{level}/skills":              {cp.ProfileWrite},
 	"POST /profiles/{level}/imports":             {cp.ProfileWrite},
+	"POST /profiles/{level}/playbooks":           {cp.ProfileWrite},
+	"PUT /profile-items/{id}/playbook":           {cp.ProfileWrite},
+	"POST /profile-items/{id}/render":            {cp.ProfileRead},
+	"GET /profile-items/{id}/uses":               {cp.ProfileRead},
+	"GET /playbooks":                             {cp.ProfileRead},
+	"GET /playbook-examples":                     {cp.ProfileRead},
 	"GET /profile-items/{id}":                    {cp.ProfileRead},
 	"GET /profile-items/{id}/versions":           {cp.ProfileRead},
 	"PUT /profile-items/{id}":                    {cp.ProfileWrite},
@@ -110,7 +116,7 @@ var browserRoutes = []string{
 	"POST /shared-sessions/{id}/suggestions", "GET /shared-sessions/{id}/suggestions", "DELETE /shared-sessions/{id}/suggestions/{suggestionId}",
 	"POST /sandboxes/{id}/suggestions/{suggestionId}/accept", "POST /sandboxes/{id}/suggestions/{suggestionId}/refuse",
 	// Passar um trabalho adiante, recebê-lo e ler o resumo dele.
-	"GET /sandboxes/{id}/handoff", "POST /sandboxes/{id}/handoff", "DELETE /sandboxes/{id}/handoff", "GET /sandboxes/{id}/brief",
+	"GET /sandboxes/{id}/handoff", "POST /sandboxes/{id}/handoff", "DELETE /sandboxes/{id}/handoff", "GET /sandboxes/{id}/brief", "GET /sandboxes/{id}/prompt",
 	"GET /handoffs", "POST /handoffs/{id}/accept", "POST /handoffs/{id}/refuse",
 	"POST /sandboxes/{id}/previews", "GET /sandboxes/{id}/previews/{port}",
 	// Credenciais: segredos, contas de código, senha, tokens e o webhook.

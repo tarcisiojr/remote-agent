@@ -276,6 +276,9 @@ func reviewPrompt(j reviewJob) string {
 	extra := ""
 	if j.trigger.Instructions != "" {
 		extra = "\n\nInstruções de quem configurou esta automação, no que valerem para uma revisão:\n\n" + j.trigger.Instructions
+		if j.trigger.Playbook != nil && len(j.trigger.Playbook.Event) > 0 {
+			extra += "\n\nNuma revisão não há dados_de_terceiros nesta mensagem: o que é da mudança você lê com read_change."
+		}
 	}
 	return fmt.Sprintf(`Revise uma mudança de código. Você só lê: não altere arquivos, não faça commits e não tente publicar nada. Quem comenta é a plataforma, com o que você enviar pela ferramenta submit_review.
 

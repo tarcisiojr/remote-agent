@@ -47,23 +47,24 @@ func compare(t *testing.T, now cp.SecurityRules, f File) (cp.SecurityRules, Comp
 // keptByRestricted é o que o perfil Restrito deixa como está, e por quê: um número
 // fixo poderia afrouxar quem já escolheu um menor.
 var keptByRestricted = map[string]string{
-	"git.protected":        "a lista é de cada organização",
-	"authorship.label":     "identifica, e cada organização tem a sua",
-	"sharing.maxSeconds":   "sem convites, não há prazo",
-	"sharing.driveSeconds": "sem controle, não há prazo",
-	"blueprints.unfixed":   "impediria quase toda imagem por falhas que ninguém corrigiu",
-	"review.maxDiffKB":     "o revisor fica desligado",
-	"review.maxMinutes":    "o revisor fica desligado",
-	"review.maxComments":   "o revisor fica desligado",
-	"fix.maxAttempts":      "a correção do CI fica desligada",
-	"fix.logKB":            "a correção do CI fica desligada",
-	"apiTokens.maxDays":    "os tokens ficam desligados",
-	"apiTokens.loginDays":  "os tokens ficam desligados",
-	"personalTokensOff":    "sem a aplicação de cada servidor cadastrada, ninguém conectaria uma conta",
-	"profiles.maxFileKb":   "é tamanho, e não acesso",
-	"profiles.maxFiles":    "é tamanho, e não acesso",
-	"profiles.maxSkills":   "é tamanho, e não acesso",
-	"profiles.maxLevelKb":  "é tamanho, e não acesso",
+	"git.protected":         "a lista é de cada organização",
+	"authorship.label":      "identifica, e cada organização tem a sua",
+	"sharing.maxSeconds":    "sem convites, não há prazo",
+	"sharing.driveSeconds":  "sem controle, não há prazo",
+	"blueprints.unfixed":    "impediria quase toda imagem por falhas que ninguém corrigiu",
+	"review.maxDiffKB":      "o revisor fica desligado",
+	"review.maxMinutes":     "o revisor fica desligado",
+	"review.maxComments":    "o revisor fica desligado",
+	"fix.maxAttempts":       "a correção do CI fica desligada",
+	"fix.logKB":             "a correção do CI fica desligada",
+	"apiTokens.maxDays":     "os tokens ficam desligados",
+	"apiTokens.loginDays":   "os tokens ficam desligados",
+	"personalTokensOff":     "sem a aplicação de cada servidor cadastrada, ninguém conectaria uma conta",
+	"profiles.maxFileKb":    "é tamanho, e não acesso",
+	"profiles.maxFiles":     "é tamanho, e não acesso",
+	"profiles.maxSkills":    "é tamanho, e não acesso",
+	"profiles.maxLevelKb":   "é tamanho, e não acesso",
+	"profiles.maxPlaybooks": "é tamanho, e não acesso",
 }
 
 // Uma regra nova não fica de fora em silêncio: ou está na exportação, na comparação e
@@ -141,7 +142,7 @@ func samples() []cp.SecurityRules {
 		Login:      cp.LoginRules{MaxSeconds: new(int64(cp.MinLoginSeconds)), IdleSeconds: new(int64(cp.MinIdleSeconds))},
 	}
 	closed.APITokens = cp.APITokenPolicy{MaxDays: 1, LoginDays: 1}
-	closed.Profiles = cp.ProfilePolicy{MaxFileKB: 16, MaxFiles: 1, MaxSkills: 1, MaxLevelKB: 64}
+	closed.Profiles = cp.ProfilePolicy{MaxFileKB: 16, MaxFiles: 1, MaxSkills: 1, MaxLevelKB: 64, MaxPlaybooks: 1}
 	return []cp.SecurityRules{factory(), open, closed}
 }
 

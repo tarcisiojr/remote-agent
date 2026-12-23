@@ -1,0 +1,3 @@
+{"name": "Atualizar uma dependência", "description": "Sobe a versão de uma biblioteca, ajusta o código e abre um pull request.", "fields": [
+  {"key": "dependencia", "label": "Dependência", "type": "text", "required": true},
+  {"key": "versao", "label": "Versão", "type": "text", "required": true, "initial": "a versão estável mais recente"}]}

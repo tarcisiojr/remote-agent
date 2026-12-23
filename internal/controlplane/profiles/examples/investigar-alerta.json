@@ -1,0 +1,3 @@
+{"name": "Investigar um alerta", "description": "Procura a causa de um alerta e propõe a correção. Serve também a um gatilho.", "fields": [
+  {"key": "alerta", "label": "Alerta", "type": "text", "required": true},
+  {"key": "detalhes", "label": "Detalhes", "type": "text", "required": false}]}

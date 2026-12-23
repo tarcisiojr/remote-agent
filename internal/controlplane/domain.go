@@ -392,6 +392,8 @@ type Trigger struct {
 	AllowedUsers []string `json:"allowedUsers"`
 	// Instructions dizem ao agente o que fazer ao receber um evento.
 	Instructions string `json:"instructions"`
+	// Playbook é de onde as instruções saíram; nil, alguém as escreveu.
+	Playbook *TriggerPlaybook `json:"playbook"`
 	// Listen diz o que aciona o agente: ListenMention, ListenTask ou ListenAll.
 	Listen string `json:"listen"`
 	// Mention é a marca dos comentários, só com ListenMention.

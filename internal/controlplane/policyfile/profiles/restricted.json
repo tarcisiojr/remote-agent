@@ -34,6 +34,7 @@
     "noWebhooks": true,
     "profiles": {
       "commands": false,
+      "personalPlaybooks": false,
       "personalSkills": false
     },
     "review": {

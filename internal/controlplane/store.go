@@ -375,7 +375,8 @@ type TriggerStore interface {
 	GetTrigger(ctx context.Context, id string) (Trigger, error)
 	ListTriggers(ctx context.Context, reach Reach) ([]Trigger, error)
 	SetTriggerUsers(ctx context.Context, id string, users []string) error
-	SetTriggerInstructions(ctx context.Context, id, text string) error
+	// SetTriggerInstructions troca, juntos, as instruções e o playbook de onde saíram (nil, nenhum).
+	SetTriggerInstructions(ctx context.Context, id, text string, p *TriggerPlaybook) error
 	SetTriggerListen(ctx context.Context, id, listen, mention string) error
 	SetTriggerAgent(ctx context.Context, id, agent string) error
 	SetTriggerWarm(ctx context.Context, id string, warm int) error
@@ -508,6 +509,8 @@ type Store interface {
 	UpkeepStore
 	MemoryStore
 	ProfileStore
+	PlaybookStore
+	FirstPromptStore
 	AuditStore
 	ThemeStore
 	ConnectionStore

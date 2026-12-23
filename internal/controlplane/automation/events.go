@@ -145,6 +145,7 @@ func (a *Service) StartEventTask(ctx context.Context, t cp.Trigger, ev toolhook.
 		return cp.Task{}, err
 	}
 	a.svc.Audit(ctx, owner, "task.start", task.ID, t.Name)
+	a.countPlaybook(ctx, t)
 	a.launch(owner, t, task, "evento-"+short, EventPrompt(t, ev, task.Branch))
 	return task, nil
 }

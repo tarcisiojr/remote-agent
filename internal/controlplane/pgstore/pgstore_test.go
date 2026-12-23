@@ -70,7 +70,7 @@ func TestBancoForaDoAr(t *testing.T) {
 		"GetTrigger":             query(s.GetTrigger(ctx, "x")),
 		"ListTriggers":           query(s.ListTriggers(ctx, cp.Everything)),
 		"SetTriggerUsers":        s.SetTriggerUsers(ctx, "x", []string{}),
-		"SetTriggerInstructions": s.SetTriggerInstructions(ctx, "x", ""),
+		"SetTriggerInstructions": s.SetTriggerInstructions(ctx, "x", "", nil),
 		"ListConnections":        query(s.ListConnections(ctx, "x")),
 		"GetConnection":          query(s.GetConnection(ctx, "x")),
 		"CreateConnection":       s.CreateConnection(ctx, cp.Connection{}, 0),

@@ -1,0 +1,3 @@
+{"name": "Corrigir um defeito", "description": "Reproduz o defeito com um teste, acha a causa e corrige.", "fields": [
+  {"key": "sintoma", "label": "O que acontece", "type": "text", "required": true},
+  {"key": "esperado", "label": "O que deveria acontecer", "type": "text", "required": true}]}

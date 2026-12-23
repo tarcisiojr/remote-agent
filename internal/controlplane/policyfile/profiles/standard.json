@@ -45,7 +45,9 @@
       "maxFileKb": 256,
       "maxFiles": 50,
       "maxLevelKb": 1024,
+      "maxPlaybooks": 50,
       "maxSkills": 30,
+      "personalPlaybooks": true,
       "personalSkills": true
     },
     "review": {

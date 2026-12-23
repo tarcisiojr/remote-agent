@@ -39,6 +39,9 @@ type ScheduleRequest struct {
 	Agent          string `json:"agent"`
 	PermissionMode string `json:"permissionMode"`
 	Instructions   string `json:"instructions"`
+	// Playbook entra no lugar de Instructions, que é ignorado. Ausente, com as mesmas
+	// instruções, o agendamento segue no playbook que já tem; com outras, sai dele.
+	Playbook *PlaybookChoice `json:"playbook"`
 	// Cron tem cinco campos (minuto, hora, dia, mês, dia da semana), no fuso TimeZone.
 	Cron     string `json:"cron"`
 	TimeZone string `json:"timeZone"`
@@ -50,10 +53,18 @@ type ScheduleRequest struct {
 	ConnectionID string `json:"connectionId"`
 }
 
+// keepsText diz se o pedido deixa o que o agente faz como está.
+func (r ScheduleRequest) keepsText(t cp.Trigger) bool {
+	if r.Playbook != nil {
+		return r.Playbook.same(t)
+	}
+	return strings.TrimSpace(r.Instructions) == t.Instructions
+}
+
 // onlyPauses diz se o pedido deixa t como está ou só o pausa.
 func (r ScheduleRequest) onlyPauses(t cp.Trigger) bool {
 	return !r.lends(t) && !r.changesAccount(t) && (r.Paused || t.NextRunAt != nil) &&
-		strings.TrimSpace(r.Name) == t.Name && strings.TrimSpace(r.Instructions) == t.Instructions && r.Agent == t.Agent &&
+		strings.TrimSpace(r.Name) == t.Name && r.keepsText(t) && r.Agent == t.Agent &&
 		recurrence.Clean(r.Cron) == t.Cron && r.TimeZone == t.TimeZone
 }
 
@@ -68,17 +79,25 @@ func (r ScheduleRequest) lends(t cp.Trigger) bool {
 		cmp.Or(r.PermissionMode, adapter.ModeAutonomous) != t.PermissionMode
 }
 
-// fill confere o pedido e o passa para t, que age em nome de owner.
-func (a *Service) fill(ctx context.Context, owner cp.User, t *cp.Trigger, req ScheduleRequest) error {
+// fill confere o pedido de user e o passa para t, que age em nome de owner.
+func (a *Service) fill(ctx context.Context, user, owner cp.User, t *cp.Trigger, req ScheduleRequest) error {
 	name := strings.TrimSpace(req.Name)
 	if name == "" || utf8.RuneCountInString(name) > maxTriggerName || strings.ContainsFunc(name, cp.HiddenRune) {
 		return fmt.Errorf("%w: dê um nome de até %d caracteres", cp.ErrInvalidInput, maxTriggerName)
 	}
-	instructions, err := cleanInstructions(req.Instructions)
-	if err != nil {
-		return err
+	var err error
+	if !req.keepsText(*t) || t.ID == "" {
+		if req.Playbook != nil {
+			err = a.choosePlaybook(ctx, user, t, *req.Playbook, req.TeamID)
+		} else {
+			t.Playbook = nil
+			t.Instructions, err = cleanInstructions(req.Instructions)
+		}
+		if err != nil {
+			return err
+		}
 	}
-	if instructions == "" {
+	if t.Instructions == "" {
 		return fmt.Errorf("%w: diga o que o agente deve fazer", cp.ErrInvalidInput)
 	}
 	req.PermissionMode = cmp.Or(req.PermissionMode, adapter.ModeAutonomous)
@@ -106,7 +125,7 @@ func (a *Service) fill(ctx context.Context, owner cp.User, t *cp.Trigger, req Sc
 	if err != nil {
 		return err
 	}
-	t.Name, t.Instructions, t.PermissionMode, t.RepoURL, t.Blueprint, t.Agent, t.TeamID = name, instructions, req.PermissionMode, req.RepoURL, req.Blueprint, req.Agent, req.TeamID
+	t.Name, t.PermissionMode, t.RepoURL, t.Blueprint, t.Agent, t.TeamID = name, req.PermissionMode, req.RepoURL, req.Blueprint, req.Agent, req.TeamID
 	t.Cron, t.TimeZone, t.NextRunAt = expr, req.TimeZone, nil
 	if !req.Paused {
 		next := schedule.Next(now).UTC()
@@ -189,7 +208,7 @@ func (a *Service) CreateSchedule(ctx context.Context, user cp.User, req Schedule
 		return cp.Trigger{}, fmt.Errorf("%w: limite de %d tarefas agendadas por pessoa", cp.ErrConflict, maxSchedules)
 	}
 	t := cp.Trigger{Provider: cp.ProviderSchedule, OwnerID: user.ID}
-	if err := a.fill(ctx, user, &t, req); err != nil {
+	if err := a.fill(ctx, user, user, &t, req); err != nil {
 		return cp.Trigger{}, err
 	}
 	t.ID = ids.New("trg-")
@@ -242,7 +261,7 @@ func (a *Service) UpdateSchedule(ctx context.Context, user cp.User, id string, r
 		}
 	}
 	old := t
-	if err := a.fill(ctx, owner, &t, req); err != nil {
+	if err := a.fill(ctx, user, owner, &t, req); err != nil {
 		return cp.Trigger{}, err
 	}
 	err = a.store.UpdateSchedule(ctx, old, t)
@@ -259,7 +278,7 @@ func (a *Service) UpdateSchedule(ctx context.Context, user cp.User, id string, r
 		}
 		a.svc.RefreshOwnVariables(t.OwnerID)
 	}
-	a.svc.Audit(ctx, user, "schedule.update", t.ID, fmt.Sprintf("%s, repositório=%s, conta=%s, blueprint=%s", t.Name, t.RepoURL, t.ConnectionID, t.Blueprint)+a.accountNote(ctx, t.ConnectionID))
+	a.svc.Audit(ctx, user, "schedule.update", t.ID, fmt.Sprintf("%s, repositório=%s, conta=%s, blueprint=%s, %s", t.Name, t.RepoURL, t.ConnectionID, t.Blueprint, playbookNote(t.Playbook))+a.accountNote(ctx, t.ConnectionID))
 	return t, nil
 }
 
@@ -347,6 +366,7 @@ func (a *Service) fire(ctx context.Context, actor cp.User, t cp.Trigger) error {
 		return err
 	}
 	a.svc.Audit(ctx, actor, "schedule.run", t.ID, t.Name)
+	a.countPlaybook(ctx, t)
 	a.RecordEvent(ctx, t.ID, "execução iniciada")
 	a.inBackground(func(ctx context.Context) {
 		if err := a.runScheduled(ctx, owner, t, task); err != nil {

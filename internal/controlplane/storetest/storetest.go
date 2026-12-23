@@ -296,13 +296,13 @@ func testAutomation(t *testing.T, s cp.Store) {
 	if err := s.SetTriggerUsers(ctx, "trg-404", nil); !errors.Is(err, cp.ErrNotFound) {
 		t.Fatalf("gatilho inexistente: %v", err)
 	}
-	if err := s.SetTriggerInstructions(ctx, "trg-1", "Só analise."); err != nil {
+	if err := s.SetTriggerInstructions(ctx, "trg-1", "Só analise.", nil); err != nil {
 		t.Fatal(err)
 	}
 	if got, _ := s.GetTrigger(ctx, "trg-1"); got.Instructions != "Só analise." {
 		t.Fatalf("SetTriggerInstructions: %+v", got)
 	}
-	if err := s.SetTriggerInstructions(ctx, "trg-404", ""); !errors.Is(err, cp.ErrNotFound) {
+	if err := s.SetTriggerInstructions(ctx, "trg-404", "", nil); !errors.Is(err, cp.ErrNotFound) {
 		t.Fatalf("instruções de gatilho inexistente: %v", err)
 	}
 	if err := s.SetTriggerListen(ctx, "trg-1", cp.ListenMention, "@agente"); err != nil {

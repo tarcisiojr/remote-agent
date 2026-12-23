@@ -17,7 +17,7 @@ func (s *Server) sandboxRoutes(mux *http.ServeMux) {
 		route{
 			pattern: "POST /api/v1/sandboxes", summary: "Cria uma sandbox", handler: s.handleCreateSandbox, scopes: write,
 			note: "Responde antes de ela ficar pronta: consulte-a até `state` ser `running` e `connected`, verdadeiro.",
-			body: cp.CreateSandboxRequest{}, needs: []string{"blueprint"}, status: http.StatusAccepted, out: cp.Sandbox{},
+			body: newSandboxRequest{}, needs: []string{"blueprint"}, status: http.StatusAccepted, out: cp.Sandbox{},
 		},
 		route{
 			pattern: "GET /api/v1/sandboxes/{id}", summary: "Mostra uma sandbox", handler: s.handleGetSandbox, scopes: read,
@@ -53,8 +53,12 @@ func (s *Server) sandboxRoutes(mux *http.ServeMux) {
 		// Criar sessão não é repassado: o control plane escolhe o agente do blueprint.
 		route{
 			pattern: "POST /api/v1/sandboxes/{id}/sessions", summary: "Abre uma sessão com um agente", handler: s.handleCreateSession, scopes: write,
-			note: "Com `withBrief`, só pelo navegador, ela começa com o resumo de quem passou o trabalho adiante; o texto vem do servidor.",
+			note: "Com `withBrief`, só pelo navegador, ela começa com o resumo de quem passou o trabalho adiante; o texto vem do servidor. Com `prompt`, também só pelo navegador, começa com esse pedido; com `withPrompt`, com o que foi guardado ao criar a sandbox, que só serve uma vez.",
 			body: newSession{}, status: http.StatusCreated, out: createdSession{},
+		},
+		route{
+			pattern: "GET /api/v1/sandboxes/{id}/prompt", summary: "Mostra o pedido com que a primeira sessão começa", handler: s.handleFirstPrompt,
+			note: "Só para quem é dono dela; 404 se não há pedido ou se ele já foi usado.", out: renderedPlaybook{},
 		},
 		route{pattern: "DELETE /api/v1/sandboxes/{id}/sessions/{name}", summary: "Encerra uma sessão", handler: s.handleKillSession, scopes: write},
 		route{

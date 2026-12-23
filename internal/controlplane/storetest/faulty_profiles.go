@@ -61,3 +61,19 @@ func (f *Faulty) SandboxProfile(ctx context.Context, sandboxID string) (cp.Sandb
 func (f *Faulty) SetSandboxProfile(ctx context.Context, p cp.SandboxProfile) error {
 	return run(f, "SetSandboxProfile", func() error { return f.Store.SetSandboxProfile(ctx, p) })
 }
+
+func (f *Faulty) CountPlaybookUse(ctx context.Context, id string) error {
+	return run(f, "CountPlaybookUse", func() error { return f.Store.CountPlaybookUse(ctx, id) })
+}
+
+func (f *Faulty) PlaybookTriggers(ctx context.Context, id string) ([]cp.Trigger, error) {
+	return query(f, "PlaybookTriggers", func() ([]cp.Trigger, error) { return f.Store.PlaybookTriggers(ctx, id) })
+}
+
+func (f *Faulty) FirstPrompt(ctx context.Context, sandboxID string) (string, error) {
+	return query(f, "FirstPrompt", func() (string, error) { return f.Store.FirstPrompt(ctx, sandboxID) })
+}
+
+func (f *Faulty) SetFirstPrompt(ctx context.Context, sandboxID, text string) error {
+	return run(f, "SetFirstPrompt", func() error { return f.Store.SetFirstPrompt(ctx, sandboxID, text) })
+}

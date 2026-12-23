@@ -103,7 +103,7 @@ func (s *Store) GetProfileItem(_ context.Context, id string, version int) (cp.Pr
 	versions := s.profiles.items[id]
 	for _, v := range versions {
 		if last := versions[len(versions)-1]; v.Version == version || version == 0 && v.Version == last.Version {
-			v.Enabled, v.Required = last.Enabled, last.Required
+			v.Enabled, v.Required, v.Uses = last.Enabled, last.Required, last.Uses
 			return v, nil
 		}
 	}
@@ -125,20 +125,29 @@ func (s *Store) ProfileVersions(_ context.Context, id string) ([]cp.ProfileVersi
 func (s *Store) SaveProfileItem(_ context.Context, item cp.ProfileItem, limits cp.ProfilePolicy) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	skills, size := 0, item.Size
+	skills, playbooks, size := 0, 0, item.Size
 	for _, o := range s.profiles.current(item.ProfileRef) {
 		if o.ID == item.ID {
 			continue
 		}
-		size += o.Size
-		if o.Kind == cp.ProfileSkill {
+		switch o.Kind {
+		case cp.ProfilePlaybook:
+			playbooks++
+		case cp.ProfileSkill:
 			skills++
+			size += o.Size
+		default:
+			size += o.Size
 		}
 		if o.Kind == item.Kind && o.Name == item.Name {
 			return cp.ErrConflict
 		}
 	}
-	if item.Kind == cp.ProfileSkill && item.Version == 1 && skills >= limits.MaxSkills || size > limits.MaxLevelKB<<10 {
+	if item.Kind == cp.ProfilePlaybook {
+		if item.Version == 1 && playbooks >= limits.MaxPlaybooks {
+			return cp.ErrProfileFull
+		}
+	} else if item.Kind == cp.ProfileSkill && item.Version == 1 && skills >= limits.MaxSkills || size > limits.MaxLevelKB<<10 {
 		return cp.ErrProfileFull
 	}
 	versions := s.profiles.items[item.ID]
@@ -147,7 +156,7 @@ func (s *Store) SaveProfileItem(_ context.Context, item cp.ProfileItem, limits c
 			return cp.ErrProfileStale
 		}
 		last := versions[len(versions)-1]
-		item.Enabled, item.Required = last.Enabled, last.Required
+		item.Enabled, item.Required, item.Uses = last.Enabled, last.Required, last.Uses
 	}
 	item.Files, item.SavedAt = maps.Clone(item.Files), time.Now().UTC()
 	versions = append(slices.Clone(versions), item)

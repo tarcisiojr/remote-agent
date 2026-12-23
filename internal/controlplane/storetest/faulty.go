@@ -480,8 +480,8 @@ func (f *Faulty) SetTriggerListen(ctx context.Context, id, listen, mention strin
 	return run(f, "SetTriggerListen", func() error { return f.Store.SetTriggerListen(ctx, id, listen, mention) })
 }
 
-func (f *Faulty) SetTriggerInstructions(ctx context.Context, id, text string) error {
-	return run(f, "SetTriggerInstructions", func() error { return f.Store.SetTriggerInstructions(ctx, id, text) })
+func (f *Faulty) SetTriggerInstructions(ctx context.Context, id, text string, p *cp.TriggerPlaybook) error {
+	return run(f, "SetTriggerInstructions", func() error { return f.Store.SetTriggerInstructions(ctx, id, text, p) })
 }
 
 func (f *Faulty) MemoryEnabled(ctx context.Context, userID string) (bool, error) {

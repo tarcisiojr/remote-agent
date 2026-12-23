@@ -76,7 +76,7 @@ func TestPerfisPelaAPI(t *testing.T) {
 	expect(c, http.MethodGet, "/profile-preview", "", 200, `"state":"dismissed"`)
 	expect(c, http.MethodGet, "/profile-preview?teamId=nao", "", 422, "não faz parte")
 	expect(c, http.MethodGet, "/profile-policy", "", 200, `"commands":false`)
-	policy := `{"personalSkills":true,"commands":true,"maxFileKb":256,"maxFiles":50,"maxSkills":30,"maxLevelKb":1024}`
+	policy := `{"personalSkills":true,"commands":true,"maxFileKb":256,"maxFiles":50,"maxSkills":30,"maxLevelKb":1024,"personalPlaybooks":true,"maxPlaybooks":50}`
 	expect(c, http.MethodPut, "/profile-policy", policy, 403, "")
 	expect(admin, http.MethodPut, "/profile-policy", policy, 204, "")
 	team := id(expect(admin, http.MethodPost, "/teams", `{"name":"Pagamentos"}`, 201, ""))
@@ -155,7 +155,7 @@ func TestPerfilNoTeto(t *testing.T) {
 		_ = json.Unmarshal([]byte(out), &v)
 		return v.ID
 	}
-	must(admin, http.MethodPut, "/profile-policy", `{"personalSkills":true,"commands":false,"maxFileKb":1024,"maxFiles":50,"maxSkills":30,"maxLevelKb":4096}`)
+	must(admin, http.MethodPut, "/profile-policy", `{"personalSkills":true,"commands":false,"maxFileKb":1024,"maxFiles":50,"maxSkills":30,"maxLevelKb":4096,"personalPlaybooks":true,"maxPlaybooks":50}`)
 	team := must(admin, http.MethodPost, "/teams", `{"name":"Pagamentos"}`)
 	must(admin, http.MethodPost, "/teams/"+team+"/members", `{"email":"`+ana.Email+`","role":"member"}`)
 	full := func(name string) string {
