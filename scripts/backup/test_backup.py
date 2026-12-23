@@ -339,6 +339,9 @@ class EstadoAntigo(Caso):
               VALUES ('shr-1', 'ligada', 's', '{ANA}', '{BIA}', 'watch', {VELHO}, now() + interval '1 day', {VELHO}, true, '', '');
             INSERT INTO sandbox_prints (id, sandbox_id, session, url, title, media_type, width, height, image, created_at)
               VALUES ('prt-1', 'ligada', 's', 'http://localhost:3000/', 'Entrar', 'image/png', 1, 1, 'x', {VELHO});
+            INSERT INTO print_posts (id, sandbox_id, print_id, ref, url, by_agent, created_at, published_at)
+              VALUES ('ppo-1', 'ligada', 'prt-1', '!1', 'https://git.example.com/1', true, {VELHO}, {VELHO});
+            UPDATE triggers SET prints = '{{"max": 3}}' WHERE id = 'trg-issue';
             INSERT INTO session_suggestions (id, share_id, session_created_at, text, digest, state, created_at, expires_at)
               VALUES ('sug-1', 'shr-1', {VELHO}, 'Sugestão de Bia: x', 'd', 'pending', {VELHO}, now() + interval '1 day');
             INSERT INTO session_drives (id, sandbox_id, session, share_id, user_id, created_at, expires_at, typed_at, ended_at, reason) VALUES
@@ -417,6 +420,9 @@ class EstadoAntigo(Caso):
         self.assertEqual([sql(b, "SELECT count(*) FROM session_suggestions") for b in ("origem", "destino")], [["1"], ["0"]])
         # Nem um print do navegador, vencido ou que o dono apagou: ele nem entra no pacote.
         self.assertEqual([sql(b, "SELECT count(*) FROM sandbox_prints") for b in ("origem", "destino")], [["1"], ["0"]])
+        self.assertEqual([sql(b, "SELECT count(*) FROM print_posts") for b in ("origem", "destino")], [["1"], ["0"]])
+        # E o agente só volta a publicar prints sozinho se alguém ligar isso de novo.
+        self.assertEqual([sql(b, "SELECT count(*) FROM triggers WHERE prints IS NOT NULL") for b in ("origem", "destino")], [["1"], ["0"]])
         # Nem o trabalho que esperava resposta; o resumo do que já foi aceito fica.
         self.assertEqual([sql(b, "SELECT count(*) FROM handoffs") for b in ("origem", "destino")], [["1"], ["0"]])
         self.assertEqual(sql("destino", "SELECT sandbox_id, text FROM sandbox_briefs"), ["ligada|resumo"])

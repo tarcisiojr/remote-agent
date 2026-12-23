@@ -29,6 +29,8 @@ SEMPRE = [
         WHERE state NOT IN ('done', 'failed')"""),
     # O revisor pode ter sido desligado depois da cópia: quem cuida do gatilho o liga de novo.
     ("triggers", "review", "UPDATE public.triggers SET review = NULL"),
+    # E o agente que publica prints sozinho: numa imagem pode haver um segredo.
+    ("triggers", "prints", "UPDATE public.triggers SET prints = NULL"),
     # Pela mesma razão, a correção do CI. O que ela acompanhava pode já ter tido outras
     # tentativas ou sido mesclado: não recomeça, e a contagem fica como estava.
     ("triggers", "fix", "UPDATE public.triggers SET fix = NULL"),

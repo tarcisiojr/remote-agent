@@ -109,8 +109,9 @@ class Banco:
         # Sem donos nem permissões: o banco de destino pode ter outro usuário. As
         # extensões são do servidor, e a plataforma não usa nenhuma.
         # Os prints do navegador são imagens de prazo curto: voltariam depois de vencidos,
-        # ou de o dono apagá-los.
-        args = ["pg_dump", "--no-password", "--format=custom", "--no-owner", "--no-privileges", "--exclude-extension=*", "--exclude-table-data=public.sandbox_prints", "--lock-wait-timeout=60s"]
+        # ou de o dono apagá-los. Sem eles, a lista de onde cada um saiu não serve a ninguém.
+        args = ["pg_dump", "--no-password", "--format=custom", "--no-owner", "--no-privileges", "--exclude-extension=*", "--exclude-table-data=public.sandbox_prints",
+                "--exclude-table-data=public.print_posts", "--lock-wait-timeout=60s"]
         dump = subprocess.Popen(args, env=self.env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
         try:
             yield dump.stdout
