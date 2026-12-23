@@ -99,6 +99,22 @@ it("de fora do time, fica só com a pessoa", async () => {
   expect(await (await open([])).panel.findByText(/a sandbox fica só com você/)).toBeTruthy()
 })
 
+it("com a imagem impedida, diz o motivo e continua aberto; o campo avisa quais são", async () => {
+  api.listBlueprints.mockResolvedValue([
+    { id: "linux", name: "Linux", source: "builtin" },
+    { id: "api", name: "API", source: "builtin", blocked: "A imagem foi impedida." },
+  ])
+  api.acceptHandoff.mockRejectedValue(
+    new ApiError(409, "image_blocked", "A imagem deste blueprint foi impedida: 1 falha crítica.")
+  )
+  const { panel, onClose } = await open()
+  expect(await panel.findByText(/Com a imagem impedida: API\./)).toBeTruthy()
+  await userEvent.click(await accept(panel))
+  expect(await panel.findByText("A imagem deste blueprint foi impedida: 1 falha crítica.")).toBeTruthy()
+  expect(onClose).not.toHaveBeenCalled()
+  expect(await accept(panel)).toBeEnabled()
+})
+
 it("um blueprint salvo avisa que o branch pode não ser usado; o do catálogo, não", async () => {
   api.listBlueprints.mockResolvedValue([
     { id: "linux", name: "Linux", source: "builtin" },

@@ -187,7 +187,7 @@ function AcceptForm({ handoff, onClose }: { handoff: ReceivedHandoff; onClose: (
         )}
         <SizeField id={`${field}-size`} choice={size} />
         {running && <RunningLimitNote sandboxes={running} pending={accept.isPending} onFreed={() => accept.mutate()} />}
-        {failure && <FieldError className="first-letter:uppercase">{failure.message}.</FieldError>}
+        {failure && <FieldError className="first-letter:uppercase">{failure.message.replace(/\.$/, "")}.</FieldError>}
         <p className="text-sm text-pretty">
           O código do branch vai rodar com as suas contas. Aceite se confia em quem enviou.
         </p>

@@ -2,6 +2,7 @@ package pgstore
 
 import (
 	"context"
+	"strings"
 	"testing"
 
 	"github.com/jackc/pgx/v5"
@@ -51,5 +52,81 @@ func TestMigracaoDasImagens(t *testing.T) {
 	var policy string
 	if err := s.pool.QueryRow(ctx, "SELECT policy->'blueprints'->>'blockFrom' FROM organization WHERE policy->>'maintainersEdit' = 'true'").Scan(&policy); err != nil || policy != "never" {
 		t.Errorf("quem já usa só é avisado: %q %v", policy, err)
+	}
+}
+
+// Uma instalação pode já ter a 0052 e a 0053 quando a 0051 chegar. Em qualquer ordem, o
+// banco termina igual e com os dados no lugar.
+func TestMigracoesDaMesmaVersaoEmQualquerOrdem(t *testing.T) {
+	const images, handoffs, budgets = "migrations/0051_imagens_verificadas.sql", "migrations/0052_passar_adiante.sql", "migrations/0053_preco_e_orcamento.sql"
+	ctx := context.Background()
+	want := ""
+	for _, order := range [][3]string{
+		{images, handoffs, budgets}, {images, budgets, handoffs}, {handoffs, images, budgets},
+		{handoffs, budgets, images}, {budgets, images, handoffs}, {budgets, handoffs, images},
+	} {
+		name := ""
+		for _, m := range order {
+			name += strings.TrimPrefix(m, "migrations/")[:4] + " "
+		}
+		t.Run(name, func(t *testing.T) {
+			url := databaseUntil(t, "migrations/0050_sugerir_na_sessao.sql")
+			conn := connect(t, url)
+			execSQL(t, conn, `
+				ALTER TABLE schema_migrations ADD COLUMN IF NOT EXISTS sha256 text;
+				INSERT INTO users (subject, email, name, role) VALUES ('a', 'ana@example.com', 'Ana', 'admin'), ('b', 'bia@example.com', 'Bia', 'dev');
+				UPDATE organization SET policy = '{"maintainersEdit": true}';
+				INSERT INTO teams (id, name, policy) VALUES ('web', 'Web', '{}');
+				INSERT INTO blueprints (id, name, image, source) VALUES ('snap', 's', 'img:2', 'snapshot');
+				INSERT INTO sandboxes (id, owner_id, blueprint, state) SELECT 'sbx-antiga', id, 'linux', 'running' FROM users WHERE subject = 'a'`)
+			known, err := embeddedSums()
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, m := range order[:2] { // a última chega com a partida
+				if err := pgx.BeginFunc(ctx, conn, func(tx pgx.Tx) error { return applyMigration(ctx, tx, m) }); err != nil {
+					t.Fatal(err)
+				}
+				execSQL(t, conn, "UPDATE schema_migrations SET sha256 = $2 WHERE name = $1", m, known[m])
+				if m == handoffs { // já em uso quando as outras chegam
+					execSQL(t, conn, `INSERT INTO handoffs (id, sandbox_id, owner_id, user_id, title, branch, commit_id, summary, created_at, expires_at)
+						SELECT 'hof', 'sbx-antiga', a.id, b.id, 't', 'b', 'c', 's', now(), now() + interval '1 day' FROM users a, users b WHERE a.subject = 'a' AND b.subject = 'b'`)
+				}
+				if m == budgets {
+					execSQL(t, conn, "INSERT INTO team_budgets (team_id, amount) VALUES ('web', 5)")
+				}
+			}
+			open(t, url)
+			open(t, url) // a segunda partida não muda nada
+			checkMigrated(t, conn)
+			var policy, schema string
+			var adoptable bool
+			err = conn.QueryRow(ctx, `SELECT (SELECT policy->'blueprints'->>'blockFrom' FROM organization WHERE policy->>'maintainersEdit' = 'true'),
+				(SELECT adoptable FROM blueprints WHERE id = 'snap'),
+				(SELECT string_agg(concat_ws(' ', table_name, column_name, data_type, is_nullable, column_default), E'\n' ORDER BY table_name, column_name)
+					FROM information_schema.columns WHERE table_schema = 'public')`).Scan(&policy, &adoptable, &schema)
+			if err != nil || policy != "never" || !adoptable {
+				t.Fatalf("política %q, à espera de adoção %v: %v", policy, adoptable, err)
+			}
+			if want == "" {
+				want = schema
+			}
+			if schema != want {
+				t.Errorf("o banco terminou diferente:\n%s", schema)
+			}
+			var kept int
+			if err := conn.QueryRow(ctx, "SELECT (SELECT count(*) FROM handoffs) + (SELECT count(*) FROM team_budgets)").Scan(&kept); err != nil {
+				t.Fatal(err)
+			}
+			before := 0
+			for _, m := range order[:2] {
+				if m != images {
+					before++
+				}
+			}
+			if kept != before {
+				t.Errorf("sobraram %d linhas de %d", kept, before)
+			}
+		})
 	}
 }

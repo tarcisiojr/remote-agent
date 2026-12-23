@@ -14,6 +14,7 @@ import (
 
 	"remote-agents/internal/agenttoken"
 	cp "remote-agents/internal/controlplane"
+	"remote-agents/internal/controlplane/blueprints"
 	"remote-agents/internal/controlplane/cptest"
 	"remote-agents/internal/controlplane/provider"
 	"remote-agents/internal/controlplane/storetest"
@@ -389,6 +390,37 @@ func TestAceiteRecusadoMantemAOferta(t *testing.T) {
 				t.Errorf("a recusa gastou a oferta ou deixou uma sandbox: %d %d", len(before), len(after))
 			}
 		})
+	}
+}
+
+// Uma imagem que as regras impedem recusa o aceite antes de gravar qualquer coisa: a
+// oferta continua, com o motivo para quem aceita, e serve quando a imagem voltar a valer.
+func TestAceiteComImagemImpedida(t *testing.T) {
+	h := newHandoffScene(t)
+	offer := h.offer("bia@x.com")
+	_, _, err := h.Blueprints.Update(ctx, h.Admin, "linux-claude", blueprints.UpdateRequest{Devcontainer: `{"name":"Linux","image":"example.com/dev:1"}`})
+	h.must(err)
+	rule := func(unverified bool) {
+		org, err := h.Store.Organization(ctx)
+		h.must(err)
+		org.Policy.Blueprints.Unverified = &unverified
+		h.must(h.Store.SetOrganization(ctx, org))
+	}
+	rule(true)
+	before, _ := h.Store.ListSandboxes(ctx, cp.Reach{All: true})
+	_, err = h.s.AcceptHandoff(ctx, h.Bia, offer.ID, HandoffAcceptance{Blueprint: "linux-claude"})
+	if refusal, ok := errors.AsType[*cp.ImageError](err); !ok || refusal.Code != cp.ImageUnverified || !strings.Contains(refusal.Message, "não está verificada") {
+		t.Fatalf("recusa: %v", err)
+	}
+	after, _ := h.Store.ListSandboxes(ctx, cp.Reach{All: true})
+	if len(h.received(h.Bia)) != 1 || len(after) != len(before) || strings.Contains(h.notices(), "aceitou") || strings.Contains(h.trail(), "accept") {
+		t.Fatalf("a recusa gastou a oferta ou deixou uma sandbox: %d %d", len(before), len(after))
+	}
+	rule(false)
+	sb, err := h.s.AcceptHandoff(ctx, h.Bia, offer.ID, HandoffAcceptance{Blueprint: "linux-claude"})
+	h.must(err)
+	if got := cptest.WaitState(t, h.Env, sb.ID, cp.StateRunning); len(h.received(h.Bia)) != 0 {
+		t.Fatalf("aceita, a oferta acaba: %+v", got)
 	}
 }
 
