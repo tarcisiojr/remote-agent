@@ -4,6 +4,24 @@ O que muda para quem instala e usa o Remote Agents. O formato segue o [Keep a Ch
 
 ## [Não lançado]
 
+### Adicionado
+
+- **Escolher que variáveis suas as tarefas recebem**, em cada gatilho e agendamento: nenhuma, só as marcadas, ou todas. Só o dono muda e vê os nomes. Se faltar uma, o agente a pede, e você a libera só naquela sandbox, pelo alerta ou em **Variáveis**: [como usar](docs/operations/variaveis.md#nas-tarefas-de-issues-e-agendamentos).
+- **Regra `sandbox.taskVariables`**, em **Configurações → Segurança**: a organização ou o time proíbe que as tarefas recebam variáveis da pessoa, mesmo as já escolhidas. Vem permitida, e o perfil Restrito a proíbe.
+
+### Segurança
+
+- **Um gatilho ou agendamento novo não entrega mais as suas variáveis ao agente.** Antes iam todas, e o texto de uma issue podia influenciar o que ele fazia com elas. As do time continuam seguindo a regra delas.
+
+### O que muda ao atualizar
+
+- **Os gatilhos e agendamentos que já existem continuam recebendo todas**, para nada parar. **Configurações → Automação** os marca com **Revisar**: escolha só as de que cada um precisa, ou confirme em **Manter todas**.
+- **Um agente cuja chave é uma variável sua** precisa que você a inclua em cada gatilho ou agendamento novo. A tela avisa qual é.
+- **Quem cria gatilhos com um token de API** só os cria sem variáveis. O dono escolhe depois, no navegador.
+- **Quem já aplicou o perfil Restrito** continua como está: aplique-o de novo para ter a regra.
+- **Restaurar um backup** deixa todos os gatilhos e agendamentos sem variáveis da pessoa, até o dono escolher de novo. Vale também para um pacote de uma versão anterior.
+- O ambiente das tarefas abertas antes de atualizar ainda tem os valores até ser recriado. Para tirá-los já, apague essas sandboxes.
+
 ## [0.6.0] - 2026-12-23
 
 A organização, os times e as pessoas passam a guardar pedidos prontos, os playbooks, e a ligar os agentes a servidores MCP sem entregar a credencial à sandbox. Quem acompanha uma sessão pode abrir a aplicação que roda nela, se o dono deixar.

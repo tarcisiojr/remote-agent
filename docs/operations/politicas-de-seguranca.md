@@ -14,6 +14,7 @@ O que os agentes podem fazer é decidido pela organização. Cada time pode fech
 | Deixar o agente usar o navegador da sandbox | `sandbox.browser` | `true`, `false` | `true` | `true` |
 | Deixar o agente [publicar prints no MR](navegador.md#deixar-o-agente-publicar) sem ninguém olhar antes | `sandbox.publishPrints` | `true`, `false` | `false` | `false` |
 | Entregar às sandboxes do time as [variáveis dele](variaveis.md) | `sandbox.teamVariables` | `true`, `false` | `true` | `true` |
+| Deixar as tarefas de gatilhos e agendamentos receberem as [variáveis da pessoa](variaveis.md#nas-tarefas-de-issues-e-agendamentos) que o dono escolher | `sandbox.taskVariables` | `true`, `false` | `true` | `true` |
 | Impedir imagens com falhas de segurança | `blueprints.blockFrom` | `never`, `critical`, `high`, `medium` | `critical` | `never` |
 | Contar também as falhas sem correção | `blueprints.unfixed` | `true`, `false` | `false` | `false` |
 | Impedir imagens não verificadas | `blueprints.unverified` | `true`, `false` | `false` | `false` |
@@ -56,7 +57,7 @@ Em **Configurações → Segurança**, com a organização em **Regras de**, que
 | Perfil | O que traz |
 |---|---|
 | **Padrão** | O valor de uma instalação nova em todas as regras |
-| **Restrito** | Fecha Docker, preview, navegador, prints publicados pelo agente, variáveis de time, revisor, correção do CI, convites, com as mudanças, os anexos e o preview que eles mostram, controle, passar o trabalho adiante, webhooks do que é dos times, contas de time, quadro, skills, playbooks e [servidores MCP](servidores-mcp.md) pessoais e tokens de API; limita o [login no navegador](login.md) a 8 horas, e a 30 minutos sem uso; protege o branch padrão e recusa as opções de push em todas as sandboxes; impede imagens com falhas médias ou piores e as não verificadas |
+| **Restrito** | Fecha Docker, preview, navegador, prints publicados pelo agente, variáveis de time, variáveis da pessoa nas tarefas, revisor, correção do CI, convites, com as mudanças, os anexos e o preview que eles mostram, controle, passar o trabalho adiante, webhooks do que é dos times, contas de time, quadro, skills, playbooks e [servidores MCP](servidores-mcp.md) pessoais e tokens de API; limita o [login no navegador](login.md) a 8 horas, e a 30 minutos sem uso; protege o branch padrão e recusa as opções de push em todas as sandboxes; impede imagens com falhas médias ou piores e as não verificadas |
 
 O nome do perfil não garante nada: leia a comparação. O Restrito não traz valor para os branches protegidos por nome, a contagem das falhas sem correção, a label dos MRs, a recusa de [tokens pessoais](conectar-por-oauth.md#exigir-a-aplicação), que antes precisa da aplicação de cada servidor, e os outros prazos, quantidades e tamanhos, que ficam como estão. Ele só fecha: um prazo de login menor que o dele, já escolhido pela organização, também fica.
 
@@ -66,6 +67,7 @@ O nome do perfil não garante nada: leia a comparação. O Restrito não traz va
 - **Sandboxes novas de blueprints cuja imagem em uso não passa na regra.** As que já existem, abertas ou suspensas, continuam. A comparação diz quantos blueprints em uso ficariam impedidos pela imagem deles; os agentes cadastrados e o navegador têm imagens próprias, que ela não conta. O prazo de uma semana só vale para uma falha publicada depois de a imagem ser verificada.
 - **Revisões de código.** As da fila param. A que já começou pode seguir até o fim do prazo dela, mas não publica mais nada.
 - **Variáveis de time.** As sessões novas abrem sem elas, e o que depende de uma, como um registro de pacotes privado, falha ali. Os valores continuam guardados e voltam se a regra for reaberta.
+- **Variáveis da pessoa nas tarefas.** As de gatilhos e agendamentos seguem sem nenhuma, mesmo as já escolhidas. Um agente cuja chave é uma variável da pessoa deixa de funcionar nelas.
 - **A correção do CI.** O agente não recebe mais falhas; a correção que ele já começou segue.
 - **Logins antigos.** Quem entrou há mais de 8 horas, ou está há 30 minutos sem usar, entra de novo. O que roda nas sandboxes continua.
 
@@ -125,7 +127,7 @@ Com `git push -o merge_request.create`, o GitLab abre um MR sem passar pela plat
 
 Com `git.pushOptions` em `off`, o agente de uma tarefa pode abrir um MR que não nasce em rascunho, sem a identificação da plataforma. Onde há branch protegido, e com a [conta do time](contas-de-time.md), as opções continuam recusadas, seja qual for o valor.
 
-## Docker, preview, navegador e variáveis de time
+## Docker, preview, navegador e variáveis
 
 **Docker desligado:** não se cria sandbox de um blueprint com Docker, nem se troca uma sandbox para ele, e as de reserva com Docker são apagadas. As que já existem continuam com o delas, inclusive ao retomar ou refazer o ambiente; para encerrar o uso, apague-as. A tela diz a quem administra quantas são.
 
@@ -139,7 +141,9 @@ A plataforma guarda se cada sandbox nasceu com Docker. Se o blueprint ganha Dock
 
 **Variáveis de time desligadas:** as sessões novas abrem sem elas, e as abertas continuam com o que leram. Ninguém guarda outra, e as que existem podem ser removidas: [variáveis de ambiente](variaveis.md).
 
-Nos quatro casos, ligar no time não reabre o que a organização desligou.
+**Variáveis da pessoa nas tarefas desligadas:** as tarefas de gatilhos e agendamentos não recebem nenhuma, nem as escolhidas ou liberadas antes, a partir da próxima sessão. As sandboxes que a pessoa abre não mudam.
+
+Em todos os casos, ligar no time não reabre o que a organização desligou.
 
 ## Auditoria
 

@@ -12,7 +12,7 @@ Quem administra os muda em **Configurações → Segurança**, em **Login no nav
 | Tempo sem uso | `login.idleSeconds` | 5 minutos a 30 dias, em segundos; `0` não limita | sem limite |
 
 - **Diminuir vale na hora, também para quem já entrou.** Aumentar só vale para os próximos logins.
-- **"Sem uso" conta a pessoa:** digitar, clicar, tocar ou rolar na plataforma, inclusive no terminal. Não contam a tela que se atualiza sozinha, o terminal que só recebe texto, o movimento do mouse nem o uso de um [preview](politicas-de-seguranca.md#docker-preview-navegador-e-variáveis-de-time): quem passa o tempo só nele precisa voltar à plataforma antes do prazo.
+- **"Sem uso" conta a pessoa:** digitar, clicar, tocar ou rolar na plataforma, inclusive no terminal. Não contam a tela que se atualiza sozinha, o terminal que só recebe texto, o movimento do mouse nem o uso de um [preview](politicas-de-seguranca.md#docker-preview-navegador-e-variáveis): quem passa o tempo só nele precisa voltar à plataforma antes do prazo.
 - O perfil **Restrito** traz 8 horas e 30 minutos sem uso, e mantém um prazo menor que a organização já tenha escolhido.
 
 ### Antes de aumentar a validade

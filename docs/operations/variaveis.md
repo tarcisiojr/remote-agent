@@ -23,11 +23,32 @@ O repositório é o que você escolheu ao criar a sandbox, comparado por inteiro
 |---|---|---|
 | Sua, do time | Sim | Sim |
 | Sua, pessoal ou de outro time | Sim | Não |
-| De reserva de um gatilho | Sim | Quando uma tarefa a pega |
+| De uma tarefa de [gatilho ou agendamento](#nas-tarefas-de-issues-e-agendamentos) | Só as que você escolher; de fábrica, nenhuma | Sim, se for do time |
+| De reserva de um gatilho | As que ele deixa | Quando uma tarefa a pega |
 | Do [revisor de código](revisor-de-codigo.md) | Só as chaves que o agente declara, das que valem em todos os repositórios, e nem elas num fork | Nunca |
 | De [teste de blueprint](manutencao-dos-blueprints.md) | Nunca | Nunca |
 
 Ao [passar um trabalho adiante](compartilhar-sessao.md#passar-adiante), nenhuma variável vai junto. A sandbox nova recebe as da outra pessoa.
+
+### Nas tarefas de issues e agendamentos
+
+Uma tarefa começa sem você, e o texto de uma issue, comentário ou alerta pode influenciar o que o agente faz. Por isso ela não recebe as suas variáveis, a não ser as que você escolher. Em **Configurações → Automação**, cada gatilho e agendamento tem **Suas variáveis**:
+
+| Escolha | O que a tarefa recebe |
+|---|---|
+| **Nenhuma** | Nada seu. É como todo gatilho ou agendamento novo começa, inclusive uma cópia |
+| **Só as que eu escolher** | As marcadas, pelo nome |
+| **Todas** | Todas as que valem naquele repositório |
+
+- **Só você muda a escolha e vê os nomes.** Os outros veem se vai nenhuma, alguma ou todas. Um token de API só cria com nenhuma.
+- **Tirar uma variável vale também para as sandboxes já abertas**, nas sessões novas, e desfaz a liberação dela ali.
+- **Incluir** vale só para as próximas tarefas de um gatilho. Num agendamento, que usa sempre a mesma sandbox, vale também nela, nas sessões novas.
+- **As do time não dependem disso:** seguem a regra **Variáveis de time**.
+- **Se a chave do agente é uma variável sua**, inclua-a: sem ela, o agente não funciona. A tela avisa qual é.
+
+**Quando falta uma, o agente a pede pelo nome**, e você recebe um alerta. Libere-a ali, ou no menu **…** da sandbox, em **Variáveis**. A liberação vale só naquela sandbox, nas sessões novas, e dá para desfazer. O agente não fica sabendo se você tem a variável.
+
+Os gatilhos e agendamentos de antes desta opção continuam com todas, para nada parar. A tela os marca com **Revisar** até você escolher ou confirmar em **Manter todas**.
 
 ### Quando o nome se repete
 
@@ -64,6 +85,8 @@ Em **Configurações → Segurança**, **Variáveis de time** vem permitida. Que
 
 Proibida, nenhuma sandbox recebe as do time e ninguém guarda outra. As que existem continuam no cofre, e dá para removê-las. O perfil **Restrito** a proíbe.
 
+**Variáveis da pessoa nas tarefas** (`sandbox.taskVariables`) também vem permitida, e o time só pode fechá-la. Proibida, nenhuma tarefa recebe as da pessoa, nem as já escolhidas ou liberadas. As escolhas ficam guardadas e voltam a valer se a regra for reaberta. O perfil **Restrito** a proíbe.
+
 ## Limites e nomes
 
 - 100 suas em todos os repositórios, mais 50 somando as de cada um; 50 por time. Cada valor tem até 8 KB.
@@ -85,11 +108,12 @@ A chave de um provedor de modelos que o agente apenas soma aos outros é aceita.
 | A tela diz que a sandbox é de uma versão anterior | Crie outra: ela só recebe as suas que valem em todos os repositórios |
 | A do time não chega | Confira se a sandbox é do time, no menu dela, e se a regra está permitida |
 | A de um repositório não chega | Compare com o repositório da sandbox: servidor, porta e caminho precisam ser iguais |
+| A sua não chega à sandbox de uma tarefa | Veja em **Variáveis**, no menu dela, o motivo, e libere-a ali |
 | Está na lista, mas o agente não a vê | A sessão abriu antes da mudança: abra outra |
 | Aparece como **Sem valor** | O cofre não confirmou a gravação ou a exclusão. Salve de novo ou remova |
 | Uma nota ou um perfil é recusado por ter o valor de uma variável | Tire o valor do texto. Das do time, só contam as que parecem segredo |
-| Sumiram depois de restaurar um backup | As de time e as de repositório [não voltam](backup.md): guarde-as de novo |
+| Sumiram depois de restaurar um backup | As de time e as de repositório [não voltam](backup.md): guarde-as de novo. As escolhas dos gatilhos e agendamentos voltam como **Nenhuma** |
 
-Guardar e remover ficam na auditoria, com o nome e o repositório, sem o valor: `secret.put` e `secret.delete` nas suas, `team.variable_put` e `team.variable_delete` nas do time.
+Guardar e remover ficam na auditoria, com o nome e o repositório, sem o valor: `secret.put` e `secret.delete` nas suas, `team.variable_put` e `team.variable_delete` nas do time. Trocar a escolha de um gatilho é `trigger.variables`, sem os nomes; liberar numa sandbox e desfazer são `sandbox.variable_free` e `sandbox.variable_hold`, com o nome só para o dono.
 
-As decisões e a tabela completa de casos estão no [ADR 0039](../adr/0039-variaveis-por-time-e-repositorio.md).
+As decisões e a tabela completa de casos estão no [ADR 0039](../adr/0039-variaveis-por-time-e-repositorio.md); as das tarefas, no [ADR 0049](../adr/0049-variaveis-da-pessoa-nas-tarefas.md).
