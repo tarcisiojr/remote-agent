@@ -224,11 +224,12 @@ test("a conta com token passa para a aplicação sem mudar quem a usa, e volta q
 
   await test.step("revogada no servidor, a conta diz para conectar de novo, e volta", async () => {
     await askScm("autorizacoes/revogar", { username })
-    await new Promise((done) => setTimeout(done, LIFE * 1000))
+    // Sem esperar o acesso vencer: o primeiro pedido recusado já diz que ele acabou.
     await terminal.type("buscar")
     await expect.poll(async () => (await accountsOf(person.api))[0].reconnect).toBe("refused")
     await app.reload()
-    await openSection(app, "Contas de código")
+    await app.getByRole("button", { name: "Alertas: 1 conta de código espera você" }).click()
+    await app.getByRole("button", { name: /Conta parada/ }).click()
     await expect(app.getByText("Conecte de novo.")).toBeVisible()
     await app.getByRole("button", { name: "Conectar de novo" }).click()
     await approve(app)

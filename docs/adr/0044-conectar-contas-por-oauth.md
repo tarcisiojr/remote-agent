@@ -15,13 +15,14 @@ Os dois servidores dão um acesso que vence em horas e se renova com um segundo 
 - **GitLab por OAuth, e GitHub por GitHub App com autorização da pessoa.** O OAuth App do GitHub dá acesso a todos os repositórios dela e não vence. O App só alcança onde foi instalado, com permissões finas.
 - **Quem administra cadastra a aplicação, uma por servidor.** O id fica no banco e o segredo, no cofre, sem rota que o devolva. O servidor e o id não mudam depois.
 - **A volta só vale para quem saiu.** `state` aleatório, uso único, 10 minutos, preso à pessoa e à sessão do navegador, com PKCE. O endereço de retorno é fixo e nunca vem do pedido. Se a conta passaria a ser de outro usuário, a pessoa confirma antes.
-- **Uma renovação por conta de cada vez, que não para se quem a pediu desistir.** Antes de gastar o token, a plataforma prova que o cofre grava. Os novos vão para o cofre em seguida; se ele falhar, ficam na memória, e a gravação é tentada até dar certo. Quem estava com o token anterior, como um clone longo, repete o pedido recusado uma vez com o novo, no mesmo endereço.
-- **Só a recusa do servidor desconecta.** Falha de rede, do cofre ou do segredo da aplicação é passageira. Na recusa, a conta fica parada com o motivo, e o dono é avisado uma vez.
-- **O token fica preso ao servidor, ao usuário e à aplicação** para os quais foi emitido. Se o banco disser outra coisa, o cofre não o entrega.
-- **Apagar a conta revoga no servidor**, e a resposta diz se deu certo. Se outra conta tem a mesma autorização, só saem os tokens da apagada.
+- **Uma renovação por conta de cada vez, que não para se quem a pediu desistir.** Antes de gastar o token, a plataforma prova que o cofre grava. Os novos vão para o cofre em seguida; se ele falhar, ficam na memória, e a gravação é tentada até dar certo. Parar a plataforma espera as renovações e as autorizações em andamento.
+- **Um 401 é uma pergunta, e não uma sentença.** Se já há um acesso mais novo do mesmo usuário, o pedido se repete uma vez com ele, no mesmo endereço. Se não há, a plataforma renova antes da hora: a recusa para a conta em seguida, e não horas depois. Isso acontece no máximo uma vez a cada 10 minutos por conta, porque um 401 também pode ser de outra coisa. O pedido com corpo, como o `git-upload-pack` do clone, não se repete, porque o corpo já foi enviado: o comando falha, e o próximo usa o acesso novo. Uma transferência que já começou não depende disso.
+- **Só a recusa do servidor desconecta.** Falha de rede, do cofre ou do segredo da aplicação é passageira. Na recusa, a conta fica parada com o motivo, que aparece no sino da plataforma enquanto durar. Um webhook de aviso, se houver, recebe uma mensagem.
+- **O token fica preso ao servidor, ao usuário e à aplicação** para os quais foi emitido. Se o banco disser outra coisa, ele não é entregue, venha do cofre ou da memória.
+- **Apagar a conta revoga no servidor**, e a resposta só diz que deu certo com a confirmação dele. Uma conta parada nunca é dada como revogada: a recusa de uma renovação pode ser só de um token já gasto. Se outra conta tem a mesma autorização, só saem os tokens da apagada.
 - **Bloquear não revoga.** A pessoa bloqueada já não usa nem renova, e o bloqueio se desfaz. A plataforma não apaga pessoas.
 - **A organização pode recusar tokens pessoais novos.** Os que existem continuam, porque pará-los interromperia o trabalho sem ganho imediato, mas não podem ser trocados por outro token.
-- **Um backup restaurado traz contas paradas.** A renovação da cópia já foi gasta, e usá-la poderia derrubar a plataforma de origem.
+- **Um backup restaurado traz contas paradas.** A renovação da cópia já foi gasta, e usá-la poderia derrubar a plataforma de origem. Por isso, apagar uma conta restaurada ou conectá-la de novo não renova nem revoga o acesso que veio na cópia.
 
 ## Alternativas consideradas
 
@@ -39,4 +40,5 @@ Os dois servidores dão um acesso que vence em horas e se renova com um segundo 
 - Apagar a aplicação antes das contas impede revogá-las: o acesso acaba quando vence.
 - Um proxy na frente da interface pode registrar a URL da volta, com o código de uso único. O [guia](../operations/conectar-por-oauth.md) diz como evitar.
 - Uma versão anterior da plataforma não conhece essas contas: voltar atrás exige o backup de antes da atualização.
-- Os testes usam servidores simulados com rotação de uso único. Falta provar com contas reais, inclusive o quadro da conta pessoal no GitHub.
+- Os testes usam servidores simulados com rotação de uso único. Falta provar com contas reais. A documentação do GitHub não diz se revogar só um token leva junto o de renovação dele, o que importa quando duas contas têm a mesma autorização, nem o que o git recebe depois de uma revogação.
+- O GitHub documenta que um App não acessa pela API REST projetos de uma conta pessoal: o quadro de uma continua por token clássico.

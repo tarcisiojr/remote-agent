@@ -15,7 +15,7 @@ Quem administra faz isso uma vez por servidor, em **Configurações → Acesso �
 1. No GitLab, crie a aplicação. Para um grupo, em **Settings → Applications** dele; para a instância inteira, em **Admin → Applications**.
 2. Em **Redirect URI**, cole o **Retorno**. Deixe **Confidential** ligado.
 3. Marque os escopos `api` e `write_repository`, e mais nenhum.
-4. Na plataforma, escolha **Cadastrar aplicação** e informe o **Application ID** e o **Secret**. Num servidor próprio, informe também o endereço.
+4. Na plataforma, escolha **Cadastrar aplicação** e informe o **Application ID** e o **Secret**. O campo do endereço mostra o servidor que esta instalação usa; se for outro, informe-o. Ele não muda depois.
 
 | Escopo | Para quê | O token pessoal pede? |
 |---|---|---|
@@ -49,7 +49,7 @@ O `api` do GitLab alcança tudo o que a pessoa alcança. O que limita os agentes
 
 **Autorizar não é instalar.** O agente só alcança um repositório a que a pessoa tem acesso **e** em que o App está instalado. Se faltar o segundo, clonar responde que o repositório não existe. Em **Permissões**, na conta, a plataforma diz quais repositórios das automações estão fora da instalação e qual permissão falta em cada organização. Quem administra a organização no GitHub os inclui.
 
-O quadro de um projeto da **conta pessoal** não foi testado com um App. Se não funcionar, use nessa conta o [token clássico](trabalhar-pelo-quadro.md).
+O quadro de um projeto de **conta pessoal** não funciona com um App: a permissão Projects é só da organização. Para ele, use o [token clássico](trabalhar-pelo-quadro.md).
 
 ### Num servidor próprio
 
@@ -67,7 +67,7 @@ Depois de trocar, revogue o token antigo no servidor: a plataforma não consegue
 
 ## Quando a conta pede para conectar de novo
 
-A conta fica parada, com o motivo, e o dono recebe um aviso. As sandboxes e os gatilhos que a usam mostram o mesmo motivo e voltam assim que ele conectar. Acontece quando:
+A conta fica parada, com o motivo, e aparece no **sino** do dono, que leva a ela, até ser conectada de novo ou apagada. Com um webhook de aviso configurado, ele recebe também uma mensagem. As sandboxes e os gatilhos que a usam mostram o mesmo motivo e voltam assim que ele conectar. Acontece quando:
 
 | Motivo | O que houve |
 |---|---|
@@ -75,15 +75,15 @@ A conta fica parada, com o motivo, e o dono recebe um aviso. As sandboxes e os g
 | A aplicação foi apagada | Quem administra a tirou da plataforma |
 | A plataforma voltou de um backup | A renovação guardada na cópia [já tinha sido gasta](backup.md) |
 
-Um servidor fora do ar não para a conta: a plataforma segue com o acesso atual enquanto ele vale e tenta de novo a cada uso. O segredo da aplicação recusado também não: corrija-o em **Acesso**, e as contas voltam sem ninguém reconectar.
+Um servidor fora do ar não para a conta: a plataforma segue com o acesso atual enquanto ele vale e tenta de novo a cada uso. Se o servidor recusar o acesso antes da hora, ela tenta renová-lo ali mesmo: quem revogou a aplicação lá vê a conta parar no primeiro uso, e não horas depois. Um comando do git em andamento pode falhar nesse momento; repita-o. O segredo da aplicação recusado também não para a conta: corrija-o em **Acesso**, e as contas voltam sem ninguém reconectar.
 
-A renovação vale uma vez só. Se o control plane cair no instante entre receber a nova e gravá-la no cofre, ela se perde, e a conta pede para conectar de novo.
+A renovação vale uma vez só. Parar ou atualizar a plataforma espera as renovações em andamento, em até 3 minutos: não encurte esse prazo no Docker nem no Kubernetes. Se o control plane cair no instante entre receber a nova e gravá-la no cofre, ela se perde, e a conta pede para conectar de novo.
 
 ## Apagar
 
-**Apagar uma conta** revoga o acesso no servidor. Se ele não responder, a conta sai da plataforma do mesmo jeito, e a tela avisa que falta revogar lá. Se outra conta usa a mesma autorização, ela continua.
+**Apagar uma conta** revoga o acesso no servidor. Se ele não confirmar, ou se a conta estava parada, ela sai da plataforma do mesmo jeito, e a tela avisa para conferir e revogar lá. Se outra conta usa a mesma autorização, ela continua.
 
-**Apagar a aplicação** para as contas conectadas por ela até cada dono conectar de novo, e a plataforma os avisa. O acesso já dado só acaba quando vence, porque sem o segredo não dá para revogá-lo. Para cortar na hora, apague também a aplicação no servidor de código.
+**Apagar a aplicação** para as contas conectadas por ela até cada dono conectar de novo, e o aviso aparece no sino de cada um. O acesso já dado só acaba quando vence, porque sem o segredo não dá para revogá-lo. Para cortar na hora, apague também a aplicação no servidor de código.
 
 **Trocar o segredo** não para ninguém. O servidor e o id não mudam, porque os acessos são daquela aplicação: para outra, apague e cadastre de novo.
 

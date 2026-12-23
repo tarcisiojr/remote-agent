@@ -266,7 +266,9 @@ Com a plataforma no ar, veja se uma pessoa consegue entrar e se uma sandbox nova
 
 Avise quem usa **tokens de API**: a restauração apaga todos, porque a cópia não sabe quais foram revogados depois dela. Cada pessoa cria outro em **Configurações > Tokens de API**.
 
-Avise também quem **conecta contas de código sem token**: elas voltam paradas, e a tela diz para conectar de novo. A restauração não manda esse aviso a ninguém. As contas com token pessoal seguem funcionando.
+Avise também quem **conecta contas de código sem token**: elas voltam paradas, e o sino e a tela dizem para conectar de novo. A restauração não manda mensagem a ninguém. As contas com token pessoal seguem funcionando.
+
+Num **teste de restauração com a plataforma de origem ainda no ar**, não conecte essas contas de novo na cópia. Apagar ou mudar uma conta parada pela restauração não toca no servidor de código, mas uma conectada de novo usa a mesma aplicação e o mesmo usuário da origem: apagá-la depois encerra no GitHub a autorização inteira, também a da origem.
 
 Os **prazos dos registros** ([retenção](auditoria.md#por-quanto-tempo-guardar)) voltam em "para sempre", se alguém os tinha mudado: um prazo antigo apagaria registros minutos depois. Defina-os de novo em **Configurações > Retenção de dados**. O que a limpeza apagou depois da cópia volta com ela.
 
