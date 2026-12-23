@@ -129,7 +129,7 @@ func TestSessaoNaoEsperaUmaBuscaPresa(t *testing.T) {
 	hang.Store(true)
 	go func() { _, _ = v.Refresh(t.Context()) }()
 	began := time.Now()
-	if missing, err := v.BeforeSession(t.Context()); !missing || err != nil || time.Since(began) > 2*time.Second {
+	if missing, err := v.BeforeSession(t.Context()); !missing || err != nil || time.Since(began) > 6*time.Second { // a busca presa dura variablesTimeout
 		t.Errorf("%v %v em %s", missing, err, time.Since(began))
 	}
 	if _, ok := os.LookupEnv("RA_T_TIME"); ok {

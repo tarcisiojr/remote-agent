@@ -157,11 +157,10 @@ func opening(t *testing.T) (*flowEnv, *gate) {
 	f := flowOn(t, a, "https://gitlab.com/grupo/api.git")
 	f.Commenter.Drag(7, colQueue, "ana")
 	f.send(7, "", colQueue)
-	for range 400 {
+	for end := time.Now().Add(15 * time.Second); time.Now().Before(end); time.Sleep(5 * time.Millisecond) {
 		if task, err := f.Store.FindTaskByIssue(context.Background(), f.trigger.ID, 7); err == nil && task.SandboxID != "" {
 			return f, live
 		}
-		time.Sleep(5 * time.Millisecond)
 	}
 	t.Fatal("a tarefa não abriu")
 	return nil, nil

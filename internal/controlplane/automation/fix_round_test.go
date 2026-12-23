@@ -159,7 +159,7 @@ func TestAFalhaQueEsperaNaoBaixaOsLogsDeNovo(t *testing.T) {
 func TestUmaMudancaLentaNaoAtrasaAsOutras(t *testing.T) {
 	ctx := context.Background()
 	e := setupFix(t, 2)
-	e.Auto.FixTimeout = time.Second
+	e.Auto.FixTimeout = 3 * time.Second // só a lenta chega até ele
 	e.Auto.ChangeOpened(ctx, e.task.SandboxID, scm.CreatedMR{IID: 10}, e.task.Branch)
 	passed(e, "c1")
 	e.Commenter.HoldNext("GetChecks")
@@ -178,14 +178,15 @@ func TestUmaMudancaLentaNaoAtrasaAsOutras(t *testing.T) {
 		}
 		return passed, slow
 	}
-	for n := 0; n != 1; n, _ = seen() {
-		if time.Since(start) > 900*time.Millisecond {
-			t.Fatal("a outra mudança esperou pela lenta")
-		}
+	n, slow := seen()
+	for ; n != 1 && time.Since(start) < 15*time.Second; n, slow = seen() {
 		time.Sleep(5 * time.Millisecond)
 	}
+	if n != 1 || slow != 0 { // a lenta ainda está presa
+		t.Fatalf("a outra mudança esperou pela lenta: %d %d", n, slow)
+	}
 	e.wait()
-	if _, slow := seen(); slow != 1 || time.Since(start) > 10*time.Second {
+	if _, slow := seen(); slow != 1 || time.Since(start) > 30*time.Second {
 		t.Errorf("a lenta tem prazo: %d, %s", slow, time.Since(start))
 	}
 }

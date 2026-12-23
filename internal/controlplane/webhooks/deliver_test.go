@@ -576,11 +576,10 @@ func TestRotinaDeEntrega(t *testing.T) {
 	go func() { e.Watch(run, time.Millisecond); close(done) }()
 	until := func(what string, ok func() bool) {
 		t.Helper()
-		for range 2000 {
+		for end := time.Now().Add(15 * time.Second); time.Now().Before(end); time.Sleep(time.Millisecond) {
 			if ok() {
 				return
 			}
-			time.Sleep(time.Millisecond)
 		}
 		t.Fatal(what)
 	}

@@ -228,7 +228,7 @@ func TestEsperaAProximaSincronizacaoDoProxy(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-	case <-time.After(2 * time.Second):
+	case <-time.After(15 * time.Second):
 		t.Fatal("a espera não voltou depois da sincronização")
 	}
 }

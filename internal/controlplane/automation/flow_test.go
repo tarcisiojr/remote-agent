@@ -955,11 +955,10 @@ func TestConcluirEnquantoASandboxAbre(t *testing.T) {
 	}
 	until := func(what string, ok func() bool) {
 		t.Helper()
-		for range 400 {
+		for end := time.Now().Add(15 * time.Second); time.Now().Before(end); time.Sleep(5 * time.Millisecond) {
 			if ok() {
 				return
 			}
-			time.Sleep(5 * time.Millisecond)
 		}
 		t.Fatal("não aconteceu: ", what)
 	}

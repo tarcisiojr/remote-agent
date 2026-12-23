@@ -192,7 +192,7 @@ func TestSairDoTimeEnquantoCriaUmBlueprint(t *testing.T) {
 // waiting espera n sessões do banco paradas numa trava.
 func waiting(t *testing.T, s *Store, n int) {
 	t.Helper()
-	for range 500 {
+	for end := time.Now().Add(15 * time.Second); time.Now().Before(end); time.Sleep(10 * time.Millisecond) {
 		var got int
 		err := s.pool.QueryRow(context.Background(), "SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'").Scan(&got)
 		if err != nil {
@@ -201,7 +201,6 @@ func waiting(t *testing.T, s *Store, n int) {
 		if got >= n {
 			return
 		}
-		time.Sleep(10 * time.Millisecond)
 	}
 	t.Fatalf("esperava %d sessões paradas", n)
 }

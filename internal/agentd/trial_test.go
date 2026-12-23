@@ -95,10 +95,10 @@ func TestTesteTemPrazoSomado(t *testing.T) {
 }
 
 func TestTesteNaoEsperaOQueFicaEmSegundoPlano(t *testing.T) {
-	trial := newTrial(t, "sleep 5 &")
+	trial := newTrial(t, "sleep 30 &")
 	start := time.Now()
 	trial.Run(context.Background(), nil)
-	if got := trialResult(t, trial); !got.Passed || time.Since(start) > 4*time.Second {
+	if got := trialResult(t, trial); !got.Passed || time.Since(start) > 20*time.Second {
 		t.Fatalf("resultado: %+v em %s", got, time.Since(start))
 	}
 }

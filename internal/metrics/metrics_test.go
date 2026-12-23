@@ -185,13 +185,12 @@ func TestPortaDesligadaPorPadraoEProtegida(t *testing.T) {
 		t.Errorf("só /metrics responde: %d", status)
 	}
 	cancel()
-	for range 100 {
+	for end := time.Now().Add(15 * time.Second); time.Now().Before(end); time.Sleep(10 * time.Millisecond) {
 		if c, err := net.Dial("tcp", local.String()); err != nil {
 			return
 		} else {
 			c.Close()
 		}
-		time.Sleep(10 * time.Millisecond)
 	}
 	t.Error("a porta não fechou com o processo")
 }

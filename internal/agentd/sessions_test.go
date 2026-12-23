@@ -18,6 +18,9 @@ func realTmux(t *testing.T) *TmuxSessions {
 	if _, err := exec.LookPath("tmux"); err != nil {
 		t.Skip("tmux não instalado")
 	}
+	// Como na imagem da sandbox: o bash do tmux.conf e um terminal em UTF-8.
+	t.Setenv("SHELL", "/bin/bash")
+	t.Setenv("LC_ALL", "C.UTF-8")
 	socket := fmt.Sprintf("ra-test-%d", time.Now().UnixNano())
 	t.Cleanup(func() { _ = exec.Command("tmux", "-L", socket, "kill-server").Run() })
 	return &TmuxSessions{Socket: socket, Dir: t.TempDir(), PreviewLines: 3}
