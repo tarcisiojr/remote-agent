@@ -9,6 +9,7 @@ import { BlueprintEditor } from "./blueprint-editor"
 const { api, toast } = vi.hoisted(() => ({
   api: {
     getBlueprint: vi.fn(),
+    getBlueprintNetwork: vi.fn(),
     updateBlueprint: vi.fn(),
     getUpkeep: vi.fn(),
     setUpkeep: vi.fn(),
@@ -87,6 +88,15 @@ const mount = () => renderWithQuery(<BlueprintEditor id="bp-api" onClose={vi.fn(
 beforeEach(() => {
   vi.resetAllMocks()
   api.getBlueprint.mockResolvedValue(detail())
+  api.getBlueprintNetwork.mockResolvedValue({
+    restricted: false,
+    granted: [],
+    hosts: [],
+    revision: 0,
+    warnings: [],
+    editable: true,
+    available: ["pypi.org"],
+  })
   api.getUpkeep.mockResolvedValue(upkeep())
   api.setUpkeep.mockImplementation(async (_id: string, req: Partial<BlueprintUpkeep>) => upkeep(req))
   api.listRuns.mockResolvedValue([])
