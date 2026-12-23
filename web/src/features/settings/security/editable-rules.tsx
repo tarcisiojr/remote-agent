@@ -78,12 +78,12 @@ const REVIEW_SWITCHES = {
   enabled: {
     label: "Revisor de código",
     help: "Um gatilho pode pôr um agente para comentar os MRs e PRs. Ele lê numa sandbox que não publica código.",
-    risk: "Quem edita um gatilho poderá ligar o revisor, que lê textos de quem abre o MR ou PR e comenta nele.",
+    risk: "Quem edita um gatilho poderá ligar o revisor, que lê textos de quem abre o MR ou PR e comenta nele. Um texto mal-intencionado pode levar o agente a copiar o próprio login para um comentário, que todos do repositório leem.",
   },
   forkLogin: {
     label: "Login do agente em forks",
     help: "Sem ele, um agente que precisa de login ou de chave não revisa um fork. A revisão de um fork só começa a pedido de quem administra o repositório.",
-    risk: "O login e as chaves do agente irão à sandbox que lê o código de um fork. Quem escreveu esse código pode tentar fazer o agente entregá-los.",
+    risk: "O login e as chaves do agente irão à sandbox que lê o código de um fork. Quem escreveu esse código pode fazer o agente copiá-los, disfarçados, para um comentário do PR, que num repositório público qualquer pessoa lê. A plataforma só barra as formas mais simples.",
   },
 }
 const REVIEW_LIMITS = {

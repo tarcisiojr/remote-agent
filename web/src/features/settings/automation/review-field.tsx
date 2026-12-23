@@ -40,7 +40,7 @@ export function ReviewField({
         <FieldDescription>
           Ele comenta e nunca aprova, mescla nem publica código. Para pedir, comente{" "}
           <code className="font-mono">{mention?.trim() || DEFAULT_MENTION} revisar</code>. Num fork, só a pedido de quem
-          administra o repositório.
+          administra o repositório. Cada revisão usa uma vaga de sandbox do dono e só começa se sobrar outra livre.
         </FieldDescription>
       )}
     </Field>
@@ -159,7 +159,12 @@ function ReviewRow({ review: r, now }: { review: CodeReview; now: Date }) {
         <Icon aria-hidden className={r.state === "failed" ? "size-3.5 text-destructive" : "size-3.5"} />
         <span>
           {REVIEW_STATES[r.state]}
-          {r.state === "done" && `, ${comments}`} · <span className="font-mono">{r.commit.slice(0, 8)}</span> ·{" "}
+          {r.state === "done" && `, ${comments}`} ·{" "}
+          {r.commit && (
+            <>
+              <span className="font-mono">{r.commit.slice(0, 8)}</span> ·{" "}
+            </>
+          )}
           {formatRelative(new Date(r.updatedAt), now)}
         </span>
       </p>
