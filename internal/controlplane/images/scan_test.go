@@ -779,3 +779,41 @@ func TestRotinas(t *testing.T) {
 	<-done
 	<-done
 }
+
+// A comparação diz quantos blueprints em uso a regra nova impediria, sem contar os que já
+// estavam impedidos nem os que o time já fecha.
+func TestQuantosBlueprintsARegraImpediria(t *testing.T) {
+	e, own := scanned(t)
+	*own = []provider.Vulnerability{critical}
+	never := cp.BlueprintRules{BlockFrom: new(cp.SeverityNever)}
+	e.policy(t, never)
+	if v := e.build(t, bp); v.Status != cp.VersionReady {
+		t.Fatalf("só avisando: %+v", v)
+	}
+	count := func(rules cp.BlueprintRules) int {
+		t.Helper()
+		n, err := e.Images.WouldBlock(t.Context(), cp.TeamPolicy{Blueprints: rules})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	if n := count(cp.BlueprintRules{BlockFrom: new(cp.SeverityNever), Unverified: new(true)}); n != 1 {
+		t.Errorf("ainda sem verificação: %d", n)
+	}
+	e.routines(t)
+	if n := count(cp.BlueprintRules{BlockFrom: new(cp.SeverityNever), Unverified: new(true)}); n != 0 {
+		t.Errorf("verificada: %d", n)
+	}
+	if n := count(cp.BlueprintRules{}); n != 1 {
+		t.Errorf("com a falha crítica: %d", n)
+	}
+	if err := e.create(t, bp); err != nil {
+		t.Errorf("contar não muda nada: %v", err)
+	}
+	e.policy(t, cp.BlueprintRules{})
+	e.refused(t, bp, cp.ImageBlocked) // o que a contagem prometeu
+	if n := count(cp.BlueprintRules{BlockFrom: new(cp.SeverityMedium)}); n != 0 {
+		t.Errorf("já impedido: %d", n)
+	}
+}

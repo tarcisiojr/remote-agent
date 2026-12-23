@@ -296,7 +296,7 @@ func run(log *slog.Logger) error {
 	accounts := connections.New(store, userSecrets, cfg.SCM, svc, log)
 	importAccounts(ctx, accounts, log)
 	people := teams.New(store, svc, accounts)
-	people.AccessChanged, people.Leaving = shares.Recheck, shares.Leaving
+	people.AccessChanged, people.Leaving, people.WouldBlock = shares.Recheck, shares.Leaving, imageService.WouldBlock
 	profiles := profiles.New(store, svc, library, relay, userSecrets, log)
 	automation := automation.New(automation.Deps{
 		Keys: cfg.AgentKeys, Sandboxes: svc, Blueprints: library, Store: measures.AutomationStore(store), Sessions: relay, Accounts: svc.Accounts(),

@@ -80,8 +80,9 @@ func (s *Store) SecurityRules(ctx context.Context) (cp.SecurityRules, error) {
 	return securityRules(ctx, s.pool, "")
 }
 
-// SetSecurityRules as troca, todas ou nenhuma.
-func (s *Store) SetSecurityRules(ctx context.Context, r cp.SecurityRules, seen string) error {
+// SetSecurityRules as troca, todas ou nenhuma. A parte que não muda não é gravada:
+// quem nunca a escolheu continua sem escolha.
+func (s *Store) SetSecurityRules(ctx context.Context, r cp.SecurityRules, seen string, audit cp.AuditEntry) error {
 	return s.inTx(ctx, func(tx pgx.Tx) error {
 		// A linha das regras dos tokens pode ainda não existir: só a trava da tabela
 		// impede que outro pedido a crie entre a conferência e a gravação.
@@ -95,10 +96,20 @@ func (s *Store) SetSecurityRules(ctx context.Context, r cp.SecurityRules, seen s
 		if now.Revision() != seen {
 			return cp.ErrPolicyChanged
 		}
-		if _, err := tx.Exec(ctx, "UPDATE organization SET policy = $1, profile_policy = $2", r.TeamPolicy, r.Profiles); err != nil {
+		if _, err := tx.Exec(ctx, "UPDATE organization SET policy = $1", r.TeamPolicy); err != nil {
 			return mapErr(err)
 		}
-		return setAPITokenPolicy(ctx, tx, r.APITokens)
+		if r.Profiles != now.Profiles {
+			if _, err := tx.Exec(ctx, "UPDATE organization SET profile_policy = $1", r.Profiles); err != nil {
+				return mapErr(err)
+			}
+		}
+		if r.APITokens != now.APITokens {
+			if err := setAPITokenPolicy(ctx, tx, r.APITokens); err != nil {
+				return err
+			}
+		}
+		return s.appendAudit(ctx, tx, audit)
 	})
 }
 

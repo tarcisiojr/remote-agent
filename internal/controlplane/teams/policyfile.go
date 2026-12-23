@@ -3,6 +3,7 @@ package teams
 import (
 	"context"
 	"fmt"
+	"reflect"
 	"strings"
 
 	cp "remote-agents/internal/controlplane"
@@ -53,31 +54,35 @@ func (s *Service) ExportPolicy(ctx context.Context, user cp.User, profile string
 
 // ComparePolicy diz o que mudaria nas regras da organização, sem mudar nada.
 func (s *Service) ComparePolicy(ctx context.Context, user cp.User, from PolicySource) (policyfile.Comparison, error) {
-	_, out, _, err := s.comparePolicy(ctx, user, from)
+	now, next, out, _, err := s.comparePolicy(ctx, user, from)
+	if err != nil || s.WouldBlock == nil || reflect.DeepEqual(next.Blueprints, now.Blueprints) {
+		return out, err
+	}
+	out.BlockedBlueprints, err = s.WouldBlock(ctx, next.TeamPolicy)
 	return out, err
 }
 
-func (s *Service) comparePolicy(ctx context.Context, user cp.User, from PolicySource) (next cp.SecurityRules, out policyfile.Comparison, what string, err error) {
+func (s *Service) comparePolicy(ctx context.Context, user cp.User, from PolicySource) (now, next cp.SecurityRules, out policyfile.Comparison, what string, err error) {
 	if err = cp.Authorize(user, cp.ManageOrganization, cp.OrgWide); err != nil {
-		return next, out, "", err
+		return now, next, out, "", err
 	}
 	f, what, err := from.read()
 	if err != nil {
-		return next, out, "", err
+		return now, next, out, "", err
 	}
-	now, err := s.store.SecurityRules(ctx)
+	now, err = s.store.SecurityRules(ctx)
 	if err != nil {
-		return next, out, "", err
+		return now, next, out, "", err
 	}
 	next, out, err = policyfile.Compare(now, f)
-	return next, out, what, err
+	return now, next, out, what, err
 }
 
 // ApplyPolicy troca as regras da organização pelas da origem, todas ou nenhuma, e diz
-// o que mudou. revision é a da comparação que a pessoa viu, e é obrigatória: sem ela,
-// aplicaria o que ninguém conferiu.
+// o que mudou. revision é a da comparação que a pessoa viu, que resume as regras de antes
+// e a origem. É obrigatória: sem ela, aplicaria o que ninguém conferiu.
 func (s *Service) ApplyPolicy(ctx context.Context, user cp.User, from PolicySource, revision string) (policyfile.Comparison, error) {
-	next, out, what, err := s.comparePolicy(ctx, user, from)
+	now, next, out, what, err := s.comparePolicy(ctx, user, from)
 	switch {
 	case err != nil:
 		return policyfile.Comparison{}, err
@@ -88,14 +93,14 @@ func (s *Service) ApplyPolicy(ctx context.Context, user cp.User, from PolicySour
 	case len(out.Changes) == 0:
 		return out, nil
 	}
-	if err := s.store.SetSecurityRules(ctx, next, revision); err != nil {
-		return policyfile.Comparison{}, err
-	}
-	s.accessChanged(ctx)
 	parts := make([]string, 0, len(out.Changes))
 	for _, change := range out.Audit() {
 		parts = append(parts, change.String())
 	}
-	s.audit.Audit(ctx, user, "organization.policy_apply", "", what+": "+strings.Join(parts, "; "))
+	entry := cp.NewAudit(user, "organization.policy_apply", "", what+": "+strings.Join(parts, "; "))
+	if err := s.store.SetSecurityRules(ctx, next, now.Revision(), entry); err != nil {
+		return policyfile.Comparison{}, err
+	}
+	s.accessChanged(ctx)
 	return out, nil
 }

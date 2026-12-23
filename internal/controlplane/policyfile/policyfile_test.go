@@ -228,6 +228,9 @@ func TestArquivoRecusado(t *testing.T) {
 		"nome com ponto":             {rules(`"sandbox.docker": true`), "sem ponto no nome"},
 		"repetida":                   {rules(`"noWebhooks": true, "noWebhooks": false`), "rules.noWebhooks: aparece duas vezes"},
 		"assunto repetido":           {rules(`"git": {"protected": []}, "git": {"protected": ["a"]}`), "rules.git: aparece duas vezes"},
+		"grupo que não é objeto":     {rules(`"git": 5`), "rules.git: era esperado um objeto"},
+		"regras que não são objeto":  {`{"format": "remote-agents/policy", "version": 1, "scope": "organization", "rules": 5}`, "rules: era esperado um objeto"},
+		"branch invisível":           {rules(`"git": {"protected": ["main\u200b"]}`), "rules.git.protected"},
 		"só dos times":               {rules(`"noTeamAccounts": true`), "rules.noTeamAccounts: não vai no arquivo da organização"},
 		"tempos":                     {rules(`"limits": {"doneKeep": 0}`), "rules.limits"},
 		"funda demais":               {rules(`"git": {"protected": {"a": {"b": 1}}}`), "rules.git.protected: o tipo"},
@@ -260,17 +263,22 @@ func TestInterfaceTemOsMesmosPerfis(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var got map[string]map[string]any
+	var got struct {
+		Standard, Restricted map[string]any
+		// Sideless são as que não abrem nem fecham: as outras precisam dizer o risco.
+		Sideless []string
+	}
 	if err := json.Unmarshal(data, &got); err != nil {
 		t.Fatal(err)
 	}
-	want := map[string]map[string]any{}
-	for name, f := range Profiles() {
-		text, _ := json.Marshal(f.Document())
+	want := got
+	for name, at := range map[string]*map[string]any{Standard: &want.Standard, Restricted: &want.Restricted} {
+		text, _ := json.Marshal(Profiles()[name].Document())
 		var d Document
 		_ = json.Unmarshal(text, &d)
-		want[name] = d.Rules
+		*at = d.Rules
 	}
+	want.Sideless = slices.DeleteFunc(slices.Clone(Rules()), cp.HasDirection)
 	if !reflect.DeepEqual(got, want) {
 		expected, _ := json.MarshalIndent(want, "", "  ")
 		t.Errorf("web/src/lib/policy-profiles.json deveria ser:\n%s", expected)

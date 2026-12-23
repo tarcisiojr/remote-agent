@@ -5,6 +5,7 @@ package policyfile
 import (
 	"bytes"
 	"cmp"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -77,6 +78,12 @@ type values map[string]json.RawMessage
 // File é um arquivo lido e conferido.
 type File struct{ values values }
 
+// digest resume as regras do arquivo, sem depender de como ele foi escrito.
+func (f File) digest() string {
+	data, _ := json.Marshal(f.values) // já é JSON, e os nomes saem em ordem
+	return fmt.Sprintf("%x", sha256.Sum256(data))
+}
+
 // unknown é a recusa do que esta versão não conhece: ignorá-lo faria a pessoa crer que
 // uma regra vale.
 const unknown = "regra desconhecida; confira o nome ou se o arquivo veio de uma versão mais nova da plataforma"
@@ -111,6 +118,8 @@ func Parse(data []byte) (File, error) {
 		switch {
 		case outside[name] != "":
 			return File{}, refuse(path, "não vai no arquivo da organização: %s", outside[name])
+		case path == "rules" || isGroup(path):
+			return File{}, refuse(path, "era esperado um objeto")
 		case !ok || !slices.Contains(Rules(), name):
 			return File{}, refuse(shorten(path), unknown)
 		}
@@ -187,14 +196,18 @@ func walk(object json.RawMessage, path string, out values) error {
 		}
 		// Só desce no que conhece, e é isso que limita o aninhamento. O resto é recusado
 		// depois de conferida a versão, que explica um nome desconhecido melhor do que ele.
-		known := at == "rules" || slices.ContainsFunc(Rules(), func(name string) bool { return strings.HasPrefix("rules."+name, at+".") })
-		if raw[0] != '{' || !known {
+		if raw[0] != '{' || at != "rules" && !isGroup(at) {
 			out[at] = raw
 		} else if err := walk(raw, at, out); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+// isGroup diz se o caminho é o de um grupo de regras: "rules.git".
+func isGroup(path string) bool {
+	return slices.ContainsFunc(Rules(), func(name string) bool { return strings.HasPrefix("rules."+name, path+".") })
 }
 
 // check confere o valor de uma regra sozinha, para dizer qual delas está errada, e o

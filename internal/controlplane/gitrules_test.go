@@ -154,3 +154,19 @@ func TestGitRulesCheck(t *testing.T) {
 		t.Error(err)
 	}
 }
+
+// Um nome com o que ninguém vê não protegeria nada. O que já está gravado continua lido.
+func TestBranchComCaractereInvisivel(t *testing.T) {
+	for _, name := range []string{"main\u200b", "\ufeffmain", "ma\u202ein", "main\ufffd", "main\xff", "main\u0085"} {
+		rules := GitRules{Protected: []string{name}}
+		if err := rules.Check(); !errors.Is(err, ErrInvalidInput) {
+			t.Errorf("%q: %v", name, err)
+		}
+		if got := EffectiveGit(rules, nil).Protected.Value; len(got) != 1 {
+			t.Errorf("%q: ficou %v", name, got)
+		}
+	}
+	if err := (GitRules{Protected: []string{"versão/*"}}).Check(); err != nil {
+		t.Errorf("acento é visível: %v", err)
+	}
+}

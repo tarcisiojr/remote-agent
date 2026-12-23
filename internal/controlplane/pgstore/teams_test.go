@@ -292,3 +292,39 @@ func TestImpasseEntreBlueprintEFimDoTime(t *testing.T) {
 		t.Errorf("%+v %v", list, err)
 	}
 }
+
+// Aplicar regras só grava a parte que muda: a que ninguém escolheu continua sem escolha.
+// Se a auditoria não grava, a mudança também não.
+func TestRegrasDeSegurancaSoGravamOQueMuda(t *testing.T) {
+	ctx := t.Context()
+	s, err := Open(ctx, storetest.NewDatabase(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(s.Close)
+	unchosen := func() (out bool) {
+		t.Helper()
+		if err := s.pool.QueryRow(ctx, "SELECT profile_policy IS NULL AND NOT EXISTS (SELECT 1 FROM api_token_policy) FROM organization").Scan(&out); err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+	first, err := s.SecurityRules(ctx)
+	if err != nil || !unchosen() {
+		t.Fatalf("instalação nova: %v", err)
+	}
+	next := first
+	next.NoWebhooks = true
+	if err := s.SetSecurityRules(ctx, next, first.Revision(), cp.AuditEntry{Action: "x", Detail: "inválido no Postgres: \x00"}); err == nil {
+		t.Fatal("a auditoria deveria falhar")
+	}
+	if got, _ := s.SecurityRules(ctx); got.Revision() != first.Revision() {
+		t.Errorf("sem auditoria, mudou para %+v", got)
+	}
+	if err := s.SetSecurityRules(ctx, next, first.Revision(), cp.AuditEntry{Action: "x"}); err != nil {
+		t.Fatal(err)
+	}
+	if !unchosen() {
+		t.Error("gravou como escolha o que ninguém mudou")
+	}
+}

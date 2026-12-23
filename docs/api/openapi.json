@@ -4996,13 +4996,17 @@
           },
           "same": {
             "type": "integer"
+          },
+          "blockedBlueprints": {
+            "type": "integer"
           }
         },
         "required": [
           "revision",
           "changes",
           "kept",
-          "same"
+          "same",
+          "blockedBlueprints"
         ]
       },
       "PolicyfileDocument": {

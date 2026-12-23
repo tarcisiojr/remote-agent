@@ -495,8 +495,8 @@ func (f *Faulty) SecurityRules(ctx context.Context) (cp.SecurityRules, error) {
 	return query(f, "SecurityRules", func() (cp.SecurityRules, error) { return f.Store.SecurityRules(ctx) })
 }
 
-func (f *Faulty) SetSecurityRules(ctx context.Context, r cp.SecurityRules, seen string) error {
-	return run(f, "SetSecurityRules", func() error { return f.Store.SetSecurityRules(ctx, r, seen) })
+func (f *Faulty) SetSecurityRules(ctx context.Context, r cp.SecurityRules, seen string, audit cp.AuditEntry) error {
+	return run(f, "SetSecurityRules", func() error { return f.Store.SetSecurityRules(ctx, r, seen, audit) })
 }
 
 func (f *Faulty) CreateTeam(ctx context.Context, t cp.Team) error {

@@ -294,7 +294,7 @@ func testSecurityRules(t *testing.T, s cp.Store) {
 	next := first
 	next.NoWebhooks, next.Sandbox.Docker = true, new(false)
 	next.APITokens.Enabled, next.Profiles.Commands = true, true
-	if err := s.SetSecurityRules(ctx, next, first.Revision()); err != nil {
+	if err := s.SetSecurityRules(ctx, next, first.Revision(), cp.AuditEntry{Action: "organization.policy_apply", Detail: "teste"}); err != nil {
 		t.Fatal(err)
 	}
 	if got := read(); !reflect.DeepEqual(got, next) {
@@ -312,7 +312,7 @@ func testSecurityRules(t *testing.T, s cp.Store) {
 			t.Fatal(err)
 		}
 		now := read()
-		if err := s.SetSecurityRules(ctx, next, seen.Revision()); !errors.Is(err, cp.ErrPolicyChanged) {
+		if err := s.SetSecurityRules(ctx, next, seen.Revision(), cp.AuditEntry{Action: "organization.policy_apply", Detail: "teste"}); !errors.Is(err, cp.ErrPolicyChanged) {
 			t.Errorf("%s mudaram desde então: %v", name, err)
 		}
 		if got := read(); !reflect.DeepEqual(got, now) {
@@ -326,7 +326,7 @@ func testSecurityRules(t *testing.T, s cp.Store) {
 		go func() {
 			r := seen
 			r.APITokens.MaxDays = i + 1
-			results <- s.SetSecurityRules(ctx, r, seen.Revision())
+			results <- s.SetSecurityRules(ctx, r, seen.Revision(), cp.AuditEntry{Action: "organization.policy_apply", Detail: "teste"})
 		}()
 	}
 	won := 0
@@ -340,7 +340,18 @@ func testSecurityRules(t *testing.T, s cp.Store) {
 	if won != 1 {
 		t.Errorf("%d pedidos simultâneos gravaram", won)
 	}
-	if err := s.SetSecurityRules(ctx, first, read().Revision()); err != nil {
+	// A auditoria entra com a mudança, e a recusa não deixa rastro: a primeira e a que venceu.
+	log, err := s.PageAudit(ctx, cp.PageQuery{Limit: 200})
+	written := 0
+	for _, a := range log {
+		if a.Action == "organization.policy_apply" && a.Detail == "teste" {
+			written++
+		}
+	}
+	if err != nil || written != 2 {
+		t.Errorf("%d registros na auditoria, e não 2: %v", written, err)
+	}
+	if err := s.SetSecurityRules(ctx, first, read().Revision(), cp.AuditEntry{Action: "organization.policy_apply"}); err != nil {
 		t.Fatal(err)
 	}
 }

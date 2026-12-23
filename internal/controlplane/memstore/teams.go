@@ -111,13 +111,14 @@ func (s *Store) SecurityRules(context.Context) (cp.SecurityRules, error) {
 }
 
 // SetSecurityRules as troca, todas ou nenhuma.
-func (s *Store) SetSecurityRules(_ context.Context, r cp.SecurityRules, seen string) error {
+func (s *Store) SetSecurityRules(_ context.Context, r cp.SecurityRules, seen string, audit cp.AuditEntry) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.securityRules().Revision() != seen {
 		return cp.ErrPolicyChanged
 	}
 	s.org.Policy, s.tokenPolicy, s.profiles.policy = r.TeamPolicy, r.APITokens, &r.Profiles
+	s.appendAudit(audit)
 	return nil
 }
 

@@ -49,6 +49,9 @@ type Service struct {
 	// Leaving anota o que acaba junto com a saída de alguém do time, ou com o time
 	// se userID é vazio; left é chamado depois que ela vale.
 	Leaving func(ctx context.Context, teamID, userID string) (left func(ctx context.Context))
+	// WouldBlock conta os blueprints em uso que as regras org deixariam sem abrir
+	// sandboxes novas; nil não conta.
+	WouldBlock func(ctx context.Context, org cp.TeamPolicy) (int, error)
 }
 
 func (s *Service) leaving(ctx context.Context, teamID, userID string) (left func(context.Context)) {
@@ -58,9 +61,10 @@ func (s *Service) leaving(ctx context.Context, teamID, userID string) (left func
 	return s.Leaving(ctx, teamID, userID)
 }
 
+// accessChanged termina mesmo que a pessoa feche a aba: a mudança já foi gravada.
 func (s *Service) accessChanged(ctx context.Context) {
 	if s.AccessChanged != nil {
-		s.AccessChanged(ctx)
+		s.AccessChanged(context.WithoutCancel(ctx))
 	}
 }
 
@@ -223,8 +227,9 @@ func (s *Service) SetOrganization(ctx context.Context, user cp.User, name string
 	if err := s.store.SetOrganization(ctx, o); err != nil {
 		return cp.Organization{}, err
 	}
+	// Antes do resto, que demora, e mesmo que a pessoa feche a aba.
+	s.audit.Audit(context.WithoutCancel(ctx), user, "organization.update", "", describe(old.Name, o.Name, cp.OrganizationChanges(old.Policy, o.Policy)))
 	s.accessChanged(ctx)
-	s.audit.Audit(ctx, user, "organization.update", "", describe(old.Name, o.Name, cp.OrganizationChanges(old.Policy, o.Policy)))
 	return s.store.Organization(ctx)
 }
 
@@ -295,9 +300,9 @@ func (s *Service) Update(ctx context.Context, user cp.User, id, name string, pol
 	if err := s.store.UpdateTeam(ctx, t); err != nil {
 		return cp.Team{}, nameTaken(err)
 	}
+	s.audit.Audit(context.WithoutCancel(ctx), user, "team.update", id, describe(old.Name, t.Name, cp.TeamChanges(old.Policy, t.Policy)))
 	s.audit.FollowPolicies(ctx)
 	s.accessChanged(ctx)
-	s.audit.Audit(ctx, user, "team.update", id, describe(old.Name, t.Name, cp.TeamChanges(old.Policy, t.Policy)))
 	return s.store.GetTeam(ctx, id)
 }
 

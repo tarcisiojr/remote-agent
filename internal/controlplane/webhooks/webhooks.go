@@ -386,7 +386,7 @@ func (s *Service) Update(ctx context.Context, user cp.User, id string, req Updat
 	if err != nil {
 		return View{}, err
 	}
-	change, err := s.store.UpdateWebhook(ctx, w, cp.AuditBy(user, "webhook.update", w.ID, describe(w)+", "+string(w.State)))
+	change, err := s.store.UpdateWebhook(ctx, w, cp.NewAudit(user, "webhook.update", w.ID, describe(w)+", "+string(w.State)))
 	if err != nil {
 		return View{}, err
 	}
@@ -404,7 +404,7 @@ func (s *Service) Delete(ctx context.Context, user cp.User, id string) error {
 	if w.OwnerID != user.ID {
 		detail += ", de " + w.Owner
 	}
-	change, err := s.store.DeleteWebhook(ctx, id, cp.AuditBy(user, "webhook.delete", id, detail))
+	change, err := s.store.DeleteWebhook(ctx, id, cp.NewAudit(user, "webhook.delete", id, detail))
 	if err != nil {
 		return err
 	}
@@ -533,7 +533,7 @@ func (s *Service) SetPolicy(ctx context.Context, user cp.User, p cp.WebhookPolic
 	if len(p.Hosts) > 0 {
 		hosts = "só para " + strings.Join(p.Hosts, " ")
 	}
-	change, err := s.store.SetWebhookPolicy(ctx, p, cp.AuditBy(user, "webhook.policy", "", state+", "+hosts))
+	change, err := s.store.SetWebhookPolicy(ctx, p, cp.NewAudit(user, "webhook.policy", "", state+", "+hosts))
 	if err != nil {
 		return cp.WebhookPolicy{}, err
 	}

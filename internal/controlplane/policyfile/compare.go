@@ -27,7 +27,7 @@ type Value struct {
 
 // Comparison é o que muda se o arquivo for aplicado.
 type Comparison struct {
-	// Revision é a das regras comparadas: aplicar exige a mesma.
+	// Revision é a das regras comparadas e a do arquivo: aplicar exige a mesma.
 	Revision string `json:"revision"`
 	// Changes são as regras que mudam.
 	Changes []Change `json:"changes"`
@@ -35,6 +35,9 @@ type Comparison struct {
 	Kept []Value `json:"kept"`
 	// Same é quantas o arquivo traz com o valor que já vale.
 	Same int `json:"same"`
+	// BlockedBlueprints é quantos blueprints em uso deixariam de abrir sandboxes novas,
+	// pela imagem que têm.
+	BlockedBlueprints int `json:"blockedBlueprints"`
 }
 
 // Audit são as mudanças para a auditoria.
@@ -57,7 +60,7 @@ func text(value any) string {
 // Compare diz o que o arquivo muda em now, e devolve as regras como ficariam. Só
 // grava como escolha da organização o que muda: o resto continua seguindo quem seguia.
 func Compare(now cp.SecurityRules, f File) (cp.SecurityRules, Comparison, error) {
-	out := Comparison{Revision: now.Revision(), Changes: []Change{}, Kept: []Value{}}
+	out := Comparison{Revision: now.Revision() + "-" + f.digest(), Changes: []Change{}, Kept: []Value{}}
 	before, changed := inForce(now), values{}
 	for _, name := range Rules() {
 		to, ok := f.values[name]

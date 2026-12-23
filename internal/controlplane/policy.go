@@ -217,6 +217,24 @@ func (s *Service) Policies(ctx context.Context) (Policies, error) {
 	return s.policiesWith(ctx, s.complete(*saved), FromOrganization)
 }
 
+// RulesUnder são as regras de cada time se as da organização fossem org.
+func (s *Service) RulesUnder(ctx context.Context, org TeamPolicy) (func(teamID string) Rules, error) {
+	teams, err := s.store.ListTeams(ctx)
+	if err != nil {
+		return nil, err
+	}
+	personal, byTeam := EffectiveRules(org, nil), make(map[string]Rules, len(teams))
+	for _, t := range teams {
+		byTeam[t.ID] = EffectiveRules(org, &t.Policy)
+	}
+	return func(teamID string) Rules {
+		if r, ok := byTeam[teamID]; ok {
+			return r
+		}
+		return personal
+	}, nil
+}
+
 func (s *Service) policiesWith(ctx context.Context, limits Limits, origin PolicyOrigin) (Policies, error) {
 	teams, err := s.store.ListTeams(ctx)
 	if err != nil {

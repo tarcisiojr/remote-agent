@@ -18,11 +18,6 @@ const (
 	auditLossNotice = 24 * time.Hour
 )
 
-// AuditBy monta o registro do que actor fez, para quem o grava junto da mudança.
-func AuditBy(actor User, action, target, detail string) AuditEntry {
-	return auditOf(actor, action, target, detail)
-}
-
 // AuditGap é o período mais recente em que faltam registros da auditoria no destino.
 type AuditGap struct {
 	// Since é a hora do primeiro que falta; zero se nunca faltou nenhum.
@@ -105,7 +100,7 @@ func (before AuditCopies) Compare(after AuditCopies) (stopped, moved, back []Web
 
 // ResumeEntry conta ao destino que voltou, e a quem lê a auditoria, o que faltou nele.
 func ResumeEntry(w Webhook, now time.Time) AuditEntry {
-	return auditOf(Platform, "webhook.resume", w.ID, fmt.Sprintf("%s: podem faltar registros de %s a %s", w.Name, w.AuditGap.Since.UTC().Format(time.RFC3339), now.UTC().Format(time.RFC3339)))
+	return NewAudit(Platform, "webhook.resume", w.ID, fmt.Sprintf("%s: podem faltar registros de %s a %s", w.Name, w.AuditGap.Since.UTC().Format(time.RFC3339), now.UTC().Format(time.RFC3339)))
 }
 
 // WebhookChange é o que uma mudança de webhook ou de regras fez com a cópia da auditoria.

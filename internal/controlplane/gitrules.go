@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"unicode/utf8"
 )
 
 // Este arquivo diz em quais branches uma sandbox publica. Quem lê o push e o
@@ -92,11 +93,14 @@ func (g GitRules) Check() error {
 }
 
 // validPattern aceita um nome de branch, com "*" no lugar de qualquer trecho. Só
-// "*" pararia todo push, inclusive o que abre um MR.
+// "*" pararia todo push, inclusive o que abre um MR. O caractere que ninguém vê faria a
+// pessoa crer que protegeu um branch, e a regra não valeria para nenhum.
 func validPattern(name string) bool {
 	return len(name) <= maxBranchPattern && strings.Trim(name, "*") != "" && !strings.HasPrefix(name, "refs/") && !strings.HasPrefix(name, "/") &&
 		!strings.HasSuffix(name, "/") && !strings.Contains(name, "//") && !strings.Contains(name, "..") &&
-		!strings.ContainsFunc(name, func(r rune) bool { return r <= ' ' || r == 0x7f || strings.ContainsRune(`~^:?[\`, r) })
+		!strings.ContainsFunc(name, func(r rune) bool {
+			return r <= ' ' || r == utf8.RuneError || HiddenRune(r) || strings.ContainsRune(`~^:?[\`, r)
+		})
 }
 
 // GitPolicy é o que vale para publicar código, com a origem de cada valor.

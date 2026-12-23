@@ -140,11 +140,26 @@ var ruleLoosens = map[string]loosens{
 		was, now := from.Limits.Sizes, to.Limits.Sizes // vazio são todos
 		return len(was) > 0 && (len(now) == 0 || !contains(was, now))
 	},
-	// A autoria identifica, não barra.
-	"authorship.commit": nil, "authorship.mergeRequest": nil, "authorship.comment": nil,
-	"authorship.sessionLink": nil, "authorship.label": nil, "authorship.teamsChange": nil,
-	"git.protectDefault": lowers(func(p GitPolicy) Level { return p.ProtectDefault.Value }, func(g GitRules) *Level { return g.ProtectDefault }),
-	"git.pushOptions":    lowers(func(p GitPolicy) Level { return p.PushOptions.Value }, func(g GitRules) *Level { return g.PushOptions }),
+	// Identificar o agente não barra nada.
+	"authorship.commit": nil, "authorship.mergeRequest": nil, "authorship.comment": nil, "authorship.label": nil,
+	// O endereço da sessão é o da plataforma, e o repositório pode ser público. O time
+	// que não escolhe segue a organização: fica entre os dois.
+	"authorship.sessionLink": func(from, to TeamPolicy, team bool) bool {
+		rank := func(p TeamPolicy) int {
+			switch on := p.Authorship.SessionLink; {
+			case on == nil && team:
+				return 1
+			case on == nil || *on:
+				return 2
+			}
+			return 0
+		}
+		return rank(to) > rank(from)
+	},
+	// Cada time passa a poder publicar o endereço e deixar de identificar o agente.
+	"authorship.teamsChange": switchesOn(func(p TeamPolicy) bool { return p.Authorship.TeamsChange }),
+	"git.protectDefault":     lowers(func(p GitPolicy) Level { return p.ProtectDefault.Value }, func(g GitRules) *Level { return g.ProtectDefault }),
+	"git.pushOptions":        lowers(func(p GitPolicy) Level { return p.PushOptions.Value }, func(g GitRules) *Level { return g.PushOptions }),
 	"git.protected": func(from, to TeamPolicy, _ bool) bool {
 		return !contains(to.Git.Protected, from.Git.Protected)
 	},

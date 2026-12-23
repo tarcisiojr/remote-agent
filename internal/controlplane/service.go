@@ -277,13 +277,13 @@ func (s *Service) async(from context.Context, fn func(ctx context.Context)) {
 
 // Audit registra uma ação; falhas de auditoria são logadas, não interrompem a operação.
 func (s *Service) Audit(ctx context.Context, actor User, action, target, detail string) {
-	if err := s.store.AppendAudit(ctx, auditOf(actor, action, target, detail)); err != nil {
+	if err := s.store.AppendAudit(ctx, NewAudit(actor, action, target, detail)); err != nil {
 		s.log.ErrorContext(ctx, "falha ao registrar auditoria", "acao", action, "erro", err)
 	}
 }
 
-// auditOf monta o registro do que actor fez.
-func auditOf(actor User, action, target, detail string) AuditEntry {
+// NewAudit é o registro do que actor fez, e com qual token.
+func NewAudit(actor User, action, target, detail string) AuditEntry {
 	e := AuditEntry{ActorID: actor.ID, Actor: actor.Name, Action: action, Target: target, Detail: detail}
 	if actor.Token != nil {
 		e.TokenID, e.TokenName = actor.Token.ID, actor.Token.Name

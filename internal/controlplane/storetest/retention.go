@@ -41,10 +41,14 @@ func testAuditEvents(t *testing.T, s cp.Store) {
 		h.check("o registro", json.Unmarshal([]byte(d.Body), &event) == nil && event.Data.Entry.ID == list[i].ID && event.Data.Entry.Action == list[i].Action)
 	}
 	h.check("só a organização recebe", len(h.history("whk-personal")) == 0 && len(h.history("whk-team")) == 0)
+	rules, err := s.SecurityRules(ctx)
+	h.must(err)
+	h.must(s.SetSecurityRules(ctx, rules, rules.Revision(), cp.AuditEntry{Actor: "Ana", Action: "organization.policy_apply"}))
+	h.check("o registro gravado junto de um perfil de segurança também sai", len(h.history("whk-aud")) == 3)
 	w.State = cp.WebhookPaused
 	h.must(UpdateHook(s, w))
 	h.must(s.AppendAudit(ctx, cp.AuditEntry{Actor: "Ana", Action: "team.update"}))
-	h.check("pausado recebe o registro da pausa, e mais nenhum", len(h.history("whk-aud")) == 3)
+	h.check("pausado recebe o registro da pausa, e mais nenhum", len(h.history("whk-aud")) == 4)
 }
 
 func auditTrail(h hooks) []cp.AuditEntry {

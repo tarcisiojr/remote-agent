@@ -46,8 +46,8 @@ type TeamStore interface {
 	// SecurityRules são todas as regras de segurança da organização, lidas de uma vez.
 	SecurityRules(ctx context.Context) (SecurityRules, error)
 	// SetSecurityRules as troca, todas ou nenhuma. Devolve ErrPolicyChanged se a
-	// revisão guardada não é mais seen.
-	SetSecurityRules(ctx context.Context, r SecurityRules, seen string) error
+	// revisão guardada não é mais seen. audit é gravada junto: não há mudança sem rastro.
+	SetSecurityRules(ctx context.Context, r SecurityRules, seen string, audit AuditEntry) error
 	// CreateTeam e UpdateTeam devolvem ErrConflict se o nome já existir.
 	CreateTeam(ctx context.Context, t Team) error
 	UpdateTeam(ctx context.Context, t Team) error

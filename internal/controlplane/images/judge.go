@@ -290,6 +290,47 @@ func (s *Service) Views(ctx context.Context, uses []cp.ImageUse) ([]cp.ImageView
 	return out, nil
 }
 
+// WouldBlock conta os blueprints em uso que hoje abrem sandboxes e deixariam de abrir se
+// as regras da organização fossem org.
+func (s *Service) WouldBlock(ctx context.Context, org cp.TeamPolicy) (int, error) {
+	list, err := s.Library.All(ctx)
+	if err != nil {
+		return 0, err
+	}
+	now, err := s.rules(ctx)
+	if err != nil {
+		return 0, err
+	}
+	next, err := s.Policies.RulesUnder(ctx, org)
+	if err != nil {
+		return 0, err
+	}
+	j, err := s.judge(ctx)
+	if err != nil {
+		return 0, err
+	}
+	blocks := func(use cp.ImageUse, rules cp.Rules) (bool, error) {
+		seen, err := j.look(ctx, use, rules.Blueprints)
+		return seen.refusal != nil, err
+	}
+	count := 0
+	for _, b := range list {
+		use := b.ImageUse()
+		was, err := blocks(use, now(use.TeamID))
+		if err != nil {
+			return 0, err
+		}
+		will, err := blocks(use, next(use.TeamID))
+		if err != nil {
+			return 0, err
+		}
+		if will && !was {
+			count++
+		}
+	}
+	return count, nil
+}
+
 // showSignature põe na vista a situação da assinatura.
 func (s *Service) showSignature(ctx context.Context, use cp.ImageUse, v *cp.ImageView) {
 	if s.keys == nil {

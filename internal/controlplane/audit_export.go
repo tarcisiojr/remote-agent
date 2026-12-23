@@ -110,7 +110,7 @@ func (s *Service) ExportAudit(ctx context.Context, user User, format AuditFormat
 	if err != nil {
 		return err
 	}
-	if err := s.store.AppendAudit(ctx, auditOf(user, "audit.export", "", "formato="+string(format)+describeFilters(filters))); err != nil {
+	if err := s.store.AppendAudit(ctx, NewAudit(user, "audit.export", "", "formato="+string(format)+describeFilters(filters))); err != nil {
 		return fmt.Errorf("registrando a exportação: %w", err)
 	}
 	for {

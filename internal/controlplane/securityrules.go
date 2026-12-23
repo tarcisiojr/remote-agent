@@ -43,6 +43,9 @@ const (
 	Changed Direction = "changed"
 )
 
+// HasDirection diz se a regra pode abrir ou fechar. A que não pode só identifica.
+func HasDirection(rule string) bool { return ruleLoosens[rule] != nil || securityLoosens[rule] != nil }
+
 // DirectionOf diz para que lado a organização mudou a regra. A troca que abre uma
 // parte e fecha outra, como a de um branch protegido por outro, afrouxa.
 func DirectionOf(rule string, from, to SecurityRules) Direction {

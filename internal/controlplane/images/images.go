@@ -51,6 +51,8 @@ type Library interface {
 // Policies são as regras em vigor, de cada time.
 type Policies interface {
 	Policies(ctx context.Context) (cp.Policies, error)
+	// RulesUnder são as regras de cada time se as da organização fossem org.
+	RulesUnder(ctx context.Context, org cp.TeamPolicy) (func(teamID string) cp.Rules, error)
 }
 
 // Deps são as dependências do serviço.

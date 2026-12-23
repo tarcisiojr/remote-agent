@@ -211,7 +211,7 @@ func (s *Service) SetRetention(ctx context.Context, user User, r DataRetention, 
 	if r.shortens(old) && !confirmed {
 		return fmt.Errorf("%w: um prazo menor apaga registros sem volta; veja a prévia e envie confirm", ErrInvalidInput)
 	}
-	err = s.store.SetDataRetention(ctx, r, auditOf(user, "retention.update", "", describeRetention(old)+" → "+describeRetention(r)))
+	err = s.store.SetDataRetention(ctx, r, NewAudit(user, "retention.update", "", describeRetention(old)+" → "+describeRetention(r)))
 	if errors.Is(err, ErrConflict) {
 		return errRetentionChanged
 	}
@@ -260,7 +260,7 @@ func (s *Service) PurgeExpired(ctx context.Context) error {
 			continue
 		}
 		note := func(n int) AuditEntry {
-			return auditOf(Platform, "retention.purge", "", fmt.Sprintf("%s: %d registros de antes de %s", expiredNames[kind], n, before.Format(time.DateOnly)))
+			return NewAudit(Platform, "retention.purge", "", fmt.Sprintf("%s: %d registros de antes de %s", expiredNames[kind], n, before.Format(time.DateOnly)))
 		}
 		for range purgeRounds {
 			n, err := s.store.PurgeExpired(ctx, kind, before, purgeBatch, r.Revision, note)

@@ -164,3 +164,29 @@ func TestPushDuranteALimpezaRevisa(t *testing.T) {
 		t.Errorf("%+v", r)
 	}
 }
+
+// A organização que proíbe o revisor não mata a sandbox que já lê, mas nada dela é publicado.
+func TestOrganizacaoProibeORevisorDuranteARevisao(t *testing.T) {
+	e := setupReview(t, cp.TriggerReview{})
+	e.open("c1111111aaaa")
+	sandbox := e.review().SandboxID
+	org, err := e.Store.Organization(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	org.Policy.Review.Enabled = new(false)
+	if err := e.Store.SetOrganization(context.Background(), org); err != nil {
+		t.Fatal(err)
+	}
+	e.round()
+	e.state(cp.ReviewRunning, "")
+	if err := e.Auto.SubmitReview(context.Background(), sandbox, cp.ReviewResult{Summary: "x"}); err == nil {
+		t.Error("proibido, a revisão não é aceita")
+	}
+	e.put(func(r *cp.Review) { r.Deadline = new(time.Now().Add(-time.Minute)) })
+	e.round()
+	e.state(cp.ReviewFailed, "desligado")
+	if notes, _ := e.Commenter.Posted(); len(notes) != 0 || len(e.reviewers()) != 0 {
+		t.Errorf("nada é publicado, e a sandbox sai no prazo: %q", notes)
+	}
+}

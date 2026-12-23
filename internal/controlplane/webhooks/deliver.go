@@ -130,10 +130,10 @@ func (s *Service) deliver(ctx context.Context, c cp.ClaimedDelivery) {
 	}
 	why := s.whyLost(ctx, c, result)
 	if result.Lost = why != ""; result.Lost {
-		result.LostEntry = cp.AuditBy(cp.Platform, "webhook.lost", c.WebhookID, fmt.Sprintf("%s: %s, o de %s", c.Webhook.Name, why, c.CreatedAt.UTC().Format(time.RFC3339)))
+		result.LostEntry = cp.NewAudit(cp.Platform, "webhook.lost", c.WebhookID, fmt.Sprintf("%s: %s, o de %s", c.Webhook.Name, why, c.CreatedAt.UTC().Format(time.RFC3339)))
 	}
 	if result.StopAs != "" {
-		result.StopEntry = cp.AuditBy(cp.Platform, "webhook.stop", c.WebhookID, c.Webhook.Name+": "+whyStopped(result.StopAs))
+		result.StopEntry = cp.NewAudit(cp.Platform, "webhook.stop", c.WebhookID, c.Webhook.Name+": "+whyStopped(result.StopAs))
 	}
 	end, err := s.store.FinishDelivery(ctx, c.Delivery, result)
 	if err != nil {
