@@ -56,7 +56,7 @@ Em **Configurações → Segurança**, com a organização em **Regras de**, que
 | Perfil | O que traz |
 |---|---|
 | **Padrão** | O valor de uma instalação nova em todas as regras |
-| **Restrito** | Fecha Docker, preview, navegador, prints publicados pelo agente, variáveis de time, revisor, correção do CI, convites, com as mudanças, os anexos e o preview que eles mostram, controle, passar o trabalho adiante, webhooks do que é dos times, contas de time, quadro, skills e playbooks pessoais e tokens de API; limita o [login no navegador](login.md) a 8 horas, e a 30 minutos sem uso; protege o branch padrão e recusa as opções de push em todas as sandboxes; impede imagens com falhas médias ou piores e as não verificadas |
+| **Restrito** | Fecha Docker, preview, navegador, prints publicados pelo agente, variáveis de time, revisor, correção do CI, convites, com as mudanças, os anexos e o preview que eles mostram, controle, passar o trabalho adiante, webhooks do que é dos times, contas de time, quadro, skills, playbooks e [servidores MCP](servidores-mcp.md) pessoais e tokens de API; limita o [login no navegador](login.md) a 8 horas, e a 30 minutos sem uso; protege o branch padrão e recusa as opções de push em todas as sandboxes; impede imagens com falhas médias ou piores e as não verificadas |
 
 O nome do perfil não garante nada: leia a comparação. O Restrito não traz valor para os branches protegidos por nome, a contagem das falhas sem correção, a label dos MRs, a recusa de [tokens pessoais](conectar-por-oauth.md#exigir-a-aplicação), que antes precisa da aplicação de cada servidor, e os outros prazos, quantidades e tamanhos, que ficam como estão. Ele só fecha: um prazo de login menor que o dele, já escolhido pela organização, também fica.
 

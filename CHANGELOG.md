@@ -9,10 +9,14 @@ O que muda para quem instala e usa o Remote Agents. O formato segue o [Keep a Ch
 - **Playbooks**, em **Configurações → Perfis e skills**: pedidos prontos, com campos a preencher, da organização, do time ou seus. Ao criar uma sandbox ou sessão, escolha um, preencha e leia o texto final antes de enviar, com qualquer agente que receba uma mensagem ao abrir. Há quatro exemplos para começar, e nenhum é criado sozinho. A organização pode desligar os pessoais: [como usar](docs/operations/playbooks.md).
 - **Gatilhos e agendamentos podem seguir um playbook**, preso a uma versão. A nova só vale quando o dono a aceita, vendo a diferença. O que vem de uma issue ou de um alerta entra marcado como texto de terceiros.
 - **Abrir a aplicação da sandbox a quem acompanha uma sessão**: em **Compartilhar → Preview**, o dono escolhe a porta e a pessoa a abre no navegador dela, num endereço que só funciona para ela. **Ela age na aplicação como o dono agiria**, com o que a sandbox alcança, e a tela diz isso ao ligar. Fechar corta na hora, inclusive um WebSocket ou um download no meio. Vem desligado: a organização liga a regra `sharing.preview`, em **Configurações → Times**, e o time só a fecha. Os convites que já existem não ganham nada: [como usar](docs/operations/compartilhar-sessao.md#abrir-o-preview).
+- **Servidores MCP da organização, do time e de cada pessoa**, em **Configurações → Perfis e skills**: cadastre um servidor remoto por HTTPS, teste, e os agentes das sandboxes o recebem. O pedido sai pela plataforma, que acrescenta a credencial: ela nunca entra na sandbox. Dá para liberar só algumas ferramentas. As tarefas que rodam sem ninguém por perto só usam o servidor em que alguém ligou isso, e quem o cadastrou é avisado se uma ferramenta mudar. A auditoria diz quem usou qual ferramenta, sem os argumentos. Ainda não servem os que pedem o login de cada pessoa (OAuth), os que rodam por comando e os que dependem de uma sessão contínua. **Testado com um servidor simulado**: [como usar](docs/operations/servidores-mcp.md).
+- **Regras dos servidores MCP**: se cada pessoa pode ter os próprios, quantos por perfil, e o tamanho e o tempo de cada pedido. O perfil Restrito desliga os pessoais; quem já tinha desligado as skills pessoais também fica com eles desligados.
 
 ### Alterado
 
 - **API:** `PUT /profile-policy` passa a exigir `personalPlaybooks` e `maxPlaybooks`, e `PUT /teams/{id}/profile-policy`, `personalPlaybooks`. As duas rotas só valem pelo navegador.
+- **O arquivo de regras e a API das regras dos perfis ganham campos**: `personalMcp`, `maxMcpServers`, `maxMcpKb` e `mcpSeconds`. Um script que grava essas regras pela API precisa mandá-los.
+- Depois de restaurar um backup, os servidores MCP voltam desligados e sem credencial: [o que fazer](docs/operations/backup.md).
 
 ### Segurança
 

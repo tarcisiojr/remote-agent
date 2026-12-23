@@ -151,6 +151,7 @@ Defina em `deploy/compose/.env` e rode `make up`:
 - `CP_AUDIT_MIN_DAYS` (padrão 180) é o menor prazo, em dias, que a tela aceita para guardar a [auditoria](../operations/auditoria.md#por-quanto-tempo-guardar).
 - `EGRESS_ALLOWED_CIDRS` (vazio) declara faixas internas a que um destino liberado por curinga também pode levar ([rede](../operations/rede.md#destinos-na-rede-interna)).
 - `CP_WEBHOOK_ALLOWED_CIDRS` (vazio) libera redes internas para os [webhooks de saída](webhooks.md#destinos-internos). Para testar um receptor na sua máquina, use a rede em que o control plane o alcança.
+- `CP_MCP_ALLOWED_CIDRS` (vazio) faz o mesmo para os [servidores MCP](../operations/servidores-mcp.md#servidores-internos).
 
 ### Contas de código
 

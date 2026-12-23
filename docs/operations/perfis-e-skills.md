@@ -3,6 +3,7 @@
 O que os agentes devem saber antes de começar, escrito uma vez e entregue em cada sandbox. Fica em **Configurações → Perfis e skills**. O porquê do desenho está no [ADR 0016](../adr/0016-perfis-e-skills.md).
 
 - **Instruções:** texto que entra em todas as sessões. Escreva o que você repete em todo pedido, em até 16.000 caracteres.
+- **[Servidor MCP](servidores-mcp.md):** ferramentas de fora, com a credencial guardada na plataforma.
 - **Skill:** um passo a passo que o agente abre só quando a tarefa pede. Ele vê o nome e a descrição; o resto, quando for usar.
 - **Playbook:** um pedido pronto, que não entra em sessão nenhuma até alguém o escolher. Tem [guia próprio](playbooks.md).
 

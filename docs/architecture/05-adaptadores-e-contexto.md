@@ -39,6 +39,7 @@ O blueprint define o **ambiente**; o agente é escolhido em cada sessão, entre 
 | `WithTools`, `LauncherOptions` | Platform MCP por `--mcp-config`, também nos launchers | lido da configuração que o `agentd` grava |
 | `Env` | pasta de configuração da sandbox e de login compartilhada | nenhuma |
 | `SkillsDir` | `/etc/claude-code/.claude/skills`, a pasta gerenciada | `/etc/remote-agents/skills`, na chave `skills` da configuração |
+| `MCPConfig` | O arquivo de `--mcp-config` | A chave `mcp` da configuração |
 
 Um agente cadastrado usa o adaptador da base dele (`Base`); sem base, o genérico, que só abre o agente e não conhece skills: recebe um índice delas nas instruções. O que só o Claude Code faz dentro da sandbox (hooks dos alertas, [saber se ele espera uma instrução](#saber-se-o-agente-espera-uma-instrução), agentes em segundo plano e retomada depois de suspender) continua nos tipos `Claude*` do `agentd`.
 
@@ -225,6 +226,7 @@ sequenceDiagram
 
 - **Composição** (`internal/controlplane/profiles`): instalação, organização, time, pessoa e blueprint, nessa ordem, cada parte com a origem. Entre skills de mesmo nome vale a de cima. Sem perfis, o texto é idêntico ao de antes.
 - **Na sandbox:** as instruções entram no mesmo arquivo das outras (`/etc/claude-code/CLAUDE.md`, que o OpenCode também lê). As skills vão para as pastas de `adapter.SkillsDirs()`, que são só da plataforma: o `agentd` troca cada skill de uma vez e apaga o que saiu do perfil. As pastas pertencem ao `root` da imagem, então ninguém as troca por um link, e o que está em `~/.claude` e no repositório não é tocado.
+- **Servidores MCP** ([ADR 0051](../adr/0051-servidores-mcp-pela-plataforma.md)): vão no mesmo pacote, só com id e nome, e o `agentd` os escreve na configuração ao lado das ferramentas da plataforma, com o endereço local dele. O genérico não tem `MCPConfig`, e a tela diz que ele não os recebe.
 - **Quando:** antes das primeiras sessões, em toda partida, e quando a pessoa pede. O control plane compara o hash aplicado com o de agora e mostra "Há perfil novo".
 - **Sem resposta da plataforma** em 10 segundos, a sandbox abre com o último perfil e tenta de novo em segundo plano.
 

@@ -245,6 +245,21 @@ O texto de um perfil chega a agentes que agem com a conta de outras pessoas ([AD
 - **O conteúdo nunca vai** para os registros nem para a auditoria, que guardam nome, versão e hash. O motivo de uma falha é escrito pela sandbox: vai para a atividade dela, no máximo uma vez por hora, e o registro do control plane só leva o status.
 - **O que a ordem dos níveis não garante:** "a organização prevalece" é uma instrução ao modelo, não um controle.
 
+### Servidores MCP
+
+Um servidor do cadastro junta uma credencial, um destino de rede e um texto de terceiros ([ADR 0051](../adr/0051-servidores-mcp-pela-plataforma.md), [como usar](../operations/servidores-mcp.md)).
+
+- **A credencial não entra na sandbox.** O agente fala com o endereço local do `agentd`; o Relay identifica a sandbox pelo token, e o control plane acrescenta os cabeçalhos. O valor fica só no cofre, preso ao servidor para o qual foi escrito: mudar o endereço para outra origem exige escrevê-lo de novo.
+- **Conferido a cada pedido:** se a sandbox recebe o servidor, se ele está ligado, as listas de destinos da organização, do time e do blueprint, e a ferramenta. A lista de permitidas vale na plataforma, não no agente. Desligar ou sair do time corta na hora.
+- **Rede interna fora do alcance**, com a mesma trava dos webhooks: só `https`, IP conferido na conexão, sem redirecionamento. A exceção é da instalação (`CP_MCP_ALLOWED_CIDRS`), e os metadados das nuvens não abrem nem com ela.
+- **Quem cadastra:** o administrador, na organização; ele e os maintainers, no time; cada pessoa, os próprios, se `profiles.personalMcp` deixar. Nenhuma rota aceita token de API, e o agente não tem ferramenta para isso.
+- **O teste não repete a resposta do servidor:** só o motivo, de uma lista fixa, ou os nomes e as descrições das ferramentas, em texto puro.
+- **Tarefas sem ninguém por perto** só usam o servidor em que alguém ligou isso. A origem da sandbox a plataforma sabe; a sessão é dita pela sandbox, e por isso, na dúvida, conta como tarefa.
+- **Limites:** tamanho e tempo por pedido, quantos por perfil e 8 pedidos ao mesmo tempo por sandbox.
+- **A auditoria** guarda servidor, ferramenta e sessão (`mcp.use`), nunca os argumentos nem a resposta.
+
+> **O que resta:** o texto que o servidor devolve chega ao agente e pode tentar convencê-lo; o aviso que vai junto é uma orientação. Um agente pode mandar o que lê na sandbox como argumento de uma ferramenta liberada: cadastre só servidores em que se confia. Do lado do servidor, todos usam a mesma conta, inclusive quem [conduz a sessão](../adr/0034-conduzir-a-sessao.md) de outra pessoa, com os servidores dela. E uma ferramenta que muda de descrição é avisada, não bloqueada.
+
 ### Papéis e times
 
 Uma instalação é uma organização, com times. A pessoa tem um papel na organização e um em cada time de que participa ([ADR 0011](../adr/0011-times-e-autorizacao-central.md)).
