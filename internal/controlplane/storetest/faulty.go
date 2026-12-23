@@ -289,8 +289,8 @@ func (f *Faulty) ReadyBlueprintVersions(ctx context.Context) ([]cp.BlueprintVers
 	return query(f, "ReadyBlueprintVersions", func() ([]cp.BlueprintVersion, error) { return f.Store.ReadyBlueprintVersions(ctx) })
 }
 
-func (f *Faulty) UpdateBlueprintVersion(ctx context.Context, id string, n int, status, log string) error {
-	return run(f, "UpdateBlueprintVersion", func() error { return f.Store.UpdateBlueprintVersion(ctx, id, n, status, log) })
+func (f *Faulty) SaveBuild(ctx context.Context, v cp.BlueprintVersion) (bool, error) {
+	return query(f, "SaveBuild", func() (bool, error) { return f.Store.SaveBuild(ctx, v) })
 }
 
 func (f *Faulty) ImageVersions(ctx context.Context) ([]cp.BlueprintVersion, error) {

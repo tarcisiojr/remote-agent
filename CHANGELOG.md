@@ -25,6 +25,10 @@ O que muda para quem instala e usa o Remote Agents. O formato segue o [Keep a Ch
 - **O verificador vem ligado** no Compose e, com o registry do cluster, no chart. Ele baixa uma base de uns 3,3 GB de `ghcr.io`, e o dobro cabe no disco durante a troca: deixe 8 GB livres, ou desligue com `CP_SCAN_IMAGE` ou `images.scanner` vazios. Nada sobre as suas imagens é enviado.
 - **Não ligue `sandboxes.requireDigest` com sandboxes antigas:** as criadas antes desta versão deixariam de retomar.
 
+### Corrigido
+
+- **Uma construção que já não vale não volta a valer.** Se o control plane reinicia no meio da construção de uma imagem, a versão fica como falha; a construção antiga, ao terminar depois, já não muda isso, e a imagem que ela deixou é apagada.
+
 ## [0.1.0] - 2026-12-22
 
 A primeira versão. A plataforma funciona no ambiente local e no Kubernetes, mas ainda não está pronta para produção: veja [o que falta](docs/architecture/09-roadmap.md#situação-atual).

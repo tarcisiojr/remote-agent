@@ -397,12 +397,15 @@ func (s *Service) publishChoice(ctx context.Context, v cp.BlueprintVersion, team
 	}
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Minute)
 	defer cancel()
-	log := ""
 	refused := s.confirm(ctx, v.ImageUse(teamID))
-	if refused != nil {
-		status, log = cp.VersionFailed, "Erro: "+refused.Error()+"\n"
+	if v.Status = status; refused != nil {
+		v.Status, v.Log = cp.VersionFailed, "Erro: "+refused.Error()+"\n"
 	}
-	return errors.Join(refused, s.store.UpdateBlueprintVersion(ctx, v.BlueprintID, v.Version, status, log))
+	saved, err := s.store.SaveBuild(ctx, v)
+	if err == nil && refused == nil && !saved {
+		err = fmt.Errorf("%w: o blueprint mudou enquanto a imagem era conferida; tente de novo", cp.ErrConflict)
+	}
+	return errors.Join(refused, err)
 }
 
 // confirm diz se a imagem que acabou de ser reaproveitada ainda existe.
@@ -415,9 +418,9 @@ func (s *Service) confirm(ctx context.Context, use cp.ImageUse) error {
 	return err
 }
 
-// publish grava o blueprint que aproveita a imagem de outro. Se ela foi apagada nesse
+// createCopy grava o blueprint que aproveita a imagem de outro. Se ela foi apagada nesse
 // meio-tempo, ou se não dá para saber, desfaz: ele nunca abriria uma sandbox.
-func (s *Service) publish(ctx context.Context, b cp.Blueprint) error {
+func (s *Service) createCopy(ctx context.Context, b cp.Blueprint) error {
 	if err := s.store.CreateBlueprint(ctx, b); err != nil {
 		return err
 	}
@@ -442,20 +445,6 @@ func (s *Service) blocked(ctx context.Context, v cp.BlueprintVersion, teamID str
 		return refusal.Message, nil
 	}
 	return "", err
-}
-
-// prove assina a imagem construída e guarda a prova, antes de a versão valer.
-func (s *Service) prove(ctx context.Context, v cp.BlueprintVersion, teamID string) (cp.ImageProof, error) {
-	proof, err := s.sandboxes.Images().Seal(ctx, v.ImageUse(teamID))
-	if err != nil {
-		return cp.ImageProof{}, err
-	}
-	if err := s.store.SetBlueprintProof(context.WithoutCancel(ctx), v.BlueprintID, v.Version, proof); err != nil {
-		return cp.ImageProof{}, err
-	}
-	// O mesmo conteúdo podia estar sendo apagado com o nome de uma versão antiga.
-	v.Proof = proof
-	return proof, s.sandboxes.Images().Confirm(ctx, v.ImageUse(teamID))
 }
 
 // reuse prepara o blueprint novo que aproveita a imagem de from.
@@ -490,16 +479,18 @@ const inspectTimeout = 30 * time.Minute
 // inspect põe em vigor a versão construída, depois de verificá-la se as regras impedem
 // imagens, e diz se ela passou a valer. A que não se conseguiu decidir continua à
 // espera: a rotina das imagens termina o trabalho, também depois de um reinício.
-func (s *Service) inspect(ctx context.Context, v cp.BlueprintVersion, teamID string, save func(status string)) bool {
+func (s *Service) inspect(ctx context.Context, v cp.BlueprintVersion, teamID string, save func(status string) bool) bool {
 	// Contexto próprio: o build pode ter usado quase todo o prazo.
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), inspectTimeout)
 	defer cancel()
 	policy, err := s.sandboxes.PolicyFor(ctx, teamID)
 	waits := err != nil || policy.Blueprints.Blocks()
+	status := cp.VersionReady
 	if waits {
-		save(cp.VersionScanning)
-	} else {
-		save(cp.VersionReady)
+		status = cp.VersionScanning
+	}
+	if !save(status) {
+		return false
 	}
 	if err == nil {
 		err = s.sandboxes.Images().Inspect(ctx, v.ImageUse(teamID), policy.Rules)
@@ -524,15 +515,21 @@ func (s *Service) inspect(ctx context.Context, v cp.BlueprintVersion, teamID str
 }
 
 func (s *Service) build(ctx context.Context, builder provider.ImageBuilder, v cp.BlueprintVersion, teamID string, fresh bool) {
-	save := func(status, log string) {
+	save := func(status, log string) (bool, error) {
 		// O resultado precisa ser gravado mesmo se o prazo do build acabou.
 		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
 		defer cancel()
-		if err := s.store.UpdateBlueprintVersion(ctx, v.BlueprintID, v.Version, status, log); err != nil {
+		done := v
+		done.Status, done.Log = status, log
+		saved, err := s.store.SaveBuild(ctx, done)
+		if err != nil {
 			s.log.ErrorContext(ctx, "falha ao gravar o build do blueprint", "blueprint", v.BlueprintID, "versao", v.Version, "erro", err)
+		} else if !saved && status != cp.VersionBuilding { // cancelado, ou a versão saiu: ninguém mais acharia a imagem
+			s.discard(ctx, v.Image)
 		}
+		return saved, err
 	}
-	log := &buildLog{now: s.now, save: func(text string) { save(cp.VersionBuilding, text) }}
+	log := &buildLog{now: s.now, save: func(text string) { _, _ = save(cp.VersionBuilding, text) }}
 	proxyHost, goProxy := s.cfg.ProxyAddresses()
 	built, err := builder.BuildImage(ctx, provider.BuildRequest{
 		Tag: v.Image, Dockerfile: v.Dockerfile, Network: s.cfg.Network, Proxy: s.cfg.EgressProxy,
@@ -540,18 +537,27 @@ func (s *Service) build(ctx context.Context, builder provider.ImageBuilder, v cp
 	}, log)
 	if err == nil {
 		v.Proof.Digest = built.Digest
-		v.Proof, err = s.prove(ctx, v, teamID)
+		v.Proof, err = s.sandboxes.Images().Seal(ctx, v.ImageUse(teamID))
+	}
+	if err == nil { // a prova gravada já segura o conteúdo
+		_, err = save(cp.VersionBuilding, log.text())
+	}
+	if err == nil { // ele podia estar sendo apagado com o nome de uma versão antiga
+		err = s.sandboxes.Images().Confirm(context.WithoutCancel(ctx), v.ImageUse(teamID))
 	}
 	if err != nil {
 		s.log.WarnContext(ctx, "imagem de blueprint não construída", "blueprint", v.BlueprintID, "versao", v.Version, "erro", err)
 		_, _ = log.Write([]byte("\nErro: " + err.Error() + "\n"))
-		save(cp.VersionFailed, log.text())
+		_, _ = save(cp.VersionFailed, log.text())
 		return
 	}
 	if err := s.sandboxes.Images().KeepBase(ctx, built.Base, built.BaseDigest); err != nil {
 		s.log.WarnContext(ctx, "imagem base não guardada para verificar", "erro", err)
 	}
-	if !s.inspect(ctx, v, teamID, func(status string) { save(status, log.text()) }) {
+	if !s.inspect(ctx, v, teamID, func(status string) bool {
+		saved, _ := save(status, log.text())
+		return saved
+	}) {
 		return
 	}
 	// Contexto próprio: o build pode ter usado quase todo o prazo.
@@ -575,9 +581,14 @@ func (s *Service) pruneImages(ctx context.Context, versions []cp.BlueprintVersio
 			images = append(images, v.Image)
 		}
 	}
+	s.discard(ctx, images...)
+}
+
+// discard apaga as imagens que nada usa.
+func (s *Service) discard(ctx context.Context, images ...string) {
 	for i, err := range s.sandboxes.Images().Discard(ctx, images) {
 		if err != nil && !errors.Is(err, provider.ErrInUse) {
-			s.log.WarnContext(ctx, "imagem antiga não removida", "imagem", images[i], "erro", err)
+			s.log.WarnContext(ctx, "imagem não removida", "imagem", images[i], "erro", err)
 		}
 	}
 }
@@ -694,7 +705,7 @@ func (s *Service) Duplicate(ctx context.Context, user cp.User, id string) (cp.Bl
 			return cp.Blueprint{}, fmt.Errorf("copiando o workspace do blueprint: %w", err)
 		}
 	}
-	if err := s.publish(ctx, b); err != nil {
+	if err := s.createCopy(ctx, b); err != nil {
 		cp.DropVolume(ctx, s.prov, s.log, b.TemplateVolume)
 		return cp.Blueprint{}, err
 	}

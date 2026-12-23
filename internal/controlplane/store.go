@@ -200,7 +200,10 @@ type BlueprintStore interface {
 	// ReadyBlueprintVersions devolve a versão em vigor de cada blueprint
 	// editado, sem o log.
 	ReadyBlueprintVersions(ctx context.Context) ([]BlueprintVersion, error)
-	UpdateBlueprintVersion(ctx context.Context, blueprintID string, version int, status, log string) error
+	// SaveBuild grava a situação, a saída e a prova de uma construção, e diz se gravou:
+	// só se a versão ainda está sendo construída com a mesma imagem. Depois de um
+	// cancelamento ou de uma restauração, o número pode ser de outra.
+	SaveBuild(ctx context.Context, v BlueprintVersion) (bool, error)
 	// ImageVersions são as versões que têm imagem, de todos os blueprints, sem o log.
 	ImageVersions(ctx context.Context) ([]BlueprintVersion, error)
 	// SetBlueprintProof troca a prova da imagem da versão ou, com version 0, do

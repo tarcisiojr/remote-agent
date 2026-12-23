@@ -55,15 +55,15 @@ func (s *Store) ReadyBlueprintVersions(_ context.Context) ([]cp.BlueprintVersion
 	return out, nil
 }
 
-func (s *Store) UpdateBlueprintVersion(_ context.Context, blueprintID string, n int, status, log string) error {
+func (s *Store) SaveBuild(_ context.Context, done cp.BlueprintVersion) (bool, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	v := s.version(blueprintID, n)
-	if v == nil {
-		return cp.ErrNotFound
+	v := s.version(done.BlueprintID, done.Version)
+	if v == nil || v.Status != cp.VersionBuilding || v.Image != done.Image {
+		return false, nil
 	}
-	v.Status, v.Log = status, log
-	return nil
+	v.Status, v.Log, v.Proof = done.Status, done.Log, done.Proof
+	return true, nil
 }
 
 func (s *Store) ImageVersions(context.Context) ([]cp.BlueprintVersion, error) {

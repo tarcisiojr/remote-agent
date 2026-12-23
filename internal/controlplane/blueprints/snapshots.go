@@ -108,7 +108,7 @@ func (s *Service) Save(ctx context.Context, user cp.User, sandboxID string, req 
 		err = fmt.Errorf("%w: a conta de código da sandbox mudou durante a cópia; tente de novo", cp.ErrConflict)
 	}
 	if err == nil {
-		err = s.publish(ctx, bp)
+		err = s.createCopy(ctx, bp)
 	}
 	if err != nil {
 		cp.DropVolume(ctx, s.prov, s.log, bp.TemplateVolume)

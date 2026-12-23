@@ -317,7 +317,7 @@ func TestVersoesComOBancoForaDoAr(t *testing.T) {
 		}
 	}
 	// Sem conseguir gravar o resultado, o reinício marca o build como falho.
-	db.Fail("UpdateBlueprintVersion")
+	db.Fail("SaveBuild")
 	if err := update(build)(); err != nil {
 		t.Fatal(err)
 	}
@@ -333,5 +333,47 @@ func TestVersoesComOBancoForaDoAr(t *testing.T) {
 	_ = e.Store.CreateBlueprintVersion(ctx, cp.BlueprintVersion{BlueprintID: "linux-claude", Version: 9, Devcontainer: "{", Status: cp.VersionReady})
 	if list, err := e.Blueprints.All(ctx); err != nil || list[0].Name != "Linux + Claude Code" {
 		t.Fatalf("ilegível: %+v %v", list, err)
+	}
+}
+
+// Uma construção que já não vale não escreve por cima de quem ficou no lugar dela,
+// e a imagem que ela deixou sai.
+func TestConstrucaoCanceladaNaoGrava(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		stop func(e cptest.Env) error
+		want string // a situação da versão 1 no fim
+	}{
+		{"cancelada", func(e cptest.Env) error { return e.Store.FailBuildingVersions(t.Context(), "Cancelada") }, cp.VersionFailed},
+		{"restaurado e editado de novo", func(e cptest.Env) error {
+			return errors.Join(e.Store.DeleteBlueprintVersions(t.Context(), "linux-claude"),
+				e.Store.CreateBlueprintVersion(t.Context(), cp.BlueprintVersion{BlueprintID: "linux-claude", Version: 1, Image: "outra", Status: cp.VersionBuilding}))
+		}, cp.VersionBuilding},
+	} {
+		for _, result := range []error{nil, errors.New("apt falhou")} {
+			started, finish := make(chan provider.BuildRequest), make(chan error)
+			e := cptest.Setup(t, nil, nil)
+			e.WithBuilder(e.Store, func(req provider.BuildRequest, _ io.Writer) error {
+				started <- req
+				return <-finish
+			})
+			edit := blueprints.UpdateRequest{Devcontainer: withDockerfile, Dockerfile: "FROM img:dev"}
+			if _, _, err := e.Blueprints.Update(t.Context(), e.Admin, "linux-claude", edit); err != nil {
+				t.Fatal(err)
+			}
+			req := <-started
+			if err := c.stop(e); err != nil {
+				t.Fatal(err)
+			}
+			finish <- result
+			e.Svc.Wait()
+			list, err := e.Store.ListBlueprintVersions(t.Context(), "linux-claude")
+			if err != nil || len(list) != 1 || list[0].Status != c.want || list[0].Proof.Digest != "" || strings.Contains(list[0].Log, "apt falhou") {
+				t.Errorf("%s, build com %v: %+v %v", c.name, result, list, err)
+			}
+			if _, err := e.Builder.ResolveImage(t.Context(), req.Tag); !errors.Is(err, provider.ErrNotFound) {
+				t.Errorf("%s, build com %v: a imagem ficou para trás", c.name, result)
+			}
+		}
 	}
 }

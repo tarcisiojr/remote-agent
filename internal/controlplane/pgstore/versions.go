@@ -59,13 +59,11 @@ func (s *Store) versions(ctx context.Context, sql string, args ...any) ([]cp.Blu
 	return out, rows.Err()
 }
 
-func (s *Store) UpdateBlueprintVersion(ctx context.Context, blueprintID string, version int, status, log string) error {
-	tag, err := s.pool.Exec(ctx, "UPDATE blueprint_versions SET status = $3, log = $4 WHERE blueprint_id = $1 AND version = $2",
-		blueprintID, version, status, log)
-	if err == nil && tag.RowsAffected() == 0 {
-		return cp.ErrNotFound
-	}
-	return err
+func (s *Store) SaveBuild(ctx context.Context, v cp.BlueprintVersion) (bool, error) {
+	tag, err := s.pool.Exec(ctx, `UPDATE blueprint_versions SET status = $4, log = $5, digest = $6, signature = $7, adoptable = $8
+		WHERE blueprint_id = $1 AND version = $2 AND image = $3 AND status = $9`,
+		v.BlueprintID, v.Version, v.Image, v.Status, v.Log, v.Proof.Digest, v.Proof.Signature, v.Proof.Adoptable, cp.VersionBuilding)
+	return err == nil && tag.RowsAffected() > 0, err
 }
 
 func (s *Store) DeleteBlueprintVersions(ctx context.Context, blueprintID string) error {

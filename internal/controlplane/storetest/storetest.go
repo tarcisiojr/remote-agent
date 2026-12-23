@@ -529,7 +529,7 @@ func testVersions(t *testing.T, s cp.Store) {
 	for _, v := range []cp.BlueprintVersion{
 		{BlueprintID: "a", Version: 1, Devcontainer: "{}", Status: cp.VersionReady, Author: "Ana"},
 		{BlueprintID: "a", Version: 2, Dockerfile: "FROM x", Image: "img:2", Status: cp.VersionReady, Log: "ok", Proof: sealed("b")},
-		{BlueprintID: "a", Version: 3, Status: cp.VersionBuilding},
+		{BlueprintID: "a", Version: 3, Image: "img:3", Status: cp.VersionBuilding},
 		{BlueprintID: "b", Version: 1, Status: cp.VersionBuilding},
 	} {
 		if err := s.CreateBlueprintVersion(ctx, v); err != nil {
@@ -552,20 +552,29 @@ func testVersions(t *testing.T, s cp.Store) {
 	if err := s.SetBlueprintProof(ctx, "a", 9, sealed("c")); !errors.Is(err, cp.ErrNotFound) {
 		t.Fatalf("prova de versão inexistente: %v", err)
 	}
-	if list, err := s.ImageVersions(ctx); err != nil || len(list) != 1 || list[0].Version != 2 || list[0].Log != "" || !reflect.DeepEqual(list[0].Proof, sealed("c")) {
+	if list, err := s.ImageVersions(ctx); err != nil || len(list) != 2 || list[1].Version != 2 || list[1].Log != "" || !reflect.DeepEqual(list[1].Proof, sealed("c")) {
 		t.Fatalf("versões com imagem: %+v %v", list, err)
 	}
-	if err := s.UpdateBlueprintVersion(ctx, "a", 3, cp.VersionBuilding, "passo 1\n"); err != nil {
-		t.Fatal(err)
-	}
-	if err := s.UpdateBlueprintVersion(ctx, "a", 9, cp.VersionReady, ""); !errors.Is(err, cp.ErrNotFound) {
-		t.Fatalf("versão inexistente: %v", err)
+	for _, c := range []struct {
+		name  string
+		v     cp.BlueprintVersion
+		saved bool
+	}{
+		{"em andamento", cp.BlueprintVersion{BlueprintID: "a", Version: 3, Image: "img:3", Status: cp.VersionBuilding, Log: "passo 1\n", Proof: sealed("d")}, true},
+		{"o número agora é de outra imagem", cp.BlueprintVersion{BlueprintID: "a", Version: 3, Image: "img:antiga", Status: cp.VersionReady}, false},
+		{"já terminou", cp.BlueprintVersion{BlueprintID: "a", Version: 2, Image: "img:2", Status: cp.VersionFailed}, false},
+		{"não existe", cp.BlueprintVersion{BlueprintID: "a", Version: 9, Status: cp.VersionReady}, false},
+	} {
+		if saved, err := s.SaveBuild(ctx, c.v); err != nil || saved != c.saved {
+			t.Fatalf("gravar a construção, %s: %v %v", c.name, saved, err)
+		}
 	}
 	if err := s.FailBuildingVersions(ctx, "interrompido"); err != nil {
 		t.Fatal(err)
 	}
 	list, err := s.ListBlueprintVersions(ctx, "a")
 	if err != nil || len(list) != 3 || list[0].Version != 3 || list[0].Status != cp.VersionFailed || list[0].Log != "passo 1\ninterrompido" ||
+		!reflect.DeepEqual(list[0].Proof, sealed("d")) ||
 		list[1].Status != cp.VersionReady || list[2].Author != "Ana" || list[2].CreatedAt.IsZero() {
 		t.Fatalf("versões: %+v %v", list, err)
 	}
