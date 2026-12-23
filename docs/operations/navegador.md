@@ -30,7 +30,9 @@ images:
 
 O cluster precisa do recurso `ImageVolume`, como para os agentes. Com `sandboxes.docker`, a imagem tem de vir do registry do cluster, em `<registry>/remote-agents/browser`: [como copiar](versoes.md#com-o-registry-do-cluster).
 
-**Refaça a imagem com frequência**, com outra tag: é assim que chegam as correções do Chromium. A plataforma a verifica contra falhas conhecidas, como as outras: [segurança das imagens](seguranca-blueprints.md).
+**Refaça a imagem com frequência**, com outra tag: é assim que chegam as correções do Chromium.
+
+Com o verificador ligado, as falhas conhecidas dela aparecem em **Configurações → Segurança**, em "Navegador das sandboxes", para quem administra. Elas não impedem o uso, e a imagem não é assinada: vale a que está na configuração. No Kubernetes, só dá para verificá-la se ela vier do registry do cluster. Veja [segurança das imagens](seguranca-blueprints.md).
 
 ## Ligar num blueprint
 
@@ -53,7 +55,7 @@ Vale para as sandboxes novas. Dê ao menos 2 GB de memória ao blueprint: o nave
 | `browser_screenshot` | Tira um print, do que está à vista ou da página inteira |
 | `browser_logs` | Traz o console, os erros de JavaScript e os pedidos de rede que falharam |
 
-Cada sessão tem a página dela, com os próprios cookies. O agente recebe a instrução de conferir a aplicação depois de mudar uma tela; para pedir algo específico, basta escrever.
+Cada sessão tem as páginas dela, com os próprios cookies: uma para a aplicação da sandbox e outra para os endereços de fora. O agente recebe a instrução de conferir a aplicação depois de mudar uma tela; para pedir algo específico, basta escrever.
 
 ## Ver os prints
 
@@ -61,11 +63,12 @@ Na sessão, abra **Mudanças → Prints**. A aba aparece quando há algum, tamb�
 
 - **Só o dono da sandbox os vê.** Quem administra, os maintainers e quem acompanha a sessão não veem.
 - Ficam por 7 dias. A organização muda o prazo em **Configurações → Tempos e limites**, de 1 hora a 30 dias, e o time só encurta.
-- Cada sandbox guarda os 30 mais novos. Eles somem com ela e não entram no [backup](backup.md).
+- Cada sandbox guarda os 30 mais novos, e o agente tira até 10 por minuto. Eles somem com ela e não entram no [backup](backup.md). Se o agente trocar de sandbox, vão para a nova.
 
 ## Segurança
 
 - **O navegador sai só pelo proxy**, com a [lista de rede](rede.md) do blueprint, e não alcança a rede interna. Só a própria sandbox (`localhost`) abre direto.
+- **Um site de fora que o agente abre não alcança os serviços da sandbox.** A exceção é o site a que a própria aplicação leva, por link ou redirecionamento, como um login externo: ele pode chamar os serviços no `localhost` e ler o que eles permitem a outros sites (CORS e WebSocket). Se algum serviço da sandbox muda dados sem conferir quem pede, não navegue da aplicação para sites em que você não confia.
 - Ele roda com o usuário da sandbox, sem permissão nova, e sem os segredos e as variáveis da pessoa. O isolamento interno do Chromium não funciona ali, e quem isola é a sandbox.
 - Ele não está logado na plataforma nem em lugar nenhum. Se o agente entrar num site, o acesso vale só para aquela página e some com ela.
 - **O texto da página chega ao agente marcado como conteúdo de terceiros.** Reduz o risco de ele obedecer a uma página mal-intencionada, mas não o elimina: mantenha a lista de rede curta.
@@ -78,6 +81,8 @@ Na sessão, abra **Mudanças → Prints**. A aba aparece quando há algum, tamb�
 | "esta instalação não oferece o navegador" | Configure a imagem, ou tire `browser` do blueprint |
 | "esta sandbox foi criada sem o navegador" | Crie outra: a opção vale para sandboxes novas |
 | "o proxy de saída recusou" | Peça o destino em [Rede](rede.md). Um nome que leva à rede interna não abre |
+| "o navegador não iniciou" | Quem opera vê o motivo no registro do `agentd`, na sandbox. Confira se a imagem é da arquitetura dos nós |
+| "a página travou" ou "não respondeu a tempo" | O agente abre o endereço de novo, numa página nova. Um script sem fim na aplicação causa isso |
 | Falta de memória | Feche o que estiver pesado ou use um tamanho maior. O navegador fecha antes de derrubar a sessão |
 | "nada atende" | A aplicação não está no ar naquela porta |
 

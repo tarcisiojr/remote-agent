@@ -63,7 +63,7 @@ Importe `test` de `support/test.ts`. Cada teste ganha uma pessoa só dele, entã
 
 ## Backup
 
-No CI, os cenários comuns, os que mudam ajustes da plataforma e o backup rodam em três máquinas, cada uma com a própria plataforma. Por isso um cenário não pode contar com o que outro grupo deixou.
+No CI, os cenários comuns, os que mudam ajustes da plataforma e o backup rodam em três máquinas, cada uma com a própria plataforma. Por isso um cenário não pode contar com o que outro grupo deixou. A máquina dos que mudam ajustes também roda `make browser-test`, que testa o `agentd` com o Chromium da imagem.
 
 `make backup-check` usa a mesma plataforma descartável, com `e2e/backup` no lugar dos cenários: ele [restaura um backup](../operations/backup.md#como-é-testado) em outra, que o próprio teste sobe com o nome da execução mais `-b`. Fica à parte porque a cópia leva o banco inteiro, com as sandboxes dos outros testes.
 

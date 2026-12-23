@@ -290,7 +290,7 @@ Endereços relativos a `/api/v1`.
 | `GET /image-exceptions` | Exceções de segurança que alcançam o que a pessoa vê, com as vencidas e as revogadas |
 | `POST /image-exceptions` | Aceita uma falha (`vulnId` e `package`) ou uma imagem não verificada, com motivo e de 1 a 90 `days` (administrador; sem token) |
 | `DELETE /image-exceptions/{id}` | Encerra antes do prazo (administrador; sem token) |
-| `GET /image-security` | Chave de assinatura, base de falhas e imagem base (administrador; sem token) |
+| `GET /image-security` | Chave de assinatura, base de falhas, imagem base e, se houver, a do navegador das sandboxes (administrador; sem token) |
 | `POST /image-security/signing-key/rotate` | Troca a chave que assina as imagens; com `leaked`, a anterior deixa de valer na hora (administrador; sem token) |
 | `GET /image-cleanup` | A [limpeza das imagens](../operations/limpeza-de-imagens.md): modo, última lista e recuperação do disco (administrador; sem token) |
 | `PUT /image-cleanup` | Escolhe o `mode` (`off`, `report` ou `delete`, que exige um relatório antes) e a `compactHour`, em `timeZone`, em que o registry pode parar (administrador; sem token) |
