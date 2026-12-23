@@ -57,6 +57,8 @@ sequenceDiagram
 
 O que o convidado envia para no control plane. O registro vem antes da última conferência: um convite encerrado entre as duas não deixa tela aberta. Os níveis e o que encerra o acesso estão no [ADR 0021](../adr/0021-compartilhar-sessao.md).
 
+Ler as mudanças e baixar um anexo seguem o mesmo caminho: cada leitura é registrada como uma tela aberta, é conferida antes de começar e de novo com a resposta pronta, e cai quando o acesso acaba ([ADR 0042](../adr/0042-mudancas-e-anexos-no-convite.md)).
+
 ### Sugerir numa sessão compartilhada
 
 ```mermaid

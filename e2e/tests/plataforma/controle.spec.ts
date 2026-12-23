@@ -1,16 +1,10 @@
 import type { Page } from "@playwright/test"
 
-import type { Api } from "../../support/api.ts"
 import { REPO_URL } from "../../support/platform.ts"
 import { commitMessage, mergeRequestText } from "../../support/scm.ts"
-import { makeTeam, shareWith } from "../../support/sharing.ts"
+import { makeTeam, setSharing, shareWith } from "../../support/sharing.ts"
 import { expect, test } from "../../support/test.ts"
 import { expectConnected, openSession, signIn, TerminalPage } from "../../support/ui.ts"
-
-async function setSharing(admin: Api, sharing: object) {
-  const { name, policy } = await admin.send<{ name: string; policy: object }>("GET", "/api/v1/organization")
-  await admin.send("PUT", "/api/v1/organization", { name, policy: { ...policy, sharing } })
-}
 
 // Um de cada vez: mudam as regras da organização, e o fim as devolve ao padrão.
 test.describe.configure({ mode: "default" })

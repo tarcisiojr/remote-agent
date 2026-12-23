@@ -254,7 +254,8 @@ Sandbox, gatilho, agendamento, blueprint salvo e nota são pessoais, a não ser 
 | | Dono | Maintainer | Membro | Admin | De fora |
 |---|---|---|---|---|---|
 | Ver a sandbox do time | sim | sim | sim | sim | não |
-| Terminal, anexos, mudanças, prints e preview | sim | não | não | não | não |
+| Terminal, prints e preview | sim | não | não | não | não |
+| Mudanças e anexos | sim | convidado, se o dono os mostrar | convidado, se o dono os mostrar | não | convidado, se o dono os mostrar |
 | Convidar alguém para ver uma sessão | sim | não | não | não | não |
 | Ver a sessão, sem digitar | sim | convidado | convidado | não | convidado, se a organização deixar |
 | Digitar na sessão | sim | convidado, por minutos, se a organização ligar | convidado, por minutos, se a organização ligar | não | não |
@@ -314,7 +315,7 @@ O dono pode deixar outra pessoa ver uma sessão, sem digitar ([ADR 0021](../adr/
 | O convite não passa para outra sessão com o mesmo nome | Ele guarda quando a sessão nasceu, e só vale para ela. Sem a sandbox conectada para confirmar, a tela não abre |
 | Sem o banco, ninguém continua vendo por muito tempo | Cada conferência espera no máximo 10 segundos, e quem passa de um minuto sem confirmação é desconectado |
 | Descobrir quem tem conta pelo convite | O e-mail desconhecido e o de quem a política não deixa convidar recebem a mesma resposta |
-| Token de API não compartilha, não acompanha nem conduz | Nenhuma das ações está em `scopes.go` |
+| Token de API não compartilha, não acompanha, não lê mudanças nem anexos e não conduz | Nenhuma das ações está em `scopes.go` |
 
 Com o nível de sugerir ([ADR 0025](../adr/0025-sugerir-na-sessao.md)), a pessoa escreve um texto, e o dono decide:
 
@@ -331,6 +332,21 @@ Com o nível de sugerir ([ADR 0025](../adr/0025-sugerir-na-sessao.md)), a pessoa
 
 **O que o aceite não garante:** que o pedido seja bom. O agente o cumpre com as contas do dono. E o estado do agente vem da sandbox: um programa comprometido nela pode mentir que ele está parado.
 
+O dono também pode mostrar as mudanças e os anexos ([ADR 0042](../adr/0042-mudancas-e-anexos-no-convite.md)), uma permissão para cada, e a pessoa só lê:
+
+| Regra | Onde é imposta |
+|---|---|
+| O convite nasce sem nenhuma das duas | Colunas próprias no convite, vazias. Convidar de novo não as muda |
+| Só com a regra da organização, e o time só fecha | `sharing.changes` e `sharing.attachments`, conferidas ao ligar e a cada leitura. Desligar a regra apaga a permissão, e ligar de novo não a devolve |
+| A permissão é da sandbox no time em que ela estava | O convite guarda o time. Se a sandbox muda de time, a permissão é apagada |
+| O corte interrompe o que já começou | Cada leitura fica registrada como uma tela aberta, em `sharing/watch.go`. O fim do acesso cancela a leitura na sandbox e a escrita ao navegador, e a conexão é abortada: um pedaço não passa pelo arquivo inteiro |
+| Só os anexos da conversa do convite | O `agentd` guarda cada um na pasta da sessão, com o nascimento dela, e só abre arquivo comum dessa pasta, sem seguir links |
+| O anexo não roda na origem da plataforma | Sempre `application/octet-stream`, para baixar, com `nosniff` e CSP `sandbox` |
+| O que os agentes receberam e rodaram não aparece | `guestChanges` monta a resposta com a lista do que pode ir, sem o diário |
+| A auditoria não traz conteúdo | Quem ligou, desligou e baixou, com quem e quando |
+
+**O que não dá para garantir ao mostrar as mudanças:** o repositório é da sandbox, e o diff traz o que qualquer sessão dela mudou. A tela diz isso ao ligar. O que foi baixado não volta.
+
 Com o controle ([ADR 0034](../adr/0034-conduzir-a-sessao.md)), a pessoa digita. **Isso empresta a conta do dono**, e por isso vem desligado:
 
 | Regra | Onde é imposta |
@@ -341,7 +357,7 @@ Com o controle ([ADR 0034](../adr/0034-conduzir-a-sessao.md)), a pessoa digita. 
 | Depois do corte, nenhuma tecla passa | `Drive.Type` confere o controle e o prazo a cada mensagem, e quem corta espera a que está passando |
 | O dono retoma ao digitar | O Relay corta antes de repassar a tecla dele |
 | Ninguém conduz sem o dono | O Relay só abre o canal com o terminal do dono aberto, confere que ele responde e fecha quando ele sai |
-| O controle não abre mais nada | Canal próprio, só com teclas e tela. As outras rotas continuam só do dono |
+| O controle não abre mais nada | Canal próprio, só com teclas e tela. As rotas da sandbox continuam só do dono |
 | Os commits dizem quem conduziu | A primeira tecla é gravada antes de passar, e o que parece resposta automática do terminal não passa. O rodapé e a auditoria do push são do servidor; a linha do commit, da sandbox |
 | O que se digita não é gravado | A auditoria traz quem, quando e o motivo do fim |
 

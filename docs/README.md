@@ -36,7 +36,7 @@ Plataforma para provisionar ambientes remotos (VMs e pods) e operar **clients de
 | [Revisor de código](operations/revisor-de-codigo.md) | Pôr um agente para comentar MRs e PRs: ligar, pedir uma revisão, forks, limites e o que ele não garante |
 | [Identificação do agente no git](operations/autoria-no-git.md) | O que aparece em commits, MRs e comentários, como ligar e desligar, e até onde confiar |
 | [Painel de uso](operations/uso.md) | Pessoas, sessões, tarefas, tempo e recursos por período: quem vê o quê, o que cada número conta e como exportar |
-| [Compartilhar uma sessão](operations/compartilhar-sessao.md) | Deixar alguém ver uma sessão ao vivo, sugerir textos ao agente, digitar por alguns minutos ou continuar o trabalho numa sandbox própria: convidar, aceitar, parar, o que a pessoa vê e as regras |
+| [Compartilhar uma sessão](operations/compartilhar-sessao.md) | Deixar alguém ver uma sessão ao vivo, mostrar as mudanças e os anexos, sugerir textos ao agente, digitar por alguns minutos ou continuar o trabalho numa sandbox própria: convidar, aceitar, parar, o que a pessoa vê e as regras |
 | [Auditoria e retenção](operations/auditoria.md) | Exportar a auditoria, entregá-la a um SIEM, o formato dos registros e por quanto tempo cada um fica guardado |
 | [Preço e orçamento](operations/orcamento.md) | Dar preço ao recurso reservado, a verba mensal de cada time e os avisos |
 | [Segurança dos blueprints](operations/seguranca-blueprints.md) | Falhas das imagens, exceções, base de falhas com e sem internet, assinatura e digest exigido no cluster |
@@ -94,5 +94,6 @@ Plataforma para provisionar ambientes remotos (VMs e pods) e operar **clients de
 | [0037](adr/0037-rede-por-time.md) | Rede por time: o destino segue a sandbox, e o nome completo se pede pela recusa | Aceito |
 | [0038](adr/0038-auditoria-para-fora.md) | A auditoria sai por arquivo e pelos webhooks, no mesmo formato, e os registros ganham prazo; sem encadeamento por hash | Aceito |
 | [0041](adr/0041-politica-por-arquivo.md) | Perfis de segurança e política por arquivo: comparar antes, aplicar tudo ou nada, e só o que muda | Aceito |
+| [0042](adr/0042-mudancas-e-anexos-no-convite.md) | Mudanças e anexos numa sessão compartilhada: uma permissão para cada, só leitura, e o corte interrompe o que já começou | Aceito |
 
 Modelo de ADR: [adr/template.md](adr/template.md).

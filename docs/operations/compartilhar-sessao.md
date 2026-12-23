@@ -1,6 +1,6 @@
 # Compartilhar uma sessão
 
-Quem é dono de uma sandbox pode deixar outra pessoa ver uma sessão ao vivo, para tirar uma dúvida ou revisar junto. Ela vê a tela e não digita. Se você deixar, ela também [sugere textos](#sugerir), que só chegam ao agente quando você aceita. Se a organização permitir, você também pode [dar o controle](#dar-o-controle) a ela por alguns minutos.
+Quem é dono de uma sandbox pode deixar outra pessoa ver uma sessão ao vivo, para tirar uma dúvida ou revisar junto. Ela vê a tela e não digita. Se você deixar, ela também [sugere textos](#sugerir), que só chegam ao agente quando você aceita. Você também pode [mostrar as mudanças e os anexos](#mostrar-mudanças-e-anexos) e, se a organização permitir, [dar o controle](#dar-o-controle) a ela por alguns minutos.
 
 Para outra pessoa **continuar** o trabalho, em vez de ver o seu, [passe adiante](#passar-adiante).
 
@@ -18,6 +18,24 @@ Convidar **o time** convida quem está nele naquele momento. Quem entrar depois 
 ## Quem está vendo
 
 Quando alguém entra, um aviso diz quem é, e o botão **Compartilhar** vira um olho com a contagem, que fica à vista em qualquer largura. O painel mostra cada pessoa com acesso e até quando.
+
+## Mostrar mudanças e anexos
+
+Todo convite nasce só com a tela. Em **Compartilhar**, abra **Mudanças e anexos** ao lado do nome da pessoa e ligue o que ela pode ver. Ela só lê: não edita, não envia arquivos e não abre o preview.
+
+| Permissão | O que a pessoa vê | O que conferir antes |
+|---|---|---|
+| **Mudanças** | Os commits, os arquivos mudados e o diff de cada um | **É da sandbox inteira**, também o que as outras sessões dela mudaram: o repositório é um só, e não há como separar. O que você pediu aos agentes não aparece |
+| **Anexos** | Os arquivos enviados nesta sessão, para baixar, e os que você enviar depois | Podem ter senhas e chaves. O que já foi baixado fica com a pessoa |
+
+Se você convidou um time, dá para ligar de uma vez para **Todos do time**. Quem foi convidado pelo nome não entra nessa escolha, e quem entrar no time depois não ganha nada.
+
+Desligar vale na hora e interrompe um download no meio. O painel da pessoa fecha em até 5 segundos, com um aviso. A permissão acaba também com o convite, pelos motivos de [Parar](#parar), e em mais dois casos, em que a pessoa continua vendo a tela:
+
+- a organização ou o time desliga a regra. Ligá-la de novo **não** devolve a permissão: é preciso você ligar outra vez;
+- a sandbox sai do time, ou vai para outro que vocês dois também dividem.
+
+Os anexos chegam como arquivo, sem abrir no navegador, e a plataforma não os verifica. Aparecem os 200 mais novos.
 
 ## Sugerir
 
@@ -92,7 +110,7 @@ A partir da primeira tecla da pessoa, os commits, MRs e comentários do agente n
 
 - Uma pessoa por vez em cada sandbox, e só quem divide um time com você.
 - Você precisa estar com a sessão aberta.
-- Anexos, mudanças, preview e o tamanho da tela continuam só seus.
+- O controle não abre mudanças nem anexos, que têm [permissão própria](#mostrar-mudanças-e-anexos). O preview e o tamanho da tela continuam só seus.
 
 ## Parar
 
@@ -119,7 +137,8 @@ O que ela **não** alcança:
 
 - digitar, colar ou usar o mouse na sessão, a não ser que você [dê o controle](#dar-o-controle), nem mudar o tamanho da sua tela. Uma sugestão é um texto que espera você, e não uma tecla;
 - o que o agente copia para a área de transferência;
-- outras sessões da mesma sandbox, anexos, mudanças, preview e atividade;
+- outras sessões da mesma sandbox, o preview e a atividade;
+- as mudanças e os anexos, a não ser que você [os mostre](#mostrar-mudanças-e-anexos);
 - suas contas de código e variáveis, a não ser que apareçam na tela.
 
 Alguém vendo não conta como uso: a sandbox suspende por ociosidade como antes, e os avisos do agente continuam chegando a você.
@@ -180,17 +199,19 @@ Em **Configurações → Times**, o administrador escolhe para a organização e
 |---|---|---|
 | **Convidar para acompanhar** | ligado | Desligado, ninguém compartilha |
 | **Deixar sugerir** | ligado | Desligado, os convites são só para ver |
+| **Deixar mostrar as mudanças** | ligado | Desligado, só o dono lê os commits e os diffs. Ligado, ele ainda escolhe quem os vê |
+| **Deixar mostrar os anexos** | **desligado** | Ligado, o dono escolhe quem pode baixar o que foi enviado na sessão |
 | **Deixar dar o controle** | **desligado** | Ligado, o dono deixa quem acompanha digitar por pouco tempo. Só vale entre quem divide um time |
 | **Prazo máximo do controle** | 30 minutos | De 5 minutos a 1 hora |
 | **Deixar passar o trabalho adiante** | ligado | Desligado, ninguém passa um trabalho a outra pessoa. Não depende de **Convidar para acompanhar** |
 | **Convidar quem é de fora do time** | desligado | Ligado, o dono convida pelo e-mail qualquer pessoa da plataforma, e pode passar o trabalho a ela |
 | **Prazo máximo do convite** | 1 dia | De 5 minutos, pela API, a 7 dias |
 
-O time só restringe, e a escolha dele vale para as sandboxes dele. **Restringir encerra na hora os convites e as ofertas que deixarem de valer** e encurta os que passam do novo prazo. Desligar as sugestões não encerra o convite: ele passa a ser só para ver. Desligar o controle o corta na hora, e a pessoa continua vendo. Cada sessão pode ter até 100 convites e 10 pessoas vendo ao mesmo tempo, cada uma em até 3 janelas.
+O time só restringe, e a escolha dele vale para as sandboxes dele. **Restringir encerra na hora os convites e as ofertas que deixarem de valer** e encurta os que passam do novo prazo. Desligar as sugestões não encerra o convite: ele passa a ser só para ver. Desligar o controle, as mudanças ou os anexos os corta na hora, e a pessoa continua vendo a tela. Cada sessão pode ter até 100 convites e 10 pessoas vendo ao mesmo tempo, cada uma em até 3 janelas.
 
 ## Auditoria
 
-Em **Configurações → Auditoria** ficam quem convidou quem e até quando, quem começou e parou de ver, e por que cada convite acabou. Também quem sugeriu, aceitou, recusou ou retirou, o tamanho do texto e se ele chegou. Do controle, quem deu a quem, quando a pessoa assumiu e por que acabou. De um trabalho passado adiante, ficam quem ofereceu a quem, o branch e o desfecho. O texto das sugestões e dos resumos, o que se digita e o que aparece na tela não são gravados.
+Em **Configurações → Auditoria** ficam quem convidou quem e até quando, quem começou e parou de ver, e por que cada convite acabou. Também quem sugeriu, aceitou, recusou ou retirou, o tamanho do texto e se ele chegou. De mudanças e anexos, quem mostrou a quem, quem deixou de mostrar e quem baixou qual anexo; o nome do arquivo só aparece para o dono da sandbox. Do controle, quem deu a quem, quando a pessoa assumiu e por que acabou. De um trabalho passado adiante, ficam quem ofereceu a quem, o branch e o desfecho. O texto das sugestões e dos resumos, o que se digita e o que aparece na tela não são gravados.
 
 ## Se não funcionar
 
@@ -202,6 +223,11 @@ Em **Configurações → Auditoria** ficam quem convidou quem e até quando, que
 | "Não dá para saber se este agente está pronto para receber texto" | O agente não avisa a plataforma quando para, acabou de abrir, ou a sandbox foi criada antes das sugestões. Copie e cole no terminal |
 | "O texto está na linha do terminal, sem enviar" | Algo mudou entre a colagem e o Enter, como um pedido de permissão. Confira a linha e tecle Enter, ou apague |
 | "Não foi possível confirmar se chegou" | A sandbox não respondeu a tempo. Olhe o terminal antes de repetir: a plataforma nunca envia de novo sozinha |
+| **Mudanças** ou **Anexos** não aparece para ligar | A organização ou o time não deixa mostrar |
+| "os anexos só aparecem em uma sandbox nova" | A sandbox foi criada antes deste recurso. As mudanças funcionam nela; os anexos, não |
+| Um anexo antigo não está na lista | Ele foi enviado em outra sessão. Envie-o de novo nesta |
+| "Você já está baixando 6 arquivos desta sessão" | Espere um download terminar |
+| "O download foi interrompido" | O acesso acabou no meio, ou a conexão caiu. Se **Anexos** ainda aparece, baixe de novo |
 | **Dar o controle** não aparece | A organização ou o time não liga a opção, ou a pessoa não divide um time com você |
 | "esta sandbox é de antes deste recurso" | Crie outra sandbox. Nesta, a pessoa só acompanha |
 | "Só dá para dar o controle a quem está vendo" | Peça para a pessoa abrir a sessão |
@@ -215,4 +241,4 @@ Em **Configurações → Auditoria** ficam quem convidou quem e até quando, que
 | "Esta oferta não vale mais" | Ela venceu, foi cancelada ou já teve resposta. Peça outra |
 | A sandbox que você recebeu veio sem o código | A sua conta não lê o repositório, ou o branch foi apagado. Acerte a conta e peça outra oferta |
 
-As decisões estão no [ADR 0021](../adr/0021-compartilhar-sessao.md), sobre compartilhar, no [ADR 0025](../adr/0025-sugerir-na-sessao.md), sobre sugerir, no [ADR 0034](../adr/0034-conduzir-a-sessao.md), sobre dar o controle, e no [ADR 0027](../adr/0027-passar-adiante.md), sobre passar adiante.
+As decisões estão no [ADR 0021](../adr/0021-compartilhar-sessao.md), sobre compartilhar, no [ADR 0025](../adr/0025-sugerir-na-sessao.md), sobre sugerir, no [ADR 0042](../adr/0042-mudancas-e-anexos-no-convite.md), sobre mudanças e anexos, no [ADR 0034](../adr/0034-conduzir-a-sessao.md), sobre dar o controle, e no [ADR 0027](../adr/0027-passar-adiante.md), sobre passar adiante.

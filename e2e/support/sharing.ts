@@ -1,5 +1,6 @@
 import type { Browser, Page } from "@playwright/test"
 
+import type { Api } from "./api.ts"
 import { expect, type Person } from "./test.ts"
 import { signIn } from "./ui.ts"
 
@@ -12,6 +13,12 @@ export async function makeTeam(admin: Person["api"], members: Person[], maintain
     await admin.send("POST", `/api/v1/teams/${id}/members`, { email: person.email, role })
   }
   return { id, name }
+}
+
+/** Troca as regras de compartilhar da organização; vazio, volta às de fábrica. */
+export async function setSharing(admin: Api, sharing: object) {
+  const { name, policy } = await admin.send<{ name: string; policy: object }>("GET", "/api/v1/organization")
+  await admin.send("PUT", "/api/v1/organization", { name, policy: { ...policy, sharing } })
 }
 
 /** Outra pessoa, no navegador dela. */

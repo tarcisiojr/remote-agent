@@ -97,6 +97,12 @@ A tela fica em `web/src/features/sharing` e tem o próprio endereço, `#/compart
 - Fechada com 4403, 4404, 4409 ou 4429, mostra o motivo e não reconecta sozinha. Com 4429, que é gente ou janela demais, há um botão para tentar de novo. Em outra queda, confere na lista de convites se o seu ainda vale antes de tentar de novo, porque o navegador não conta por que um WebSocket foi recusado.
 - Quem entra aparece ao dono num aviso, uma vez por convite, e no botão do cabeçalho, sem deslocar os vizinhos.
 
+### Mostrar mudanças e anexos
+
+- As chaves ficam no painel de compartilhar, recolhidas sob o nome da pessoa. A linha recolhida diz o que ela vê, e o texto ao lado de cada chave, o que ligar mostra.
+- Quem acompanha as abre em painéis próprios, que usam a lista e o diff do dono, sem a linha do tempo.
+- Perdida a permissão, o painel fecha, o download para, um aviso diz o quê, e o que já tinha vindo sai do cache.
+
 ### Dar e assumir o controle
 
 - **A faixa do dono fica acima do terminal enquanto durar o controle**, com quem é, até quando e como retomar. Não some sozinha nem se fecha.
