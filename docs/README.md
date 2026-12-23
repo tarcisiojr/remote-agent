@@ -86,6 +86,7 @@ Plataforma para provisionar ambientes remotos (VMs e pods) e operar **clients de
 | [0032](adr/0032-endereco-dos-destinos-liberados.md) | O proxy de saída confere o endereço do destino, e o nome exato vale mais que o curinga | Aceito |
 | [0033](adr/0033-quota-e-bloqueio-por-time.md) | Limite de ligadas por time e orçamento que impede novas sandboxes, opcionais; nada ligado é desligado | Aceito |
 | [0034](adr/0034-conduzir-a-sessao.md) | Conduzir a sessão de outra pessoa: desligado de fábrica, por pouco tempo, uma pessoa por vez e com o dono presente | Aceito |
+| [0036](adr/0036-navegador-da-sandbox.md) | Navegador sem tela na sandbox, conduzido pelo agente: opcional, só pelo proxy, com prints só do dono | Aceito |
 | [0037](adr/0037-rede-por-time.md) | Rede por time: o destino segue a sandbox, e o nome completo se pede pela recusa | Aceito |
 
 Modelo de ADR: [adr/template.md](adr/template.md).
