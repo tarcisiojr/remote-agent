@@ -423,7 +423,7 @@ class EstadoAntigo(Caso):
         self.assertEqual(sql("destino", "SELECT version, status FROM blueprint_versions ORDER BY version"), ["1|ready", "2|rejected"])
         self.assertEqual([sql(b, "SELECT count(*) FROM workspace_leftovers") for b in ("origem", "destino")], [["1"], ["0"]])
         self.assertEqual(sql("destino", "SELECT id FROM blueprint_runs"), ["run-0"])
-        self.assertEqual(sql("destino", "SELECT test, refresh, on_fix, next_run_at IS NULL, workspace FROM blueprint_upkeep"), ["t|t|t|t|t"])
+        self.assertEqual(sql("destino", "SELECT test, refresh, on_fix, next_run_at IS NULL, workspace FROM blueprint_upkeep"), ["t|t|t|t|f"])
         # Sem a opção, a automação continua como estava.
         self.assertEqual(sql("destino", "SELECT id, warm, next_run_at IS NULL FROM triggers ORDER BY id"), ["trg-agenda|0|f", "trg-issue|1|t"])
 
