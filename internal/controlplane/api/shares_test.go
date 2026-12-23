@@ -28,6 +28,7 @@ type liveSession struct {
 	// ownerIn diz se a dona está com a s1 aberta.
 	ownerIn atomic.Bool
 	typed   typed
+	files   files
 }
 
 func (l *liveSession) List(context.Context) ([]cp.LiveSandbox, error) {

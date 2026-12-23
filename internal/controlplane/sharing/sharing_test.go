@@ -39,6 +39,7 @@ type scene struct {
 	db     *storetest.Faulty
 	live   *connected
 	typist typist
+	files  attachments
 	s      *Service
 	duda   cp.User
 	// clock é a hora do serviço.
@@ -76,7 +77,7 @@ func newScene(t *testing.T) *scene {
 	c.Team(t, "web", map[*cp.User]cp.TeamRole{&c.Ana: cp.TeamMember, &c.Bia: cp.TeamMember, &c.Admin: cp.TeamMaintainer})
 	c.must(c.Store.CreateSandbox(ctx, cp.Sandbox{ID: sbx, OwnerID: c.Ana.ID, TeamID: "web", Title: "Loja", Blueprint: "linux-claude", State: cp.StateRunning}, cp.Quota{}))
 	c.db = storetest.NewFaulty(c.Store)
-	c.s = New(c.db, c.Svc, c.live, &c.typist, cptest.QuietLog())
+	c.s = New(c.db, c.Svc, c.live, &c.typist, &c.files, cptest.QuietLog())
 	c.s.now = func() time.Time { c.mu.Lock(); defer c.mu.Unlock(); return c.clock }
 	return c
 }

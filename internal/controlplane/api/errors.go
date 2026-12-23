@@ -133,7 +133,7 @@ func writeDomainError(w http.ResponseWriter, err error) {
 	case errors.As(err, &suggestion):
 		status := http.StatusConflict
 		switch suggestion.Code {
-		case sharing.SuggestNotAllowed, sharing.DriveNotAllowed:
+		case sharing.SuggestNotAllowed, sharing.DriveNotAllowed, sharing.PartNotGiven, sharing.PartNotOffered:
 			status = http.StatusForbidden
 		case sharing.TooManySuggestions:
 			status = http.StatusTooManyRequests

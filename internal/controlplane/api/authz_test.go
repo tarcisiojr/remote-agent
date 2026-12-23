@@ -156,6 +156,10 @@ var routeAccess = map[string]struct {
 	"POST /sandboxes/{id}/sessions/{name}/shares":             {`{"email":"membro@x.com","seconds":3600}`, []string{"dona"}},
 	"DELETE /sandboxes/{id}/sessions/{name}/shares":           {"", []string{"dona"}},
 	"DELETE /sandboxes/{id}/shares/{shareId}":                 {"", []string{"dona"}},
+	"PUT /sandboxes/{id}/sessions/{name}/shares/access":       {`{"shareId":"{share}","changes":true,"attachments":false}`, []string{"dona"}},
+	"GET /shared-sessions/{id}/changes":                       {"", []string{"convidada"}},
+	"GET /shared-sessions/{id}/attachments":                   {"", []string{"convidada"}},
+	"GET /shared-sessions/{id}/attachments/{file}":            {"", []string{"convidada"}},
 	"POST /sandboxes/{id}/shares/{shareId}/control":           {`{"seconds":600}`, []string{"dona"}},
 	"DELETE /sandboxes/{id}/shares/{shareId}/control":         {"", []string{"dona"}},
 	"GET /shared-sessions/{id}/control":                       {"", []string{"convidada"}},
@@ -463,10 +467,11 @@ func checkRoutes(t *testing.T, edit bool) {
 					path = strings.NewReplacer("{id}", id, "{level}", id).Replace(path)
 				}
 			}
-			path = strings.NewReplacer("{name}", "s1", "{run}", ids["{run}"], "{print}", ids["{print}"], "{n}", "0", "{deliveryId}", "whd-1", "{connectionId}", fmt.Sprintf("bot-%d", s.n), "{variableId}", fmt.Sprintf("var-%d", s.n), "{shareId}", ids["{shareId}"], "{suggestionId}", ids["{suggestionId}"], "{userId}", s.users["membro"].ID).Replace(path)
-			status, body := call(name, path, strings.ReplaceAll(rule.body, "{team}", ids["/teams/"]), who)
+			path = strings.NewReplacer("{name}", "s1", "{file}", "a.txt", "{run}", ids["{run}"], "{print}", ids["{print}"], "{n}", "0", "{deliveryId}", "whd-1", "{connectionId}", fmt.Sprintf("bot-%d", s.n), "{variableId}", fmt.Sprintf("var-%d", s.n), "{shareId}", ids["{shareId}"], "{suggestionId}", ids["{suggestionId}"], "{userId}", s.users["membro"].ID).Replace(path)
+			status, body := call(name, path, strings.NewReplacer("{team}", ids["/teams/"], "{share}", ids["{shareId}"]).Replace(rule.body), who)
 			// A convidada é de fora do time: a política recusa o controle, e a rota, não.
-			byPolicy := strings.Contains(body, `"code":"drive_not_allowed"`)
+			// E as permissões do convite, que nascem desligadas, respondem que ele não as tem.
+			byPolicy := strings.Contains(body, `"code":"drive_not_allowed"`) || strings.Contains(body, `"code":"access_not_given"`)
 			refused := status == http.StatusForbidden && !byPolicy || strings.Contains(body, `"code":"not_found"`)
 			allowed := slices.Contains(rule.who, who) || edit && who == "maintainer" && slices.Contains(editorRoutes, name)
 			switch {

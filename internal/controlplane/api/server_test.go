@@ -137,8 +137,9 @@ func testServicesOn(prov provider.Provider, cfg cp.Config, db cp.Store, live cp.
 	svc := cp.NewService(cfg, db, prov, live, users, library, log)
 	svc.UseImages(images.New(images.Deps{Store: db, Library: library, Policies: svc, Keys: secrets.NewStore(secrets.NewMemory()), Provider: prov, Audit: svc, Log: log}))
 	sender, _ := webhooks.NewSender("", "")
-	typist, _ := live.(cp.Typist) // só os testes das sugestões digitam
-	shares := sharing.New(db, svc, live, typist, log)
+	typist, _ := live.(cp.Typist)          // só os testes das sugestões digitam
+	files, _ := live.(cp.AttachmentSource) // e só os dos anexos os têm
+	shares := sharing.New(db, svc, live, typist, files, log)
 	svc.UseSharing(shares.EndSession)
 	groups := teams.New(db, svc, cptest.NoAccounts{})
 	groups.AccessChanged, groups.Leaving = shares.Recheck, shares.Leaving

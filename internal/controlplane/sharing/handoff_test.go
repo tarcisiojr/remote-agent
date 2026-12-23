@@ -95,7 +95,7 @@ func newHandoffScene(t *testing.T) *handoffScene {
 	h.Svc.UseWorkspace(h.work)
 	h.Svc.UseNotifier(h.inbox, "https://app.example.com")
 	now := h.s.now
-	h.s = New(h.db, h.Svc, h.live, &h.typist, log)
+	h.s = New(h.db, h.Svc, h.live, &h.typist, &h.files, log)
 	h.s.now = now
 	return h
 }

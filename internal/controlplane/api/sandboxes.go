@@ -63,7 +63,8 @@ func (s *Server) sandboxRoutes(mux *http.ServeMux) {
 		},
 		route{
 			pattern: "POST /api/v1/sandboxes/{id}/uploads", summary: "Envia um anexo", handler: s.relayed("attachment.upload"),
-			query: []param{{name: "name", about: "Nome do arquivo", required: true}}, bodyMedia: "application/octet-stream",
+			note:  "Com `session`, quem o dono deixar ver os anexos daquela sessão também o vê.",
+			query: []param{{name: "name", about: "Nome do arquivo", required: true}, {name: "session", about: "Sessão em que foi anexado"}}, bodyMedia: "application/octet-stream",
 			status: http.StatusCreated, out: uploadedFile{},
 		},
 	)

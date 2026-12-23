@@ -110,6 +110,23 @@ func TestMaintainerNaoTrocaOQueRodaComAContaDaDona(t *testing.T) {
 	}
 }
 
+// O time novo leva as sandboxes do agendamento, e com elas o que o dono mostra a outras
+// pessoas: isso é conferido na hora, e só quando o time muda.
+func TestTrocarOTimeConfereOQueASandboxMostra(t *testing.T) {
+	ctx := context.Background()
+	a, _, s, req := scheduleOf(t, true)
+	checked := 0
+	a.Auto.TeamChanged = func(context.Context) { checked++ }
+	req.Instructions = "outra coisa"
+	if _, err := a.Auto.UpdateSchedule(ctx, a.Ana, s.ID, req); err != nil || checked != 0 {
+		t.Fatalf("no mesmo time: %d conferências, %v", checked, err)
+	}
+	req.TeamID = ""
+	if _, err := a.Auto.UpdateSchedule(ctx, a.Ana, s.ID, req); err != nil || checked != 1 {
+		t.Errorf("fora do time: %d conferências, %v", checked, err)
+	}
+}
+
 func TestAuditoriaDizQuemPediuAExecucao(t *testing.T) {
 	ctx := context.Background()
 	a, leo, s, req := scheduleOf(t, true)

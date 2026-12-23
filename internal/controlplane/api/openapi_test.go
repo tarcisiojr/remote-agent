@@ -244,10 +244,14 @@ func handler(t *testing.T, srv *Server) http.Handler {
 	return c
 }
 
+// streamed marca o pedido de um teste que precisa da resposta enquanto ela sai: conferi-la
+// exige guardá-la inteira.
+const streamed = "X-Teste-Em-Fluxo"
+
 func (c *contract) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	_, pattern := c.match.Handler(r)
 	rt, ok := c.routes[pattern]
-	if !ok || isWebSocket(r) {
+	if !ok || isWebSocket(r) || r.Header.Get(streamed) != "" {
 		c.next.ServeHTTP(w, r)
 		return
 	}

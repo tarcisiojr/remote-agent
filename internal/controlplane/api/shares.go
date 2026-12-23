@@ -63,6 +63,7 @@ func (s *Server) shareRoutes(mux *http.ServeMux) {
 			status: http.StatusSwitchingProtocols,
 		},
 	)
+	s.partRoutes(mux)
 	s.suggestionRoutes(mux)
 	s.controlRoutes(mux)
 }

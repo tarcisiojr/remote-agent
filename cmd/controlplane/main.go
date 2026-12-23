@@ -245,7 +245,7 @@ func run(log *slog.Logger) error {
 	})
 	svc.UseImages(imageService)
 	networks := networkService(store, svc, library, prov, cfg, measures, log)
-	shares := sharing.New(store, svc, relay, relay, log)
+	shares := sharing.New(store, svc, relay, relay, relay, log)
 	svc.UseSharing(shares.EndSession)
 	blueprints := blueprints.New(cfg, library, store, prov, svc, userSecrets, log)
 	blueprints.UseMeter(measures)
@@ -304,6 +304,7 @@ func run(log *slog.Logger) error {
 		Keys: cfg.AgentKeys, Sandboxes: svc, Blueprints: library, Store: measures.AutomationStore(store), Sessions: relay, Accounts: svc.Accounts(),
 		SCM: cfg.SCM, Log: log, PublicURL: publicURL, Profiles: profiles,
 	})
+	automation.TeamChanged = shares.Recheck
 	if err := automation.AdoptKeys(ctx); err != nil {
 		return fmt.Errorf("registrando a chave nova nos webhooks: %w", err)
 	}

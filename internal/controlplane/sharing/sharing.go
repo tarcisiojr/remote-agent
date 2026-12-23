@@ -61,6 +61,7 @@ type Service struct {
 	audit  Platform
 	live   cp.LiveSource
 	typist cp.Typist
+	files  cp.AttachmentSource
 	log    *slog.Logger
 	now    func() time.Time
 	// patience é quanto se espera o banco no que precisa terminar mesmo que quem
@@ -74,9 +75,10 @@ type Service struct {
 	notices notices
 }
 
-// New cria o serviço. live diz quais sessões existem, e typist digita nelas.
-func New(store Store, audit Platform, live cp.LiveSource, typist cp.Typist, log *slog.Logger) *Service {
-	return &Service{store: store, audit: audit, live: live, typist: typist, log: log, now: time.Now, patience: 10 * time.Second}
+// New cria o serviço. live diz quais sessões existem, typist digita nelas, e files lê os
+// anexos delas.
+func New(store Store, audit Platform, live cp.LiveSource, typist cp.Typist, files cp.AttachmentSource, log *slog.Logger) *Service {
+	return &Service{store: store, audit: audit, live: live, typist: typist, files: files, log: log, now: time.Now, patience: 10 * time.Second}
 }
 
 // settle é o contexto do que não para no meio: não acaba com o de quem pediu,
@@ -103,9 +105,14 @@ type Share struct {
 	Name   string `json:"name"`
 	Email  string `json:"email"`
 	TeamID string `json:"teamId,omitempty"`
+	// ByName diz que o dono convidou a pessoa, e não o time dela.
+	ByName bool `json:"byName"`
 	// Level é o que ela pode fazer.
 	Level     cp.ShareLevel `json:"level"`
 	ExpiresAt time.Time     `json:"expiresAt"`
+	// Changes e Attachments dizem se ela vê as mudanças da sandbox e os anexos da sessão.
+	Changes     bool `json:"changes"`
+	Attachments bool `json:"attachments"`
 	// Watching diz se a pessoa está vendo a sessão agora.
 	Watching bool `json:"watching"`
 	// Control vem quando a pessoa está no controle da sessão.
@@ -121,6 +128,9 @@ type Received struct {
 	ExpiresAt    time.Time `json:"expiresAt"`
 	// CanSuggest diz se quem recebeu pode escrever sugestões.
 	CanSuggest bool `json:"canSuggest"`
+	// CanSeeChanges e CanSeeAttachments dizem o que mais o dono abriu a ela.
+	CanSeeChanges     bool `json:"canSeeChanges"`
+	CanSeeAttachments bool `json:"canSeeAttachments"`
 	// ControlUntil é até quando quem recebeu pode conduzir a sessão, se o dono deixou.
 	ControlUntil *time.Time `json:"controlUntil,omitempty"`
 }
@@ -213,7 +223,7 @@ func (s *Service) Share(ctx context.Context, user cp.User, sandboxID, session st
 	}
 	out := make([]Share, len(shares))
 	for i, o := range shares {
-		out[i] = s.view(o, guests[i].User, o.ExpiresAt)
+		out[i] = s.view(access{share: o, sandbox: sb, policy: policy, guest: guests[i].User, until: o.ExpiresAt})
 		s.audit.Audit(ctx, user, "session.share", sb.ID, fmt.Sprintf("sessão=%s com=%s até=%s nível=%s", session, guests[i].Email, until.Format(time.RFC3339), o.Level))
 		if err := s.dropSuggestions(ctx, access{share: o, guest: guests[i].User, suggests: o.Level == cp.ShareSuggest}, open); err != nil {
 			s.log.WarnContext(ctx, "as sugestões de quem não sugere mais não foram retiradas", "sandbox", sb.ID, "erro", err)
@@ -351,8 +361,11 @@ func (s *Service) teamGuests(ctx context.Context, look *lookup, sb cp.Sandbox, o
 	return out, nil
 }
 
-func (s *Service) view(o cp.SessionShare, u cp.User, until time.Time) Share {
-	return Share{ID: o.ID, UserID: u.ID, Name: u.Name, Email: u.Email, TeamID: o.TeamID, Level: o.Level, ExpiresAt: until, Watching: s.watching.has(o.ID)}
+func (s *Service) view(a access) Share {
+	return Share{
+		ID: a.share.ID, UserID: a.guest.ID, Name: a.guest.Name, Email: a.guest.Email, TeamID: a.share.TeamID, ByName: a.share.ByName, Level: a.share.Level,
+		ExpiresAt: a.until, Changes: a.opens(cp.ShareChanges), Attachments: a.opens(cp.ShareAttachments), Watching: s.watching.has(a.share.ID),
+	}
 }
 
 // Overview é o que o dono vê de uma sessão: o que pode oferecer e a quem já
@@ -388,7 +401,7 @@ func (s *Service) Overview(ctx context.Context, user cp.User, sandboxID, session
 		if err != nil {
 			return Overview{}, err
 		}
-		share := s.view(o, access.guest, access.until)
+		share := s.view(access)
 		share.Control = controls[o.ID]
 		out, valid = append(out, share), append(valid, access)
 	}
@@ -511,6 +524,7 @@ func (s *Service) Leaving(ctx context.Context, teamID, userID string) (left func
 type access struct {
 	share   cp.SessionShare
 	sandbox cp.Sandbox
+	policy  cp.SharingPolicy
 	owner   cp.User
 	guest   cp.User
 	until   time.Time
@@ -529,7 +543,8 @@ type access struct {
 }
 
 func (a access) received() Received {
-	return Received{ID: a.share.ID, SandboxTitle: cmp.Or(a.sandbox.Title, a.sandbox.ID), Session: a.share.Session, OwnerName: a.owner.Name, ExpiresAt: a.until, CanSuggest: a.suggests}
+	return Received{ID: a.share.ID, SandboxTitle: cmp.Or(a.sandbox.Title, a.sandbox.ID), Session: a.share.Session, OwnerName: a.owner.Name, ExpiresAt: a.until, CanSuggest: a.suggests,
+		CanSeeChanges: a.opens(cp.ShareChanges), CanSeeAttachments: a.opens(cp.ShareAttachments)}
 }
 
 // check diz se o convite ainda vale. Um erro do tipo Reason é a recusa; outro,
@@ -558,10 +573,12 @@ func (s *Service) check(ctx context.Context, look *lookup, o cp.SessionShare) (a
 		return access{}, Expired
 	case sb.State != cp.StateRunning:
 		return access{}, SessionEnded
+	case sb.OwnerID != o.OwnerID: // quem convidou não manda mais nela
+		return access{}, Lost
 	case !policy.Watch.Value || !teams || cp.CheckOperator(owner) != nil || !canBeInvited(person, cp.WatchSession, sb.OwnerID, o.ByName):
 		return access{}, Lost
 	}
-	got := access{share: o, sandbox: sb, owner: owner, guest: person, until: until, suggests: policy.Suggest.Value && cp.Can(person, cp.SuggestInput, o.Resource()),
+	got := access{share: o, sandbox: sb, policy: policy, owner: owner, guest: person, until: until, suggests: policy.Suggest.Value && cp.Can(person, cp.SuggestInput, o.Resource()),
 		drives: policy.Drive.Value && o.TeamID != ""}
 	live, err := look.live(ctx, sb.ID)
 	if err != nil {

@@ -98,6 +98,7 @@ var browserRoutes = []string{
 	"GET /sandboxes/{id}/sessions/{name}/terminal", "POST /sandboxes/{id}/uploads",
 	"GET /sandboxes/{id}/sessions/{name}/shares", "POST /sandboxes/{id}/sessions/{name}/shares", "DELETE /sandboxes/{id}/sessions/{name}/shares",
 	"DELETE /sandboxes/{id}/shares/{shareId}", "GET /shared-sessions", "GET /shared-sessions/{id}/terminal",
+	"PUT /sandboxes/{id}/sessions/{name}/shares/access", "GET /shared-sessions/{id}/changes", "GET /shared-sessions/{id}/attachments", "GET /shared-sessions/{id}/attachments/{file}",
 	"POST /sandboxes/{id}/shares/{shareId}/control", "DELETE /sandboxes/{id}/shares/{shareId}/control", "GET /shared-sessions/{id}/control", "DELETE /shared-sessions/{id}/control",
 	"POST /shared-sessions/{id}/suggestions", "GET /shared-sessions/{id}/suggestions", "DELETE /shared-sessions/{id}/suggestions/{suggestionId}",
 	"POST /sandboxes/{id}/suggestions/{suggestionId}/accept", "POST /sandboxes/{id}/suggestions/{suggestionId}/refuse",

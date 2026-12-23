@@ -15,6 +15,8 @@ import (
 const (
 	maxWatching = 10
 	maxWindows  = 3
+	// maxReads é quanto cada pessoa lê ao mesmo tempo, entre mudanças e anexos.
+	maxReads = 6
 )
 
 // checkEvery é de quanto em quanto tempo todo convite é conferido, também sem
@@ -52,13 +54,17 @@ func (r Reason) code() string {
 	if r.OnlyControl() {
 		return controlCodes[r]
 	}
+	if r == PartOff {
+		return "permissão retirada"
+	}
 	return map[Reason]string{
 		Revoked: "revogado", Expired: "prazo", SessionEnded: "sessão encerrada", Lost: "acesso ou política", SignedOut: "login encerrado", Unavailable: "sem confirmação",
-		TooManyWindows: "janelas demais", Full: "gente demais",
+		TooManyWindows: "janelas demais", Full: "gente demais", TooManyReads: "leituras demais",
 	}[r]
 }
 
-// Watch é uma conexão de quem acompanha. O contexto dela acaba quando o acesso
+// Watch é uma conexão de quem acompanha: a da tela ou, com part, a leitura de uma parte do
+// convite. O contexto dela acaba quando o acesso
 // acaba, e a causa é o Reason.
 type Watch struct {
 	context.Context
@@ -68,6 +74,7 @@ type Watch struct {
 	Opened func()
 	Close  func()
 
+	part     cp.SharePart
 	cancel   context.CancelCauseFunc
 	person   cp.User
 	signedIn func(context.Context) error
@@ -84,8 +91,14 @@ type watchers struct {
 func (w *watchers) add(n *Watch) error {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	people, windows := map[string]bool{}, 0
+	people, windows, reads := map[string]bool{}, 0, 0
 	for _, o := range w.open {
+		if o.part != "" {
+			if o.person.ID == n.person.ID {
+				reads++
+			}
+			continue
+		}
 		if o.SandboxID != n.SandboxID || o.Session != n.Session {
 			continue
 		}
@@ -96,6 +109,10 @@ func (w *watchers) add(n *Watch) error {
 		}
 	}
 	switch {
+	case n.part != "":
+		if reads >= maxReads {
+			return TooManyReads
+		}
 	case windows >= maxWindows:
 		return TooManyWindows
 	case len(people) >= maxWatching:
@@ -119,13 +136,22 @@ func (w *watchers) list() []*Watch {
 }
 
 func (w *watchers) has(shareID string) bool {
-	return slices.ContainsFunc(w.list(), func(o *Watch) bool { return o.ID == shareID })
+	return slices.ContainsFunc(w.list(), func(o *Watch) bool { return o.ID == shareID && o.part == "" })
 }
 
 // cut derruba as conexões de um convite.
 func (w *watchers) cut(shareID string, why Reason) {
 	for _, o := range w.list() {
 		if o.ID == shareID {
+			o.cancel(why)
+		}
+	}
+}
+
+// cutPart derruba só as leituras de uma parte.
+func (w *watchers) cutPart(shareID string, p cp.SharePart, why Reason) {
+	for _, o := range w.list() {
+		if o.ID == shareID && o.part == p {
 			o.cancel(why)
 		}
 	}
@@ -150,13 +176,8 @@ func (s *Service) Open(ctx context.Context, user cp.User, shareID string, signed
 	if err != nil {
 		return nil, err
 	}
-	now := s.now()
-	w := &Watch{Received: got.received(), SandboxID: got.sandbox.ID, person: got.guest, signedIn: signedIn, checked: now}
-	w.Context, w.cancel = context.WithCancelCause(ctx)
-	w.timer = time.AfterFunc(got.until.Sub(now), func() { w.cancel(Expired) })
-	if err := s.watching.add(w); err != nil {
-		w.timer.Stop()
-		w.cancel(err)
+	w, err := s.connect(ctx, got, "", signedIn)
+	if err != nil {
 		return nil, err
 	}
 	// Quem revogou entre a conferência e o registro não achou esta conexão.
@@ -190,6 +211,20 @@ func (s *Service) Open(ctx context.Context, user cp.User, shareID string, signed
 			s.audit.Audit(ctx, user, "session.watch_close", w.SandboxID,
 				fmt.Sprintf("%s duração=%s motivo=%s", detail, s.now().Sub(since).Round(time.Second), why))
 		})
+	}
+	return w, nil
+}
+
+// connect registra uma conexão de quem usa o convite, que acaba com o prazo dele.
+func (s *Service) connect(ctx context.Context, got access, part cp.SharePart, signedIn func(context.Context) error) (*Watch, error) {
+	now := s.now()
+	w := &Watch{Received: got.received(), SandboxID: got.sandbox.ID, person: got.guest, part: part, signedIn: signedIn, checked: now}
+	w.Context, w.cancel = context.WithCancelCause(ctx)
+	w.timer = time.AfterFunc(got.until.Sub(now), func() { w.cancel(Expired) })
+	if err := s.watching.add(w); err != nil {
+		w.timer.Stop()
+		w.cancel(err)
+		return nil, err
 	}
 	return w, nil
 }
@@ -263,6 +298,9 @@ func (s *Service) refreshShares(ctx context.Context, look *lookup) error {
 			failed, unknown[o.ID] = err, true
 		default:
 			valid[o.ID] = got
+			if err := s.dropParts(ctx, got); err != nil {
+				failed = err
+			}
 			if err := s.dropSuggestions(ctx, got, suggestions); err != nil {
 				failed = err
 			}
@@ -280,6 +318,9 @@ func (s *Service) refreshShares(ctx context.Context, look *lookup) error {
 			continue
 		case !ok: // o convite não existe mais; se já foi cortada, a causa é a primeira
 			w.cancel(Lost)
+			continue
+		case w.part != "" && !got.opens(w.part):
+			w.cancel(PartOff)
 			continue
 		}
 		switch err := w.signedIn(ctx); {
