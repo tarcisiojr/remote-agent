@@ -20,6 +20,8 @@ import { PERMISSION_MODES } from "../permission-modes"
 import { TaskAgentField, usesPermissionMode, useTaskAgents } from "../task-agent-field"
 import type { TriggerDraft } from "../duplicate/drafts"
 import { useCommanding } from "./commanding"
+import { reviewChoice, reviewOf } from "./review"
+import { ReviewField } from "./review-field"
 import { InstructionsField, AllowedUsersField } from "./trigger-fields"
 import { OptionSelect } from "@/components/option-select"
 import { queryKeys } from "@/lib/query-keys"
@@ -63,6 +65,7 @@ export function NewTriggerForm({
   const [instructions, setInstructions] = useState(from?.instructions ?? "")
   const [listen, setListen] = useState<TriggerListen>(from?.listen || "task")
   const [mention, setMention] = useState(from?.mention || DEFAULT_MENTION)
+  const [review, setReview] = useState(reviewChoice(from?.review))
   const [teamId, setTeamId] = useState(from?.teamId ?? "")
   const provider = repoProvider(repoUrl.trim(), useConnections().data)
   const sameRepo = from?.repoUrl === repoUrl.trim()
@@ -88,7 +91,13 @@ export function NewTriggerForm({
       api.createTrigger({
         ...(tool
           ? { source: tool, name: name.trim() }
-          : { label: label.trim(), allowedUsers: parseUsernames(users), listen, mention: mention.trim() }),
+          : {
+              label: label.trim(),
+              allowedUsers: parseUsernames(users),
+              listen,
+              mention: mention.trim(),
+              review: reviewOf(review),
+            }),
         repoUrl: repoUrl.trim(),
         blueprint,
         agent,
@@ -201,6 +210,15 @@ export function NewTriggerForm({
               mention={mention}
               onListen={setListen}
               onMention={setMention}
+            />
+          )}
+          {!tool && (
+            <ReviewField
+              id="trigger-review"
+              className="sm:col-span-2"
+              mention={listen === "mention" ? mention : undefined}
+              value={review}
+              onChange={setReview}
             />
           )}
           <InstructionsField

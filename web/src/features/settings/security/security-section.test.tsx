@@ -275,3 +275,36 @@ it("nas imagens, o time só vê o que impede mais", async () => {
   // Ligada pela organização, não há o que escolher.
   expect(screen.queryByLabelText("Contar falhas sem correção")).toBeNull()
 })
+
+it("no revisor, aumentar um limite pede confirmação e diminuir não", async () => {
+  organization.policy.review = { maxDiffKB: 300 }
+  open(admin)
+  expect(await screen.findByLabelText("Maior mudança revisada")).toHaveTextContent("300 KB")
+  await choose("Tempo de cada revisão", "10 minutos")
+  await waitFor(() => expect(organization.policy.review).toEqual({ maxDiffKB: 300, maxMinutes: 10 }))
+  await waitFor(() => expect(screen.getByLabelText("Maior mudança revisada")).toBeEnabled())
+  await choose("Maior mudança revisada", "1 MB")
+  expect(await screen.findByText(/Mudanças maiores serão lidas/)).toBeTruthy()
+  await userEvent.click(screen.getByRole("button", { name: "Cancelar" }))
+  await choose("Login do agente em forks", "Permitido")
+  expect(await screen.findByText(/pode tentar fazer o agente entregá-los/)).toBeTruthy()
+  await userEvent.click(screen.getByRole("button", { name: "Deixar mais aberta" }))
+  expect(await screen.findByText(/O login do agente vai à revisão/)).toBeTruthy()
+})
+
+it("no revisor, o time só desliga e diminui", async () => {
+  open({ teams: [TEAM_WEB] })
+  await screen.findByText("Revisor de código")
+  expect(screen.queryByLabelText("Login do agente em forks")).toBeNull()
+  await userEvent.click(screen.getByLabelText("Comentários por revisão"))
+  expect((await screen.findAllByRole("option")).map((o) => o.textContent)).toEqual([
+    "Da organização (20 comentários)",
+    "5 comentários",
+    "10 comentários",
+  ])
+  await userEvent.click(screen.getByRole("option", { name: "5 comentários" }))
+  await waitFor(() => expect(team.policy.review).toEqual({ maxComments: 5 }))
+  await waitFor(() => expect(screen.getByLabelText("Revisor de código")).toBeEnabled())
+  await choose("Revisor de código", "Proibido")
+  await waitFor(() => expect(team.policy.review).toEqual({ maxComments: 5, enabled: false }))
+})

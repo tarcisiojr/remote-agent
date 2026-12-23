@@ -133,6 +133,25 @@ export interface Policy extends Record<LimitedTime, Setting<number>> {
   blueprints: BlueprintRulesPolicy
   /** O time atingiu o orçamento do mês e não cria sandboxes até `returnsOn` (AAAA-MM-DD). */
   budget?: { month: string; returnsOn: string }
+  review: ReviewPolicy
+}
+
+/** O que um revisor de código pode; o que falta herda. O time só desliga e diminui. */
+export interface ReviewRules {
+  enabled?: boolean
+  /** O login e as chaves do agente vão à revisão de um fork. */
+  forkLogin?: boolean
+  maxDiffKB?: number
+  maxMinutes?: number
+  maxComments?: number
+}
+
+export interface ReviewPolicy {
+  enabled: Setting<boolean>
+  forkLogin: Setting<boolean>
+  maxDiffKB: Setting<number>
+  maxMinutes: Setting<number>
+  maxComments: Setting<number>
 }
 
 /** A partir de qual gravidade uma falha impede a imagem; em "never", só avisa. */
@@ -511,6 +530,8 @@ export interface TeamPolicy {
   sandbox?: SandboxRules
   /** Ausente ao salvar, fica como está. */
   blueprints?: BlueprintRules
+  /** Ausente ao salvar, fica como está. */
+  review?: ReviewRules
 }
 
 /** Quem pode acompanhar a sessão de quem; o que falta herda. O time só restringe. */
@@ -1059,6 +1080,8 @@ export interface Trigger extends Owned, Permitted {
   flow: Flow | null
   /** O que impede o cartão de andar, com o que fazer; vazio, está tudo bem. */
   flowError: string
+  /** O revisor de MRs e PRs; nulo, desligado. */
+  review?: TriggerReview | null
   /** Só vem na criação e em `getTriggerWebhook`. */
   secret?: string
 }
@@ -1111,6 +1134,27 @@ export interface FlowCheck {
   moversAllowed: boolean
 }
 
+/** O revisor de um gatilho. */
+export interface TriggerReview {
+  /** Revisa de novo a cada push. */
+  everyPush: boolean
+}
+
+/** A última revisão de um MR ou PR. */
+export interface CodeReview {
+  id: string
+  number: number
+  title: string
+  url: string
+  state: "waiting" | "starting" | "running" | "publishing" | "done" | "failed"
+  /** Por que espera ou por que falhou. */
+  detail?: string
+  commit: string
+  requestedBy?: string
+  comments: number
+  updatedAt: string
+}
+
 /** Pedido de novo gatilho. */
 export interface CreateTriggerRequest {
   /** Ferramenta que envia os eventos; ausente, é o servidor do repositório. */
@@ -1128,6 +1172,7 @@ export interface CreateTriggerRequest {
   /** Conta de código com que ele age; ausente, a que o repositório usaria. */
   connectionId?: string
   teamId?: string
+  review?: TriggerReview
 }
 
 /** Algo de fora ligado ao trabalho de uma sandbox, de qualquer ferramenta. */
@@ -1872,7 +1917,11 @@ export interface Page<T> {
 
 export type TriggerPatch = Partial<
   Pick<Trigger, "allowedUsers" | "instructions" | "listen" | "mention" | "agent" | "warm" | "connectionId">
->
+> & {
+  review?: TriggerReview
+  /** Desliga o revisor. */
+  reviewOff?: true
+}
 
 /** Contrato de dados da plataforma usado pela interface. */
 export interface PlatformApi {
@@ -2062,6 +2111,8 @@ export interface PlatformApi {
   /** Muda só os campos enviados. */
   updateTrigger(id: string, patch: TriggerPatch): Promise<Trigger>
   deleteTrigger(id: string): Promise<void>
+  /** As últimas revisões de código do gatilho. */
+  listReviews(triggerId: string): Promise<CodeReview[]>
   /** Os quadros do repositório, lidos agora com a conta do dono. */
   listBoards(triggerId: string): Promise<BoardChoice[]>
   checkFlow(triggerId: string, req: FlowRequest): Promise<FlowCheck>

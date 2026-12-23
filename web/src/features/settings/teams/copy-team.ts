@@ -21,6 +21,7 @@ export function teamPolicyCopy(policy: TeamPolicy): TeamPolicy {
     git,
     sandbox,
     blueprints,
+    review,
   } = policy
   const copy = {
     maintainersEdit,
@@ -33,6 +34,7 @@ export function teamPolicyCopy(policy: TeamPolicy): TeamPolicy {
     git,
     sandbox,
     blueprints,
+    review,
   }
   return copy satisfies Record<Exclude<keyof TeamPolicy, OrganizationOnly>, unknown>
 }

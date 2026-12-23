@@ -66,6 +66,7 @@ import {
 } from "./demo-lifecycle"
 import { reaches } from "../network-hosts"
 import { demoCheck, demoFindings } from "./demo-images"
+import { demoReviews } from "./demo-reviews"
 import { demoProfiles } from "./demo-profiles"
 import { commandersOf } from "../commanders"
 import { demoPrints, demoPrintUrl } from "./demo-prints"
@@ -2396,6 +2397,7 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
         lastEventAt: null,
         flow: null,
         flowError: "",
+        review: req.source ? null : (req.review ?? null),
         createdAt: new Date(now()).toISOString(),
       }
       triggers.push(trigger)
@@ -2405,10 +2407,14 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
       const trigger = findTrigger(id)
       return { ...trigger, secret: "segredo-de-demonstracao" }
     },
-    async updateTrigger(id, patch) {
+    async listReviews(id) {
+      const { repoUrl, review } = findTrigger(id)
+      return review ? demoReviews(repoUrl, now()) : []
+    },
+    async updateTrigger(id, { reviewOff, ...patch }) {
       const trigger = findTrigger(id)
       if (!isTool(trigger.provider)) checkCommanders({ ...trigger, ...patch })
-      Object.assign(trigger, patch)
+      Object.assign(trigger, patch, reviewOff && { review: null })
       trigger.mention = trigger.listen === "mention" ? trigger.mention || "/agent" : ""
       return { ...trigger, ...triggerState(trigger) }
     },

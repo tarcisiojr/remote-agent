@@ -6,8 +6,11 @@ import { RuleRow } from "./rule-row"
 
 const INHERIT = "inherit"
 
+/** O nome no meio de uma frase: "256 KB" continua como é. */
+const inText = (name: string) => name.charAt(0).toLowerCase() + name.slice(1)
+
 /** Uma regra com poucos valores. O primeiro da lista de escolhas é sempre seguir o nível de cima. */
-export function ChoiceRule<T extends string | boolean>({
+export function ChoiceRule<T extends string | boolean | number>({
   label,
   help,
   names,
@@ -52,13 +55,13 @@ export function ChoiceRule<T extends string | boolean>({
       htmlFor={id}
       help={help}
       origin={setting.origin}
-      note={idle ? `A escolha guardada, “${names(chosen).toLowerCase()}”, não tem efeito hoje.` : note}
+      note={idle ? `A escolha guardada, “${inText(names(chosen))}”, não tem efeito hoje.` : note}
     >
       <OptionSelect
         id={id}
         disabled={disabled}
         options={[
-          { value: INHERIT, label: `${aboveIs} (${names(above).toLowerCase()})` },
+          { value: INHERIT, label: `${aboveIs} (${inText(names(above))})` },
           ...options.filter((o) => o !== above).map((o) => ({ value: String(o), label: names(o) })),
         ]}
         value={own ? String(chosen) : INHERIT}

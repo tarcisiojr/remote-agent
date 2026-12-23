@@ -86,6 +86,7 @@ export const queryKeys = {
   suggestions: (shareId: string) => ["suggestions", shareId],
   themes: ["themes"],
   triggers: ["triggers"],
+  triggerReviews: (id: string) => ["trigger-reviews", id],
   triggerBoards: (id: string) => ["trigger-boards", id],
   triggerWebhook: (id: string) => ["trigger-webhook", id],
   /** Alcança as regras, a lista e os históricos. */

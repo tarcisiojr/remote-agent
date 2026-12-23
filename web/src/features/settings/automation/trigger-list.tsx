@@ -22,6 +22,7 @@ import { SettingsGroupBlock } from "../settings-section"
 import { Stopped } from "../stopped"
 import { IgnoredUsers } from "./commanding"
 import { FlowEditor } from "./flow-editor"
+import { ReviewEditor } from "./review-field"
 import { TriggerAccountEditor } from "./trigger-account"
 import { InstructionsEditor, AllowedUsersEditor, TaskAgentEditor } from "./trigger-fields"
 import { WebhookInstructions, WebhookPopover } from "./webhook-setup"
@@ -163,6 +164,7 @@ function TriggerList({
               <IgnoredUsers users={t.ignoredUsers} />
               <InstructionsEditor trigger={t} />
               {!isTool(t.provider) && <ListenEditor trigger={t} title={triggerTitle(t)} />}
+              {!isTool(t.provider) && <ReviewEditor trigger={t} />}
               {!isTool(t.provider) && <FlowEditor trigger={t} />}
               {!isTool(t.provider) && (
                 <div className="-ml-2 sm:hidden">

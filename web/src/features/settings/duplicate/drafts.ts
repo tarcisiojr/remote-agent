@@ -76,7 +76,16 @@ export function scheduleCopy(s: Schedule, all: Schedule[], ctx: CopyContext): Sc
 
 export interface TriggerDraft extends Pick<
   Trigger,
-  "name" | "repoUrl" | "label" | "blueprint" | "agent" | "permissionMode" | "instructions" | "listen" | "mention"
+  | "name"
+  | "repoUrl"
+  | "label"
+  | "blueprint"
+  | "agent"
+  | "permissionMode"
+  | "instructions"
+  | "listen"
+  | "mention"
+  | "review"
 > {
   source: ToolSource | "repo"
   allowedUsers: string[]
@@ -100,6 +109,7 @@ export function triggerCopy(t: Trigger, all: Trigger[], ctx: CopyContext): Trigg
     instructions: t.instructions,
     listen: t.listen,
     mention: t.mention,
+    review: t.review,
     connectionId: ownAccount(t, ctx),
     teamId: sharedTeam(t.teamId, ctx),
   }

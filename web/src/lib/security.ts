@@ -22,7 +22,12 @@ export const FACTORY = {
   blockFrom: "critical",
   unfixed: false,
   unverified: false,
-} as const satisfies Record<string, Level | BlockFrom | boolean>
+  enabled: true,
+  forkLogin: false,
+  maxDiffKB: 256,
+  maxMinutes: 20,
+  maxComments: 20,
+} as const satisfies Record<string, Level | BlockFrom | boolean | number>
 
 export type Rules = Omit<
   Policy,
@@ -51,6 +56,12 @@ export function effectiveRules(org: Partial<TeamPolicy> = {}, team: Partial<Team
   const stricter = (from: Setting<Level>, level?: Level) =>
     level && isStricter(level, from.value) ? byTeam(level) : from
   const onlyOn = (from: Setting<boolean>, on?: boolean) => (!from.value && on ? byTeam(true) : from)
+  const atMost = (from: Setting<number>, value?: number) =>
+    value !== undefined && value < from.value ? byTeam(value) : from
+  const { review: orgReview = {} } = org
+  const { review: teamReview = {} } = team
+  const reviewLimit = (key: "maxDiffKB" | "maxMinutes" | "maxComments") =>
+    atMost(chosen<number>(FACTORY[key], orgReview[key]), teamReview[key])
   const blockFrom = chosen<BlockFrom>(FACTORY.blockFrom, org.blueprints?.blockFrom)
   const teamBlocks = team.blueprints?.blockFrom
   const extra = (team.git?.protected ?? []).filter((b) => !org.git?.protected?.includes(b))
@@ -82,12 +93,19 @@ export function effectiveRules(org: Partial<TeamPolicy> = {}, team: Partial<Team
       unfixed: onlyOn(chosen<boolean>(FACTORY.unfixed, org.blueprints?.unfixed), team.blueprints?.unfixed),
       unverified: onlyOn(chosen<boolean>(FACTORY.unverified, org.blueprints?.unverified), team.blueprints?.unverified),
     },
+    review: {
+      enabled: onlyOff(chosen<boolean>(FACTORY.enabled, orgReview.enabled), teamReview.enabled === false),
+      forkLogin: onlyOff(chosen<boolean>(FACTORY.forkLogin, orgReview.forkLogin), teamReview.forkLogin === false),
+      maxDiffKB: reviewLimit("maxDiffKB"),
+      maxMinutes: reviewLimit("maxMinutes"),
+      maxComments: reviewLimit("maxComments"),
+    },
   }
 }
 
 /** O que está mais aberto do que numa instalação nova. */
 export function looserThanFactory(rules: Rules): string[] {
-  const { git, sharing, teamAccounts, maintainersEdit, boardMovers, blueprints } = rules
+  const { git, sharing, teamAccounts, maintainersEdit, boardMovers, blueprints, review } = rules
   const { protectDefault, pushOptions } = git
   return [
     protectDefault.value === "off" && "Os agentes podem publicar direto no branch padrão, sem revisão.",
@@ -100,6 +118,8 @@ export function looserThanFactory(rules: Rules): string[] {
     teamAccounts.anyRepo.value && "Uma conta de time pode alcançar todos os repositórios.",
     blueprints.blockFrom.value === "never" &&
       "Uma imagem com falha crítica, já corrigida por quem fez o pacote, só gera um aviso.",
+    review.forkLogin.value &&
+      "O login do agente vai à revisão do código de um fork, que qualquer pessoa pode ter escrito.",
     boardMovers.value && "Um gatilho pode obedecer a qualquer pessoa que mova cartões no quadro.",
     sharing.outsideTeam.value && "Dá para convidar para uma sessão, ou passar um trabalho a, quem é de fora do time.",
     sharing.watch.value &&

@@ -74,6 +74,42 @@ const IMAGE_RULES = {
   },
 }
 
+const REVIEW_SWITCHES = {
+  enabled: {
+    label: "Revisor de código",
+    help: "Um gatilho pode pôr um agente para comentar os MRs e PRs. Ele lê numa sandbox que não publica código.",
+    risk: "Quem edita um gatilho poderá ligar o revisor, que lê textos de quem abre o MR ou PR e comenta nele.",
+  },
+  forkLogin: {
+    label: "Login do agente em forks",
+    help: "Sem ele, um agente que precisa de login ou de chave não revisa um fork. A revisão de um fork só começa a pedido de quem administra o repositório.",
+    risk: "O login e as chaves do agente irão à sandbox que lê o código de um fork. Quem escreveu esse código pode tentar fazer o agente entregá-los.",
+  },
+}
+const REVIEW_LIMITS = {
+  maxDiffKB: {
+    label: "Maior mudança revisada",
+    help: "É o tamanho do diff. Acima dele, o agente não lê, e a plataforma avisa no MR ou PR.",
+    steps: [64, 128, 256, 512, 1024, 2048],
+    names: (n: number) => (n >= 1024 ? `${n / 1024} MB` : `${n} KB`),
+    risk: "Mudanças maiores serão lidas, o que gasta mais do agente.",
+  },
+  maxMinutes: {
+    label: "Tempo de cada revisão",
+    help: "Passado ele, a sandbox é apagada, e a plataforma avisa no MR ou PR.",
+    steps: [5, 10, 20, 40, 60, 120],
+    names: (n: number) => (n === 1 ? "1 minuto" : `${n} minutos`),
+    risk: "Cada revisão poderá ocupar uma sandbox por mais tempo.",
+  },
+  maxComments: {
+    label: "Comentários por revisão",
+    help: "O agente escolhe os mais graves.",
+    steps: [5, 10, 20, 50, 100],
+    names: (n: number) => (n === 1 ? "1 comentário" : `${n} comentários`),
+    risk: "Uma revisão poderá publicar mais comentários no MR ou PR.",
+  },
+}
+
 /** Quantas sandboxes têm Docker: proibi-lo não o tira delas. */
 function inUse(count: number | undefined, allowed: boolean): string | undefined {
   if (!count) return undefined
@@ -128,7 +164,7 @@ export function EditableRules({
     queryFn: () => api.countDockerSandboxes(team?.id),
     enabled: counts,
   })
-  const { git = {}, sandbox = {}, blueprints = {} } = chosen
+  const { git = {}, sandbox = {}, blueprints = {}, review = {} } = chosen
   const aboveIs = team ? "Da organização" : "Padrão"
 
   const level = (key: "protectDefault" | "pushOptions") => {
@@ -205,6 +241,47 @@ export function EditableRules({
         ),
     }
   }
+  const reviewSwitch = (key: "enabled" | "forkLogin") => {
+    const { label, help, risk } = REVIEW_SWITCHES[key]
+    const above = team ? base.review[key].value : FACTORY[key]
+    return {
+      label,
+      help,
+      names: allowedName,
+      setting: policy.review[key],
+      above,
+      aboveIs,
+      // O time só proíbe; o que a organização proibiu, ele não escolhe.
+      options: editable && (!team || above) ? [!above] : undefined,
+      chosen: review[key],
+      disabled,
+      onChoose: (value: boolean | undefined) =>
+        change(
+          { review: { ...review, [key]: value } },
+          (value ?? above) && !policy.review[key].value ? risk : undefined
+        ),
+    }
+  }
+  const reviewLimit = (key: "maxDiffKB" | "maxMinutes" | "maxComments") => {
+    const { label, help, names, steps, risk } = REVIEW_LIMITS[key]
+    const above: number = team ? base.review[key].value : FACTORY[key]
+    const own = review[key]
+    // Pela API, o valor pode ser outro que não os da lista.
+    const all = own === undefined ? steps : [...new Set([...steps, own])].sort((a, b) => a - b)
+    return {
+      label,
+      help,
+      names,
+      setting: policy.review[key],
+      above,
+      aboveIs,
+      options: editable ? all.filter((n) => !team || n < above) : undefined,
+      chosen: own,
+      disabled,
+      onChoose: (value: number | undefined) =>
+        change({ review: { ...review, [key]: value } }, (value ?? above) > policy.review[key].value ? risk : undefined),
+    }
+  }
   const dockerOn = policy.sandbox.docker.value
   const own = git.protected ?? []
 
@@ -265,6 +342,15 @@ export function EditableRules({
             help="Nos blueprints que o ligam, o agente abre páginas num navegador sem tela e tira prints para o dono. Ele só alcança a sandbox e os destinos liberados na rede. Proibido, para também nas sandboxes abertas."
             {...allowed("browser")}
           />
+        </RuleList>
+      </SettingsGroupBlock>
+      <SettingsGroupBlock title="Revisão de código">
+        <RuleList>
+          <ChoiceRule {...reviewSwitch("enabled")} />
+          <ChoiceRule {...reviewSwitch("forkLogin")} />
+          <ChoiceRule {...reviewLimit("maxDiffKB")} />
+          <ChoiceRule {...reviewLimit("maxMinutes")} />
+          <ChoiceRule {...reviewLimit("maxComments")} />
         </RuleList>
       </SettingsGroupBlock>
       <SettingsGroupBlock title="Imagens dos blueprints">
