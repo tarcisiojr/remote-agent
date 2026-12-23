@@ -139,7 +139,7 @@ kubectl -n ra-control create secret generic remote-agents \
   --from-literal OIDC_CLIENT_SECRET='…' \
   --from-literal OPENBAO_TOKEN='…'
 
-helm upgrade --install remote-agents oci://ghcr.io/tarcisiojr/charts/remote-agents --version 0.3.0 -n ra-control \
+helm upgrade --install remote-agents oci://ghcr.io/tarcisiojr/charts/remote-agents --version 0.4.0 -n ra-control \
   --set publicURL=https://agents.empresa.com \
   --set existingSecret=remote-agents --set relay.tlsSecret=relay-tls \
   --set oidc.issuerURL=https://sso.empresa.com/realms/empresa \

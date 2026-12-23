@@ -4,6 +4,12 @@ O que muda para quem instala e usa o Remote Agents. O formato segue o [Keep a Ch
 
 ## [Não lançado]
 
+## [0.4.0] - 2026-12-23
+
+O agente corrige sozinho o CI que falhou no MR ou PR dele; variáveis passam a valer por time e por repositório; e quem administra ganha perfis prontos de segurança, auditoria exportável e prazos de guarda. Numa sessão compartilhada, o dono pode mostrar também as mudanças e os anexos.
+
+**A correção do CI, o revisor e o quadro do git** foram testados de ponta a ponta com serviços simulados, e ainda não com contas reais do GitHub e do GitLab. Experimente primeiro num repositório de teste.
+
 ### Adicionado
 
 - **Exportar a auditoria** em **Configurações → Auditoria**, em CSV ou JSON Lines, por período, ou pela API com o escopo `audit:export`. Textos digitados, nomes de sessão e segredos não saem, e cada exportação fica registrada: [como usar](docs/operations/auditoria.md).
@@ -20,6 +26,10 @@ O que muda para quem instala e usa o Remote Agents. O formato segue o [Keep a Ch
 - **A auditoria marca como afrouxamento** ligar o endereço da sessão no git e deixar cada time mudar a identificação do agente.
 - **Uma sessão nova abre com as variáveis de agora**, inclusive sem as que você removeu. Antes, a removida só sumia ao suspender e retomar a sandbox.
 - **Uma proposta de blueprint do agente que traga o valor de uma variável salva é recusada**, com o nome dela.
+
+### Corrigido
+
+- O último evento de um gatilho podia ficar em "revisão na fila" depois de a revisão já ter terminado.
 
 ### O que muda ao atualizar
 
@@ -145,7 +155,8 @@ A primeira versão. A plataforma funciona no ambiente local e no Kubernetes, mas
 
 - Uma sandbox com mais de 30 dias deixava de conectar para sempre, no Docker e no Kubernetes. Agora ela continua conectada, e as que já tinham parado voltam ao retomar.
 
-[Não lançado]: https://github.com/tarcisiojr/remote-agents/compare/v0.3.0...main
+[Não lançado]: https://github.com/tarcisiojr/remote-agents/compare/v0.4.0...main
+[0.4.0]: https://github.com/tarcisiojr/remote-agents/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/tarcisiojr/remote-agents/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/tarcisiojr/remote-agents/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/tarcisiojr/remote-agents/releases/tag/v0.1.0
