@@ -23,6 +23,7 @@ O [ADR 0028](0028-custo-do-recurso-reservado.md) deu a cada time uma verba que s
 | Issue, comentário ou quadro | A tarefa espera na fila | A tarefa espera; a issue recebe um comentário só |
 | Alerta de uma ferramenta | A tarefa espera na fila | Ignorado, com o motivo no gatilho |
 | Agendamento | A tarefa espera na fila | Pulado, com o motivo no gatilho; roda se a sandbox dele já está ligada |
+| Revisão de código ([0035](0035-revisor-de-codigo.md)) | Espera na fila; só começa se sobrar outra vaga, como uma reserva | Espera na fila, sem aviso no MR |
 
 - **O comentário na issue não diz o motivo,** o time nem valores: a issue pode ser pública. A tarefa guarda o mês em que contou, e não conta de novo.
 - **O `PUT` do orçamento muda só o que vem no pedido,** com a linha do time travada: duas pessoas podem mudar campos diferentes ao mesmo tempo.

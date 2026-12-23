@@ -33,7 +33,7 @@ O preço vale para toda a organização, **inclusive para o que já foi usado**:
 
 No mesmo bloco, cada time tem uma linha com o gasto do mês e a verba. Só a administração a muda. O gasto recomeça do zero no dia 1, e o que sobra não passa para o mês seguinte.
 
-- As sandboxes que a plataforma deixa prontas para um gatilho contam para o time dele.
+- As sandboxes que a plataforma deixa prontas para um gatilho, e as do [revisor de código](revisor-de-codigo.md), contam para o time do gatilho.
 - Sandboxes sem time não entram em nenhum orçamento.
 - O gasto fica com o time em que a sandbox estava na hora.
 
@@ -63,6 +63,7 @@ Ao mudar o orçamento de um time, marque **Impedir novas sandboxes ao atingir o 
 | Alerta de uma ferramenta | Ignorado, com o motivo no gatilho |
 | Agendamento | Pulado, com o motivo no gatilho. Se a sandbox dele já está ligada, roda |
 | Reserva de gatilho | Não abre |
+| [Revisão de código](revisor-de-codigo.md) | Espera na fila e começa sozinha. A que já está lendo termina. O motivo aparece nas últimas revisões do gatilho, e o MR ou PR não recebe aviso |
 | Teste de blueprint | Espera, sem reprovar a versão. A [atualização automática](manutencao-dos-blueprints.md#atualizar-automaticamente) é pulada, com o motivo |
 | Construção de imagem | Continua |
 
@@ -79,7 +80,7 @@ O gasto ainda pode passar da verba, pelo que já estava ligado.
 - Vale ao criar e ao retomar. Quem tem uma ligada no time pode suspendê-la ali mesmo e seguir; quem não tem espera uma vaga. O maintainer e a administração veem também as das outras pessoas, com o nome do dono, e confirmam antes de suspender uma delas.
 - Diminuir o limite não desliga nenhuma.
 - As tarefas da automação esperam na fila do time, sem segurar as da mesma pessoa em outros times.
-- Reservas e testes de blueprint só usam vaga que sobra, e cedem quando uma pessoa precisa. **Com o limite de 1, nenhum deles abre.**
+- Reservas, testes de blueprint e revisões de código só usam vaga que sobra, e cedem quando uma pessoa precisa. **Com o limite de 1, nenhum deles abre.**
 - O limite de cada pessoa, em **Configurações → Tempos e limites**, continua valendo junto.
 
 ## Quem vê o quê

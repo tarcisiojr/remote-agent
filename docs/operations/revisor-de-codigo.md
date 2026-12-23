@@ -12,7 +12,14 @@ Vem desligado em cada gatilho.
    - **Também a cada push**.
 3. Salve. No mesmo lugar ficam as últimas revisões, com o motivo das que não terminaram.
 
-Quem comenta é a conta de código do gatilho: a sua ou, num time, a [do robô](contas-de-time.md). O agente é o do gatilho. A revisão usa uma vaga de sandbox do dono e só começa se ainda sobrar outra livre para ele; senão, espera. **Com o limite de uma sandbox ligada por pessoa, o revisor nunca começa**: aumente-o em **Configurações → Tempos e limites**. O motivo da espera aparece nas últimas revisões.
+Quem comenta é a conta de código do gatilho: a sua ou, num time, a [do robô](contas-de-time.md). O agente é o do gatilho. A revisão usa uma vaga de sandbox do dono e só começa se ainda sobrar outra livre para ele; senão, espera. **Com o limite de uma sandbox ligada por pessoa, o revisor nunca começa**: aumente-o em **Configurações → Tempos e limites**.
+
+Num gatilho de time, a revisão também conta no time:
+
+- **Limite de ligadas do time:** vale a mesma regra, de sobrar outra vaga livre. Com o limite do time em 1, o revisor nunca começa.
+- **Orçamento que impede novas sandboxes:** com ele atingido, a revisão espera até o dia 1 ou até a administração aumentar o valor. A que já está lendo termina.
+
+Os dois se mudam em **Configurações → Uso**: [preço e orçamento](orcamento.md#impedir-novas-sandboxes). A revisão que espera começa sozinha quando houver lugar, pela versão mais nova da mudança. O motivo da espera aparece nas últimas revisões; o MR ou PR não recebe aviso.
 
 Se dois gatilhos do mesmo repositório têm o revisor ligado, só um revisa cada mudança.
 
