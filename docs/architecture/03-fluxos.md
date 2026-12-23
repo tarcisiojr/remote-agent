@@ -114,7 +114,7 @@ sequenceDiagram
     CP--xConvidado: volta a só ver
 ```
 
-O controle é conferido a cada tecla, e quem corta espera a que está passando. O porquê está no [ADR 0034](../adr/0034-conduzir-a-sessao.md).
+O controle é conferido a cada tecla, e quem corta espera a que está passando. O control plane também o encerra se o dono passa um tempo sem usar a plataforma; no último minuto, a tela pergunta se ele está ali. O porquê está no [ADR 0034](../adr/0034-conduzir-a-sessao.md) e no [ADR 0055](../adr/0055-dono-ausente-e-relay-antigo.md).
 
 ## B) Webhook → tarefa → MR
 

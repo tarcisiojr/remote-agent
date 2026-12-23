@@ -1,6 +1,6 @@
 # 0034 — Conduzir a sessão de outra pessoa, com o dono presente
 
-- **Status:** Aceito
+- **Status:** Aceito; o [ADR 0055](0055-dono-ausente-e-relay-antigo.md) muda como se sabe que o dono está presente
 - **Data:** 2026-12-23
 
 ## Contexto
@@ -38,7 +38,7 @@ Ainda assim, trabalhar junto às vezes pede isso, e sem o recurso as pessoas o f
 - **A tecla com que o dono retoma cai sobre o que houver na linha.** O Enter é a exceção: o Relay não o repassa, porque ele enviaria o que a pessoa escreveu e não mandou. Vale também nos 15 segundos depois de a conexão dela cair. O botão **Retomar o controle** não digita nada.
 - **O Relay guarda o último controle de cada sessão**, e não só a conexão: a tecla do dono, ou a saída dele, o encerra mesmo com a pessoa desconectada por um instante. O control plane lê esse fim na conferência seguinte e, antes dela, a volta da pessoa é recusada.
 - **O que parece resposta automática do terminal não chega à sessão.** Não dá para saber quem escreveu aqueles bytes, e repassá-los sem a marca daria a um cliente próprio um jeito de digitar sem constar.
-- **Tela aberta não prova que há alguém olhando.** O Relay confere que o navegador do dono responde, e não que ele está ali. O guia diz isso.
+- **Tela aberta não prova que há alguém olhando.** O Relay confere que o navegador do dono responde, e não que ele está ali. Desde o [ADR 0055](0055-dono-ausente-e-relay-antigo.md), o controle também acaba quando o dono passa um tempo sem usar a plataforma.
 - Trocar o blueprint encerra o controle e leva o registro de quem digitou para a sandbox nova.
 - A marca não sai da sandbox. É informação, e não prova, como as outras do [ADR 0019](0019-autoria-do-agente-no-git.md): quem tem um shell pode apagá-la do commit. O rodapé e a auditoria são do servidor.
 - As conexões ficam na memória do control plane e do Relay. Reiniciar o control plane encerra os controles; a pessoa continua vendo.

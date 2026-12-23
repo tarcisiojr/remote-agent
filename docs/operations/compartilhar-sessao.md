@@ -105,14 +105,23 @@ Uma faixa acima do seu terminal diz quem está no controle e até quando. **Mais
 - **Digite no terminal.** O controle volta antes de a sua tecla chegar, mesmo que a pessoa esteja sem conexão. A tecla cai sobre o que já estiver na linha. Se for o Enter, ele só retoma, para não enviar o que a pessoa deixou escrito: confira a linha e aperte de novo.
 - Ou clique em **Retomar o controle**, que não digita nada.
 
-**Sessão aberta não prova que há alguém olhando.** A plataforma confere que a sua tela responde, e não que você está diante dela. Antes de sair de perto, retome o controle ou feche a sessão.
+### Fique por perto
 
-A pessoa volta a só ver. O controle acaba também quando:
+Se você passar 5 minutos sem usar a plataforma, o controle acaba, mesmo com a tela aberta. Um administrador pode mudar esse tempo.
+
+Um minuto antes, a tela pergunta **Você ainda está aí?**. Clique em **Estou aqui** para a pessoa continuar, ou em **Retomar o controle**. Mexer na página também responde, e a resposta não digita nada no terminal. Só conta o uso no navegador em que a sessão está aberta.
+
+O prazo é para esquecimentos. Antes de sair de perto, retome o controle ou feche a sessão.
+
+### Quando o controle acaba
+
+Ao retomar, a pessoa volta a só ver. O controle acaba também quando:
 
 | O que acontece | O que a pessoa pode fazer depois |
 |---|---|
 | O prazo do controle vence, ou ela o devolve | Só ver |
 | Você fecha a sessão ou perde a conexão | Só ver |
+| Você passa o tempo da regra sem usar a plataforma | Só ver, com o motivo na tela |
 | A organização ou o time desliga a opção | Só ver |
 | O convite acaba, por qualquer motivo de [Parar](#parar) | Nada: a tela fecha |
 
@@ -125,7 +134,7 @@ A partir da primeira tecla da pessoa, os commits, MRs e comentários do agente n
 ### Limites
 
 - Uma pessoa por vez em cada sandbox, e só quem divide um time com você.
-- Você precisa estar com a sessão aberta.
+- Você precisa estar com a sessão aberta e [por perto](#fique-por-perto).
 - O controle não abre mudanças, anexos nem o preview, que têm [permissão própria](#mostrar-mudanças-e-anexos). O tamanho da tela continua só seu.
 
 ## Parar
@@ -221,6 +230,7 @@ Em **Configurações → Times**, o administrador escolhe para a organização e
 | **Deixar abrir o preview** | **desligado** | Ligado, o dono escolhe quem usa a aplicação de uma porta. Só vale onde o preview das sandboxes é permitido |
 | **Deixar dar o controle** | **desligado** | Ligado, o dono deixa quem acompanha digitar por pouco tempo. Só vale entre quem divide um time |
 | **Prazo máximo do controle** | 30 minutos | De 5 minutos a 1 hora |
+| **Espera pelo dono ausente** | 5 minutos | De 3 a 15 minutos. Se o dono passar esse tempo sem usar a plataforma, o controle acaba |
 | **Deixar passar o trabalho adiante** | ligado | Desligado, ninguém passa um trabalho a outra pessoa. Não depende de **Convidar para acompanhar** |
 | **Convidar quem é de fora do time** | desligado | Ligado, o dono convida pelo e-mail qualquer pessoa da plataforma, e pode passar o trabalho a ela |
 | **Prazo máximo do convite** | 1 dia | De 5 minutos, pela API, a 7 dias |
@@ -250,6 +260,8 @@ Em **Configurações → Auditoria** ficam quem convidou quem e até quando, que
 | "O download foi interrompido" | O acesso acabou no meio, a conexão caiu ou a sandbox parou de enviar. Se **Anexos** ainda aparece, baixe de novo |
 | **Dar o controle** não aparece | A organização ou o time não liga a opção, ou a pessoa não divide um time com você |
 | "esta sandbox é de antes deste recurso" | Crie outra sandbox. Nesta, a pessoa só acompanha |
+| "A plataforma está sendo atualizada" | Uma parte dela ainda é da versão anterior. Tente em alguns minutos: o convite continua valendo. Se não passar, avise quem administra: o Relay precisa ser [atualizado](versoes.md) |
+| O controle acabou com você na frente da tela | Você passou o tempo da regra sem clicar, digitar nem rolar a página. Dê o controle de novo e, quando a tela perguntar, clique em **Estou aqui** |
 | "Só dá para dar o controle a quem está vendo" | Peça para a pessoa abrir a sessão |
 | "há sugestões demais" | Espere uma resposta, ou retire uma das que enviou |
 | O botão **Compartilhar** não aparece | A organização ou o time desligou a opção, ou a sessão não é sua |
@@ -261,4 +273,4 @@ Em **Configurações → Auditoria** ficam quem convidou quem e até quando, que
 | "Esta oferta não vale mais" | Ela venceu, foi cancelada ou já teve resposta. Peça outra |
 | A sandbox que você recebeu veio sem o código | A sua conta não lê o repositório, ou o branch foi apagado. Acerte a conta e peça outra oferta |
 
-As decisões estão no [ADR 0021](../adr/0021-compartilhar-sessao.md), sobre compartilhar, no [ADR 0025](../adr/0025-sugerir-na-sessao.md), sobre sugerir, no [ADR 0042](../adr/0042-mudancas-e-anexos-no-convite.md), sobre mudanças e anexos, no [ADR 0034](../adr/0034-conduzir-a-sessao.md), sobre dar o controle, e no [ADR 0027](../adr/0027-passar-adiante.md), sobre passar adiante.
+As decisões estão no [ADR 0021](../adr/0021-compartilhar-sessao.md), sobre compartilhar, no [ADR 0025](../adr/0025-sugerir-na-sessao.md), sobre sugerir, no [ADR 0042](../adr/0042-mudancas-e-anexos-no-convite.md), sobre mudanças e anexos, no [ADR 0034](../adr/0034-conduzir-a-sessao.md), e no [ADR 0055](../adr/0055-dono-ausente-e-relay-antigo.md), sobre dar o controle, e no [ADR 0027](../adr/0027-passar-adiante.md), sobre passar adiante.

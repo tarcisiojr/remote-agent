@@ -115,6 +115,7 @@ Plataforma para provisionar ambientes remotos (VMs e pods) e operar **clients de
 | [0051](adr/0051-servidores-mcp-pela-plataforma.md) | Servidores MCP do cadastro, atendidos pela plataforma: a credencial fora da sandbox e tudo conferido a cada pedido | Aceito |
 | [0052](adr/0052-robo-por-github-app.md) | O GitHub App instalado como robô do time: um token por repositório e operação, e a prova de quem administra | Aceito |
 | [0054](adr/0054-assinatura-conferida-no-cluster.md) | O cluster confere a assinatura das imagens com o Kyverno que ele já tem, recusa o que não conhece e não prende o que já roda | Aceito |
+| [0055](adr/0055-dono-ausente-e-relay-antigo.md) | Quem conduz uma sessão, com o dono ausente ou o Relay de versão anterior: o uso da interface como presença, e o corte no servidor | Aceito |
 | [0056](adr/0056-aproveitar-a-aprovacao-do-ci.md) | A versão aproveita o CI que já aprovou o mesmo commit | Aceito |
 
 Modelo de ADR: [adr/template.md](adr/template.md).

@@ -393,17 +393,18 @@ Com o controle ([ADR 0034](../adr/0034-conduzir-a-sessao.md)), a pessoa digita. 
 
 | Regra | Onde é imposta |
 |---|---|
-| Só com a regra da organização, e o time só fecha | `sharing.drive` e `sharing.driveSeconds`, conferidas ao dar, ao assumir e a cada 15 segundos. Mudar a regra corta na hora |
+| Só com a regra da organização, e o time só fecha | `sharing.drive`, `sharing.driveSeconds` e `sharing.driveIdleSeconds`, conferidas ao dar, ao assumir e a cada 15 segundos. Mudar a regra corta na hora |
 | Só o dono dá, a quem divide um time com ele e está vendo a sessão | `GiveControl`, em `sharing/drive.go` |
 | Uma pessoa por vez em cada sandbox | Um índice único no banco |
 | Depois do corte, nenhuma tecla passa | `Drive.Type` confere o controle e o prazo a cada mensagem, e quem corta espera a que está passando |
 | O dono retoma ao digitar | O Relay corta antes de repassar a tecla dele |
 | Ninguém conduz sem o dono | O Relay só abre o canal com o terminal do dono aberto, confere que ele responde e fecha quando ele sai |
+| Aba esquecida não vale como dono presente | O control plane encerra o controle quando o login que está com a sessão aberta passa `sharing.driveIdleSeconds` sem uso, em `sharing/presence.go` ([ADR 0055](../adr/0055-dono-ausente-e-relay-antigo.md)) |
 | O controle não abre mais nada | Canal próprio, só com teclas e tela. As rotas da sandbox continuam só do dono |
 | Os commits dizem quem conduziu | A primeira tecla é gravada antes de passar, e o que parece resposta automática do terminal não passa. O rodapé e a auditoria do push são do servidor; a linha do commit, da sandbox |
 | O que se digita não é gravado | A auditoria traz quem, quando e o motivo do fim |
 
-**O que o controle não garante:** a pessoa tem um shell com as contas do dono. O que ela leu, publicou ou deixou rodando não se desfaz ao retomar.
+**O que o controle não garante:** a pessoa tem um shell com as contas do dono. O que ela leu, publicou ou deixou rodando não se desfaz ao retomar. O sinal de uso vem do navegador do dono: ele protege do esquecimento, e não de quem já controla aquele navegador.
 
 **O que não dá para garantir ao mostrar a tela:** a pessoa vê, e pode gravar, tudo o que aparecer na tela, inclusive um segredo. Encerrar o acesso não desfaz isso.
 
