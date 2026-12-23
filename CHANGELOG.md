@@ -18,11 +18,16 @@ O que muda para quem instala e usa o Remote Agents. O formato segue o [Keep a Ch
 - **Os grupos do provedor de login podem dar e tirar times**, com o papel de cada um. Quem administra diz, em **Configurações → Acesso**, que campo do token traz os grupos e que grupo entra em que time. Vale a cada login, para o SSO da instalação e para os provedores OpenID Connect. Quem foi incluído à mão continua no time, e um campo que falta não tira ninguém: [como usar](docs/operations/grupos-do-login.md).
 - **Um grupo pode dar o papel de administrador**, por uma opção à parte, desligada de fábrica.
 
+### Corrigido
+
+- **Com o login por senha desligado, uma conta com senha não conta mais como o administrador que resta**: ela não entra, e a plataforma podia ficar sem ninguém que a administrasse.
+
 ### O que muda ao atualizar
 
 - **Quem já deixa dar o controle passa a ter o prazo de 5 minutos.** Para outro valor, use **Configurações → Times**. Não há como desligá-lo.
 - **Quem já aplicou o perfil Restrito** continua com 5 minutos: aplique-o de novo para ter os 3.
 - **Nada muda até alguém ligar um grupo a um time.**
+- **Nada muda nos times até alguém ligar um grupo a um deles.**
 - **Restaurar um backup** desliga os grupos de todos os provedores. As ligações ficam para conferir.
 
 ## [0.7.0] - 2026-12-23
