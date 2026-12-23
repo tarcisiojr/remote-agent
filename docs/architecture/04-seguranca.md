@@ -88,6 +88,10 @@ A sandbox é operada **pelo agente**, não por um terminal livre:
   - Associação, política e listas são conferidas a cada uso da credencial: sair do time corta o próximo git e o próximo MR, com a sandbox ligada. O que já foi clonado fica.
   - Numa sandbox, a conta pessoal vence, e a do time nunca entra no lugar de uma pessoal recusada. Num gatilho ou agendamento novo do time, a do time vem antes; o que já existia não muda.
   - **O robô age, mas nunca comanda.** Num gatilho com ele, o agente obedece aos usuários das contas pessoais do dono e a quem ele liberou. O que o robô escreve não aciona nada, nem se alguém o puser na lista. Num gatilho do time com a conta de uma pessoa, vale o mesmo. Sem ninguém que possa comandar, o gatilho não é criado ou para.
+  - **Com um GitHub App instalado** ([ADR 0052](../adr/0052-robo-por-github-app.md), [como usar](../operations/robo-por-github-app.md)), cada operação usa um token de cerca de uma hora, de um repositório e só com as permissões dela. Ele fica na memória do control plane.
+    - O App alcança todos os repositórios da instalação. Por isso, quem cadastra prova, com a própria conta do GitHub, que administra cada repositório que põe na lista.
+    - A chave do App vai para o cofre depois de conferida, e nenhuma rota a devolve. Ela vale por todas as instalações do App: use um privado, só da organização.
+    - O que o App escreve não comanda o agente em time nenhum. A instalação suspensa ou removida para a conta, e a restaurada de um backup espera uma confirmação.
   - Se a conta do time deixa de valer, o gatilho, o agendamento e as reservas param, com aviso ao dono. Nada passa para a conta pessoal.
   - O membro não descobre o que o robô alcança fora da lista: a busca dele só pergunta ao servidor pelo que está nela.
   - O MR diz a pedido de quem foi feito e, numa tarefa, também quem a autorizou, e os commits levam as linhas do agente, sem opção de desligar. Cada push e MR vai para a auditoria com a conta e o time. O push que abre MR por opção do git é recusado.

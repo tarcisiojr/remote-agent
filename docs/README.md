@@ -30,6 +30,7 @@ Plataforma para provisionar ambientes remotos (VMs e pods) e operar **clients de
 | [Repositórios liberados](operations/repositorios.md) | Limitar os repositórios em que os agentes trabalham, na organização, no time e na conta |
 | [Conectar contas de código sem colar token](operations/conectar-por-oauth.md) | Cadastrar a aplicação do GitLab e o GitHub App, as permissões de cada um, quando a conta pede para conectar de novo e como exigir |
 | [Contas de código do time](operations/contas-de-time.md) | Criar um robô para o time, limitar os repositórios dele, trocar o token e o que acontece quando alguém sai |
+| [Robô do time por GitHub App](operations/robo-por-github-app.md) | Usar o App instalado no lugar de um token: a chave, a prova de quem administra, o que muda no GitHub e quando a conta para |
 | [Variáveis de ambiente](operations/variaveis.md) | Guardar segredos seus ou do time, para todos os repositórios ou um só: quem recebe, qual vence, quando vale e o que fazer quando alguém sai |
 | [Trabalhar pelo quadro](operations/trabalhar-pelo-quadro.md) | Acionar e acompanhar o agente pelos quadros do GitLab e do GitHub: passo a passo, quem comanda e o que fazer quando o cartão não anda |
 | [Acesso das sandboxes e troca da chave](operations/chave-dos-agentes.md) | Prazo do token das sandboxes, trocar a `AGENT_KEY` sem parar ninguém e o que fazer quando uma perde o acesso |
@@ -110,5 +111,6 @@ Plataforma para provisionar ambientes remotos (VMs e pods) e operar **clients de
 | [0048](adr/0048-playbooks.md) | Playbooks: pedidos prontos nos perfis, texto final conferido antes de enviar e versão fixa na automação | Aceito |
 | [0050](adr/0050-preview-no-convite.md) | Preview numa sessão compartilhada: um endereço por pessoa e porta, com corte na hora, e cookies que um vizinho não planta | Aceito |
 | [0051](adr/0051-servidores-mcp-pela-plataforma.md) | Servidores MCP do cadastro, atendidos pela plataforma: a credencial fora da sandbox e tudo conferido a cada pedido | Aceito |
+| [0052](adr/0052-robo-por-github-app.md) | O GitHub App instalado como robô do time: um token por repositório e operação, e a prova de quem administra | Aceito |
 
 Modelo de ADR: [adr/template.md](adr/template.md).

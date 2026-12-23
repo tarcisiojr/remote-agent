@@ -10,7 +10,7 @@ O agente trabalha com a conta de git de quem é dono da sandbox: é ele o autor 
 
 Isso vale com token pessoal ou com a [aplicação do servidor](conectar-por-oauth.md). Com um GitHub App, o GitHub pode mostrar também o ícone do App ao lado do nome da pessoa.
 
-Com a [conta do time](contas-de-time.md), o servidor mostra o robô, e não a pessoa. Por isso o MR ou PR sempre diz a pedido de quem foi, também o que ela abre pela tela, e os commits sempre levam as linhas do agente, mesmo com as opções abaixo desligadas.
+Com a [conta do time](contas-de-time.md), o servidor mostra o robô, e não a pessoa. Se ela usa um [GitHub App instalado](robo-por-github-app.md), ele aparece como `acme-agentes[bot]` nos PRs e comentários; o autor dos commits continua a pessoa. Por isso o MR ou PR sempre diz a pedido de quem foi, também o que ela abre pela tela, e os commits sempre levam as linhas do agente, mesmo com as opções abaixo desligadas.
 
 Numa tarefa que age com essa conta, o texto diz também **a pedido de quem**: o usuário de quem acionou por último, com a label ou um comentário. Num agendamento ou num alerta ninguém pediu na hora, e aparece só quem autorizou.
 

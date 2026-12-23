@@ -1,6 +1,6 @@
 # 0022 — Contas de código do time
 
-- **Status:** Aceito
+- **Status:** Aceito; ampliado pela [ADR 0052](0052-robo-por-github-app.md), com o GitHub App instalado no lugar do token
 - **Data:** 2026-12-22
 
 ## Contexto

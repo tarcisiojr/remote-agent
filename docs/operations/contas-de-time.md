@@ -1,6 +1,6 @@
 # Contas de código do time
 
-Uma conta de time é um usuário de robô do GitLab ou do GitHub que os membros usam nas sandboxes, nos gatilhos e nos agendamentos do time. Ninguém vê o token, e quem não tem conta própria já consegue clonar, publicar e abrir MR. As contas de cada pessoa continuam valendo: veja [repositórios liberados](repositorios.md).
+Uma conta de time é um robô do GitLab ou do GitHub que os membros usam nas sandboxes, nos gatilhos e nos agendamentos do time. Ninguém vê o token, e quem não tem conta própria já consegue clonar, publicar e abrir MR. As contas de cada pessoa continuam valendo: veja [repositórios liberados](repositorios.md).
 
 > **Isto amplia o acesso.** Quem entra no time passa a ler e publicar nos repositórios da lista, mesmo sem acesso a eles com a conta dele. A plataforma não compara o acesso do robô com o de cada pessoa.
 
@@ -12,7 +12,15 @@ As contas de time nascem desligadas. Quem administra a plataforma as liga em **C
 
 ## Criar o robô
 
-1. No GitLab ou no GitHub, crie um **usuário só para o time**. Não use a conta de uma pessoa: tudo o que o time publicar sairia com o nome dela.
+| Servidor | O robô | Vence? |
+|---|---|---|
+| GitHub | O **[GitHub App instalado](robo-por-github-app.md)**, sem token. É o mais seguro: cada acesso dura cerca de uma hora e alcança um repositório | Não |
+| GitLab | Um **token de acesso de projeto ou de grupo**, com o papel Developer e o escopo `api` | Sim, e a plataforma não o renova |
+| Os dois | Um **usuário só para o time**, com o token dele | Sim |
+
+O App tem o [guia dele](robo-por-github-app.md). Com um token:
+
+1. No GitLab, crie o token de projeto ou de grupo. Se ele não existe no seu plano, ou no GitHub sem o App, crie um **usuário só para o time**. Não use a conta de uma pessoa: tudo o que o time publicar sairia com o nome dela.
 2. Dê a ele o **papel mínimo de escrita**, só nos projetos do time. No GitLab, é Developer. Mantenha as branches principais protegidas: a lista da plataforma diz onde o token é usado, não o que ele pode fazer lá.
 3. Crie o token com a menor validade que você consegue manter. No GitLab, com o escopo `api`; no GitHub, um token fine-grained só com os repositórios do time.
 4. Em **Configurações → Times**, abra o time e escolha **Cadastrar conta do time**. Quem faz isso é um maintainer do time ou quem administra a plataforma.
@@ -80,7 +88,7 @@ A conta de uma sandbox não pode ser trocada enquanto ela está sendo criada.
 
 ## Trocar o token
 
-Edite a conta e informe o novo. Se for do mesmo usuário, nada muda para quem a usa. Se for de outro usuário ou servidor, a tela pede confirmação, porque o trabalho do time passa a sair com outro nome.
+Para deixar de usar um token no GitHub, passe a conta para o [App instalado](robo-por-github-app.md#trocar-um-token-pelo-app). Para trocar por outro token, edite a conta e informe o novo. Se for do mesmo usuário, nada muda para quem a usa. Se for de outro usuário ou servidor, a tela pede confirmação, porque o trabalho do time passa a sair com outro nome.
 
 ## Quando alguém sai do time
 
@@ -94,7 +102,7 @@ A conta é do time: ela continua se quem a cadastrou sair.
 
 A tela mostra antes as sandboxes, os gatilhos e os agendamentos que usam a conta e de quem são. Eles param de falar com o repositório até o dono escolher outra; a plataforma não escolhe sozinha.
 
-**Revogue o token também no servidor de código:** apagar aqui só o tira do cofre. O que o robô já abriu continua lá, no nome dele. Apagar o time apaga as contas dele.
+**Revogue o token também no servidor de código:** apagar aqui só o tira do cofre. Com o App instalado, apagar encerra os acessos em uso, e não há o que revogar. O que o robô já abriu continua lá, no nome dele. Apagar o time apaga as contas dele.
 
 ## O que o membro vê
 
@@ -112,6 +120,7 @@ Procure `team.connection_create`, `team.connection_update` e `team.connection_de
 |---|---|
 | as contas de time estão desligadas | Quem administra a plataforma |
 | a conta do time não está liberada para o repositório | Um maintainer, no botão **Repositórios** |
+| a instalação do App está suspensa, saiu ou não alcança mais o repositório | Um maintainer, com quem administra o repositório: [como resolver](robo-por-github-app.md#quando-a-conta-para) |
 | é preciso conectar ou escolher outra conta | O dono da sandbox, do gatilho ou do agendamento. A conta foi apagada, ou ele saiu do time |
 | o acesso de quem é dono está bloqueado, ou o papel não deixa usar agentes | Quem administra a plataforma. Ou apague o gatilho e crie outro, com outra pessoa |
 | ninguém pode comandar o agente | O dono do gatilho: conecta a conta pessoal dele ou libera alguém |

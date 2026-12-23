@@ -8,6 +8,8 @@ O que muda para quem instala e usa o Remote Agents. O formato segue o [Keep a Ch
 
 - **Escolher que variáveis suas as tarefas recebem**, em cada gatilho e agendamento: nenhuma, só as marcadas, ou todas. Só o dono muda e vê os nomes. Se faltar uma, o agente a pede, e você a libera só naquela sandbox, pelo alerta ou em **Variáveis**: [como usar](docs/operations/variaveis.md#nas-tarefas-de-issues-e-agendamentos).
 - **Regra `sandbox.taskVariables`**, em **Configurações → Segurança**: a organização ou o time proíbe que as tarefas recebam variáveis da pessoa, mesmo as já escolhidas. Vem permitida, e o perfil Restrito a proíbe.
+- **O robô do time pode ser um GitHub App instalado**, no lugar de um token colado. Quem administra cadastra a chave privada do App em **Configurações → Acesso**, e um maintainer escolhe, em **Configurações → Times**, os repositórios que administra no GitHub. Cada operação usa um acesso de cerca de uma hora, de um repositório e só com as permissões dela, que a plataforma renova e que não entra na sandbox. Uma conta com token passa para o App sem recriar sandboxes nem gatilhos. Se a instalação for suspensa ou removida, a conta para e diz por quê, também no sino de quem cuida do time. **Testado só com um GitHub simulado**: [como usar](docs/operations/robo-por-github-app.md).
+- No GitLab, a tela de conta do time explica o equivalente, o token de acesso de projeto ou de grupo, que já podia ser colado.
 
 ### Segurança
 
@@ -21,6 +23,9 @@ O que muda para quem instala e usa o Remote Agents. O formato segue o [Keep a Ch
 - **Quem já aplicou o perfil Restrito** continua como está: aplique-o de novo para ter a regra.
 - **Restaurar um backup** deixa todos os gatilhos e agendamentos sem variáveis da pessoa, até o dono escolher de novo. Vale também para um pacote de uma versão anterior.
 - O ambiente das tarefas abertas antes de atualizar ainda tem os valores até ser recriado. Para tirá-los já, apague essas sandboxes.
+- **Nada muda nas contas de time até alguém cadastrar a chave do App.** Se as pessoas já conectam pelo GitHub App, é o mesmo App.
+- **O que um App instalado escreve não aciona nem comanda gatilho nenhum**, em qualquer time, mesmo que ele esteja em **Quem mais pode acionar**.
+- **Depois de restaurar um backup**, as contas de time por App ficam paradas até quem cuida de cada time confirmar a instalação.
 
 ## [0.6.0] - 2026-12-23
 

@@ -1,6 +1,6 @@
 # 0044 — Conectar contas de código por OAuth
 
-- **Status:** Aceito
+- **Status:** Aceito; ampliado pela [ADR 0052](0052-robo-por-github-app.md), com o App instalado como robô do time
 - **Data:** 2026-12-23
 
 ## Contexto

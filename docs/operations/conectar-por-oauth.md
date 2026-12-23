@@ -2,7 +2,7 @@
 
 Com a aplicação do GitLab ou do GitHub cadastrada, cada pessoa clica em **Conectar no GitLab** ou **Conectar no GitHub**, autoriza na página do servidor e volta conectada. A plataforma guarda um acesso que dura pouco e o renova sozinha. Sem aplicação cadastrada, tudo segue por token pessoal.
 
-A conta é a mesma dos dois jeitos: sandboxes, gatilhos, quadros e o revisor funcionam igual. As [contas de time](contas-de-time.md) continuam por token.
+A conta é a mesma dos dois jeitos: sandboxes, gatilhos, quadros e o revisor funcionam igual. As [contas de time](contas-de-time.md) continuam por token ou, no GitHub, usam o [App instalado](robo-por-github-app.md).
 
 > **Ainda não provado com contas reais.** Foi testado de ponta a ponta com um GitLab e um GitHub simulados, que gastam cada renovação uma vez só. Experimente primeiro com uma pessoa e um repositório de teste.
 
@@ -44,8 +44,8 @@ O `api` do GitLab alcança tudo o que a pessoa alcança. O que limita os agentes
    | Organization → **Projects** | Leitura e escrita | [Mover cartões](trabalhar-pelo-quadro.md). Só se usar o quadro |
 
    São as mesmas do token *fine-grained*. O GitHub ainda acrescenta **Metadata**, de leitura.
-6. Gere um **Client secret** e cadastre-o na plataforma com o **Client ID**. O App ID e a chave privada não são usados.
-7. Em **Nome do App no endereço**, informe o fim do endereço público dele. Com isso, a tela mostra às pessoas onde instalá-lo.
+6. Gere um **Client secret** e cadastre-o na plataforma com o **Client ID**. O App ID não é usado. A chave privada só é precisa para os times usarem o [App instalado como robô](robo-por-github-app.md).
+7. Em **Nome do App no endereço**, informe o fim do endereço público dele. Com isso, a tela mostra às pessoas onde instalá-lo. Com a chave privada, o nome vem do GitHub.
 8. **Instale o App** na organização e escolha os repositórios.
 
 **Autorizar não é instalar.** O agente só alcança um repositório a que a pessoa tem acesso **e** em que o App está instalado. Se faltar o segundo, clonar responde que o repositório não existe. Em **Permissões**, na conta, a plataforma diz quais repositórios das automações estão fora da instalação e qual permissão falta em cada organização. Quem administra a organização no GitHub os inclui.
@@ -84,7 +84,7 @@ A renovação vale uma vez só. Parar ou atualizar a plataforma espera as renova
 
 **Apagar uma conta** revoga o acesso no servidor. Se ele não confirmar, ou se a conta estava parada, ela sai da plataforma do mesmo jeito, e a tela avisa para conferir e revogar lá. Se outra conta usa a mesma autorização, ela continua.
 
-**Apagar a aplicação** para as contas conectadas por ela até cada dono conectar de novo, e o aviso aparece no sino de cada um. O acesso já dado só acaba quando vence, porque sem o segredo não dá para revogá-lo. Para cortar na hora, apague também a aplicação no servidor de código.
+**Apagar a aplicação** para as contas conectadas por ela até cada dono conectar de novo, e o aviso aparece no sino de cada um. O acesso já dado só acaba quando vence, porque sem o segredo não dá para revogá-lo. Para cortar na hora, apague também a aplicação no servidor de código. As contas de time pelo App instalado param também.
 
 **Trocar o segredo** não para ninguém. O servidor e o id não mudam, porque os acessos são daquela aplicação: para outra, apague e cadastre de novo.
 
@@ -96,7 +96,7 @@ Em **Configurações → Times → Organização**, desligue **As pessoas podem 
 
 - ninguém conecta uma conta pessoal nova com token, em nenhum servidor, mesmo sem aplicação cadastrada: cadastre a de cada um antes;
 - **os tokens que já existem continuam valendo**, para não parar o trabalho de ninguém. Não podem ser trocados por outro token: quando vencerem, só pela aplicação;
-- as contas de time continuam por token.
+- as contas de time não mudam: continuam por token ou pelo App instalado.
 
 A opção é só da organização. A mudança vai para a auditoria.
 

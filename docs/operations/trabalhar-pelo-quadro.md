@@ -32,7 +32,7 @@ O GitLab avisa na hora de cada movimento.
 ## Ligar no GitHub
 
 1. Em **Configurações → Contas de código**, conecte uma conta que mova cartões:
-   - pelo **GitHub App**, com a permissão **Projects** da organização. Não foi testado com projetos de conta pessoal: [como cadastrar](conectar-por-oauth.md#github);
+   - pelo **GitHub App**, com a permissão **Projects** da organização. Não foi testado com projetos de conta pessoal: [como cadastrar](conectar-por-oauth.md#github). Vale também para a conta do time com o [App instalado](robo-por-github-app.md), só em projetos de organização;
    - token **clássico**, com os escopos `repo` e `project`. É o único que serve para um projeto da sua conta pessoal;
    - token **fine-grained**, com as [permissões do repositório](../development/ambiente-local.md#github) e, na organização, a permissão **Projects** de leitura e escrita. Só alcança projetos de organização.
 2. Em **Projects**, use um projeto com o campo **Status**: as opções dele são as colunas. Pode ser da organização ou da sua conta.

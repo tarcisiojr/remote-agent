@@ -372,9 +372,9 @@ Endereços relativos a `/api/v1`.
 | `GET /connection-authorizations/{id}` | Como a autorização terminou: `state` (`waiting`, `connected`, `confirm` ou `failed`), `message` e `connection`. O id chega na volta, em `?connection=`. Vencida, usada em outra sessão ou de outra pessoa: 410 `authorization_expired` |
 | `POST /connection-authorizations/{id}/confirm` | Em `confirm`, aceita que a conta passe a ser do usuário que autorizou |
 | `DELETE /connection-authorizations/{id}` | Desiste da autorização e a revoga no servidor |
-| `GET /code-apps` | Aplicações dos servidores de código (administrador), em `items`: `id`, `provider`, `baseUrl`, `clientId`, `slug`, `installUrl` e `accounts` (quantas contas autorizou). `callbackUrl` é o endereço de retorno a cadastrar nelas. O segredo nunca volta |
-| `POST /code-apps` | Cadastra a de um servidor (administrador): `provider`, `clientId`, `clientSecret` e, opcionais, `baseUrl` e `slug` (o nome do GitHub App). Uma por servidor (409) |
-| `PATCH /code-apps/{id}` | Troca `clientSecret` ou `slug` (administrador). O servidor e o id não mudam: os tokens das contas são da aplicação |
+| `GET /code-apps` | Aplicações dos servidores de código (administrador), em `items`: `id`, `provider`, `baseUrl`, `clientId`, `slug`, `installUrl`, `accounts` (quantas contas autorizou) e `hasKey` (se há a chave privada do GitHub App). `callbackUrl` é o endereço de retorno a cadastrar nelas. O segredo e a chave nunca voltam |
+| `POST /code-apps` | Cadastra a de um servidor (administrador): `provider`, `clientId`, `clientSecret` e, opcionais, `baseUrl`, `slug` (o nome do GitHub App) e `privateKey` (a chave privada dele, em PEM, conferida com o GitHub; com ela, o `slug` vem de lá). Uma por servidor (409) |
+| `PATCH /code-apps/{id}` | Troca `clientSecret`, `privateKey` ou `slug` (administrador). O servidor e o id não mudam: os tokens das contas são da aplicação |
 | `DELETE /code-apps/{id}` | Apaga a aplicação (administrador). As contas que ela autorizou ficam e precisam ser conectadas de novo |
 | `GET /connections/{id}/usage` | O que usa a conta: `sandboxes` e `triggers` (com `schedule` nos agendamentos) |
 | `GET /connections/{id}/repositories` | Procura, com o token da conta, os repositórios que ela alcança: `search` (até 100 caracteres), `page` e `teamId`. Responde `{items: [{name, url, allowed}], nextPage}`; `allowed` diz se as listas o liberam. Uma página pode vir vazia e ainda ter `nextPage`. Só o dono, e só pelo navegador |
@@ -413,6 +413,10 @@ Endereços relativos a `/api/v1`.
 | `POST /teams/{id}/connections` | Cadastra (maintainer e administrador), com o corpo de `POST /connections`. 409 `personal_account` se alguém usa a conta como pessoal, até vir `confirm`; 409 `conflict` com as contas de time desligadas ou no limite de 10 |
 | `PATCH /teams/{id}/connections/{connectionId}` | Muda o nome, a lista ou o token, como `PATCH /connections/{id}` |
 | `DELETE /teams/{id}/connections/{connectionId}` | Apaga a conta e o token dela no cofre; o que a usava pede outra |
+| `GET /teams/{id}/installations` | Onde a pessoa pode usar um [GitHub App instalado](../operations/robo-por-github-app.md) como conta do time (maintainer e administrador), em `items`: a aplicação, `connected` (se a conta da própria pessoa foi conectada por ela) e `installations` (`id`, `account`, `suspended`) |
+| `GET /teams/{id}/installations/{installationId}/repositories` | Os repositórios da instalação que a pessoa administra, em `items`; `appId` é a aplicação. `more` diz que há outros |
+| `POST /teams/{id}/installations` | Cadastra no time a conta do App instalado: `appId`, `installationId`, `repositories` (um a um, sem grupos nem todos) e, opcionais, `name`, `scopes` e `default`. 422 se a pessoa não administra algum dos repositórios; 409 com a instalação suspensa |
+| `PUT /teams/{id}/connections/{connectionId}/installation` | Passa a conta para o App instalado, ou confirma a instalação de uma que parou, com `appId`, `installationId` e `repositories` (a lista inteira, provada de novo). A conta continua a mesma para sandboxes e gatilhos. 409 `identity_change` se ela passaria a ser de outro usuário, até vir `confirm` |
 | `GET /teams/{id}/connections/{connectionId}/permissions` | O que o token permite (maintainer e administrador) |
 | `GET /teams/{id}/connections/{connectionId}/usage` | Sandboxes, gatilhos e agendamentos que usam a conta, com `owner` (maintainer e administrador) |
 | `GET /teams/{id}/connections/{connectionId}/repositories` | Procura repositórios (`search`, `page`). Quem só é membro recebe apenas os liberados, em uma página, sem aviso do que ficou de fora |

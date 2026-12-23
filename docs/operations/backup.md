@@ -15,10 +15,11 @@ Os comandos do `make` são para o ambiente do Docker Compose, menos o `backup-ve
 | Estado | No pacote | Se perder |
 |---|---|---|
 | Banco: pessoas, sandboxes, sessões, gatilhos, tarefas, blueprints, memória, temas, configurações e auditoria | Sim | — |
-| Segredos no cofre: as variáveis das pessoas que valem em todos os repositórios, tokens de Git, segredos das aplicações do GitLab e do GitHub, webhooks de aviso, segredos dos webhooks de saída e dos provedores de login, e a chave que [assina as imagens](seguranca-blueprints.md#a-assinatura) | Sim, só a versão atual de cada um | — |
+| Segredos no cofre: as variáveis das pessoas que valem em todos os repositórios, tokens de Git, segredos das aplicações do GitLab e do GitHub, com a chave privada do GitHub App, webhooks de aviso, segredos dos webhooks de saída e dos provedores de login, e a chave que [assina as imagens](seguranca-blueprints.md#a-assinatura) | Sim, só a versão atual de cada um | — |
 | Chaves e configuração | **Não**: o pacote traz a lista, sem os valores | [Guarde à parte](#o-que-guardar-à-parte) |
 | Workspaces e home das sandboxes | Não | O trabalho deve ir ao Git. Para copiar um, veja [abaixo](#copiar-o-workspace-de-uma-sandbox) |
 | [Contas de código conectadas sem token](conectar-por-oauth.md) | Sim, mas **a restauração as deixa paradas**: cada renovação vale uma vez, e a da cópia já foi gasta | O dono abre **Configurações → Contas de código** e conecta de novo; a conta, as sandboxes e os gatilhos são os mesmos |
+| [Contas de time por GitHub App](robo-por-github-app.md) | Sim, mas **a restauração as deixa paradas**: duas cópias da plataforma agiriam como o mesmo robô | Quem cuida do time abre **Configurações → Times** e confirma a instalação; a conta, as sandboxes e os gatilhos são os mesmos |
 | Tokens de API das pessoas | Sim, mas **a restauração os apaga**: um revogado depois da cópia voltaria a valer | Cada pessoa cria outro e troca nos scripts |
 | [Logins no navegador](login.md) | Sim, mas **a restauração os apaga**: um encerrado depois da cópia voltaria a valer | Todos entram de novo |
 | [Convites para acompanhar sessões](compartilhar-sessao.md) e as sugestões feitas por eles | Sim, mas **a restauração os apaga**: um encerrado depois da cópia voltaria a valer | O dono convida de novo |
@@ -271,7 +272,7 @@ Com a plataforma no ar, veja se uma pessoa consegue entrar e se uma sandbox nova
 
 Avise quem usa **tokens de API**: a restauração apaga todos, porque a cópia não sabe quais foram revogados depois dela. Cada pessoa cria outro em **Configurações > Tokens de API**.
 
-Avise também quem **conecta contas de código sem token**: elas voltam paradas, e o sino e a tela dizem para conectar de novo. A restauração não manda mensagem a ninguém. As contas com token pessoal seguem funcionando.
+Avise também quem **conecta contas de código sem token**: elas voltam paradas, e o sino e a tela dizem para conectar de novo. A restauração não manda mensagem a ninguém. As contas com token pessoal seguem funcionando. As **contas de time por GitHub App** também voltam paradas, até quem cuida de cada time confirmar a instalação. Se a plataforma de origem ainda está no ar, não confirme nada numa cópia de teste.
 
 Num **teste de restauração com a plataforma de origem ainda no ar**, não conecte essas contas de novo na cópia. Apagar ou mudar uma conta parada pela restauração não toca no servidor de código, mas uma conectada de novo usa a mesma aplicação e o mesmo usuário da origem: apagá-la depois encerra no GitHub a autorização inteira, também a da origem.
 
