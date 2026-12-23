@@ -23,7 +23,8 @@ type UserStore interface {
 	// SetPassword troca a senha de uma conta própria e encerra os logins dela, prontos ou não.
 	// dropTokens apaga também os tokens de API; devolve quantos eram.
 	SetPassword(ctx context.Context, userID, hash string, mustChange, dropTokens bool) (int, error)
-	// SetUserAccess muda papel e bloqueio; bloquear encerra as sessões. Devolve
+	// SetUserAccess muda o papel e o bloqueio da administração, que encerra as sessões; o do
+	// provedor (BlockedByProvider) fica como está. Devolve
 	// ErrConflict se a plataforma ficaria sem nenhum administrador com acesso.
 	SetUserAccess(ctx context.Context, userID string, role Role, disabled bool) error
 }
@@ -97,7 +98,7 @@ type LoginStore interface {
 	SetLocalLogin(ctx context.Context, on bool) error
 	PutLoginProvider(ctx context.Context, p LoginProvider) error
 	ListLoginProviders(ctx context.Context) ([]LoginProvider, error)
-	// DeleteLoginProvider apaga também as regras dos grupos dele.
+	// DeleteLoginProvider apaga também as regras dos grupos e o SCIM dele.
 	DeleteLoginProvider(ctx context.Context, id string) error
 }
 
@@ -558,6 +559,7 @@ type Store interface {
 	LoginStore
 	LoginGroupStore
 	SecondFactorStore
+	DirectoryStore
 	WebSessionStore
 	APITokenStore
 	SandboxStore

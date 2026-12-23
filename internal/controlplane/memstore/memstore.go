@@ -70,6 +70,7 @@ type Store struct {
 	members        map[string]map[string]member // time → pessoa
 	loginGroups    map[string]cp.LoginGroups    // por provedor
 	groupsNoticeAt map[string]time.Time         // por provedor
+	directories    map[string]*directory        // por provedor
 	apiTokens      []apiToken
 	tokenPolicy    cp.APITokenPolicy
 	webhookPolicy  cp.WebhookPolicy
@@ -143,8 +144,9 @@ func New() *Store {
 		variables:     map[string]cp.Variable{},
 		mcpServers:    map[string]cp.MCPServer{},
 		loginGroups:   map[string]cp.LoginGroups{}, groupsNoticeAt: map[string]time.Time{},
-		recovery:   map[string][]string{},
-		loginSteps: map[string]loginStep{},
+		recovery:    map[string][]string{},
+		loginSteps:  map[string]loginStep{},
+		directories: map[string]*directory{},
 	}
 }
 

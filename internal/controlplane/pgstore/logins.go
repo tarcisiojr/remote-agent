@@ -95,7 +95,7 @@ func (s *Store) SetUserAccess(ctx context.Context, userID string, role cp.Role, 
 			return cp.ErrLastAdmin
 		}
 		tag, err := tx.Exec(ctx, `WITH out AS (DELETE FROM web_sessions WHERE $3 AND user_id::text = $1), steps AS (DELETE FROM login_steps WHERE $3 AND user_id::text = $1)
-			UPDATE users SET role = $2, disabled = $3 WHERE id::text = $1`, userID, string(role), disabled)
+			UPDATE users SET role = $2, blocked_by_admin = $3, disabled = $3 OR blocked_by_provider WHERE id::text = $1`, userID, string(role), disabled)
 		if err == nil && tag.RowsAffected() == 0 {
 			return cp.ErrNotFound
 		}
@@ -142,5 +142,5 @@ func (s *Store) ListLoginProviders(ctx context.Context) ([]cp.LoginProvider, err
 }
 
 func (s *Store) DeleteLoginProvider(ctx context.Context, id string) error {
-	return s.changeOne(ctx, "WITH groups AS (DELETE FROM login_groups WHERE provider = $1) DELETE FROM login_providers WHERE id = $1", id)
+	return s.changeOne(ctx, "WITH groups AS (DELETE FROM login_groups WHERE provider = $1), scim AS (DELETE FROM directories WHERE provider = $1) DELETE FROM login_providers WHERE id = $1", id)
 }

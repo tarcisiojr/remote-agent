@@ -58,7 +58,10 @@ type User struct {
 	// ExternalRole indica que o provedor de login define o papel.
 	ExternalRole bool `json:"-"`
 	// Disabled impede a pessoa de entrar e os agentes dela de iniciar tarefas.
-	Disabled           bool `json:"-"`
+	Disabled bool `json:"-"`
+	// BlockedByAdmin e BlockedByProvider dizem quem a bloqueou: cada um só desfaz o seu.
+	BlockedByAdmin     bool `json:"-"`
+	BlockedByProvider  bool `json:"-"`
 	MustChangePassword bool `json:"-"`
 	// LastLoginAt é a última vez que um provedor de login a reconheceu; zero, se
 	// a plataforma não sabe. Nas contas com senha, fica vazio.

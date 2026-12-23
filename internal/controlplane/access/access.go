@@ -49,6 +49,7 @@ type Store interface {
 	cp.LoginGroupStore
 	cp.SecondFactorStore
 	Organization(ctx context.Context) (cp.Organization, error)
+	cp.DirectoryStore
 }
 
 // Service administra as formas de entrar na plataforma e quem tem acesso.
@@ -392,7 +393,14 @@ func (l *Service) SetAccess(ctx context.Context, actor cp.User, userID string, r
 	case role != u.Role && u.ExternalRole:
 		return fmt.Errorf("%w: o papel desta pessoa vem do provedor de login", cp.ErrConflict)
 	}
-	if err := l.store.SetUserAccess(ctx, userID, role, disabled); err != nil {
+	// Mudar só o papel de quem o provedor desligou não cria um bloqueio da administração.
+	byAdmin := disabled && (u.BlockedByAdmin || !u.Disabled)
+	if !disabled && u.BlockedByProvider {
+		if err := l.release(ctx, u); err != nil {
+			return err
+		}
+	}
+	if err := l.store.SetUserAccess(ctx, userID, role, byAdmin); err != nil {
 		return err
 	}
 	detail := string(role)
@@ -407,6 +415,23 @@ func (l *Service) SetAccess(ctx context.Context, actor cp.User, userID string, r
 		l.CutOff(ctx, userID)
 	}
 	return nil
+}
+
+// release desfaz o bloqueio do provedor se ele não responde mais pela pessoa; senão, só ele o
+// desfaz: aqui duraria até o próximo aviso dele.
+func (l *Service) release(ctx context.Context, u cp.User) error {
+	d, err := l.store.Directory(ctx, u.Origin())
+	if err != nil {
+		return err
+	}
+	_, known, err := l.store.FindDirectoryUsers(ctx, u.Origin(), cp.DirectoryQuery{Field: cp.DirectoryByAccount, Value: u.ID})
+	if err != nil {
+		return err
+	}
+	if d.Active() && known > 0 {
+		return fmt.Errorf("%w: quem bloqueou esta pessoa foi o provedor de login, por SCIM; reative-a nele", cp.ErrConflict)
+	}
+	return l.store.ReleaseFromProvider(ctx, u.ID)
 }
 
 // --- provedores

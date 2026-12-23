@@ -305,7 +305,7 @@ func hashToken(token string) string {
 	return hex.EncodeToString(sum[:])
 }
 
-const userCols = `id::text, subject, email, name, role, created_at, external_role, disabled, must_change_password, last_login_at,
+const userCols = `id::text, subject, email, name, role, created_at, external_role, disabled, blocked_by_admin, blocked_by_provider, must_change_password, last_login_at,
 	EXISTS (SELECT 1 FROM second_factors f WHERE f.user_id = users.id AND f.confirmed_at IS NOT NULL),
 	(SELECT coalesce(jsonb_agg(jsonb_build_object('teamId', t.id, 'name', t.name, 'role', m.role, 'fromGroup', m.from_group, 'org', o.policy, 'team', t.policy) ORDER BY lower(t.name)), '[]')
 	 FROM team_members m JOIN teams t ON t.id = m.team_id CROSS JOIN organization o WHERE m.user_id = users.id)`
@@ -314,7 +314,7 @@ func scanUser(row pgx.Row) (cp.User, error) {
 	var u cp.User
 	var role string
 	var login *time.Time
-	err := row.Scan(&u.ID, &u.Subject, &u.Email, &u.Name, &role, &u.CreatedAt, &u.ExternalRole, &u.Disabled, &u.MustChangePassword, &login, &u.SecondFactor, &u.Teams)
+	err := row.Scan(&u.ID, &u.Subject, &u.Email, &u.Name, &role, &u.CreatedAt, &u.ExternalRole, &u.Disabled, &u.BlockedByAdmin, &u.BlockedByProvider, &u.MustChangePassword, &login, &u.SecondFactor, &u.Teams)
 	u.Role = cp.Role(role)
 	if login != nil {
 		u.LastLoginAt = *login

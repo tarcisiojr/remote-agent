@@ -94,7 +94,7 @@ func (s *Store) SetUserAccess(_ context.Context, userID string, role cp.Role, di
 	if (role != cp.RoleAdmin || disabled) && s.lastAdmin(userID) {
 		return cp.ErrLastAdmin
 	}
-	u.Role, u.Disabled = role, disabled
+	u.Role, u.BlockedByAdmin, u.Disabled = role, disabled, disabled || u.BlockedByProvider
 	s.users[userID] = u
 	if disabled {
 		s.dropSessions(userID)
@@ -151,5 +151,6 @@ func (s *Store) DeleteLoginProvider(_ context.Context, id string) error {
 		return cp.ErrNotFound
 	}
 	delete(s.loginGroups, id)
+	s.dropDirectory(id)
 	return nil
 }
