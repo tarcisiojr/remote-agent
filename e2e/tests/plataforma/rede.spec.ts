@@ -1,3 +1,5 @@
+import { randomUUID } from "node:crypto"
+
 import type { Page } from "@playwright/test"
 
 import type { Api } from "../../support/api.ts"
@@ -11,9 +13,21 @@ const OUTSIDE = "github.example.com"
 /** O prazo que a tela promete, com folga para uma máquina ocupada. */
 const APPLIED = { timeout: 30_000 }
 
-/** Um blueprint só da pessoa, igual ao do catálogo. */
-const ownBlueprint = (person: Person) =>
-  person.api.send<{ id: string; name: string }>("POST", "/api/v1/blueprints/linux-claude/duplicate")
+/**
+ * Um blueprint só da pessoa, igual ao do catálogo, salvo o que vier em changes. O nome é único:
+ * todos veem os blueprints de todos, e a cópia de outro cenário teria o mesmo.
+ */
+async function ownBlueprint(person: Person, changes: object = {}) {
+  const { id } = await person.api.send<{ id: string }>("POST", "/api/v1/blueprints/linux-claude/duplicate")
+  const { devcontainer } = await person.api.send<{ devcontainer: string }>("GET", `/api/v1/blueprints/${id}`)
+  const name = `Rede ${randomUUID().slice(0, 8)}`
+  await person.api.send("PUT", `/api/v1/blueprints/${id}`, {
+    devcontainer: JSON.stringify({ ...JSON.parse(devcontainer), name, ...changes }),
+    dockerfile: "",
+    baseVersion: 0,
+  })
+  return { id, name }
+}
 
 const restrict = (person: Person, id: string, hosts: string[]) =>
   person.api.send("PUT", `/api/v1/blueprints/${id}/network`, { hosts, revision: 0 })
@@ -102,14 +116,8 @@ test("a pessoa pede um destino recusado, quem administra aprova e depois encerra
 
 test("trocar de blueprint pelo agente não amplia a rede", async ({ app, person, admin }) => {
   test.setTimeout(150_000)
-  const blueprint = await ownBlueprint(person)
   // Menor que o do catálogo: o agente só troca por um com mais recursos.
-  const { devcontainer } = await person.api.send<{ devcontainer: string }>("GET", `/api/v1/blueprints/${blueprint.id}`)
-  await person.api.send("PUT", `/api/v1/blueprints/${blueprint.id}`, {
-    devcontainer: JSON.stringify({ ...JSON.parse(devcontainer), hostRequirements: { memory: "1gb" } }),
-    dockerfile: "",
-    baseVersion: 0,
-  })
+  const blueprint = await ownBlueprint(person, { hostRequirements: { memory: "1gb" } })
   const before = await person.createSandbox({ title: "Contida", blueprint: blueprint.id })
   expect(await proxyAnswer(before.id, ALLOWED), "antes da lista").toBe(200)
   await identified(admin)
