@@ -40,7 +40,8 @@ export function ReviewField({
         <FieldDescription>
           Ele comenta e nunca aprova, mescla nem publica código. Para pedir, comente{" "}
           <code className="font-mono">{mention?.trim() || DEFAULT_MENTION} revisar</code>. Num fork, só a pedido de quem
-          administra o repositório. Cada revisão usa uma vaga de sandbox do dono e só começa se sobrar outra livre.
+          administra o repositório. Cada revisão usa uma vaga de sandbox do dono e só começa se sobrar outra livre. Num
+          gatilho de time, valem também o limite e o orçamento do time.
         </FieldDescription>
       )}
     </Field>
