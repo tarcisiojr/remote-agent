@@ -59,3 +59,42 @@ func TestDockerConstroiDeNovoDeVerdade(t *testing.T) {
 		t.Fatal("a imagem base nova precisa valer mesmo com o cache")
 	}
 }
+
+// O Docker apaga por nome: com dois nomes no mesmo conteúdo, tirar um não tira o outro, e
+// o último fica enquanto um container, mesmo parado, só o monta. É o que o registry não
+// faz (TestKubernetesApagaAImagemDoRegistry). Mesmas variáveis de TestDockerReal.
+func TestDockerApagaPorNomeDeVerdade(t *testing.T) {
+	socket, image := os.Getenv("RA_TEST_DOCKER_SOCKET"), os.Getenv("RA_TEST_DOCKER_IMAGE")
+	if socket == "" || image == "" {
+		t.Skip("sem RA_TEST_DOCKER_SOCKET e RA_TEST_DOCKER_IMAGE")
+	}
+	ctx := context.Background()
+	d, id := NewDockerSocket(socket), ids.Hex(4)
+	first, second := "ra-teste-nomes:"+id+"-1", "ra-teste-nomes:"+id+"-2"
+	var digests []string
+	for _, tag := range []string{first, second} {
+		got, err := d.BuildImage(ctx, BuildRequest{Tag: tag, Dockerfile: "FROM " + image + "\nLABEL ra-teste=" + id, Volume: true, Network: "none", MemoryMB: 256}, io.Discard)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = d.RemoveImage(ctx, tag) })
+		digests = append(digests, got.Digest)
+	}
+	if digests[0] != digests[1] {
+		t.Fatal("com o cache, os dois nomes deviam ter o mesmo conteúdo")
+	}
+	container, err := d.createContainer(ctx, "", map[string]any{"Image": image, "HostConfig": map[string]any{"Mounts": agentMounts([]AgentImage{{ID: "acme", Image: digests[0]}})}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = d.Delete(ctx, container) })
+	if err := d.RemoveImage(ctx, first); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := d.ResolveImage(ctx, second); err != nil || got != digests[1] {
+		t.Fatalf("o outro nome continua: %s %v", got, err)
+	}
+	if err := d.RemoveImage(ctx, second); !errors.Is(err, ErrInUse) {
+		t.Fatalf("um container parado ainda monta a imagem: %v", err)
+	}
+}

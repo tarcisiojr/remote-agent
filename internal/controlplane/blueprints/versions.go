@@ -513,33 +513,19 @@ func (s *Service) build(ctx context.Context, builder provider.ImageBuilder, v cp
 	s.pruneImages(cleanup, versions)
 }
 
-// pruneImages apaga as imagens construídas para essas versões que nenhum
-// blueprint usa mais. Cópias e blueprints salvos reaproveitam a imagem do de
-// origem. Sandboxes existentes não são afetadas: conforme o armazenamento, o
-// Docker recusa a remoção (ErrInUse) ou guarda o conteúdo até o container sair.
+// pruneImages apaga as imagens construídas para essas versões que nada usa mais.
+// Cópias e blueprints salvos reaproveitam a imagem do de origem, e uma sandbox segura a
+// dela: a que fica sai numa próxima vez, ou na limpeza das imagens.
 func (s *Service) pruneImages(ctx context.Context, versions []cp.BlueprintVersion) {
-	builder, ok := s.prov.(provider.ImageBuilder)
-	if !ok || !builder.CanBuild() {
-		return
-	}
-	current, err := s.All(ctx)
-	if err == nil {
-		var saved []cp.Blueprint // sem edições: é ao que "restaurar original" volta
-		saved, err = s.store.ListBlueprints(ctx)
-		current = append(current, saved...)
-	}
-	if err != nil {
-		s.log.WarnContext(ctx, "imagens antigas não verificadas", "erro", err)
-		return
-	}
+	var images []string
 	for _, v := range versions {
-		if v.Dockerfile == "" || v.Status == cp.VersionBuilding || v.Status == cp.VersionScanning ||
-			slices.ContainsFunc(current, func(b cp.Blueprint) bool { return b.Image == v.Image }) {
-			continue
+		if v.Dockerfile != "" {
+			images = append(images, v.Image)
 		}
-		err := builder.RemoveImage(ctx, v.Image)
-		if err != nil && !errors.Is(err, provider.ErrNotFound) && !errors.Is(err, provider.ErrInUse) {
-			s.log.WarnContext(ctx, "imagem antiga não removida", "imagem", v.Image, "erro", err)
+	}
+	for i, err := range s.sandboxes.Images().Discard(ctx, images) {
+		if err != nil && !errors.Is(err, provider.ErrInUse) {
+			s.log.WarnContext(ctx, "imagem antiga não removida", "imagem", images[i], "erro", err)
 		}
 	}
 }

@@ -23,6 +23,7 @@ type Store interface {
 	SetBlueprintProof(ctx context.Context, blueprintID string, version int, p cp.ImageProof) error
 	CustomAgents(ctx context.Context) ([]cp.Agent, error)
 	ListUsers(ctx context.Context) ([]cp.User, error)
+	ListSandboxes(ctx context.Context, reach cp.Reach) ([]cp.Sandbox, error)
 	SetAgentProof(ctx context.Context, id, image string, p cp.ImageProof) error
 
 	SetVersionStatus(ctx context.Context, blueprintID string, version int, from, to string) (bool, error)
@@ -39,6 +40,7 @@ type Store interface {
 
 // Library são os blueprints em vigor.
 type Library interface {
+	All(ctx context.Context) ([]cp.Blueprint, error)
 	ByID(ctx context.Context, id string) (cp.Blueprint, error)
 	ForUser(ctx context.Context, user cp.User) ([]cp.Blueprint, error)
 }

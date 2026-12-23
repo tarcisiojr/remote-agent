@@ -84,7 +84,8 @@ func TestAgenteCadastradoGanhaImagemPropria(t *testing.T) {
 			t.Errorf("o Dockerfile não tem %q:\n%s", want, req.Dockerfile)
 		}
 	}
-	if !req.Volume || req.Network != "sbx-net" || req.Proxy != "http://egress:3128" || !removed(e, req.Tag) {
+	_, left := e.Builder.ResolveImage(ctx, req.Tag)
+	if !req.Volume || req.Network != "sbx-net" || req.Proxy != "http://egress:3128" || !errors.Is(left, provider.ErrNotFound) {
 		t.Fatalf("o build é de imagem montada, pela rede das sandboxes, e a falha não deixa imagem: %+v", req)
 	}
 	enable := &cp.AgentSettings{Enabled: []string{"claude", "acme"}, Default: "claude"}
@@ -341,6 +342,23 @@ func TestAgenteComLoginEPastaDeEstado(t *testing.T) {
 	}
 	if agents, _ := e.Svc.Agents(ctx); slices.ContainsFunc(agents, func(a cp.Agent) bool { return a.ID == "acme-login" }) {
 		t.Fatal("sem comando de login, a entrada some")
+	}
+}
+
+// Reinstalar pode dar o mesmo conteúdo, e o registry apaga por digest.
+func TestReinstalarOMesmoConteudoMantemAImagem(t *testing.T) {
+	ctx := context.Background()
+	e := cptest.Setup(t, nil, nil)
+	e.WithBuilder(e.Store, (&builds{results: []error{nil, nil}}).run)
+	e.Builder.Content = func(provider.BuildRequest) string { return "o mesmo" }
+	for i, install := range []string{"RUN true", "RUN true # de novo"} {
+		if _, err := e.Svc.SaveAgent(ctx, e.Admin, acmeLauncher(install), i == 0); err != nil {
+			t.Fatal(err)
+		}
+		image := customAgent(t, e, "acme").Image
+		if _, err := e.Builder.ResolveImage(ctx, image); err != nil {
+			t.Fatalf("a instalação em vigor perdeu a imagem %s: %v", image, err)
+		}
 	}
 }
 

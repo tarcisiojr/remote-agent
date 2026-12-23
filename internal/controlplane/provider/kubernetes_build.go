@@ -390,8 +390,9 @@ func (k *Kubernetes) registryDigest(ctx context.Context, repo, ref string) (stri
 	return digest, nil
 }
 
-// RemoveImage tira a imagem do registry. O espaço só volta na coleta de lixo
-// do registry, que a instalação agenda.
+// RemoveImage tira a imagem do registry, com todos os nomes que o mesmo conteúdo tem no
+// repositório: quem chama confere que ninguém usa nenhum. O espaço só volta na coleta
+// de lixo do registry, que precisa dele parado.
 func (k *Kubernetes) RemoveImage(ctx context.Context, tag string) error {
 	path, ok := strings.CutPrefix(tag, k.cfg.Registry+"/")
 	if !ok || k.cfg.RegistryIP == "" {

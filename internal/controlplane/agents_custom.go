@@ -64,8 +64,7 @@ func (s *Service) SaveAgent(ctx context.Context, user User, a Agent, create bool
 	if install {
 		s.startInstall(ctx, a)
 	} else if prev.Image != a.Image {
-		builder, _ := s.imageBuilder()
-		s.dropAgentImage(ctx, builder, prev.Image)
+		s.dropAgentImage(ctx, prev.Image)
 	}
 	return a, nil
 }
@@ -247,8 +246,7 @@ func (s *Service) DeleteAgent(ctx context.Context, user User, id string) error {
 		return err
 	}
 	// Uma instalação em andamento apaga a própria imagem ao terminar.
-	builder, _ := s.imageBuilder()
-	s.dropAgentImage(ctx, builder, catalogAgent(catalog, id).Image)
+	s.dropAgentImage(ctx, catalogAgent(catalog, id).Image)
 	s.Audit(ctx, user, "agents.delete", id, "")
 	return nil
 }

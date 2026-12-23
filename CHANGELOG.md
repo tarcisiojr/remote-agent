@@ -13,6 +13,10 @@ O que muda para quem instala e usa o Remote Agents. O formato segue o [Keep a Ch
 - **Segurança das imagens dos blueprints e dos agentes**: cada imagem é usada pelo conteúdo exato, assinada com uma chave da instalação e verificada contra falhas conhecidas, com nova verificação toda semana. O editor mostra as falhas de cada versão e separa as que já vêm da imagem da plataforma. Em **Configurações → Segurança**, a organização escolhe a partir de qual gravidade uma versão é impedida, e o time só aperta; a versão anterior continua valendo. O administrador aceita uma falha por até 90 dias, com motivo: [como usar](docs/operations/seguranca-blueprints.md).
 - **`sandboxes.requireDigest`** no chart: o cluster recusa imagens de blueprints e de agentes que não venham por digest. Vem desligado.
 
+### Corrigido
+
+- **Imagem em vigor apagada junto com uma antiga**, no Kubernetes. O registry apaga pelo conteúdo: se duas versões de um blueprint, ou duas instalações de um agente, saíssem idênticas, apagar a antiga levava a atual, e as sandboxes novas não abriam. A plataforma agora compara nome e conteúdo, e também poupa a imagem com que cada sandbox nasceu, inclusive as suspensas e as reservas.
+
 ### O que muda ao atualizar
 
 - **As falhas só avisam.** Numa instalação que já tem pessoas, nenhuma imagem é impedida até a organização escolher; numa nova, as falhas críticas com correção impedem. As imagens que já existem são assinadas na primeira partida.

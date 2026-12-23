@@ -94,6 +94,12 @@ func BuiltImage(image string) bool {
 	return strings.HasPrefix(repo, blueprintImagePrefix) || strings.HasPrefix(repo, agentImagePrefix)
 }
 
+// IsAgentImage diz se a imagem é de uma instalação do agente id.
+func IsAgentImage(image, id string) bool {
+	repo, _, _ := strings.Cut(ImageRepo(image), ":")
+	return repo == agentImagePrefix+id
+}
+
 // BlueprintImageName é o nome da imagem de uma versão. O sufixo evita reusar a de um
 // blueprint restaurado.
 func BlueprintImageName(id string, version int, suffix string) string {
@@ -160,6 +166,10 @@ type ImageGuard interface {
 	// KeepBase guarda a cópia da imagem base que um build deixou no registry, para
 	// verificá-la. digest vazio é um build que não a deixou.
 	KeepBase(ctx context.Context, image, digest string) error
+	// Discard apaga as imagens que ninguém usa mais e diz, na mesma ordem, o que houve
+	// com cada uma: provider.ErrInUse se algo ainda depende do nome ou do conteúdo dela.
+	// A que já não existia conta como apagada.
+	Discard(ctx context.Context, images []string) []error
 	// Views diz o que se sabe de cada imagem, na mesma ordem, com as regras do time dela.
 	Views(ctx context.Context, uses []ImageUse) ([]ImageView, error)
 	// Findings são as falhas da imagem.
@@ -186,6 +196,9 @@ func (plainImages) Inspect(context.Context, ImageUse, Rules) error { return nil 
 
 func (plainImages) KeepBase(context.Context, string, string) error { return nil }
 
+func (plainImages) Discard(_ context.Context, images []string) []error {
+	return make([]error, len(images))
+}
 func (plainImages) Views(_ context.Context, uses []ImageUse) ([]ImageView, error) {
 	return make([]ImageView, len(uses)), nil
 }

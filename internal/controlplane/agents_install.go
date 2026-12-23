@@ -118,7 +118,7 @@ func (s *Service) startInstall(from context.Context, a Agent) {
 		done, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Minute)
 		defer cancel()
 		result.BuildLog = log.String()
-		s.finishInstall(done, builder, result)
+		s.finishInstall(done, result)
 	})
 }
 
@@ -198,7 +198,7 @@ func (s *Service) sandboxAgents(agents []Agent) string {
 
 // finishInstall grava o resultado e apaga a imagem que deixou de valer. Se o
 // agente foi apagado durante o build, a imagem nova também vai embora.
-func (s *Service) finishInstall(ctx context.Context, builder provider.ImageBuilder, result Agent) {
+func (s *Service) finishInstall(ctx context.Context, result Agent) {
 	id, ready := result.ID, result.Build == AgentReady
 	custom, err := s.store.CustomAgents(ctx)
 	if err != nil {
@@ -207,7 +207,7 @@ func (s *Service) finishInstall(ctx context.Context, builder provider.ImageBuild
 	}
 	i := slices.IndexFunc(custom, func(a Agent) bool { return a.ID == id })
 	if i < 0 {
-		s.dropAgentImage(ctx, builder, result.Image)
+		s.dropAgentImage(ctx, result.Image)
 		return
 	}
 	a, old := custom[i], custom[i].Image
@@ -220,26 +220,26 @@ func (s *Service) finishInstall(ctx context.Context, builder provider.ImageBuild
 		return
 	}
 	if ready && old != "" {
-		s.dropAgentImage(ctx, builder, old)
+		s.dropAgentImage(ctx, old)
 	} else if !ready {
-		s.dropAgentImage(ctx, builder, result.Image)
+		s.dropAgentImage(ctx, result.Image)
 	}
 }
 
 // dropAgentImage apaga a imagem de agente que ninguém mais monta. Se uma
 // sandbox ainda a usa, ela fica na lista de sobras e sai depois, quando
 // PruneAgentImages encontrar a sandbox apagada.
-func (s *Service) dropAgentImage(ctx context.Context, builder provider.ImageBuilder, image string) {
-	if builder == nil || image == "" {
+func (s *Service) dropAgentImage(ctx context.Context, image string) {
+	if image == "" {
 		return
 	}
-	err := builder.RemoveImage(ctx, image)
+	err := s.images.Discard(ctx, []string{image})[0]
 	switch {
 	case errors.Is(err, provider.ErrInUse):
 		if err := s.store.AddAgentLeftover(ctx, image); err != nil {
 			s.log.WarnContext(ctx, "imagem de agente em uso não guardada para remover depois", "imagem", image, "erro", err)
 		}
-	case err != nil && !errors.Is(err, provider.ErrNotFound):
+	case err != nil:
 		s.log.WarnContext(ctx, "imagem de agente não removida", "imagem", image, "erro", err)
 	}
 }
@@ -248,18 +248,17 @@ func (s *Service) dropAgentImage(ctx context.Context, builder provider.ImageBuil
 // em uso. Sai da lista a que foi removida ou já não existe; a que ainda está
 // em uso, ou que falhou, espera a próxima vez.
 func (s *Service) PruneAgentImages(ctx context.Context) error {
-	builder, ok := s.imageBuilder()
-	if !ok {
+	if _, ok := s.imageBuilder(); !ok {
 		return nil
 	}
 	leftovers, err := s.store.AgentLeftovers(ctx)
 	if err != nil {
 		return err
 	}
-	for _, image := range leftovers {
-		err := builder.RemoveImage(ctx, image)
+	for i, err := range s.images.Discard(ctx, leftovers) {
+		image := leftovers[i]
 		switch {
-		case err == nil || errors.Is(err, provider.ErrNotFound):
+		case err == nil:
 			if err := s.store.DeleteAgentLeftover(ctx, image); err != nil {
 				return err
 			}

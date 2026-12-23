@@ -168,6 +168,33 @@ func TestImagensSemUsoSaoApagadas(t *testing.T) {
 	}
 }
 
+// O registry apaga por digest: tirar a versão antiga levaria junto a que está em vigor,
+// se as duas têm o mesmo conteúdo.
+func TestVersoesComOMesmoConteudo(t *testing.T) {
+	ctx := context.Background()
+	e := cptest.Setup(t, nil, nil)
+	e.WithBuilder(e.Store, func(provider.BuildRequest, io.Writer) error { return nil })
+	e.Builder.Content = func(req provider.BuildRequest) string { return req.Dockerfile }
+	copia, _ := e.Blueprints.Duplicate(ctx, e.Ana, "linux-claude")
+	var images []string
+	for i, dockerfile := range []string{"FROM img:dev", "FROM img:dev", "FROM img:dev\nRUN true"} {
+		v, _, err := e.Blueprints.Update(ctx, e.Ana, copia.ID, blueprints.UpdateRequest{Devcontainer: withDockerfile, Dockerfile: dockerfile, BaseVersion: i})
+		if err != nil {
+			t.Fatal(err)
+		}
+		e.Svc.Wait()
+		images = append(images, v.Image)
+		if _, err := e.Builder.ResolveImage(ctx, v.Image); err != nil {
+			t.Fatalf("a versão %d está em vigor e perdeu a imagem: %v", i+1, err)
+		}
+	}
+	for _, image := range images[:2] {
+		if _, err := e.Builder.ResolveImage(ctx, image); !errors.Is(err, provider.ErrNotFound) {
+			t.Fatalf("ninguém mais usa %s: %v", image, err)
+		}
+	}
+}
+
 func TestEdicoesInvalidas(t *testing.T) {
 	ctx := context.Background()
 	e, _ := withBuilder(cptest.Setup(t, nil, nil), nil)

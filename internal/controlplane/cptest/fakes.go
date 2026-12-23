@@ -215,6 +215,9 @@ type Builder struct {
 	Scan      func(ref string) ([]provider.Vulnerability, error)
 	DBAt      func() (time.Time, error)
 	NoScanner bool
+	// Content diz o que há na imagem construída: o mesmo texto dá o mesmo digest. Sem
+	// ele, cada nome tem o próprio conteúdo.
+	Content func(provider.BuildRequest) string
 
 	images sync.Map // nome da imagem → digest
 }
@@ -228,6 +231,9 @@ func (f *Builder) BuildImage(_ context.Context, req provider.BuildRequest, log i
 		return provider.Built{}, err
 	}
 	digest := DigestOf(req.Tag)
+	if f.Content != nil {
+		digest = DigestOf(f.Content(req))
+	}
 	f.Push(req.Tag, digest)
 	return provider.Built{Digest: digest}, nil
 }
@@ -299,7 +305,30 @@ func (f *Builder) ResolveImage(_ context.Context, image string) (string, error) 
 
 func (f *Builder) ImageRef(image, digest string) string { return image + "@" + digest }
 
-func (f *Builder) RemoveImage(_ context.Context, tag string) error { return f.Record("rmi " + tag) }
+// RemoveImage apaga como o registry: o conteúdo sai do repositório, com todos os nomes
+// que ele tem ali.
+func (f *Builder) RemoveImage(_ context.Context, tag string) error {
+	if err := f.Record("rmi " + tag); err != nil {
+		return err
+	}
+	digest, known := f.images.Load(tag)
+	repo := repoOf(tag)
+	f.images.Range(func(name, other any) bool {
+		if known && other == digest && repoOf(name.(string)) == repo {
+			f.images.Delete(name)
+		}
+		return true
+	})
+	return nil
+}
+
+// repoOf tira a tag do nome da imagem.
+func repoOf(image string) string {
+	if i := strings.LastIndex(image, ":"); i > strings.LastIndex(image, "/") {
+		return image[:i]
+	}
+	return image
+}
 
 // Live é um Relay com as sandboxes de Connected.
 type Live struct {
