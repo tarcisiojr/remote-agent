@@ -39,6 +39,7 @@ var tokenRoutes = map[string][]cp.Scope{
 	"PATCH /triggers/{id}":                       {cp.TriggersWrite},
 	"DELETE /triggers/{id}":                      {cp.TriggersWrite},
 	"GET /triggers/{id}/boards":                  {cp.TriggersRead},
+	"GET /triggers/{id}/reviews":                 {cp.TriggersRead},
 	"POST /triggers/{id}/flow/check":             {cp.TriggersWrite},
 	"PUT /triggers/{id}/flow":                    {cp.TriggersWrite},
 	"DELETE /triggers/{id}/flow":                 {cp.TriggersWrite},

@@ -21,9 +21,11 @@ type FakeReviews struct {
 	Maintainers []string
 	// Fails traz o erro de cada método, pelo nome.
 	Fails map[string]error
-	Notes map[string]string
-	Lines map[string]scm.LineComment
-	next  int
+	// OnFiles roda quando o diff é lido, como um push que chega no meio.
+	OnFiles func(f *FakeReviews)
+	Notes   map[string]string
+	Lines   map[string]scm.LineComment
+	next    int
 }
 
 // Set muda o servidor simulado.
@@ -66,6 +68,9 @@ func (f *FakeReviews) GetChange(_ context.Context, _, _, _ string, iid int) (scm
 func (f *FakeReviews) ChangeFiles(_ context.Context, _, _, _ string, _, limit int) ([]scm.FileDiff, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if f.OnFiles != nil {
+		f.OnFiles(f)
+	}
 	size := 0
 	for _, file := range f.Files {
 		size += len(file.Path) + len(file.Patch)

@@ -166,6 +166,7 @@ var routeAccess = map[string]struct {
 	"PATCH /triggers/{id}":                                    {`{"instructions":"x"}`, []string{"dona"}},
 	"DELETE /triggers/{id}":                                   {"", []string{"dona", "maintainer", "admin"}},
 	"GET /triggers/{id}/boards":                               {"", []string{"dona"}},
+	"GET /triggers/{id}/reviews":                              {"", []string{"dona", "membro", "maintainer"}},
 	"POST /triggers/{id}/flow/check":                          {`{"boardId":"1"}`, []string{"dona"}},
 	"PUT /triggers/{id}/flow":                                 {`{"boardId":"1","stages":{"queue":"x"}}`, []string{"dona"}},
 	"DELETE /triggers/{id}/flow":                              {"", []string{"dona"}},
