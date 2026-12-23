@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react"
+import { flushSync } from "react-dom"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { OctagonXIcon } from "lucide-react"
 import { toast } from "sonner"
@@ -186,13 +187,12 @@ function Finding({
   const button = useRef<HTMLButtonElement>(null)
   const link = findingLink(f)
   const close = (accepted: boolean) => {
-    setAccepting(false)
+    flushSync(() => setAccepting(false)) // o botão volta já, para receber o foco
     if (accepted) {
       onAccepted()
       return
     }
-    // O botão volta com a próxima pintura.
-    requestAnimationFrame(() => button.current?.focus())
+    button.current?.focus()
   }
   return (
     <li className="flex flex-wrap items-center gap-x-3 gap-y-1 py-2 text-sm">

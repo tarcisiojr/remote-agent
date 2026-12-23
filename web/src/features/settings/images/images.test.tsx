@@ -232,6 +232,8 @@ it("aceita a falha de um agente, copiada da recusa, ou a imagem dele sem verific
   expect(submit).toBeDisabled()
   await userEvent.type(screen.getByLabelText("Falha"), " CVE-2099-0002 ")
   await userEvent.type(screen.getByLabelText("Pacote"), "lodash")
+  // Sem quadros: o foco que dependesse de um não chegaria, como na máquina carregada.
+  vi.stubGlobal("requestAnimationFrame", () => 0)
   await userEvent.click(submit)
   await waitFor(() =>
     expect(api.createImageException).toHaveBeenCalledWith({
@@ -245,6 +247,7 @@ it("aceita a falha de um agente, copiada da recusa, ou a imagem dele sem verific
     })
   )
   await waitFor(() => expect(screen.getByRole("button", { name: "Aceitar para um agente" })).toHaveFocus())
+  vi.unstubAllGlobals()
 
   await userEvent.click(screen.getByRole("button", { name: "Aceitar para um agente" }))
   await userEvent.click(screen.getByLabelText("O que aceitar"))

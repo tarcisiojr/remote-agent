@@ -1,4 +1,5 @@
 import { useRef, useState } from "react"
+import { flushSync } from "react-dom"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 
 import { Button } from "@/components/ui/button"
@@ -101,8 +102,8 @@ export function ExceptionsBlock() {
         <ExceptionForm
           agents={installed.map((a) => ({ value: a.id, label: a.name }))}
           onClose={() => {
-            setAdding(false)
-            requestAnimationFrame(() => addButton.current?.focus())
+            flushSync(() => setAdding(false)) // o botão volta já, para receber o foco
+            addButton.current?.focus()
           }}
         />
       )}
