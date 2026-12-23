@@ -1,0 +1,23 @@
+import { useMemo } from "react"
+import { encode } from "uqr"
+
+/** QR code desenhado aqui mesmo: o conteúdo é um segredo e não vai a nenhum serviço. */
+export function QRCode({ value, label }: { value: string; label: string }) {
+  const { size, path } = useMemo(() => {
+    const { data, size } = encode(value, { ecc: "M", border: 4 })
+    const path = data.flatMap((row, y) => row.map((dark, x) => (dark ? `M${x} ${y}h1v1h-1z` : ""))).join("")
+    return { size, path }
+  }, [value])
+  return (
+    <svg
+      role="img"
+      aria-label={label}
+      viewBox={`0 0 ${size} ${size}`}
+      shapeRendering="crispEdges"
+      // Escuro sobre claro nos dois temas: muitos leitores não entendem o contrário.
+      className="size-48 shrink-0 rounded-lg border border-border bg-background fill-foreground dark:bg-foreground dark:fill-background"
+    >
+      <path d={path} />
+    </svg>
+  )
+}

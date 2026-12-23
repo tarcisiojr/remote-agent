@@ -4,7 +4,7 @@ import { PencilIcon, PlusIcon } from "lucide-react"
 import { toast } from "sonner"
 
 import { Button } from "@/components/ui/button"
-import { Field, FieldDescription, FieldGroup, FieldLabel } from "@/components/ui/field"
+import { Field, FieldDescription, FieldGroup, FieldLabel, FieldLegend, FieldSet } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Spinner } from "@/components/ui/spinner"
@@ -26,7 +26,7 @@ const KINDS: { value: LoginProviderKind; label: string }[] = [
   { value: "oidc", label: "Outro (OpenID Connect)" },
 ]
 
-/** Separa domínios e e-mails escritos um por linha, com vírgula ou espaço. */
+/** Separa valores escritos um por linha, com vírgula ou espaço. */
 export function parseAllowed(text: string): string[] {
   return text.split(/[\s,;]+/).filter(Boolean)
 }
@@ -183,6 +183,8 @@ function ProviderForm({
     clientSecret: "",
     allowed: from?.allowed.join("\n") ?? "",
     adminRole: from?.adminRole ?? "",
+    requireAcr: from?.requireAcr.join(" ") ?? "",
+    requireAmr: from?.requireAmr.join(" ") ?? "",
   }))
   const set = (patch: Partial<typeof form>) => setForm((f) => ({ ...f, ...patch }))
   const google = form.kind === "google"
@@ -194,6 +196,9 @@ function ProviderForm({
         name: form.name.trim() || (google ? "Google" : ""),
         issuerUrl: google ? "" : form.issuerUrl.trim(),
         allowed,
+        // O Google não declara como a pessoa entrou.
+        requireAcr: google ? [] : parseAllowed(form.requireAcr),
+        requireAmr: google ? [] : parseAllowed(form.requireAmr),
         enabled: from?.enabled ?? true,
       }
       return api.saveLoginProvider(provider?.id ?? null, req)
@@ -313,6 +318,33 @@ function ProviderForm({
             onChange={(adminRole) => set({ adminRole })}
             help="Nome do papel no provedor. Vazio, você define os administradores em Pessoas."
           />
+        )}
+        {!google && (
+          <FieldSet>
+            <FieldLegend variant="label">Exigir segundo fator do provedor (opcional)</FieldLegend>
+            <FieldDescription>
+              Quem entra sem um destes valores no token é recusado. Os nomes mudam de um provedor para outro: consulte a
+              documentação do seu, e teste antes de sair desta conta.
+            </FieldDescription>
+            <TextField
+              id="provider-acr"
+              label="Níveis aceitos (acr)"
+              mono
+              placeholder="phr mfa"
+              value={form.requireAcr}
+              onChange={(requireAcr) => set({ requireAcr })}
+              help="Separados por espaço; basta um. A plataforma também os pede ao provedor no login."
+            />
+            <TextField
+              id="provider-amr"
+              label="Métodos aceitos (amr)"
+              mono
+              placeholder="mfa otp hwk"
+              value={form.requireAmr}
+              onChange={(requireAmr) => set({ requireAmr })}
+              help="Separados por espaço; basta um. Com os dois campos preenchidos, valem os dois."
+            />
+          </FieldSet>
         )}
         <div className="flex gap-2">
           <Button type="submit" size="sm" className="pointer-coarse:h-11" disabled={!ready || save.isPending}>

@@ -37,7 +37,15 @@ async function readMe(queryClient: QueryClient): Promise<Me> {
 export function AuthGate({ children }: { children: ReactNode }) {
   const productName = useProductName()
   const queryClient = useQueryClient()
-  const me = useQuery({ queryKey: queryKeys.me, queryFn: () => readMe(queryClient), retry: false, staleTime: 60_000 })
+  /** O login tem algo na tela que se perderia se a plataforma abrisse agora. */
+  const [held, setHeld] = useState(false)
+  const me = useQuery({
+    queryKey: queryKeys.me,
+    queryFn: () => readMe(queryClient),
+    enabled: !held,
+    retry: false,
+    staleTime: 60_000,
+  })
   // Depois do login, o título é da aplicação: ele conta as sessões que esperam.
   const loggedIn = me.isSuccess
   const [again, setAgain] = useState(false)
@@ -58,7 +66,7 @@ export function AuthGate({ children }: { children: ReactNode }) {
   }
   if (me.isError) {
     return isUnauthenticated(me.error) ? (
-      <LoginScreen ended={!!me.data} />
+      <LoginScreen ended={!!me.data} onHold={setHeld} />
     ) : (
       <Unavailable productName={productName} onRetry={() => void me.refetch()} />
     )
@@ -68,7 +76,7 @@ export function AuthGate({ children }: { children: ReactNode }) {
     <MeContext.Provider key={me.data.id} value={me.data}>
       <LoginWatch entering={again} onEnterAgain={() => setAgain(true)} />
       {children}
-      {again && <EnterAgain onClose={() => setAgain(false)} />}
+      {again && <EnterAgain held={held} onHold={setHeld} onClose={() => setAgain(false)} />}
     </MeContext.Provider>
   )
 }

@@ -19,7 +19,7 @@ const PROFILES: { id: PolicyProfile; name: string; about: string }[] = [
     id: "restricted",
     name: "Restrito",
     about:
-      "Fecha Docker, preview, navegador, variáveis de time, revisor, convites, webhooks dos times, contas dos times e tokens de API, impede imagens não verificadas e encurta o login no navegador.",
+      "Fecha Docker, preview, navegador, variáveis de time, revisor, convites, webhooks dos times, contas dos times e tokens de API, impede imagens não verificadas, encurta o login no navegador e exige segundo fator de quem entra com senha.",
   },
 ]
 

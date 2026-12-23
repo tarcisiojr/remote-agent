@@ -419,6 +419,8 @@ it("administra pessoas e provedores de login", async () => {
     clientId: "c",
     allowed: ["x.com"],
     adminRole: "",
+    requireAcr: [],
+    requireAmr: [],
   }
   const google = await api.saveLoginProvider(null, { ...input, enabled: true, clientSecret: "s" })
   await expect(api.getLoginOptions()).resolves.toMatchObject({ providers: [{ name: "Google" }] })
@@ -1051,4 +1053,21 @@ it("grupos do login: guarda as ligações, que respondem por quem veio delas", a
     links: [],
     revision: "0",
   })
+})
+
+it("liga, renova e desliga o segundo fator, e zera o de outra pessoa", async () => {
+  const api = createDemoApi()
+  await expect(api.getSecondFactor()).resolves.toEqual({ enabled: false, recoveryLeft: 0, required: false })
+  expect((await api.startSecondFactor("s", "")).uri).toContain("otpauth://")
+  expect((await api.startLoginFactor()).secret).not.toBe("")
+  await expect(api.confirmSecondFactor("1", false)).rejects.toMatchObject({ code: "wrong_code" })
+  expect((await api.confirmSecondFactor("123456", true)).recoveryCodes).toHaveLength(10)
+  await expect(api.listApiTokens()).resolves.toEqual([])
+  await expect(api.getSecondFactor()).resolves.toMatchObject({ enabled: true, recoveryLeft: 10 })
+  expect((await api.renewRecoveryCodes("s", "1")).recoveryCodes).toHaveLength(10)
+  await api.disableSecondFactor("s", "1")
+  await expect(api.getSecondFactor()).resolves.toMatchObject({ enabled: false })
+  await expect(api.finishLogin("1")).resolves.toEqual({ recoveryCodes: [] })
+  await api.resetPersonSecondFactor("caio")
+  expect((await api.getAccess()).people.find((p) => p.id === "caio")?.secondFactor).toBe(false)
 })

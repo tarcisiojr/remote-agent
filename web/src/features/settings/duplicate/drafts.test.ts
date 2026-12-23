@@ -131,6 +131,8 @@ const google = {
   clientId: "cliente",
   allowed: ["example.com"],
   adminRole: "",
+  requireAcr: [],
+  requireAmr: [],
   enabled: true,
   ...leaked,
 } as LoginProvider
@@ -250,6 +252,8 @@ it("o provedor de login nasce desligado", () => {
     clientId: "cliente",
     allowed: ["example.com"],
     adminRole: "",
+    requireAcr: [],
+    requireAmr: [],
     enabled: false,
   })
 })

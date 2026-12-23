@@ -18,6 +18,7 @@ const { api, toast } = vi.hoisted(() => ({
     setPersonAccess: vi.fn(),
     resetPersonPassword: vi.fn(),
     endPersonLogins: vi.fn(),
+    resetPersonSecondFactor: vi.fn(),
     createPerson: vi.fn(),
   },
   toast: { success: vi.fn(), error: vi.fn() },
@@ -36,6 +37,7 @@ const person = (p: Partial<Person>): Person => ({
   origin: "local",
   roleFixed: false,
   disabled: false,
+  secondFactor: false,
   createdAt: "2026-12-01T00:00:00Z",
   ...p,
 })
@@ -48,6 +50,8 @@ const google = {
   clientId: "cid",
   allowed: ["empresa.com"],
   adminRole: "",
+  requireAcr: [],
+  requireAmr: [],
   enabled: true,
 }
 
@@ -205,6 +209,8 @@ it("cadastra um provedor OpenID Connect", async () => {
       clientSecret: "s3cr3t",
       allowed: [],
       adminRole: "admins",
+      requireAcr: [],
+      requireAmr: [],
       enabled: true,
     })
   )
@@ -262,4 +268,40 @@ it.each([
   // Nem os próprios, que têm a tela deles, nem os de quem já não entra.
   expect(screen.queryByRole("button", { name: "Encerrar os logins de Admin" })).toBeNull()
   expect(screen.queryByRole("button", { name: "Encerrar os logins de Bia" })).toBeNull()
+})
+
+it("zera o segundo fator de quem perdeu o celular, e não o próprio", async () => {
+  api.getAccess.mockResolvedValue(
+    access({
+      people: [
+        person({ id: "u-admin", name: "Admin", email: "admin@example.com", secondFactor: true }),
+        person({ id: "u-ana", name: "Ana", email: "ana@example.com", secondFactor: true }),
+        person({ id: "u-bia", name: "Bia", email: "bia@example.com" }),
+      ],
+    })
+  )
+  api.resetPersonSecondFactor.mockResolvedValue(undefined)
+  renderWithQuery(<AccessSection />)
+  expect(await screen.findByText("ana@example.com · senha e segundo fator")).toBeTruthy()
+  expect(screen.getAllByRole("button", { name: /Zerar o segundo fator/ })).toHaveLength(1)
+  await confirm("Zerar o segundo fator de Ana", "Zerar segundo fator")
+  await waitFor(() => expect(api.resetPersonSecondFactor).toHaveBeenCalledWith("u-ana"))
+  expect(toast.success).toHaveBeenCalledWith("O segundo fator de Ana foi zerado")
+})
+
+it("exige o segundo fator do provedor", async () => {
+  api.getAccess.mockResolvedValue(
+    access({ providers: [{ ...google, name: "Acme", kind: "oidc", issuerUrl: "https://id.example.com" }] })
+  )
+  renderWithQuery(<AccessSection />)
+  await userEvent.click(await screen.findByRole("button", { name: "Editar Acme" }))
+  await userEvent.type(screen.getByLabelText("Níveis aceitos (acr)"), "phr phrh")
+  await userEvent.type(screen.getByLabelText("Métodos aceitos (amr)"), "mfa")
+  await userEvent.click(screen.getByRole("button", { name: "Salvar" }))
+  await waitFor(() =>
+    expect(api.saveLoginProvider).toHaveBeenCalledWith(
+      "lp-1",
+      expect.objectContaining({ requireAcr: ["phr", "phrh"], requireAmr: ["mfa"] })
+    )
+  )
 })

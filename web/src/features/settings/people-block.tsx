@@ -1,6 +1,6 @@
 import { useState } from "react"
 import { useMutation, useQueryClient } from "@tanstack/react-query"
-import { BanIcon, KeyRoundIcon, LogOutIcon, PlusIcon } from "lucide-react"
+import { BanIcon, KeyRoundIcon, LogOutIcon, PlusIcon, ShieldOffIcon } from "lucide-react"
 import { toast } from "sonner"
 
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
@@ -108,7 +108,7 @@ function RoleSelect({
 }) {
   return (
     <Select items={ROLES} value={value} disabled={disabled} onValueChange={(v) => v && onChange(v as Role)}>
-      <SelectTrigger id={id} size="sm" aria-label={label} className="w-40 pointer-coarse:h-11">
+      <SelectTrigger id={id} size="sm" aria-label={label} className="w-40 max-sm:w-37 pointer-coarse:h-11">
         <SelectValue />
       </SelectTrigger>
       <SelectContent>
@@ -151,7 +151,15 @@ function PersonRow({
     onSuccess: ({ ended }) => toast.success(endedText(person.name || person.email, ended)),
     onError: toastError("Não foi possível encerrar os logins"),
   })
-  const busy = change.isPending || reset.isPending || end.isPending
+  const resetFactor = useMutation({
+    mutationFn: () => api.resetPersonSecondFactor(person.id),
+    onSuccess: () => {
+      toast.success(`O segundo fator de ${person.name || person.email} foi zerado`)
+      return queryClient.invalidateQueries({ queryKey: queryKeys.access })
+    },
+    onError: toastError("Não foi possível zerar o segundo fator"),
+  })
+  const busy = change.isPending || reset.isPending || end.isPending || resetFactor.isPending
   return (
     <li className="flex flex-col gap-2 py-2.5 sm:flex-row sm:items-center sm:gap-3">
       <div className="flex min-w-0 flex-1 flex-col">
@@ -160,11 +168,12 @@ function PersonRow({
           {isMe && <span className="shrink-0 text-xs text-muted-foreground">você</span>}
           {person.disabled && <Badge variant="destructive">bloqueada</Badge>}
         </span>
-        <span className="truncate text-xs text-muted-foreground">
+        <span className="text-xs wrap-anywhere text-muted-foreground">
           {person.email} · {origin}
+          {person.secondFactor && " e segundo fator"}
         </span>
       </div>
-      <div className="flex shrink-0 items-center gap-1">
+      <div className="flex shrink-0 flex-wrap items-center gap-1 max-sm:gap-0">
         <span title={person.roleFixed ? "O papel vem do provedor de login" : undefined}>
           <RoleSelect
             label={`Papel de ${person.name}`}
@@ -195,6 +204,18 @@ function PersonRow({
             className=""
             disabled={busy}
             onConfirm={() => reset.mutate()}
+          />
+        )}
+        {!isMe && person.secondFactor && (
+          <ConfirmDeleteButton
+            label={`Zerar o segundo fator de ${person.name}`}
+            title={`Zerar o segundo fator de ${person.name}?`}
+            description="Use quando a pessoa perdeu o celular e os códigos de recuperação. Confirme antes, por outro canal, que o pedido é dela. Ela sai de todos os navegadores, é avisada e passa a entrar só com a senha ou, se a organização exigir, liga outro ao entrar."
+            confirmLabel="Zerar segundo fator"
+            icon={<ShieldOffIcon />}
+            className=""
+            disabled={busy}
+            onConfirm={() => resetFactor.mutate()}
           />
         )}
         {!isMe && !person.disabled && (

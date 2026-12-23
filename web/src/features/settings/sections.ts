@@ -40,7 +40,7 @@ const PERSONAL: SettingsGroup = {
   ],
 }
 const USAGE: SettingsGroup["items"][number] = { id: "usage", label: "Uso" }
-const PASSWORD: SettingsGroup["items"][number] = { id: "password", label: "Senha" }
+const PASSWORD: SettingsGroup["items"][number] = { id: "password", label: "Senha e segundo fator" }
 type GuardedItem = SettingsGroup["items"][number] & { action?: string }
 
 /** Cada seção aparece para quem pode a ação dela; sem ação, para todos. */

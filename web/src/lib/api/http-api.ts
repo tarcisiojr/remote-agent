@@ -165,6 +165,16 @@ export function createHttpApi(fetcher: typeof fetch = fetch): PlatformApi {
     getLoginOptions: () => request("/auth/options", undefined, fetcher),
     loginWithPassword: (email, password, newPassword) =>
       mutate("/auth/password", "POST", { email, password, newPassword }, fetcher),
+    startLoginFactor: () => mutate("/auth/second-factor/setup", "POST", undefined, fetcher),
+    finishLogin: (code) => mutate("/auth/second-factor", "POST", { code }, fetcher),
+    getSecondFactor: () => request("/v1/me/second-factor", undefined, fetcher),
+    startSecondFactor: (password, code) => mutate("/v1/me/second-factor", "POST", { password, code }, fetcher),
+    confirmSecondFactor: (code, revokeTokens) =>
+      mutate("/v1/me/second-factor/confirm", "POST", { code, revokeTokens }, fetcher),
+    renewRecoveryCodes: (password, code) =>
+      mutate("/v1/me/second-factor/recovery-codes", "POST", { password, code }, fetcher),
+    disableSecondFactor: (password, code) =>
+      mutate("/v1/me/second-factor/disable", "POST", { password, code }, fetcher),
     changePassword: (current, next, revokeTokens = false) =>
       mutate("/v1/me/password", "PUT", { current, new: next, revokeTokens }, fetcher),
     getLoginTime: () => request("/v1/me/login", undefined, fetcher),
@@ -235,6 +245,8 @@ export function createHttpApi(fetcher: typeof fetch = fetch): PlatformApi {
     setPersonAccess: (id, access) => mutate(`/v1/access/people/${encodeURIComponent(id)}`, "PUT", access, fetcher),
     resetPersonPassword: (id) =>
       mutate(`/v1/access/people/${encodeURIComponent(id)}/password`, "POST", undefined, fetcher),
+    resetPersonSecondFactor: (id) =>
+      mutate(`/v1/access/people/${encodeURIComponent(id)}/second-factor`, "DELETE", undefined, fetcher),
     endPersonLogins: (id) => mutate(`/v1/access/people/${encodeURIComponent(id)}/logins`, "DELETE", undefined, fetcher),
     listApiTokens: () => listAll<ApiToken>("/v1/tokens", fetcher),
     listAllApiTokens: () => listAll<ApiToken>("/v1/access/tokens", fetcher),

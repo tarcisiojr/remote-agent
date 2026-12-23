@@ -1196,6 +1196,7 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
         origin: "sso",
         roleFixed: true,
         disabled: false,
+        secondFactor: false,
         createdAt: new Date(t0 - 864_000_000).toISOString(),
       },
       {
@@ -1206,10 +1207,31 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
         origin: "sso",
         roleFixed: false,
         disabled: false,
+        secondFactor: false,
         createdAt: new Date(t0 - 432_000_000).toISOString(),
+      },
+      {
+        id: "caio",
+        name: "Caio Prado",
+        email: "caio@example.com",
+        role: "dev",
+        origin: "local",
+        roleFixed: false,
+        disabled: false,
+        secondFactor: true,
+        createdAt: new Date(t0 - 216_000_000).toISOString(),
       },
     ],
   }
+  let secondFactor: { since: string; recoveryLeft: number } | undefined
+  const demoCodes = () => {
+    if (secondFactor) secondFactor.recoveryLeft = 10
+    return { recoveryCodes: Array.from({ length: 10 }, (_, i) => `demo${i}-codig-odere-serva`) }
+  }
+  const demoFactor = () => ({
+    secret: "JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP",
+    uri: "otpauth://totp/Remote%20Agents:demo%40localhost?secret=JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP&issuer=Remote%20Agents",
+  })
   const loginGroups = new Map<string, LoginGroups>([
     [
       SSO_PROVIDER,
@@ -1565,6 +1587,31 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
       return { local: access.local, sso: access.sso, providers: access.providers.filter((p) => p.enabled) }
     },
     async loginWithPassword() {},
+    async startLoginFactor() {
+      return demoFactor()
+    },
+    async finishLogin() {
+      return { recoveryCodes: [] }
+    },
+    async getSecondFactor() {
+      const rule = effectiveRules(organization.policy).login.secondFactor.value
+      return { enabled: !!secondFactor, recoveryLeft: 0, ...secondFactor, required: rule !== "optional" }
+    },
+    async startSecondFactor() {
+      return demoFactor()
+    },
+    async confirmSecondFactor(code, revokeTokens) {
+      if (!/^\d{6}$/.test(code)) throw new ApiError(422, "wrong_code", "código errado ou vencido")
+      if (revokeTokens) apiTokens = apiTokens.filter((t) => t.ownerId !== "demo")
+      secondFactor = { since: new Date(now()).toISOString(), recoveryLeft: 0 }
+      return demoCodes()
+    },
+    async renewRecoveryCodes() {
+      return demoCodes()
+    },
+    async disableSecondFactor() {
+      secondFactor = undefined
+    },
     async getLoginTime() {
       return demoLoginTime()
     },
@@ -1820,7 +1867,15 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
     async createPerson(req) {
       counter += 1
       const createdAt = new Date(now()).toISOString()
-      const person = { ...req, id: `usr-demo${counter}`, origin: "local", roleFixed: false, disabled: false, createdAt }
+      const person = {
+        ...req,
+        id: `usr-demo${counter}`,
+        origin: "local",
+        roleFixed: false,
+        disabled: false,
+        secondFactor: false,
+        createdAt,
+      }
       access.people.push(person)
       return { person, password: "senha-de-demonstracao" }
     },
@@ -1904,6 +1959,9 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
     },
     async setPersonAccess(id, change) {
       Object.assign(findPerson(id), change)
+    },
+    async resetPersonSecondFactor(id) {
+      findPerson(id).secondFactor = false
     },
     async endPersonLogins(id) {
       if (!access.people.some((p) => p.id === id)) throw new ApiError(404, "not_found", "não encontrado")

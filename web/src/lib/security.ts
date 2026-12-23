@@ -1,4 +1,13 @@
-import type { BlockFrom, Level, Policy, PolicyOrigin, Setting, TeamPolicy } from "./api/types"
+import type {
+  BlockFrom,
+  Level,
+  LoginRules,
+  Policy,
+  PolicyOrigin,
+  SecondFactorRule,
+  Setting,
+  TeamPolicy,
+} from "./api/types"
 import { effectiveAuthorship } from "./authorship"
 import { effectiveSharing, withPreview } from "./sharing"
 import { DAY, formatDuration, HOUR } from "./duration"
@@ -39,7 +48,11 @@ export const FIX_FACTORY = { enabled: true, pipelineFiles: false, maxAttempts: 5
 >
 
 /** O mesmo, do login no navegador. */
-export const LOGIN_FACTORY = { maxSeconds: 12 * HOUR, idleSeconds: 0 }
+export const LOGIN_FACTORY = { maxSeconds: 12 * HOUR, idleSeconds: 0, secondFactor: "optional" } as const satisfies {
+  [K in keyof LoginRules]-?: LoginRules[K]
+}
+/** Da mais aberta à mais fechada. */
+export const SECOND_FACTOR_RULES: readonly SecondFactorRule[] = ["optional", "admins", "everyone"]
 /** Zero é sem limite, e portanto o maior. */
 export const longer = (a: number, b: number) => (a || Infinity) > (b || Infinity)
 
@@ -140,8 +153,9 @@ export function effectiveRules(org: Partial<TeamPolicy> = {}, team: Partial<Team
       logKB: fixLimit("logKB"),
     },
     login: {
-      maxSeconds: chosen(LOGIN_FACTORY.maxSeconds, org.login?.maxSeconds),
-      idleSeconds: chosen(LOGIN_FACTORY.idleSeconds, org.login?.idleSeconds),
+      maxSeconds: chosen<number>(LOGIN_FACTORY.maxSeconds, org.login?.maxSeconds),
+      idleSeconds: chosen<number>(LOGIN_FACTORY.idleSeconds, org.login?.idleSeconds),
+      secondFactor: chosen<SecondFactorRule>(LOGIN_FACTORY.secondFactor, org.login?.secondFactor),
     },
   }
 }

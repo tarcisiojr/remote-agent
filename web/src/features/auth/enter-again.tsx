@@ -13,7 +13,16 @@ import { loginTimeQuery } from "./login-watch"
 const MINUTE = 60_000
 
 /** Entrar de novo por cima da tela, sem perder o que está nela. */
-export function EnterAgain({ onClose }: { onClose: () => void }) {
+export function EnterAgain({
+  held,
+  onHold,
+  onClose,
+}: {
+  /** Há algo aqui que a pessoa ainda precisa guardar: não fecha sozinha. */
+  held: boolean
+  onHold: (held: boolean) => void
+  onClose: () => void
+}) {
   const queryClient = useQueryClient()
   const { data } = useQuery(loginTimeQuery)
   const before = useRef(data?.endsAt)
@@ -37,12 +46,12 @@ export function EnterAgain({ onClose }: { onClose: () => void }) {
     }
   }, [queryClient])
   useEffect(() => {
-    if (!data) return
+    if (!data || held) return
     before.current ??= data.endsAt
     if (data.endsAt - before.current < MINUTE) return
     toast.success("Login renovado")
     close.current()
-  }, [data])
+  }, [data, held])
 
   // O aviso que abriu esta tela devolve o foco, ao sumir, ao campo que ela cobre.
   const popup = useRef<HTMLDivElement>(null)
@@ -69,6 +78,7 @@ export function EnterAgain({ onClose }: { onClose: () => void }) {
         </DialogHeader>
         <LoginForms
           otherTab
+          onHold={onHold}
           onEntered={() => {
             // Só fecha com o prazo novo: com o antigo, o aviso apareceria de novo.
             void queryClient.invalidateQueries({ queryKey: queryKeys.loginTime }).then(() => close.current())

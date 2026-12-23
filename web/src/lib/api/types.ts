@@ -137,7 +137,7 @@ export interface Policy extends Record<LimitedTime, Setting<number>> {
   budget?: { month: string; returnsOn: string }
   review: ReviewPolicy
   fix: FixPolicy
-  login: Record<keyof LoginRules, Setting<number>>
+  login: { [K in keyof LoginRules]-?: Setting<NonNullable<LoginRules[K]>> }
 }
 
 /** O que um revisor de código pode; o que falta herda. O time só desliga e diminui. */
@@ -584,6 +584,32 @@ export interface LoginRules {
   maxSeconds?: number
   /** Zero não limita o tempo sem uso. */
   idleSeconds?: number
+  secondFactor?: SecondFactorRule
+}
+
+/** De quem entra com senha a organização exige o segundo fator. */
+export type SecondFactorRule = "optional" | "admins" | "everyone"
+
+/** O segundo fator da própria conta. */
+export interface SecondFactor {
+  enabled: boolean
+  since?: string
+  /** Quantos códigos de recuperação ainda servem. */
+  recoveryLeft: number
+  /** A organização o exige desta conta. */
+  required: boolean
+}
+
+/** Uma chave nova para o aplicativo de códigos; só vale depois de confirmada. */
+export interface NewFactor {
+  secret: string
+  /** O conteúdo do QR code. */
+  uri: string
+}
+
+/** Códigos de recuperação, que só aparecem uma vez. */
+export interface RecoveryCodesIssued {
+  recoveryCodes: string[]
 }
 
 /** Quanto falta para o login deste navegador acabar, em segundos. */
@@ -934,6 +960,10 @@ export interface LoginProvider {
   allowed: string[]
   /** Papel do provedor que dá acesso de administrador. */
   adminRole: string
+  /** O token precisa declarar um destes níveis de autenticação; vazio não exige. */
+  requireAcr: string[]
+  /** O mesmo, com os métodos usados. */
+  requireAmr: string[]
   enabled: boolean
 }
 
@@ -981,6 +1011,8 @@ export interface Person {
   /** O papel vem do provedor e não muda por aqui. */
   roleFixed: boolean
   disabled: boolean
+  /** Entra com senha e código. */
+  secondFactor: boolean
   createdAt: string
 }
 
@@ -2616,6 +2648,17 @@ export interface PlatformApi {
   getLoginOptions(): Promise<LoginOptions>
   /** Entra com senha; `newPassword` é exigida no primeiro acesso. */
   loginWithPassword(email: string, password: string, newPassword?: string): Promise<void>
+  /** Depois da senha certa, quando a organização exige o segundo fator que a conta não tem. */
+  startLoginFactor(): Promise<NewFactor>
+  /** Termina o login com o código; os de recuperação só vêm se ele acabou de ser ligado. */
+  finishLogin(code: string): Promise<RecoveryCodesIssued>
+  getSecondFactor(): Promise<SecondFactor>
+  /** Pede uma chave para ligar ou trocar; `code` é do fator atual, se houver. */
+  startSecondFactor(password: string, code: string): Promise<NewFactor>
+  confirmSecondFactor(code: string, revokeTokens: boolean): Promise<RecoveryCodesIssued>
+  /** Os de antes deixam de valer. */
+  renewRecoveryCodes(password: string, code: string): Promise<RecoveryCodesIssued>
+  disableSecondFactor(password: string, code: string): Promise<void>
   /** Troca a própria senha e encerra as outras sessões abertas; `revokeTokens` apaga também os tokens de API. */
   changePassword(current: string, next: string, revokeTokens?: boolean): Promise<void>
   /** Só consulta: perguntar não conta como uso. */
@@ -2678,6 +2721,8 @@ export interface PlatformApi {
   createPerson(req: { email: string; name: string; role: Role }): Promise<{ person: Person; password: string }>
   setPersonAccess(id: string, access: { role: Role; disabled: boolean }): Promise<void>
   resetPersonPassword(id: string): Promise<{ password: string }>
+  /** Para quem perdeu o celular e os códigos de recuperação. */
+  resetPersonSecondFactor(id: string): Promise<void>
   /** Tira a pessoa de todos os navegadores e diz de quantos. */
   endPersonLogins(id: string): Promise<{ ended: number }>
   listApiTokens(): Promise<ApiToken[]>

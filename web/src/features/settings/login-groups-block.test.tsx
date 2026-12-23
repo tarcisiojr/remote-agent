@@ -25,6 +25,8 @@ const provider = (id: string, name: string, kind: LoginProvider["kind"]): LoginP
   clientId: "c",
   allowed: [],
   adminRole: "",
+  requireAcr: [],
+  requireAmr: [],
   enabled: true,
 })
 const access = (over: Partial<Access> = {}): Access => ({

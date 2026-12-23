@@ -353,6 +353,19 @@ it("a organização escolhe os prazos do login, e só o que os aumenta avisa do 
   expect(await screen.findByText(/Um navegador que ninguém está usando/)).toBeTruthy()
 })
 
+it("a organização exige o segundo fator, e só deixar de exigir avisa do risco", async () => {
+  const label = "Segundo fator de quem entra com senha"
+  open(admin)
+  await choose(label, "Obrigatório para todos")
+  await waitFor(() =>
+    expect(api.setOrganization).toHaveBeenLastCalledWith(
+      expect.objectContaining({ policy: { maintainersEdit: false, login: { secondFactor: "everyone" } } })
+    )
+  )
+  await choose(label, "Obrigatório para administradores")
+  expect(await screen.findByText(/Quem não administra poderá entrar só com ela/)).toBeTruthy()
+})
+
 it("diz que um login longo não mantém os tokens de API valendo", async () => {
   open(admin)
   await screen.findByLabelText("Validade do login")

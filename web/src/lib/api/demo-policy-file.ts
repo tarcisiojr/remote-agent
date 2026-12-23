@@ -31,6 +31,7 @@ const ZERO_IS_NEVER = ["apiTokens.loginDays", "login.idleSeconds"]
 const SCALES = [
   ["off", "tasks", "all"],
   ["never", "critical", "high", "medium"],
+  ["optional", "admins", "everyone"],
 ]
 
 /** Quanto a regra deixa passar, para comparar dois valores dela. */

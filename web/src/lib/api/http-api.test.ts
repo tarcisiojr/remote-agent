@@ -543,11 +543,21 @@ it("chama as rotas de acesso e de login", async () => {
     clientId: "c",
     allowed: [],
     adminRole: "",
+    requireAcr: [],
+    requireAmr: [],
     enabled: true,
   }
   await api.getLoginOptions()
   await api.loginWithPassword("ana@x.com", "s")
   await api.changePassword("a", "b")
+  await api.startLoginFactor()
+  await api.finishLogin("123456")
+  await api.getSecondFactor()
+  await api.startSecondFactor("s", "1")
+  await api.confirmSecondFactor("1", true)
+  await api.renewRecoveryCodes("s", "1")
+  await api.disableSecondFactor("s", "1")
+  await api.resetPersonSecondFactor("u/1")
   await api.listSchedules()
   await api.saveSchedule(null, {} as never)
   await api.saveSchedule("trg-1", {} as never)
@@ -594,6 +604,14 @@ it("chama as rotas de acesso e de login", async () => {
     "GET /api/auth/options",
     "POST /api/auth/password",
     "PUT /api/v1/me/password",
+    "POST /api/auth/second-factor/setup",
+    "POST /api/auth/second-factor",
+    "GET /api/v1/me/second-factor",
+    "POST /api/v1/me/second-factor",
+    "POST /api/v1/me/second-factor/confirm",
+    "POST /api/v1/me/second-factor/recovery-codes",
+    "POST /api/v1/me/second-factor/disable",
+    "DELETE /api/v1/access/people/u%2F1/second-factor",
     "GET /api/v1/schedules?_limit=200",
     "POST /api/v1/schedules",
     "PUT /api/v1/schedules/trg-1",

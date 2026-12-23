@@ -208,6 +208,8 @@ export function providerCopy(p: LoginProvider, all: LoginProvider[]): LoginProvi
     clientId: p.clientId,
     allowed: [...p.allowed],
     adminRole: p.adminRole,
+    requireAcr: [...p.requireAcr],
+    requireAmr: [...p.requireAmr],
     enabled: false,
   }
 }

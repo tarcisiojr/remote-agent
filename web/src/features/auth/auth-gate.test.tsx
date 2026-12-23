@@ -15,6 +15,8 @@ const { api } = vi.hoisted(() => ({
     getLoginOptions: vi.fn(),
     getProductName: vi.fn(),
     loginWithPassword: vi.fn(),
+    startLoginFactor: vi.fn(),
+    finishLogin: vi.fn(),
     getLoginTime: vi.fn(),
     touchLogin: vi.fn(),
   },
@@ -271,4 +273,118 @@ it("se quem entrou de novo é outra pessoa, a tela dela começa do zero", async 
   window.dispatchEvent(new Event("focus"))
   expect(await screen.findByText("Olá, Bia")).toBeTruthy()
   expect(draft()).toBe("")
+})
+
+const needs = (code: string) => new ApiError(403, code, code)
+
+/** Digita a senha certa numa conta que ainda precisa do código. */
+const enterUntilCode = async (code: string) => {
+  api.me.mockRejectedValue(ended())
+  api.loginWithPassword.mockRejectedValue(needs(code))
+  renderWithQuery(
+    <AuthGate>
+      <Hello />
+    </AuthGate>
+  )
+  await userEvent.type(await screen.findByLabelText("E-mail"), "ana@example.com")
+  await userEvent.type(screen.getByLabelText("Senha"), "uma-senha-longa{Enter}")
+}
+
+it("pede o código a quem tem segundo fator, aceita colado e só então entra", async () => {
+  await enterUntilCode("second_factor_required")
+  const field = await screen.findByLabelText("Código do aplicativo")
+  expect(field).toHaveFocus()
+  expect(field).toHaveAttribute("autocomplete", "one-time-code")
+  expect(field).toHaveAttribute("inputmode", "numeric")
+  expect(screen.queryByText("Entrar com SSO")).toBeNull()
+  expect(screen.getByRole("button", { name: "Entrar" })).toBeDisabled()
+
+  api.finishLogin.mockRejectedValueOnce(new ApiError(401, "wrong_code", "código incorreto"))
+  await userEvent.paste("123 456")
+  await userEvent.keyboard("{Enter}")
+  expect(await screen.findByText("código incorreto")).toBeTruthy()
+  expect(field).toBeInvalid()
+
+  api.finishLogin.mockResolvedValue({ recoveryCodes: [] })
+  api.me.mockResolvedValue({ id: "u", name: "Ana" })
+  await userEvent.click(screen.getByRole("button", { name: "Entrar" }))
+  expect(await screen.findByText("Olá, Ana")).toBeTruthy()
+  expect(api.finishLogin).toHaveBeenLastCalledWith("123 456")
+})
+
+it("entra com um código de recuperação", async () => {
+  await enterUntilCode("second_factor_required")
+  api.finishLogin.mockResolvedValue({ recoveryCodes: [] })
+  await userEvent.click(await screen.findByRole("button", { name: /usar um código de recuperação/ }))
+  const field = screen.getByLabelText("Código de recuperação")
+  expect(field).toHaveAttribute("inputmode", "text")
+  await userEvent.type(field, "abcd-efgh-ijkl-mnop{Enter}")
+  await waitFor(() => expect(api.finishLogin).toHaveBeenCalledWith("abcd-efgh-ijkl-mnop"))
+})
+
+it("volta à senha quando o login à espera do código acabou, ou a pedido", async () => {
+  await enterUntilCode("second_factor_required")
+  api.finishLogin.mockRejectedValue(new ApiError(401, "login_step_ended", "o login demorou demais"))
+  await userEvent.type(await screen.findByLabelText("Código do aplicativo"), "123456{Enter}")
+  expect(await screen.findByText("o login demorou demais")).toBeTruthy()
+  expect(screen.getByLabelText("E-mail")).toHaveValue("ana@example.com")
+  expect(screen.getByLabelText("Senha")).toHaveValue("")
+  expect(screen.getByText("Entrar com SSO")).toBeTruthy()
+
+  await userEvent.type(screen.getByLabelText("Senha"), "uma-senha-longa{Enter}")
+  await userEvent.click(await screen.findByRole("button", { name: "Voltar" }))
+  expect(screen.getByLabelText("Senha")).toBeTruthy()
+  expect(screen.queryByText("o login demorou demais")).toBeNull()
+})
+
+it("sem terminar o segundo fator, a senha provisória continua a valer, e continua no campo", async () => {
+  api.me.mockRejectedValue(ended())
+  api.loginWithPassword
+    .mockRejectedValueOnce(needs("password_change_required"))
+    .mockRejectedValueOnce(needs("second_factor_required"))
+  renderWithQuery(<AuthGate>x</AuthGate>)
+  await userEvent.type(await screen.findByLabelText("E-mail"), "ana@example.com")
+  await userEvent.type(screen.getByLabelText("Senha"), "provisoria{Enter}")
+  await userEvent.type(await screen.findByLabelText("Nova senha"), "uma-senha-nova-longa{Enter}")
+  await userEvent.click(await screen.findByRole("button", { name: "Voltar" }))
+  expect(screen.getByLabelText("Senha")).toHaveValue("provisoria")
+})
+
+it("quem precisa ligar o segundo fator guarda os códigos antes de a plataforma abrir", async () => {
+  api.startLoginFactor.mockResolvedValue({ secret: "ABCDEFGH", uri: "otpauth://totp/x?secret=ABCDEFGH" })
+  await enterUntilCode("second_factor_setup_required")
+  expect(await screen.findByRole("heading", { name: "Ligue o segundo fator para entrar" })).toHaveFocus()
+  expect(screen.getByRole("img", { name: /QR code/ })).toBeTruthy()
+  expect(screen.getByText("ABCD EFGH")).toBeTruthy()
+
+  api.finishLogin.mockResolvedValue({ recoveryCodes: ["aaaa-1111", "bbbb-2222"] })
+  api.me.mockResolvedValue({ id: "u", name: "Ana" })
+  await userEvent.type(screen.getByLabelText("Código do aplicativo"), "123456{Enter}")
+  expect(await screen.findByText("bbbb-2222")).toBeTruthy()
+  // Quem foi guardar os códigos em outro lugar e voltou ainda os encontra aqui.
+  const reads = api.me.mock.calls.length
+  window.dispatchEvent(new Event("visibilitychange"))
+  window.dispatchEvent(new Event("focus"))
+  expect(api.me).toHaveBeenCalledTimes(reads)
+  await userEvent.click(screen.getByRole("button", { name: "Já guardei, entrar" }))
+  expect(await screen.findByText("Olá, Ana")).toBeTruthy()
+})
+
+it("ao entrar de novo por cima da tela, os códigos também esperam", async () => {
+  const dialog = await openWriting()
+  api.loginWithPassword.mockRejectedValue(needs("second_factor_setup_required"))
+  api.startLoginFactor.mockResolvedValue({ secret: "ABCDEFGH", uri: "otpauth://totp/x?secret=ABCDEFGH" })
+  api.finishLogin.mockResolvedValue({ recoveryCodes: ["aaaa-1111"] })
+  await userEvent.type(await dialog.findByLabelText("E-mail"), "ana@example.com")
+  await userEvent.type(dialog.getByLabelText("Senha"), "uma-senha{Enter}")
+  await userEvent.type(await dialog.findByLabelText("Código do aplicativo"), "123456{Enter}")
+  expect(await dialog.findByText("aaaa-1111")).toBeTruthy()
+  loginEndsIn(43_200)
+  const asked = api.getLoginTime.mock.calls.length
+  window.dispatchEvent(new Event("focus"))
+  await waitFor(() => expect(api.getLoginTime.mock.calls.length).toBeGreaterThan(asked))
+  expect(dialog.getByText("aaaa-1111")).toBeTruthy()
+  await userEvent.click(dialog.getByRole("button", { name: "Já guardei, entrar" }))
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
+  expect(draft()).toBe("meia frase")
 })

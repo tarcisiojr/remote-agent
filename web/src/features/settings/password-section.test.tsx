@@ -6,7 +6,7 @@ import { renderWithQuery } from "@/test/render"
 import { PasswordSection } from "./password-section"
 
 const { api, toast } = vi.hoisted(() => ({
-  api: { changePassword: vi.fn(), listApiTokens: vi.fn() },
+  api: { changePassword: vi.fn(), listApiTokens: vi.fn(), getSecondFactor: vi.fn() },
   toast: { success: vi.fn(), error: vi.fn() },
 }))
 vi.mock("@/lib/api", () => ({ api }))
@@ -15,6 +15,7 @@ vi.mock("sonner", () => ({ toast }))
 beforeEach(() => {
   vi.clearAllMocks()
   api.listApiTokens.mockResolvedValue([])
+  api.getSecondFactor.mockResolvedValue({ enabled: false, recoveryLeft: 0, required: false })
 })
 
 it("troca a senha só com a nova longa o bastante", async () => {

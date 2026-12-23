@@ -17,14 +17,25 @@ import {
   type Level,
   type Organization,
   type Policy,
+  type SecondFactorRule,
   type Setting,
   type Team,
   type TeamPolicy,
 } from "@/lib/api"
 import { DAY, formatDuration, HOUR, MINUTE } from "@/lib/duration"
-import { BLOCK_NAMES, dockerInUse, idleLimit, LEVEL_NAMES, openingOf } from "@/lib/policy-rules"
+import { BLOCK_NAMES, dockerInUse, idleLimit, LEVEL_NAMES, openingOf, SECOND_FACTOR_NAMES } from "@/lib/policy-rules"
 import { queryKeys } from "@/lib/query-keys"
-import { BLOCK_FROM, blocksMore, FACTORY, FIX_FACTORY, isStricter, LEVELS, LOGIN_FACTORY, longer } from "@/lib/security"
+import {
+  BLOCK_FROM,
+  blocksMore,
+  FACTORY,
+  FIX_FACTORY,
+  isStricter,
+  LEVELS,
+  LOGIN_FACTORY,
+  longer,
+  SECOND_FACTOR_RULES,
+} from "@/lib/security"
 import { toastError } from "@/lib/toast-error"
 import { SettingsGroupBlock } from "../settings-section"
 import { useRefreshTeams } from "../teams/use-refresh-teams"
@@ -346,6 +357,26 @@ export function EditableRules({
         ),
     }
   }
+  const secondFactor = () => {
+    const { value } = policy.login.secondFactor
+    return {
+      names: (rule: SecondFactorRule) => SECOND_FACTOR_NAMES[rule],
+      setting: policy.login.secondFactor,
+      above: LOGIN_FACTORY.secondFactor,
+      aboveIs,
+      options: editable ? SECOND_FACTOR_RULES : undefined,
+      chosen: login.secondFactor,
+      disabled,
+      onChoose: (to: SecondFactorRule | undefined) => {
+        const next = to ?? LOGIN_FACTORY.secondFactor
+        const looser = SECOND_FACTOR_RULES.indexOf(next) < SECOND_FACTOR_RULES.indexOf(value)
+        change(
+          { login: { ...login, secondFactor: to } },
+          looser ? openingOf("login.secondFactor", next, value) : undefined
+        )
+      },
+    }
+  }
   const tokens = useQuery({
     queryKey: queryKeys.apiTokenPolicy,
     queryFn: () => api.getApiTokenPolicy(),
@@ -480,6 +511,11 @@ export function EditableRules({
               label="Tempo sem uso"
               help="Conta o que a pessoa digita, clica ou rola nesta interface. Uma tela aberta que só recebe texto não conta, nem o uso de um preview."
               {...loginRule("idleSeconds", idleLimit, LOGIN_IDLE)}
+            />
+            <ChoiceRule
+              label="Segundo fator de quem entra com senha"
+              help="De quem ainda não tem, o login cai na hora, os tokens de API param, e o próximo login leva a ligar. Ligue o seu antes. O de quem entra por um provedor se exige no provedor, em Acesso."
+              {...secondFactor()}
             />
           </RuleList>
         </SettingsGroupBlock>

@@ -69,6 +69,7 @@ export const queryKeys = {
   /** Onde a pessoa está conectada. */
   loginPlaces: ["login-places"],
   me: ["me"],
+  secondFactor: ["second-factor"],
   memories: ["memories"],
   memory: (id: string) => ["memories", id],
   notifications: ["notifications"],

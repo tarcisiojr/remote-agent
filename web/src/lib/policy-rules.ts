@@ -1,4 +1,4 @@
-import type { BlockFrom, Level } from "./api/types"
+import type { BlockFrom, Level, SecondFactorRule } from "./api/types"
 import { DAY, formatDuration } from "./duration"
 
 /** Uma regra de segurança como a comparação de um perfil ou arquivo a mostra. */
@@ -29,6 +29,11 @@ export const BLOCK_NAMES: Record<BlockFrom, string> = {
   critical: "Críticas",
   high: "Altas ou críticas",
   medium: "Médias ou mais graves",
+}
+export const SECOND_FACTOR_NAMES: Record<SecondFactorRule, string> = {
+  optional: "Opcional",
+  admins: "Obrigatório para administradores",
+  everyone: "Obrigatório para todos",
 }
 const level = (value: Level) => LEVEL_NAMES[value]
 
@@ -137,6 +142,14 @@ export const POLICY_RULES: Record<string, PolicyRule> = {
     closing:
       "Vale também para quem já entrou: um login parado há mais que isso acaba em até 30 segundos. O que roda nas sandboxes continua.",
     opening: "Um navegador que ninguém está usando continuará com acesso por mais tempo.",
+  },
+  "login.secondFactor": {
+    label: "Segundo fator de quem entra com senha",
+    value: (rule: SecondFactorRule) => SECOND_FACTOR_NAMES[rule],
+    closing:
+      "Quem ainda não tem sai em até 30 segundos e liga o seu ao entrar de novo. Os tokens de API dessas contas param até lá.",
+    opening: (to: SecondFactorRule) =>
+      `${to === "admins" ? "Quem não administra" : "Qualquer conta com senha"} poderá entrar só com ela, e desligar o segundo fator que já tem. Uma senha vazada ou reaproveitada bastará para entrar.`,
   },
   "review.enabled": {
     label: "Revisor de código",

@@ -12,6 +12,7 @@ import { Spinner } from "@/components/ui/spinner"
 import { api, ApiError, type LoginOptions } from "@/lib/api"
 import { API_BASE } from "@/lib/api/http-api"
 import { rememberPlace } from "@/lib/session-link"
+import { enterWithPassword, FactorLogin, type LoginStep } from "./factor-login"
 import { loginErrorMessage } from "./login-error"
 import { MIN_PASSWORD, PasswordInput } from "./password-input"
 import { useProductName } from "./use-product-name"
@@ -20,9 +21,11 @@ import { queryKeys } from "@/lib/query-keys"
 /** Entrada da plataforma, com as formas de login que o administrador ligou. */
 export function LoginScreen({
   ended,
+  onHold,
 }: {
   /** A pessoa estava usando a plataforma, e o login acabou. */
   ended?: boolean
+  onHold?: (held: boolean) => void
 }) {
   useEffect(() => rememberPlace(window.location.hash), [])
   const productName = useProductName()
@@ -56,7 +59,7 @@ export function LoginScreen({
             <AlertDescription>{error}</AlertDescription>
           </Alert>
         )}
-        <LoginForms />
+        <LoginForms onHold={onHold} />
       </div>
     </main>
   )
@@ -65,13 +68,18 @@ export function LoginScreen({
 /** As formas de entrar. */
 export function LoginForms({
   onEntered,
+  onHold,
   otherTab,
 }: {
   onEntered?: () => void
+  /** Avisa quando há algo na tela que ainda não pode sair dela. */
+  onHold?: (held: boolean) => void
   /** O provedor abre em outra aba: esta tem algo que não pode se perder. */
   otherTab?: boolean
 }) {
   const options = useQuery({ queryKey: queryKeys.loginOptions, queryFn: () => api.getLoginOptions() })
+  /** A senha já valeu: as outras formas de entrar saem da frente. */
+  const [finishing, setFinishing] = useState(false)
   return (
     <div className="flex flex-col gap-6">
       {options.isPending && <Skeleton className="h-9 w-full" />}
@@ -83,8 +91,8 @@ export function LoginForms({
           </Button>
         </div>
       )}
-      {options.data?.local && <PasswordForm onEntered={onEntered} />}
-      {options.data && <ProviderLinks options={options.data} otherTab={otherTab} />}
+      {options.data?.local && <PasswordForm onEntered={onEntered} onHold={onHold} onStep={setFinishing} />}
+      {options.data && !finishing && <ProviderLinks options={options.data} otherTab={otherTab} />}
     </div>
   )
 }
@@ -123,26 +131,61 @@ function ProviderLinks({ options, otherTab }: { options: LoginOptions; otherTab?
   )
 }
 
-function PasswordForm({ onEntered }: { onEntered?: () => void }) {
+function PasswordForm({
+  onEntered,
+  onHold,
+  onStep,
+}: {
+  onEntered?: () => void
+  onHold?: (held: boolean) => void
+  /** A senha estava certa e falta o segundo fator, ou voltou-se dele à senha. */
+  onStep: (finishing: boolean) => void
+}) {
   const queryClient = useQueryClient()
   const [email, setEmail] = useState("")
   const [password, setPassword] = useState("")
   const [next, setNext] = useState("")
   const [mustChange, setMustChange] = useState(false)
+  const [step, setStep] = useState<LoginStep>()
+  const [ended, setEnded] = useState<string>()
+  const enter = async () => {
+    await queryClient.invalidateQueries({ queryKey: queryKeys.me })
+    onEntered?.()
+  }
   const login = useMutation({
-    mutationFn: () => api.loginWithPassword(email.trim(), password, mustChange ? next : undefined),
-    onSuccess: async () => {
-      await queryClient.invalidateQueries({ queryKey: queryKeys.me })
-      onEntered?.()
+    mutationFn: () => enterWithPassword(email.trim(), password, mustChange ? next : undefined),
+    onMutate: () => setEnded(undefined),
+    onSuccess: (left) => {
+      if (!left) return enter()
+      setStep(left)
+      onStep(true)
     },
     onError: (err) => {
       if (err instanceof ApiError && err.code === "password_change_required") setMustChange(true)
     },
   })
   const changing = login.error instanceof ApiError && login.error.code === "password_change_required"
-  const error = login.error && !changing ? login.error.message : null
+  const error = login.error && !changing ? login.error.message : ended
   const ready = email.trim() && password && (!mustChange || next.length >= MIN_PASSWORD)
 
+  if (step) {
+    return (
+      <FactorLogin
+        step={step}
+        onHold={onHold}
+        onEntered={() => void enter()}
+        onRestart={(reason) => {
+          // A senha nova só é gravada no fim: quem a escolhia recomeça com a provisória.
+          if (!mustChange) setPassword("")
+          setNext("")
+          setMustChange(false)
+          setEnded(reason)
+          setStep(undefined)
+          onStep(false)
+        }}
+      />
+    )
+  }
   return (
     <form
       onSubmit={(e) => {
