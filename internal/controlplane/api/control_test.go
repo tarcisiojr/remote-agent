@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/coder/websocket"
 
@@ -175,6 +176,50 @@ func TestConduzirRecusadoPelaAPI(t *testing.T) {
 	}
 	s.call(s.bia, http.MethodDelete, "/shared-sessions/"+share+"/control", "", http.StatusNoContent)
 	refused(closeControlEnded, string(sharing.ControlOff))
+}
+
+// O uso do login que está com o terminal aberto é o que mantém o controle, e só enquanto a
+// tela está aberta.
+func TestTerminalDoDonoContaComoPresenca(t *testing.T) {
+	s, share, _ := newDrivable(t)
+	opened := make(chan struct{}, 1)
+	s.relay.serve = func(w http.ResponseWriter, r *http.Request) {
+		conn, err := websocket.Accept(w, r, &websocket.AcceptOptions{InsecureSkipVerify: true}) // a origem já foi conferida
+		if err != nil {
+			return
+		}
+		defer conn.CloseNow()
+		opened <- struct{}{}
+		<-conn.CloseRead(r.Context()).Done()
+	}
+	s.give(share, http.StatusOK)
+	logins, err := s.store.ListWebLogins(context.Background(), s.anaID)
+	if err != nil || len(logins) != 1 {
+		t.Fatalf("%+v %v", logins, err)
+	}
+	// Um uso à frente do relógio se distingue do instante em que o controle foi dado.
+	if err := s.store.TouchWebLogin(context.Background(), logins[0].ID, time.Now().Add(10*time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	idleIn := func() int64 {
+		var got sharing.Overview
+		if err := json.Unmarshal([]byte(s.call(s.ana, http.MethodGet, "/sandboxes/sbx-1/sessions/s1/shares", "", http.StatusOK)), &got); err != nil || len(got.Shares) != 1 || got.Shares[0].Control == nil {
+			t.Fatalf("%+v %v", got, err)
+		}
+		return *got.Shares[0].Control.IdleIn
+	}
+	if got := idleIn(); got > 300 {
+		t.Errorf("sem a sessão aberta, o uso contou: %d s", got)
+	}
+	terminal, _, err := websocket.Dial(testContext(t), s.ts.URL+"/api/v1/sandboxes/sbx-1/sessions/s1/terminal", &websocket.DialOptions{HTTPClient: s.ana, HTTPHeader: http.Header{"Origin": {localUI}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer terminal.CloseNow()
+	<-opened
+	if got := idleIn(); got < 800 {
+		t.Errorf("com a sessão aberta, o uso não contou: %d s", got)
+	}
 }
 
 type oldRelay struct{}

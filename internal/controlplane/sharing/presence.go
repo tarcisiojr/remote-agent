@@ -55,16 +55,35 @@ func (g *screens) has(key screenKey, loginID string) bool {
 // ownerPresent é até quando o dono conta como presente no controle d. O uso em outro
 // computador, sem esta sessão aberta, não vale: de lá, ele não vê o que a pessoa faz. Dar
 // o controle é o primeiro sinal.
-func (s *Service) ownerPresent(ctx context.Context, got access, d cp.SessionDrive) (time.Time, error) {
-	logins, err := s.store.ListWebLogins(ctx, got.sandbox.OwnerID)
+func (s *Service) ownerPresent(ctx context.Context, sb cp.Sandbox, policy cp.SharingPolicy, d cp.SessionDrive) (time.Time, error) {
+	logins, err := s.store.ListWebLogins(ctx, sb.OwnerID)
 	if err != nil {
 		return time.Time{}, err
 	}
-	seen, key := d.CreatedAt, screenKey{d.SandboxID, d.Session}
+	open, key := map[string]time.Time{}, screenKey{d.SandboxID, d.Session}
 	for _, l := range logins {
-		if l.LastSeenAt.After(seen) && s.screens.has(key, l.ID) {
-			seen = l.LastSeenAt
+		if s.screens.has(key, l.ID) {
+			open[l.ID] = l.LastSeenAt
 		}
 	}
-	return seen.Add(time.Duration(got.policy.DriveIdleSeconds.Value) * time.Second), nil
+	seen := s.driving.used(d.ID, open)
+	if seen.Before(d.CreatedAt) {
+		seen = d.CreatedAt
+	}
+	return seen.Add(time.Duration(policy.DriveIdleSeconds.Value) * time.Second), nil
+}
+
+// stillPresent é o ownerPresent de quem está conduzindo, com a regra de agora. Não pergunta
+// ao Relay: uma falha dele não diz nada do dono.
+func (s *Service) stillPresent(ctx context.Context, d *Drive) (time.Time, error) {
+	look := s.look()
+	sb, err := look.sandbox(ctx, d.SandboxID)
+	if err != nil {
+		return time.Time{}, err
+	}
+	policy, err := look.policy(ctx, sb)
+	if err != nil {
+		return time.Time{}, err
+	}
+	return s.ownerPresent(ctx, sb, policy, cp.SessionDrive{ID: d.id, SandboxID: d.SandboxID, Session: d.Session, CreatedAt: d.given})
 }

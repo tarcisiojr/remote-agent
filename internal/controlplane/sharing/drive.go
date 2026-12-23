@@ -78,12 +78,19 @@ type Drive struct {
 	id    string
 	owner cp.User
 	timer *time.Timer
+	given time.Time
 	idle  *time.Timer // confere o dono quando ele passaria a ausente
 
 	mu    sync.Mutex // pede-se por tecla: quem corta espera a que está passando
 	until time.Time
-	typed bool
+	// present é até quando o dono é dado como presente. Depois disso, nenhuma tecla passa
+	// sem conferir de novo.
+	present time.Time
+	typed   bool
 }
+
+// confirmWait é quanto uma tecla espera por essa conferência.
+const confirmWait = 2 * time.Second
 
 // ID é o do controle.
 func (d *Drive) ID() string { return d.id }
@@ -93,6 +100,22 @@ func (d *Drive) ID() string { return d.id }
 // resposta do terminal não é registrado, e por isso também não segue: quem escreve o
 // próprio cliente digitaria por ali.
 func (d *Drive) Type(data []byte, send func(context.Context) error) error {
+	for {
+		err := d.pass(data, send)
+		if err != errOwnerDue {
+			return err
+		}
+		// Fora da trava das teclas: quem corta não espera pelo banco.
+		if err := d.confirmOwner(); err != nil {
+			return err
+		}
+	}
+}
+
+// errOwnerDue diz que passou a hora de conferir o dono, e a tecla não foi.
+var errOwnerDue = errors.New("falta conferir o dono")
+
+func (d *Drive) pass(data []byte, send func(context.Context) error) error {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	if d.Err() != nil {
@@ -101,6 +124,9 @@ func (d *Drive) Type(data []byte, send func(context.Context) error) error {
 	if !d.s.now().Before(d.until) {
 		d.cancel(ControlExpired)
 		return ControlExpired
+	}
+	if !d.s.now().Before(d.present) {
+		return errOwnerDue
 	}
 	if len(data) == 0 || protocol.AutomaticInput(data) {
 		return nil
@@ -136,13 +162,32 @@ func (d *Drive) extend(until, now time.Time) {
 	}
 }
 
-// awaitOwner marca a próxima conferência do dono.
-func (d *Drive) awaitOwner(until, now time.Time) {
+// awaitOwner diz até quando o dono é dado como presente e marca a próxima conferência.
+func (d *Drive) awaitOwner(present, now time.Time) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	if d.Err() == nil {
-		d.idle.Reset(until.Sub(now))
+		d.present = present
+		d.idle.Reset(present.Sub(now))
 	}
+}
+
+// confirmOwner confere se o dono continua presente e, se não continua, corta. Sem resposta
+// a tempo também corta: a conexão, e não o controle, que a pessoa reabre quando der para
+// conferir.
+func (d *Drive) confirmOwner() error {
+	ctx, done := context.WithTimeout(d, confirmWait)
+	defer done()
+	present, err := d.s.stillPresent(ctx, d)
+	switch now := d.s.now(); {
+	case err != nil:
+		d.cancel(Unavailable)
+	case !now.Before(present):
+		d.s.over(d, cp.Platform, cp.DriveFilter{ID: d.id}, OwnerIdle)
+	default:
+		d.awaitOwner(present, now)
+	}
+	return context.Cause(d)
 }
 
 // Started registra que a pessoa assumiu o controle: chame quando a tela aparecer.
@@ -179,6 +224,28 @@ type driving struct {
 	started map[string]bool
 	// ended são os que acabaram e o banco ainda não sabe: não abrem de novo.
 	ended map[string]Reason
+	// seen é o uso de cada login do dono, lido com a sessão aberta: fechá-la não o desfaz.
+	seen map[string]map[string]time.Time
+}
+
+// used guarda o uso dos logins que estão com a sessão aberta e devolve o mais novo, contando
+// os que já a fecharam.
+func (g *driving) used(id string, open map[string]time.Time) (last time.Time) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.seen == nil {
+		g.seen = map[string]map[string]time.Time{}
+	}
+	if g.seen[id] == nil {
+		g.seen[id] = map[string]time.Time{}
+	}
+	maps.Copy(g.seen[id], open)
+	for _, at := range g.seen[id] {
+		if at.After(last) {
+			last = at
+		}
+	}
+	return last
 }
 
 // put troca a conexão do controle e devolve a anterior.
@@ -266,6 +333,7 @@ func (g *driving) forget(id string) {
 	defer g.mu.Unlock()
 	delete(g.started, id)
 	delete(g.ended, id)
+	delete(g.seen, id)
 }
 
 // endDrives encerra os controles que o filtro escolhe: corta quem está digitando e só
@@ -447,15 +515,17 @@ func (s *Service) OpenDrive(ctx context.Context, user cp.User, shareID string, s
 	if err != nil {
 		return nil, err
 	}
-	d := &Drive{Watch: w, s: s, id: row.ID, owner: got.owner, until: row.ExpiresAt, typed: row.TypedAt != nil}
+	d := &Drive{Watch: w, s: s, id: row.ID, owner: got.owner, given: row.CreatedAt, until: row.ExpiresAt, present: present, typed: row.TypedAt != nil}
 	d.timer = time.AfterFunc(row.ExpiresAt.Sub(s.now()), func() { s.over(ctx, cp.Platform, cp.DriveFilter{ID: d.id}, ControlExpired) })
-	d.idle = time.AfterFunc(present.Sub(s.now()), func() { s.Recheck(ctx) })
+	d.mu.Lock() // o relógio pode disparar antes de d.idle existir
+	d.idle = time.AfterFunc(present.Sub(s.now()), func() { _ = d.confirmOwner() })
+	d.mu.Unlock()
 	if old := s.driving.put(d); old != nil {
 		old.cut(ControlMoved)
 	}
 	// Quem retomou entre a conferência e o registro não achou esta conexão, e quem
 	// renovou não trocou o prazo dela.
-	_, row, _, err = s.driver(ctx, user, shareID)
+	_, row, present, err = s.driver(ctx, user, shareID)
 	if err == nil && row.ID != d.id {
 		err = ControlOff
 	}
@@ -464,6 +534,7 @@ func (s *Service) OpenDrive(ctx context.Context, user cp.User, shareID string, s
 		return nil, err
 	}
 	d.extend(row.ExpiresAt, s.now())
+	d.awaitOwner(present, s.now())
 	return d, nil
 }
 
@@ -484,7 +555,7 @@ func (s *Service) driver(ctx context.Context, user cp.User, shareID string) (got
 	if why, ended := s.driving.why(row.ID); ended {
 		return access{}, row, present, why
 	}
-	if present, err = s.ownerPresent(ctx, got, row); err != nil {
+	if present, err = s.ownerPresent(ctx, got.sandbox, got.policy, row); err != nil {
 		return access{}, row, present, err
 	}
 	if !s.now().Before(present) {
@@ -512,7 +583,7 @@ func (s *Service) inForce(ctx context.Context, f cp.DriveFilter) (map[string]cp.
 
 // ownerControl é o controle como o dono o vê na lista de convites.
 func (s *Service) ownerControl(ctx context.Context, got access, d cp.SessionDrive) (*Control, error) {
-	present, err := s.ownerPresent(ctx, got, d)
+	present, err := s.ownerPresent(ctx, got.sandbox, got.policy, d)
 	if err != nil {
 		return nil, err
 	}
@@ -558,10 +629,10 @@ func (s *Service) refreshDrives(ctx context.Context, drives []cp.SessionDrive, v
 			why = ControlOff
 		case got.driveEnd.Control == d.ID:
 			why = relayReason(got.driveEnd)
-		case got.confirmed && !got.ownerHere:
+		case got.confirmed && !got.ownerHere && !got.updating: // o Relay anterior não conta quem está na sessão
 			why = OwnerLeft
 		default:
-			present, err := s.ownerPresent(ctx, got, d)
+			present, err := s.ownerPresent(ctx, got.sandbox, got.policy, d)
 			if err != nil {
 				failed = err
 				continue

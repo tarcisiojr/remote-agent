@@ -206,6 +206,7 @@ func TestRenovarOPrazo(t *testing.T) {
 		t.Fatalf("%+v %v", again, err)
 	}
 	c.pass(9 * time.Minute)
+	defer c.ownerHere()()
 	c.must(d.Type([]byte("x"), sent))
 	c.pass(time.Minute)
 	if err := d.Type([]byte("x"), sent); !errors.Is(err, ControlExpired) {
@@ -473,6 +474,7 @@ func TestMudancaEnquantoAConexaoAbre(t *testing.T) {
 		c, d, err := opening(t, func(c *scene, s Share) { _, err := c.give(s.ID, seconds); c.must(err) })
 		c.must(err)
 		c.pass(map[int64]time.Duration{300: 6, 1800: 20}[seconds] * time.Minute)
+		defer c.ownerHere()()
 		if err := d.Type([]byte("x"), sent); !errors.Is(err, want) {
 			t.Errorf("renovado para %d s: %v", seconds, err)
 		}
