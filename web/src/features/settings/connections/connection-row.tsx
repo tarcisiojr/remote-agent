@@ -50,6 +50,12 @@ export function ConnectionRow({
   // Com uma conta só, o que o token permite já aparece, sem um clique a mais.
   const [showing, setShowing] = useState(accounts.length === 1 && !c.teamId && !c.reconnect)
   const [listing, setListing] = useState(choosing)
+  // A escolha pode chegar depois da linha: a lista de contas às vezes recarrega antes.
+  const [chosen, setChosen] = useState(choosing)
+  if (chosen !== choosing) {
+    setChosen(choosing)
+    if (choosing) setListing(true)
+  }
   const permissions = useId()
   const repositories = useId()
   const shared = connectionsAt(accounts, c.baseUrl).length > 1

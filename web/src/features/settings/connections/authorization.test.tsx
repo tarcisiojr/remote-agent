@@ -252,3 +252,14 @@ it("diz por que a autorização falhou", async () => {
   show("?connection=aut-2")
   expect(await screen.findByText("Esta autorização venceu.")).toBeInTheDocument()
 })
+
+it("na volta, abre a escolha de repositórios mesmo com a conta já na lista", async () => {
+  const added = account({ auth: "oauth", repositories: { all: false, only: [] } })
+  let finish = (_: unknown) => {}
+  api.listConnections.mockResolvedValue([added])
+  api.getAuthorization.mockReturnValue(new Promise((resolve) => (finish = resolve)))
+  show("?connection=aut-1")
+  expect(await screen.findByRole("button", { name: `Repositórios de ${added.name}` })).toBeInTheDocument()
+  finish({ state: "connected", connection: added })
+  expect(await screen.findByLabelText("Adicionar repositório ou grupo")).toBeInTheDocument()
+})

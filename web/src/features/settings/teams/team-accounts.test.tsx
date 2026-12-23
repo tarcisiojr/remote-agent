@@ -1,9 +1,11 @@
+import { useQuery } from "@tanstack/react-query"
 import { screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { beforeEach, expect, it, vi } from "vitest"
 
 import type { Team, TeamAccount } from "@/lib/api"
 import { ApiError } from "@/lib/api/types"
+import { queryKeys } from "@/lib/query-keys"
 import { account, renderWithQuery } from "@/test/render"
 import { TeamAccounts } from "./team-accounts"
 
@@ -121,6 +123,35 @@ it("pede confirmação para pôr no time a conta pessoal de alguém", async () =
   await waitFor(() =>
     expect(api.createConnection).toHaveBeenLastCalledWith(expect.objectContaining({ confirm: true }), "team-web")
   )
+})
+
+it("abre a escolha mesmo quando a conta aparece antes de as outras listas recarregarem", async () => {
+  const added = robot({ repositories: { all: false, only: [] } })
+  api.createConnection.mockImplementation(async () => {
+    answer([added])
+    return added
+  })
+  // As contas da pessoa, que o sino acompanha em toda tela.
+  let finish = (_: never[]) => {}
+  const mine = vi.fn().mockResolvedValueOnce([])
+  mine.mockImplementation(() => new Promise((resolve) => (finish = resolve)))
+  function Bell() {
+    useQuery({ queryKey: queryKeys.connections, queryFn: mine })
+    return null
+  }
+  const user = userEvent.setup()
+  renderWithQuery(
+    <>
+      <Bell />
+      <TeamAccounts team={team()} links={links} />
+    </>
+  )
+  await user.click(await screen.findByRole("button", { name: "Cadastrar conta do time" }))
+  await user.type(await screen.findByLabelText("Token de acesso da conta do time"), "glpat-robo")
+  await user.click(screen.getByRole("button", { name: "Cadastrar conta" }))
+  expect(await screen.findByRole("button", { name: "Repositórios de Robô da Web" })).toBeInTheDocument()
+  finish([])
+  expect(await screen.findByLabelText("Adicionar repositório ou grupo")).toBeInTheDocument()
 })
 
 it("muda a lista pela rota do time, sem oferecer todos e dizendo quem ganha acesso", async () => {
