@@ -55,6 +55,7 @@ Importe `test` de `support/test.ts`. Cada teste ganha uma pessoa só dele, entã
 | `openSession(page, sandbox, nome)` | abre a sessão e devolve o terminal: `type(linha)`, `expectText(texto)` |
 | `sandboxAction(page, sandbox, ação)` | escolhe uma ação no menu da sandbox |
 | `ageLogins(email, "started", minutos)` | envelhece os logins da pessoa, pelo começo (`started`) ou pelo último uso (`used`) |
+| `ageOwner(email, minutos)` | faz parecer que a pessoa deu o controle, e usou a plataforma pela última vez, há mais tempo |
 
 - Um cenário que muda ajustes da plataforma inteira (limites, agentes homologados) vai em `e2e/tests/plataforma`: esses rodam depois dos outros, um por vez, e cada um desfaz o que mudou.
 - O acesso das sandboxes à plataforma vale 1 minuto (`CP_AGENT_TOKEN_TTL` em `e2e/platform/compose.yml`), o menor prazo aceito: todo cenário mais longo passa por renovações.

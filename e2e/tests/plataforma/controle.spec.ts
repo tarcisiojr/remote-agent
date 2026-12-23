@@ -1,5 +1,6 @@
 import type { Page } from "@playwright/test"
 
+import { ageOwner } from "../../support/logins.ts"
 import { REPO_URL } from "../../support/platform.ts"
 import { commitMessage, mergeRequestText } from "../../support/scm.ts"
 import { makeTeam, setSharing, shareWith } from "../../support/sharing.ts"
@@ -147,6 +148,52 @@ test("desligar a regra e a dona sair cortam o controle", async ({ admin, page, b
     await page.goto("about:blank")
     await watchingAgain(guest)
     await expect(guest.getByText("O dono fechou a sessão, e sem ele ninguém a conduz.")).toBeVisible()
+  })
+  await guest.context().close()
+})
+
+test("a tela pergunta pela dona ausente, e sem resposta o controle acaba", async ({ admin, page, browser, newPerson }) => {
+  const [ana, duda] = [await newPerson("Ana"), await newPerson("Duda")]
+  await makeTeam(admin, [ana, duda])
+  const { id } = await ana.createSandbox({ title: "Esquecida" })
+  await setSharing(admin, { drive: true })
+  await signIn(page, ana)
+  await expectConnected(page, "Esquecida")
+  const terminal = await openSession(page, "Esquecida", "ausente")
+  const { guest } = await shareWith(browser, ana, duda, id, "ausente", "watch")
+  const screen = new TerminalPage(guest)
+  await screen.expectText("eco>")
+  await giveControl(page, "Duda")
+  await takeOver(guest)
+  await screen.type("com a dona")
+  await terminal.expectText("eco: com a dona")
+  // O uso de há pouco é enviado ao fim do minuto, e desfaria a ausência: fica preso até a resposta.
+  const activity = "**/api/v1/me/login/activity"
+  const away = () => page.route(activity, (route) => route.abort())
+  const question = page.getByRole("alertdialog", { name: "Você ainda está aí?" })
+
+  await test.step("a dona responde pelo teclado, e a colega continua", async () => {
+    await page.getByRole("textbox", { name: "Terminal input" }).focus()
+    await away()
+    await ageOwner(ana.email, 4.2)
+    await expect(question).toContainText("Duda está digitando nesta sessão")
+    await expect(question.getByRole("button", { name: "Estou aqui" })).toBeFocused()
+    await page.unroute(activity)
+    await page.keyboard.press("Enter")
+    await expect(question).toBeHidden()
+    await page.keyboard.press("Enter") // o segundo Enter não cai no terminal, que retomaria o controle
+    await screen.type("ainda comigo")
+    await terminal.expectText("eco: ainda comigo")
+    await expect(page.getByText("Duda está no controle")).toBeVisible()
+  })
+
+  await test.step("sem resposta, a colega volta a só ver e sabe por quê", async () => {
+    await away()
+    await ageOwner(ana.email, 5.5)
+    await expect(guest.getByText("O dono ficou um tempo sem usar a plataforma")).toBeVisible({ timeout: 20_000 })
+    await watchingAgain(guest)
+    await expect(question).toBeHidden()
+    await expect(page.getByText("O controle da sessão voltou para você")).toBeVisible()
   })
   await guest.context().close()
 })
