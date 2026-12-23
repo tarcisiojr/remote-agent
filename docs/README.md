@@ -29,8 +29,9 @@ Plataforma para provisionar ambientes remotos (VMs e pods) e operar **clients de
 | [Contas de código do time](operations/contas-de-time.md) | Criar um robô para o time, limitar os repositórios dele, trocar o token e o que acontece quando alguém sai |
 | [Trabalhar pelo quadro](operations/trabalhar-pelo-quadro.md) | Acionar e acompanhar o agente pelos quadros do GitLab e do GitHub: passo a passo, quem comanda e o que fazer quando o cartão não anda |
 | [Acesso das sandboxes e troca da chave](operations/chave-dos-agentes.md) | Prazo do token das sandboxes, trocar a `AGENT_KEY` sem parar ninguém e o que fazer quando uma perde o acesso |
-| [Políticas de segurança](operations/politicas-de-seguranca.md) | Branches protegidos, opções de push, Docker e preview, por organização e time, e o que o token precisa |
+| [Políticas de segurança](operations/politicas-de-seguranca.md) | Branches protegidos, opções de push, Docker, preview e navegador, por organização e time, e o que o token precisa |
 | [Rede](operations/rede.md) | A que destinos da internet as sandboxes chegam: a lista da organização, a de cada blueprint, os pedidos e o que o cluster precisa garantir |
+| [Navegador da sandbox](operations/navegador.md) | O agente abre a aplicação, testa e tira prints: oferecer a imagem, ligar no blueprint, quem vê e o que fica de fora |
 | [Identificação do agente no git](operations/autoria-no-git.md) | O que aparece em commits, MRs e comentários, como ligar e desligar, e até onde confiar |
 | [Painel de uso](operations/uso.md) | Pessoas, sessões, tarefas, tempo e recursos por período: quem vê o quê, o que cada número conta e como exportar |
 | [Compartilhar uma sessão](operations/compartilhar-sessao.md) | Deixar alguém ver uma sessão ao vivo, sugerir textos ao agente, digitar por alguns minutos ou continuar o trabalho numa sandbox própria: convidar, aceitar, parar, o que a pessoa vê e as regras |

@@ -265,6 +265,7 @@ flowchart LR
 | `move_issue` | Move o cartão dessa issue de coluna: Status no GitHub Projects, listas do quadro no GitLab. Com o [quadro ligado ao gatilho](../operations/trabalhar-pelo-quadro.md), quem move é a plataforma, e o agente só a usa para outras colunas | ✅ |
 | `get_ticket` | Lê a issue que abriu a sandbox como está agora: texto, estado, labels e os 20 comentários mais recentes. Cada texto diz se o autor pode dar instruções ao agente (o dono do gatilho ou quem ele liberou); o resto é informação de terceiros | ✅ |
 | `list_preview_urls` | Lista os endereços fixos das portas abertas na sandbox, para o agente dizer à pessoa onde ver a aplicação. Só existe com o preview configurado; só o dono abre os endereços (ADR 0010) | ✅ |
+| `browser_open`, `browser_read`, `browser_click`, `browser_type`, `browser_wait`, `browser_screenshot`, `browser_logs` | Conduzem o [navegador sem tela da sandbox](../operations/navegador.md). O texto da página volta marcado como conteúdo de terceiros, e os prints ficam para o dono. Só existem nos blueprints que o ligam (ADR 0036) | ✅ |
 
 O que sai por `open_merge_request`, `comment_issue` e pelas perguntas na issue leva o rodapé que [identifica o agente](../operations/autoria-no-git.md). O servidor sabe a sessão pelo cabeçalho que o `agentd` põe na configuração do MCP; um client que não o repassa recebe a autoria da origem da sandbox. Esse cabeçalho é informação da sandbox; o que o servidor garante é a origem dela (a pessoa ou uma tarefa). O nome é o do catálogo, e nada disso depende do client.
 

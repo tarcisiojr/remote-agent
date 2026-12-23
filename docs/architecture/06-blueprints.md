@@ -24,7 +24,8 @@ Campos do catálogo:
       "description": "Debian com git, tmux e Claude Code.",
       "agent": "claude",                      // obrigatório no catálogo
       "instructions": ["O código fica em ~/workspace."],
-      "checks": ["git --version"]             // opcional; roda no teste de cada versão
+      "checks": ["git --version"],            // opcional; roda no teste de cada versão
+      "browser": true                         // opcional; navegador sem tela para o agente
     }
   }
 }
@@ -171,6 +172,10 @@ Para subir stacks com `docker compose` ou construir imagens, o blueprint pede a 
 - Imagens e volumes do Docker sobrevivem à suspensão e são apagados com a sandbox. Eles **não** entram em "Salvar como blueprint".
 - Metade da memória do blueprint vai para o agente e metade para o Docker. Sem valor definido, são 4 GB no total.
 - A saída passa pelo proxy, já configurado nos builds e containers. Se um serviço chamar outro por HTTP, inclua o nome dele em `NO_PROXY` no compose.
+
+## Navegador na sandbox
+
+Com `"browser": true` em `customizations.remote-agents`, o agente ganha um navegador sem tela para ver e testar a aplicação. Ele vem de uma imagem à parte, que quem opera constrói e configura: [como usar](../operations/navegador.md).
 
 ## Warm pools
 

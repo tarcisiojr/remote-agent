@@ -11,6 +11,7 @@ O que os agentes podem fazer é decidido pela organização. Cada time pode fech
 | Recusar as opções de `git push -o` | `git.pushOptions` | `off`, `tasks`, `all` | `tasks` | `tasks` |
 | Criar sandboxes com Docker | `sandbox.docker` | `true`, `false` | `true` | `true` |
 | Abrir no navegador as portas da sandbox | `sandbox.preview` | `true`, `false` | `true` | `true` |
+| Deixar o agente usar o navegador da sandbox | `sandbox.browser` | `true`, `false` | `true` | `true` |
 | Impedir imagens com falhas de segurança | `blueprints.blockFrom` | `never`, `critical`, `high`, `medium` | `critical` | `never` |
 | Contar também as falhas sem correção | `blueprints.unfixed` | `true`, `false` | `false` | `false` |
 | Impedir imagens não verificadas | `blueprints.unverified` | `true`, `false` | `false` | `false` |
@@ -67,7 +68,7 @@ Com `git push -o merge_request.create`, o GitLab abre um MR sem passar pela plat
 
 Com `git.pushOptions` em `off`, o agente de uma tarefa pode abrir um MR que não nasce em rascunho, sem a identificação da plataforma. Onde há branch protegido, e com a [conta do time](contas-de-time.md), as opções continuam recusadas, seja qual for o valor.
 
-## Docker e preview
+## Docker, preview e navegador
 
 **Docker desligado:** não se cria sandbox de um blueprint com Docker, nem se troca uma sandbox para ele, e as de reserva com Docker são apagadas. As que já existem continuam com o delas, inclusive ao retomar ou refazer o ambiente; para encerrar o uso, apague-as. A tela diz a quem administra quantas são.
 
@@ -77,7 +78,9 @@ A plataforma guarda se cada sandbox nasceu com Docker. Se o blueprint ganha Dock
 
 **Preview desligado:** nenhum link novo abre, e as abas abertas param em até 30 segundos, inclusive as conexões que já estavam abertas, como um WebSocket. Se a plataforma não conseguir conferir a permissão, por exemplo com o banco fora por instantes, ela tenta mais uma vez, segundos depois, antes de fechar uma conexão aberta. O agente deixa de receber a instrução de oferecer o endereço nas próximas sandboxes e, se o pedir, lê o motivo da recusa.
 
-Nos dois casos, ligar no time não reabre o que a organização desligou.
+**Navegador desligado:** as sandboxes novas de blueprints que o ligam são recusadas, com o motivo, e o agente das abertas deixa de usá-lo na hora. Ele só existe onde a instalação e o blueprint o oferecem: [navegador da sandbox](navegador.md).
+
+Nos três casos, ligar no time não reabre o que a organização desligou.
 
 ## Auditoria
 

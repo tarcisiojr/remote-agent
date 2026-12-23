@@ -64,6 +64,7 @@ A sandbox é operada **pelo agente**, não por um terminal livre:
 - O proxy descobre de que sandbox é a conexão pelo IP de origem, que o control plane confere com o Docker ou o Kubernetes. Nada que a sandbox diga sobre si é lido. Sem saber de quem é, recusa.
 - **Um nome liberado não leva para dentro.** O proxy confere o IP no momento da conexão, depois do DNS. A própria máquina, link-local, os metadados das nuvens e as redes em que ele está nunca abrem. As faixas privadas só abrem para um destino que quem administra liberou pelo nome exato, ou numa faixa declarada na instalação (`EGRESS_ALLOWED_CIDRS`), e o IPv4 embutido em IPv6 segue a mesma regra ([ADR 0032](../adr/0032-endereco-dos-destinos-liberados.md)). No Kubernetes, a NetworkPolicy (`egress.blockedCIDRs`) continua sendo outra barreira. **Limite:** no Docker, quem controla o DNS de um nome exato liberado ainda o aponta para uma faixa privada fora das redes do proxy.
 - **O agente não amplia a própria rede.** Uma sandbox que troca de blueprint guarda o limite que tinha. Um destino fora da organização só é liberado a um blueprint por quem administra, a pedido de uma pessoa, com prazo.
+- **O navegador do agente não é um atalho.** Só alcança a própria sandbox e, pelo proxy, o que o blueprint libera. Não resolve nomes, roda sem capability e sem as variáveis da pessoa, e é conduzido por um pipe, sem porta. O isolamento interno do Chromium fica desligado, porque a sandbox recusa namespaces: uma página que o explorasse teria o que o agente já tem ([ADR 0036](../adr/0036-navegador-da-sandbox.md)).
 - Dependências vêm do mirror interno (Nexus/Artifactory), que pode aplicar política de pacotes.
 - Log de todas as conexões de saída, enviado ao SIEM.
 
@@ -250,7 +251,7 @@ Sandbox, gatilho, agendamento, blueprint salvo e nota são pessoais, a não ser 
 | | Dono | Maintainer | Membro | Admin | De fora |
 |---|---|---|---|---|---|
 | Ver a sandbox do time | sim | sim | sim | sim | não |
-| Terminal, anexos, mudanças e preview | sim | não | não | não | não |
+| Terminal, anexos, mudanças, prints e preview | sim | não | não | não | não |
 | Convidar alguém para ver uma sessão | sim | não | não | não | não |
 | Ver a sessão, sem digitar | sim | convidado | convidado | não | convidado, se a organização deixar |
 | Digitar na sessão | sim | convidado, por minutos, se a organização ligar | convidado, por minutos, se a organização ligar | não | não |

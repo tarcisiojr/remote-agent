@@ -78,6 +78,8 @@ images:
 
 O cluster precisa do recurso `ImageVolume` ligado.
 
+O [navegador das sandboxes](navegador.md#oferecer-na-instalação) é opcional e também é você que o constrói (`images.browser`).
+
 ### Com o registry do cluster
 
 Com `sandboxes.docker`, a política de admissão só aceita agentes vindos do registry do cluster; com `registry.enabled`, o build de blueprints também precisa achar nele a imagem base. O registry não aceita acesso de fora: copie por um encaminhamento de porta, com o [oras](https://oras.land/docs/installation).
