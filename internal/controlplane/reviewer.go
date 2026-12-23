@@ -241,9 +241,10 @@ func (s *Service) ReviewingSandbox(ctx context.Context, id string) (Sandbox, err
 }
 
 // reviewerBlueprint é o blueprint sem o que um revisor não usa: a preparação, que baixaria
-// dependências, o Docker e a cópia do workspace, que pode ter o que não está no git.
+// dependências, o Docker, o navegador e a cópia do workspace, que pode ter o que não está
+// no git.
 func reviewerBlueprint(bp Blueprint) Blueprint {
-	bp.Setup, bp.Docker, bp.TemplateVolume = "", false, ""
+	bp.Setup, bp.Docker, bp.Browser, bp.TemplateVolume = "", false, false, ""
 	return bp
 }
 

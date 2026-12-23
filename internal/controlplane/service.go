@@ -295,6 +295,9 @@ func (s *Service) CreateSandbox(ctx context.Context, user User, req CreateSandbo
 	if err != nil {
 		return Sandbox{}, err
 	}
+	if strings.HasPrefix(req.Pool, reviewPool) {
+		bp = reviewerBlueprint(bp)
+	}
 	title, err := cleanTitle(req.Title)
 	if err != nil {
 		return Sandbox{}, err
@@ -333,7 +336,7 @@ func (s *Service) CreateSandbox(ctx context.Context, user User, req CreateSandbo
 	sb := Sandbox{ID: id, OwnerID: user.ID, TeamID: req.TeamID, ConnectionID: conn.ID, OriginTeam: bp.Origin(), AccountTeam: bp.AccountTeam, Title: title, TitleByUser: title != "" && !req.Auto, Blueprint: bp.ID, RepoURL: req.RepoURL, Branch: req.Branch, SaveWIP: req.SaveWIP && req.RepoURL != "", Pool: req.Pool, Size: req.Size, Docker: &bp.Docker, Browser: bp.Browser, ImageDigest: bp.Proof.Digest, State: StateProvisioning}
 	sb.ReadWith(conn.TeamID)
 	if sb.Reviewer() {
-		sb.NetworkLimit, sb.Docker = []string{}, new(false) // só os destinos do agente
+		sb.NetworkLimit = []string{} // só os destinos do agente
 	}
 	save := func() error { return s.store.CreateSandbox(ctx, sb, quota) }
 	if h := req.Handoff; h != nil {

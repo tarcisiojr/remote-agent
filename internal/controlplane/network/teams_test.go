@@ -110,6 +110,7 @@ func TestComposicaoDoAlcance(t *testing.T) {
 		"o limite fecha o do time":               {platformTeam, "bp-api", nil, []string{org}, nil, []string{org}, nil},
 		"o limite guarda o do time":              {platformTeam, "bp-api", nil, []string{org, team}, []string{team}, []string{org, team}, []string{team}},
 		"o limite guarda, e saiu do time":        {"", "bp-api", nil, []string{org, team}, []string{team}, []string{org}, nil},
+		"o do revisor fecha tudo":                {platformTeam, "bp-api", []string{org, team}, []string{}, nil, nil, nil},
 		"o limite só tem o curinga":              {platformTeam, "bp-web", nil, []string{".github.com"}, nil, []string{full}, nil},
 		"o limite tem o nome completo":           {platformTeam, "bp-web", nil, []string{".github.com", full}, []string{full}, []string{full}, []string{full}},
 		"o limite só tem o nome por uma lista":   {platformTeam, "bp-web", nil, []string{org, full}, nil, []string{org, full}, nil},

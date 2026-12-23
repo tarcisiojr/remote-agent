@@ -153,3 +153,30 @@ func TestForkSemLoginNaoLevaAPasta(t *testing.T) {
 		}
 	}
 }
+
+// O revisor não usa o navegador nem o Docker do blueprint: não os recebe, e uma regra que os
+// proíbe não impede a revisão.
+func TestRevisorSemNavegadorNemDocker(t *testing.T) {
+	ctx := context.Background()
+	e, _, _ := browserEnv(t)
+	if err := e.Store.CreateBlueprint(ctx, cp.Blueprint{ID: "tudo", Name: "Tudo", SessionInit: "claude", Browser: true, Docker: true, Setup: "make deps", Source: cp.BlueprintSnapshot}); err != nil {
+		t.Fatal(err)
+	}
+	for i, allowed := range []bool{true, false} {
+		if err := e.Store.SetOrganization(ctx, cp.Organization{Name: "Acme", Policy: cp.TeamPolicy{Sandbox: cp.SandboxRules{Browser: &allowed, Docker: &allowed}}}); err != nil {
+			t.Fatal(err)
+		}
+		sb, err := e.Svc.StartReviewer(ctx, e.Ana, cp.ReviewerRequest{ReviewID: fmt.Sprint("rev-", i), Title: "R", Blueprint: "tudo", RepoURL: trialRepo, Branch: "main"})
+		if err != nil {
+			t.Fatalf("permitido=%v: %v", allowed, err)
+		}
+		cptest.WaitState(t, e, sb.ID, cp.StateRunning)
+		spec := e.Prov.Specs[i]
+		if sb.Browser || *sb.Docker || spec.Browser != "" || spec.Docker || spec.Env["AGENTD_SETUP"] != "" {
+			t.Errorf("permitido=%v: %+v %+v", allowed, sb, spec)
+		}
+		if e.Svc.AgentHasBrowser(ctx, sb.ID) {
+			t.Error("o agente não recebe as ferramentas do navegador")
+		}
+	}
+}
