@@ -147,6 +147,16 @@ func (p *prov) SnapshotVolume(ctx context.Context, image, from, to string) error
 	return p.done("snapshot_volume", p.inner.SnapshotVolume(ctx, image, from, to))
 }
 
+// Endpoints diz de quem é cada endereço, se o provider souber.
+func (p *prov) Endpoints(ctx context.Context, network string) ([]provider.Endpoint, error) {
+	finder, ok := p.inner.(provider.CallerFinder)
+	if !ok {
+		return nil, errors.ErrUnsupported
+	}
+	list, err := finder.Endpoints(ctx, network)
+	return list, p.done("endpoints", err)
+}
+
 type buildingProv struct {
 	*prov
 	builder provider.ImageBuilder

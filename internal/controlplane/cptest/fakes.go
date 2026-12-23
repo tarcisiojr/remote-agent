@@ -36,6 +36,25 @@ type Provider struct {
 	Replaced map[string]bool
 	// Hook, se houver, roda antes de cada chamada: é como um teste entra no meio de outra.
 	Hook func(call string)
+	// Reachable é quem está de pé na rede das sandboxes.
+	Reachable []provider.Endpoint
+}
+
+// Endpoints devolve Reachable.
+func (f *Provider) Endpoints(context.Context, string) ([]provider.Endpoint, error) {
+	if err := f.Record("endpoints"); err != nil {
+		return nil, err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.Reachable, nil
+}
+
+// Join põe na rede das sandboxes quem ocupa os endereços, no lugar de quem estava.
+func (f *Provider) Join(list ...provider.Endpoint) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.Reachable = list
 }
 
 // NewProvider cria um provider em que tudo funciona.

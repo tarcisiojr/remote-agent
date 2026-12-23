@@ -59,10 +59,10 @@ func (f *fakeKube) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if data, _ := io.ReadAll(r.Body); len(data) > 0 {
 		_ = json.Unmarshal(data, &body)
 	}
-	if r.Method == http.MethodGet && path == "statefulsets" {
+	if r.Method == http.MethodGet && (path == "statefulsets" || path == "pods") {
 		items := []any{}
 		for p, o := range f.objects {
-			if strings.HasPrefix(p, "statefulsets/") {
+			if strings.HasPrefix(p, path+"/") {
 				items = append(items, o)
 			}
 		}

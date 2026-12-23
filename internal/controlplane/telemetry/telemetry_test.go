@@ -107,6 +107,26 @@ func TestCofre(t *testing.T) {
 		`vault_requests_total{operation="delete",result="ok"} 1`, `vault_requests_total{operation="renew",result="error"} 1`)
 }
 
+func TestProviderDizDeQuemEOEndereco(t *testing.T) {
+	f, ctx := setup(), context.Background()
+	if _, err := f.Provider(plainProvider{cptest.NewProvider()}).(provider.CallerFinder).Endpoints(ctx, "net"); !errors.Is(err, errors.ErrUnsupported) {
+		t.Fatalf("quem não sabe diz que não sabe: %v", err)
+	}
+	fake := cptest.NewProvider()
+	fake.Reachable = []provider.Endpoint{{IPs: []string{"10.0.0.2"}, Sandbox: "sbx-a"}}
+	p := f.Provider(fake).(provider.CallerFinder)
+	if list, err := p.Endpoints(ctx, "net"); err != nil || len(list) != 1 || list[0].Sandbox != "sbx-a" {
+		t.Fatalf("%+v %v", list, err)
+	}
+	fake.Fail["endpoints"] = errX
+	if _, err := p.Endpoints(ctx, "net"); !errors.Is(err, errX) {
+		t.Fatalf("a falha passa: %v", err)
+	}
+}
+
+// plainProvider só tem o que todo provider tem.
+type plainProvider struct{ provider.Provider }
+
 func TestProvider(t *testing.T) {
 	f, ctx := setup(), context.Background()
 	fake := cptest.NewProvider()

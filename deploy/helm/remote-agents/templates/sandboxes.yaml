@@ -23,7 +23,8 @@ metadata:
 rules:
   # list: antes de apagar uma imagem do registry, confere se alguma sandbox a usa.
   - { apiGroups: [apps], resources: [statefulsets], verbs: [create, get, list, patch, delete] }
-  - { apiGroups: [""], resources: [pods], verbs: [create, get, delete] }
+  # list: o proxy de saída pergunta de que sandbox é cada endereço.
+  - { apiGroups: [""], resources: [pods], verbs: [create, get, list, delete] }
   {{- if .Values.registry.enabled }}
   - { apiGroups: [""], resources: [pods/log], verbs: [get] } # saída do build de blueprints
   {{- end }}
