@@ -263,7 +263,7 @@ Sandbox, gatilho, agendamento, blueprint salvo e nota são pessoais, a não ser 
 | Repositório, blueprint, permissões do agente e time do agendamento | sim | não | não | não | não |
 | Apagar gatilho e agendamento | sim | sim | não | sim | não |
 | Apagar nota | sim | sim | não | não | não |
-| Orçamento do time | — | ver | não | ver e mudar | não |
+| Orçamento e limite de ligadas do time | — | ver | não | ver e mudar | não |
 | Custo da sandbox | sim | não | não | não | não |
 | Segredo do gatilho e quem o aciona | sim | não | não | não | não |
 | Editar blueprint do time, ligar o teste e a atualização dele e ver a saída | sim | com a regra | não | sim | não |

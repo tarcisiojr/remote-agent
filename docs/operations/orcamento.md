@@ -48,7 +48,36 @@ Cada nível avisa uma vez por mês, pelo canal que a pessoa configurou em **Conf
 
 **Corrigir o preço pode repetir o aviso.** Mudar o preço ou a moeda, ou remover o preço e defini-lo de novo, recomeça os avisos do mês em todos os times: um preço digitado errado não cala o mês. Mudar só o fuso não os repete.
 
-**Nada é interrompido:** com o orçamento atingido, criar, retomar e automatizar continuam funcionando.
+**De fábrica, o orçamento só avisa:** atingido, criar, retomar e automatizar continuam funcionando.
+
+## Impedir novas sandboxes
+
+Ao mudar o orçamento de um time, marque **Impedir novas sandboxes ao atingir o orçamento**. Com ele atingido:
+
+| O quê | O que acontece |
+|---|---|
+| O que está ligado | Continua. Nada é desligado nem apagado |
+| Criar no time, também ao aceitar um trabalho passado adiante | Recusado, com a data em que volta. Sem time, a pessoa ainda cria |
+| Retomar | A pessoa retoma, para salvar o trabalho, e a tela conta que o time já passou |
+| Tarefa de issue, comentário ou quadro | Espera na fila e começa sozinha. O motivo aparece em **Configurações → Automação**, e a issue recebe um comentário só, sem o motivo |
+| Alerta de uma ferramenta | Ignorado, com o motivo no gatilho |
+| Agendamento | Pulado, com o motivo no gatilho. Se a sandbox dele já está ligada, roda |
+| Reserva de gatilho e teste de blueprint | Não abrem |
+| Construção de imagem | Continua |
+
+O time volta a criar no dia 1, ou na hora em que a administração aumentar o valor, desmarcar a opção ou tirar o preço ou o orçamento. Aumentar é a saída para quem não pode esperar.
+
+O gasto ainda pode passar da verba, pelo que já estava ligado.
+
+## Limitar quantas ficam ligadas
+
+**Limite de sandboxes ligadas**, na mesma linha do time, vale para todas as pessoas nele somadas e não precisa de preço. Vazio, não há limite.
+
+- Vale ao criar e ao retomar. Quem tem uma ligada no time pode suspendê-la ali mesmo e seguir; quem não tem espera uma vaga.
+- Diminuir o limite não desliga nenhuma.
+- As tarefas da automação esperam na fila do time, sem segurar as da mesma pessoa em outros times.
+- Reservas e testes de blueprint só usam vaga que sobra, e cedem quando uma pessoa precisa.
+- O limite de cada pessoa, em **Configurações → Tempos e limites**, continua valendo junto.
 
 ## Quem vê o quê
 
@@ -62,7 +91,7 @@ Cada nível avisa uma vez por mês, pelo canal que a pessoa configurou em **Conf
 
 O custo do próprio uso aparece para cada pessoa e, por divisão, revela o preço: ele não é segredo.
 
-Mudanças de preço e de verba vão para a auditoria (`budget.price` e `budget.team`), com o valor de antes e o de depois; cada aviso também (`budget.notice`).
+Mudanças de preço, de verba e de limite vão para a auditoria (`budget.price` e `budget.team`), com o valor de antes e o de depois; cada aviso também (`budget.notice`).
 
 ## Pela API
 
@@ -72,11 +101,11 @@ Os valores são inteiros em **milionésimos da moeda**: `1500000` é 1,50. As ro
 
 | O que aparece | Por quê |
 |---|---|
-| O gasto passou de 100% | O orçamento avisa e não impede |
+| O gasto passou de 100% | O orçamento só avisa ou, se impede, não desliga o que já estava ligado |
 | O total do time no painel é diferente do gasto do orçamento | O período ou o fuso é outro. O painel usa o fuso do navegador; o orçamento, o do preço |
 | O gasto do primeiro mês parece baixo | Só conta o que foi medido desde a [instalação do painel de uso](uso.md#quando-os-números-surpreendem) |
 | "O custo real é maior" ou "O gasto real é maior" | De parte do tempo não se sabe quanto foi reservado, e ela conta como zero |
 | O time recebeu o mesmo aviso duas vezes no mês | O preço, a moeda ou o valor do orçamento mudou |
 | O custo de uma sandbox é "nos últimos 400 dias" | O uso mais antigo que isso é apagado |
 
-O porquê do desenho está no [ADR 0028](../adr/0028-custo-do-recurso-reservado.md).
+O porquê do desenho está nos ADRs [0028](../adr/0028-custo-do-recurso-reservado.md) e [0033](../adr/0033-quota-e-bloqueio-por-time.md).

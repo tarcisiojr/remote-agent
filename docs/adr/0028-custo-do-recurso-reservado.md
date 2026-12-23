@@ -49,4 +49,4 @@ Para repetir, o mesmo comando do ADR 0024.
 
 - Mudar o preço muda o custo de meses passados.
 - O trabalho sem time não entra em nenhum orçamento; aparece em total, na linha "Pessoal".
-- O gasto pode passar da verba. Impedir novas sandboxes, e limitar quantas um time tem ligadas, fica para outra decisão.
+- O gasto pode passar da verba. Impedir novas sandboxes, e limitar quantas um time tem ligadas, são opções decididas no [ADR 0033](0033-quota-e-bloqueio-por-time.md).

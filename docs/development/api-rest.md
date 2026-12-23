@@ -183,6 +183,8 @@ pode mudar. `details` aparece quando se sabe qual campo foi recusado.
 | 409 | `trial_running` | Uma versão do blueprint ainda está sendo testada; `version` diz qual. Espere o resultado ou cancele a rodada |
 | 422 | `upkeep_not_supported` | O blueprint usa uma imagem pronta: não há o que atualizar |
 | 409 | `running_limit` | A pessoa já tem o máximo de sandboxes ligadas; `sandboxes` traz o `id` e o `title` delas, para suspender uma |
+| 409 | `team_running_limit` | O time já tem o máximo de sandboxes ligadas; `sandboxes` traz as que a pessoa pode suspender, e pode vir ausente |
+| 409 | `team_budget_reached` | O time atingiu o orçamento do mês e impede novas sandboxes. Retomar continua possível |
 | 409 | `connection_ambiguous`, `identity_change`, `personal_account` | Falta a pessoa escolher a conta de código, ou confirmar que ela passa a ser outra ou que é a pessoal de alguém |
 | 412 | `gitlab_not_connected`, `github_not_connected`, `scm_not_connected` | Falta conectar uma conta |
 | 412 | `connection_gone`, `connection_token_missing` | A conta escolhida foi apagada, ou está sem token |
@@ -330,7 +332,7 @@ Endereços relativos a `/api/v1`.
 | `GET /connections/{id}/permissions` | Confere ao vivo o que o token permite (`{kind, permissions: [{key, state, detail}]}`, com `state` `granted`, `missing` ou `unknown`). Num token fine-grained do GitHub, sonda os repositórios das automações da pessoa que usam a conta com pedidos incompletos, que não criam nada |
 | `GET /limits` | Tempos, limites e catálogo de tamanhos (administrador). `usage` conta as sandboxes ligadas, suspensas, com data para serem apagadas (`scheduled`) e guardadas por terem, ou poderem ter, trabalho não enviado (`held`) |
 | `POST /limits/preview` | O efeito dos valores enviados, sem salvar: quantas seriam suspensas (`suspended`), avisadas e apagadas em 7 dias (`deleted`), apagadas sem aviso por serem de tarefas concluídas, com tudo enviado, no prazo que já valia (`silent`), guardadas mesmo assim (`held`), que mudariam de recursos ao retomar (`resized`), e quantas pessoas já têm mais ligadas que o limite (`overRunning`) |
-| `GET /policy` | Os valores em vigor para quem pede, cada um com a origem (`installation`, `organization` ou `team`). Com `teamId`, os do time. `authorship` é a [identificação do agente no git](../operations/autoria-no-git.md). Traz também o que vale das outras regras: `maintainersEdit`, `webhooks`, `git`, `sandbox`, `teamAccounts`, `boardMovers` e `sharing` |
+| `GET /policy` | Os valores em vigor para quem pede, cada um com a origem (`installation`, `organization` ou `team`). Com `teamId`, os do time. `authorship` é a [identificação do agente no git](../operations/autoria-no-git.md). Traz também o que vale das outras regras: `maintainersEdit`, `webhooks`, `git`, `sandbox`, `teamAccounts`, `boardMovers` e `sharing`. `budget` só vem quando o time atingiu o orçamento e impede novas sandboxes: o mês e `returnsOn`, o dia em que volta |
 | `GET /policy/docker` | Quantas sandboxes têm Docker, `{"sandboxes": 3}` (administrador). Com `teamId`, só as do time. Elas o mantêm se a regra o proibir; as de reserva não contam |
 | `PUT /limits` | Altera. O campo ausente fica como está; `sizes`, se vier, substitui o catálogo inteiro, e `[]` o esvazia |
 | `DELETE /limits` | Volta ao padrão |
@@ -398,9 +400,9 @@ Endereços relativos a `/api/v1`.
 | `GET /budgets` | Preço do recurso reservado (`price`) e, em `teams`, a verba (`amount`) e o gasto (`spent`) de cada time no mês (administrador e auditor). [Preço e orçamento](../operations/orcamento.md): os valores são inteiros em milionésimos da moeda. Sem preço, não há `spent`. `unknownResources` diz que o gasto real é maior |
 | `PUT /budgets/price` | Troca `currency`, `cpuHour`, `gbHour` e `timeZone` (administrador). 409 `currency_change` se a moeda muda e há orçamentos: repita com `confirmCurrency: true`. Mudar o preço ou a moeda permite repetir os avisos do mês |
 | `DELETE /budgets/price` | Remove o preço (administrador); os orçamentos ficam guardados |
-| `GET /teams/{id}/budget` | Verba e gasto do time no mês (maintainer, administrador e auditor) |
-| `PUT /teams/{id}/budget` | Troca a verba mensal, em `amount` (administrador); exige um preço. Só avisa, não impede nada |
-| `DELETE /teams/{id}/budget` | Deixa o time sem orçamento (administrador) |
+| `GET /teams/{id}/budget` | Verba, gasto no mês e limite de ligadas do time (maintainer, administrador e auditor) |
+| `PUT /teams/{id}/budget` | Troca o que vier no corpo (administrador): a verba mensal em `amount`, que exige um preço; `block`, se ela impede novas sandboxes; e `running`, o limite de ligadas ao mesmo tempo, em que `0` o tira |
+| `DELETE /teams/{id}/budget` | Deixa o time sem orçamento (administrador); o limite de ligadas fica |
 
 ### Perfis e skills
 

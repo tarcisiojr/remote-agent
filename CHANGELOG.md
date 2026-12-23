@@ -4,6 +4,10 @@ O que muda para quem instala e usa o Remote Agents. O formato segue o [Keep a Ch
 
 ## [Não lançado]
 
+### Adicionado
+
+- **Limite de ligadas por time, e orçamento que impede novas sandboxes**, em **Configurações → Uso**. O limite soma as sandboxes de todas as pessoas no time e não exige um preço. Com a opção de impedir, o time que atinge a verba não cria até o dia 1 ou até a administração aumentar; tarefas esperam na fila, alertas e agendamentos são pulados com o motivo no gatilho. Nada ligado é desligado, e as pessoas ainda retomam as suas. Os dois vêm desligados: [como usar](docs/operations/orcamento.md#impedir-novas-sandboxes).
+
 ## [0.2.0] - 2026-12-23
 
 Blueprints que se testam, se atualizam e têm a própria rede; imagens verificadas e assinadas; custo e orçamento por time; e trabalho em conjunto numa sessão. Corrige também uma falha de segurança da 0.1.0 no proxy de saída.
