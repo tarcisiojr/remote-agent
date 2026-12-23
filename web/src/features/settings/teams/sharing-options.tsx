@@ -4,7 +4,7 @@ import { OptionSelect } from "@/components/option-select"
 import { Field, FieldDescription, FieldGroup, FieldLabel, FieldLegend, FieldSet } from "@/components/ui/field"
 import type { Sharing } from "@/lib/api"
 import { formatDuration } from "@/lib/duration"
-import { DRIVE_TIMES, effectiveSharing, SHARE_TIMES } from "@/lib/sharing"
+import { DRIVE_IDLE_TIMES, DRIVE_TIMES, effectiveSharing, SHARE_TIMES } from "@/lib/sharing"
 import { PolicySwitch } from "./policy-switch"
 
 const LEGEND = "Compartilhar e passar adiante"
@@ -28,6 +28,10 @@ const DRIVE_HELP =
   "O dono deixa quem acompanha digitar no terminal dele, por pouco tempo. Quem digita alcança os segredos da sandbox " +
   "e publica com as contas do dono. Só vale para quem divide um time com ele, e com ele na sessão."
 const DRIVE_MAX = "Prazo máximo do controle"
+const DRIVE_IDLE = "Espera pelo dono ausente"
+const DRIVE_IDLE_HELP =
+  "Se o dono passar este tempo sem usar a plataforma, o controle acaba, mesmo com a tela aberta. " +
+  "Um minuto antes, a tela pergunta se ele ainda está ali."
 const HANDOFF = "Deixar passar o trabalho adiante"
 const HANDOFF_HELP =
   "O dono oferece o branch e um resumo, e a outra pessoa continua numa sandbox dela. Nada mais da sandbox vai junto."
@@ -49,6 +53,7 @@ export function OrganizationSharing({
   const policy = effectiveSharing(sharing)
   const max = policy.maxSeconds.value
   const driveMax = policy.driveSeconds.value
+  const driveIdle = policy.driveIdleSeconds.value
   const times = withTime(SHARE_TIMES, max)
   return (
     <FieldSet className="max-w-xl">
@@ -130,6 +135,24 @@ export function OrganizationSharing({
                 </div>
               </Field>
             )}
+            {policy.drive.value && (
+              <Field>
+                <FieldLabel htmlFor={`${id}-idle`}>{DRIVE_IDLE}</FieldLabel>
+                <div className="max-w-64">
+                  <OptionSelect
+                    id={`${id}-idle`}
+                    disabled={disabled}
+                    options={withTime(DRIVE_IDLE_TIMES, driveIdle).map((s) => ({
+                      value: String(s),
+                      label: formatDuration(s),
+                    }))}
+                    value={String(driveIdle)}
+                    onChange={(v) => onChange({ ...sharing, driveIdleSeconds: Number(v) })}
+                  />
+                </div>
+                <FieldDescription>{DRIVE_IDLE_HELP}</FieldDescription>
+              </Field>
+            )}
           </>
         )}
         <PolicySwitch
@@ -171,7 +194,12 @@ export function TeamSharing({
   const allowed = effectiveSharing(organization)
   const policy = effectiveSharing(organization, team)
   /** Escolhe um prazo menor que o da organização. */
-  const limit = (key: "maxSeconds" | "driveSeconds", label: string, offered: number[]) => {
+  const limit = (
+    key: "maxSeconds" | "driveSeconds" | "driveIdleSeconds",
+    label: string,
+    offered: number[],
+    help?: string
+  ) => {
     const max = allowed[key].value
     return (
       <Field>
@@ -190,6 +218,7 @@ export function TeamSharing({
             onChange={(v) => onChange({ ...team, [key]: v === INHERIT ? undefined : Number(v) })}
           />
         </div>
+        {help && <FieldDescription>{help}</FieldDescription>}
       </Field>
     )
   }
@@ -235,6 +264,7 @@ export function TeamSharing({
             {limit("maxSeconds", "Prazo máximo do convite", SHARE_TIMES)}
             {allowed.drive.value && onOff("drive", DRIVE, DRIVE_HELP)}
             {policy.drive.value && limit("driveSeconds", DRIVE_MAX, DRIVE_TIMES)}
+            {policy.drive.value && limit("driveIdleSeconds", DRIVE_IDLE, DRIVE_IDLE_TIMES, DRIVE_IDLE_HELP)}
           </>
         )}
         {allowed.handoff.value && onOff("handoff", HANDOFF, HANDOFF_HELP)}

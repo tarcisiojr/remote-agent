@@ -625,6 +625,8 @@ export interface Sharing {
   drive?: boolean
   /** O maior prazo do controle. */
   driveSeconds?: number
+  /** Quanto o dono pode ficar sem usar a plataforma antes de o controle acabar. */
+  driveIdleSeconds?: number
   /** O maior prazo de um convite. */
   maxSeconds?: number
 }
@@ -645,6 +647,7 @@ export interface SharingPolicy {
   /** Só tem efeito com `watch`. */
   drive: Setting<boolean>
   driveSeconds: Setting<number>
+  driveIdleSeconds: Setting<number>
   maxSeconds: Setting<number>
 }
 
@@ -732,6 +735,8 @@ export interface SessionControl {
   expiresAt: string
   /** A pessoa já o assumiu. */
   connected: boolean
+  /** Em quantos segundos ele acaba se o dono não usar a plataforma. Só vem na lista de convites. */
+  idleIn?: number
 }
 
 export interface SessionShares {

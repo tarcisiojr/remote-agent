@@ -18,6 +18,7 @@ const { api, toast } = vi.hoisted(() => ({
     stopShare: vi.fn(),
     giveControl: vi.fn(),
     takeControl: vi.fn(),
+    touchLogin: vi.fn(),
     listTeamMembers: vi.fn(),
   },
   toast: { success: vi.fn(), error: vi.fn(), info: vi.fn() },
@@ -218,6 +219,7 @@ it("dá o controle a quem está vendo, depois de dizer o que isso significa", as
   const dialog = await screen.findByRole("alertdialog", { name: "Dar o controle a Duda?" })
   expect(dialog).toHaveTextContent("publicar com as suas contas")
   expect(dialog).toHaveTextContent("não se desfaz")
+  expect(dialog).toHaveTextContent("passar 5 minutos sem usar a plataforma, encerra o controle")
   expect(api.giveControl).not.toHaveBeenCalled()
   await userEvent.click(within(dialog).getByRole("button", { name: "Dar o controle" }))
   expect(api.giveControl).toHaveBeenCalledWith("sbx-1", "shr1", 900)
@@ -275,6 +277,50 @@ it("antes de a pessoa assumir, a faixa só oferece cancelar, e cancelar não avi
   await userEvent.click(await button("Cancelar"))
   await waitFor(() => expect(screen.queryByRole("status")).toBeNull())
   expect(toast.info).not.toHaveBeenCalled()
+})
+
+it("pergunta se o dono está ali, e a resposta não vai para o terminal", async () => {
+  const control = { expiresAt: new Date(2026, 11, 22, 14, 15).toISOString(), connected: true, idleIn: 61 }
+  const list = (idleIn: number) =>
+    overview([share({ watching: true, control: { ...control, idleIn } })], { drive: true })
+  api.getSessionShares.mockResolvedValue(list(61))
+  api.touchLogin.mockRejectedValueOnce(new Error("sem rede")).mockResolvedValue({ endsIn: 1, idleSeconds: 0 })
+  const typed = vi.fn()
+  renderWithQuery(
+    <>
+      <textarea aria-label="terminal" onKeyDown={typed} />
+      <ControlStrip sandboxId="sbx-1" session="fix" now={now} />
+    </>
+  )
+  const strip = await screen.findByRole("status")
+  screen.getByLabelText("terminal").focus()
+  expect(screen.queryByRole("alertdialog")).toBeNull()
+  api.getSessionShares.mockResolvedValue(list(60))
+  const dialog = await screen.findByRole("alertdialog", { name: "Você ainda está aí?" }, { timeout: 4000 })
+  expect(dialog).toHaveTextContent("Duda está digitando nesta sessão com as suas contas.")
+  const here = within(dialog).getByRole("button", { name: "Estou aqui" })
+  await waitFor(() => expect(here).toHaveFocus())
+  await userEvent.keyboard("{Enter}") // sem rede: a pergunta fica
+  await waitFor(() => expect(toast.error).toHaveBeenCalled())
+  expect(screen.getByRole("alertdialog")).toBeTruthy()
+  api.getSessionShares.mockResolvedValue(list(300))
+  await userEvent.keyboard("{Enter}")
+  await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull())
+  await waitFor(() => expect(strip).toHaveFocus())
+  expect(typed).not.toHaveBeenCalled()
+  expect(api.takeControl).not.toHaveBeenCalled()
+})
+
+it("na pergunta, dá para retomar o controle", async () => {
+  const control = { expiresAt: new Date(2026, 11, 22, 14, 15).toISOString(), connected: true, idleIn: 20 }
+  api.getSessionShares.mockResolvedValue(overview([share({ watching: true, control })], { drive: true }))
+  api.takeControl.mockResolvedValue(undefined)
+  renderWithQuery(<ControlStrip sandboxId="sbx-1" session="fix" now={now} />)
+  const dialog = await screen.findByRole("alertdialog")
+  api.getSessionShares.mockResolvedValue(overview([share({ watching: true })], { drive: true }))
+  await userEvent.click(within(dialog).getByRole("button", { name: "Retomar o controle" }))
+  expect(api.takeControl).toHaveBeenCalledWith("sbx-1", "shr1")
+  await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull())
 })
 
 it("mostra e tira as mudanças e os anexos de uma pessoa, dizendo antes o que ela verá", async () => {

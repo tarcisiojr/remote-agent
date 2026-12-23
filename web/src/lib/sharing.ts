@@ -7,6 +7,10 @@ export const SHARE_TIMES = [30 * MINUTE, HOUR, 2 * HOUR, 4 * HOUR, 8 * HOUR, DAY
 const PROPOSED = 2 * HOUR
 /** Os prazos do controle; o mais longo é o limite da API. */
 export const DRIVE_TIMES = [5 * MINUTE, 15 * MINUTE, 30 * MINUTE, HOUR]
+/** Quanto se espera pelo dono ausente; os extremos são os da API. */
+export const DRIVE_IDLE_TIMES = [3 * MINUTE, 5 * MINUTE, 10 * MINUTE, 15 * MINUTE]
+/** Quando faltam estes segundos para o controle acabar sem o dono, a tela pergunta por ele. */
+export const DRIVE_ASK = MINUTE
 /** O que se propõe para o controle, e quanto "Mais tempo" dá. */
 export const DRIVE_PROPOSED = 15 * MINUTE
 
@@ -25,6 +29,7 @@ export function effectiveSharing(organization: Sharing = {}, team: Sharing = {})
   const outsideTeam = setting(false, organization.outsideTeam)
   const drive = setting(false, organization.drive)
   const driveSeconds = setting(30 * MINUTE, organization.driveSeconds)
+  const driveIdleSeconds = setting(5 * MINUTE, organization.driveIdleSeconds)
   const maxSeconds = setting(DAY, organization.maxSeconds)
   return {
     watch: watch.value && team.watch === false ? byTeam(false) : watch,
@@ -39,6 +44,10 @@ export function effectiveSharing(organization: Sharing = {}, team: Sharing = {})
       team.driveSeconds !== undefined && team.driveSeconds < driveSeconds.value
         ? byTeam(team.driveSeconds)
         : driveSeconds,
+    driveIdleSeconds:
+      team.driveIdleSeconds !== undefined && team.driveIdleSeconds < driveIdleSeconds.value
+        ? byTeam(team.driveIdleSeconds)
+        : driveIdleSeconds,
     maxSeconds:
       team.maxSeconds !== undefined && team.maxSeconds < maxSeconds.value ? byTeam(team.maxSeconds) : maxSeconds,
   }

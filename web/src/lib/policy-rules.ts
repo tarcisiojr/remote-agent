@@ -300,6 +300,12 @@ export const POLICY_RULES: Record<string, PolicyRule> = {
     closing: "Vale para o próximo controle dado.",
     opening: "Quem recebe o controle poderá digitar na sessão do dono por mais tempo.",
   },
+  "sharing.driveIdleSeconds": {
+    label: "Espera pelo dono ausente",
+    value: formatDuration,
+    closing: "Vale já para quem está no controle: ele acaba se o dono está há mais tempo sem usar a plataforma.",
+    opening: "Quem está no controle poderá digitar por mais tempo sem o dono por perto.",
+  },
   "sharing.handoff": {
     label: "Passar o trabalho adiante",
     value: allowed,

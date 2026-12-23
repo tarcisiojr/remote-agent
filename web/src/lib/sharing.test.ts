@@ -11,6 +11,7 @@ const parts = {
 const noDrive = {
   drive: { value: false, origin: "installation" },
   driveSeconds: { value: 30 * MINUTE, origin: "installation" },
+  driveIdleSeconds: { value: 5 * MINUTE, origin: "installation" },
 }
 
 it("o time desliga e encurta; o que ampliaria não conta", () => {
@@ -126,6 +127,11 @@ it("o controle vem desligado, e o time só o fecha", () => {
     drive: { value: false, origin: "team" },
     driveSeconds: { value: 5 * MINUTE, origin: "team" },
   })
+  const idle = (organization: number, team?: number) =>
+    effectiveSharing({ driveIdleSeconds: organization }, { driveIdleSeconds: team }).driveIdleSeconds
+  expect(idle(10 * MINUTE)).toEqual({ value: 10 * MINUTE, origin: "organization" })
+  expect(idle(10 * MINUTE, 3 * MINUTE)).toEqual({ value: 3 * MINUTE, origin: "team" })
+  expect(idle(3 * MINUTE, 15 * MINUTE)).toEqual({ value: 3 * MINUTE, origin: "organization" })
   expect(driveTimes(HOUR)).toMatchObject({ proposed: 15 * MINUTE })
   expect(driveTimes(5 * MINUTE)).toEqual({
     options: [{ value: String(5 * MINUTE), label: "5 minutos" }],

@@ -17,6 +17,7 @@ import { Button } from "@/components/ui/button"
 import { Field, FieldLabel } from "@/components/ui/field"
 import { Spinner } from "@/components/ui/spinner"
 import type { SessionShare } from "@/lib/api"
+import { formatDuration } from "@/lib/duration"
 import { driveTimes } from "@/lib/sharing"
 import { useGiveControl } from "./use-sharing"
 
@@ -26,6 +27,7 @@ export function GiveControl({
   session,
   share,
   max,
+  idle,
   blocked,
   onGiven,
 }: {
@@ -34,6 +36,8 @@ export function GiveControl({
   share: SessionShare
   /** O maior prazo da política, em segundos. */
   max: number
+  /** Quanto o dono pode ficar sem usar a plataforma, em segundos. */
+  idle: number
   /** Por que não dá agora; vazio, dá. */
   blocked: string
   onGiven: () => void
@@ -80,7 +84,11 @@ export function GiveControl({
             </AlertDialogDescription>
           </AlertDialogHeader>
           <ul className="flex list-disc flex-col gap-1.5 pl-4 text-sm text-pretty text-muted-foreground">
-            <li>Digite no terminal para retomar na hora. Fechar a sessão também encerra o controle.</li>
+            <li>Digite no terminal para retomar na hora.</li>
+            <li>
+              Fique por perto: fechar a sessão, ou passar {formatDuration(idle)} sem usar a plataforma, encerra o
+              controle.
+            </li>
             <li>O que já tiver chegado ao terminal não se desfaz.</li>
             <li>Os próximos commits e MRs desta sandbox dizem que {name} também a conduziu.</li>
           </ul>

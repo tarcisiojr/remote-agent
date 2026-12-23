@@ -566,10 +566,21 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
       effectiveSharing(organization.policy.sharing, sbx.teamId ? findTeam(sbx.teamId).team.policy.sharing : undefined),
       { value: organization.policy.sandbox?.preview !== false, origin: "organization" }
     )
+  // Como o servidor: sem usar a interface, o dono perde quem está no controle.
+  let ownerSeen = 0
+  const ownerIdle = () => effectiveSharing(organization.policy.sharing).driveIdleSeconds.value * 1000
   const toShare = ({ since, control, ...share }: SessionShare & { since: number }): SessionShare => ({
     ...share,
     watching: now() - since > 3_000,
-    ...(control && Date.parse(control.expiresAt) > now() && { control: { ...control, connected: true } }),
+    ...(control &&
+      Date.parse(control.expiresAt) > now() &&
+      ownerSeen + ownerIdle() > now() && {
+        control: {
+          ...control,
+          connected: true,
+          idleIn: Math.max(0, Math.floor((ownerSeen + ownerIdle() - now()) / 1000)),
+        },
+      }),
   })
   const shareOf = (sandboxId: string, shareId: string) => {
     const found = [...shares].flatMap(([key, list]) => (key.startsWith(`${sandboxId}/`) ? list : []))
@@ -1535,6 +1546,7 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
       return demoLoginTime()
     },
     async touchLogin() {
+      ownerSeen = now()
       return demoLoginTime()
     },
     async listLoginPlaces() {
@@ -3074,6 +3086,7 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
       if (!sharingPolicyOf(find(sandboxId)).drive.value) {
         throw new ApiError(403, "drive_not_allowed", "a organização ou o time não deixa dar o controle de uma sessão")
       }
+      ownerSeen = now()
       share.control = { expiresAt: new Date(now() + seconds * 1000).toISOString(), connected: false }
       return { ...share.control }
     },

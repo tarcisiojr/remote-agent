@@ -204,7 +204,7 @@ function OtherRules({ policy, onOpen }: { policy: Policy; onOpen?: (section: Set
         >
           <p className="text-sm">
             {sharing.watch.value && sharing.drive.value
-              ? `Só a quem é do time, por até ${formatDuration(sharing.driveSeconds.value)}`
+              ? `Só a quem é do time, por até ${formatDuration(sharing.driveSeconds.value)}. Acaba com o dono ${formatDuration(sharing.driveIdleSeconds.value)} sem usar a plataforma`
               : "Proibido"}
           </p>
         </RuleRow>

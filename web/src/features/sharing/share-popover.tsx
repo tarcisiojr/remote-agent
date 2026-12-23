@@ -353,6 +353,7 @@ function ShareList({
                 session={session}
                 share={s}
                 max={policy.driveSeconds.value}
+                idle={policy.driveIdleSeconds.value}
                 blocked={
                   busy
                     ? "Outra pessoa está no controle."
