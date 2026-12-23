@@ -37,8 +37,8 @@ const (
 
 // addressError diz que o nome só levou a endereços recusados.
 type addressError struct {
-	host, why string
-	addr      netip.Addr
+	host, why, cause string
+	addr             netip.Addr
 }
 
 func (e *addressError) Error() string { return "o nome aponta para um endereço recusado" }
@@ -111,8 +111,15 @@ func (p *Proxy) connect(ctx context.Context, network, addr string, exact bool) (
 		defer mu.Unlock()
 		if why != "" {
 			host, _, _ := net.SplitHostPort(addr)
-			refused = &addressError{host: host, why: why, addr: to.Addr()}
-			return refused
+			e := &addressError{host: host, why: why, cause: protocol.CauseAddress, addr: to.Addr()}
+			if why == whyPrivate {
+				e.cause = protocol.CauseWildcard
+			}
+			// Com outro endereço que não se alcança, o nome completo não bastaria.
+			if refused == nil || refused.cause == protocol.CauseWildcard {
+				refused = e
+			}
+			return e
 		}
 		tried = true
 		if next != nil {
@@ -135,7 +142,7 @@ func (p *Proxy) connect(ctx context.Context, network, addr string, exact bool) (
 // denyAddress recusa um destino liberado que leva para dentro. O endereço fica nos
 // registros do proxy: quem está na sandbox não o recebe.
 func (p *Proxy) denyAddress(w http.ResponseWriter, r *http.Request, v verdict, e *addressError) {
-	v.denied, v.cause = DecisionDeniedAddress, protocol.CauseAddress
+	v.denied, v.cause = DecisionDeniedAddress, e.cause
 	wait := callerWait
 	if !v.policy.narrowed { // só serve para dizer de quem foi a recusa
 		wait = reportWait

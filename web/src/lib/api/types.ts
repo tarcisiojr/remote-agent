@@ -1390,9 +1390,9 @@ export interface SandboxBlock {
   host: string
   /**
    * "limit": a sandbox guarda o alcance de antes de trocar de blueprint. "address": está
-   * liberado, mas o nome aponta para a rede interna.
+   * liberado, mas o nome aponta para a rede interna. "wildcard": idem, e liberar o nome completo resolve.
    */
-  cause: "organization" | "blueprint" | "limit" | "address"
+  cause: "organization" | "blueprint" | "limit" | "address" | "wildcard"
   /** O que a pessoa pode fazer. */
   next: "request" | "pending" | "include" | "ask" | "none"
   count: number

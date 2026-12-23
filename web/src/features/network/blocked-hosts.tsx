@@ -123,6 +123,8 @@ function explain(block: SandboxBlock, blueprint: string): string {
     case "request":
       return "A organização não libera este destino."
     case "none":
+      if (block.cause === "wildcard")
+        return "Este nome aponta para a rede interna e só está liberado por um curinga. Se for um serviço da sua empresa, quem administra pode liberar o nome completo em Configurações → Rede."
       if (block.cause === "address")
         return "Este nome aponta para a rede interna, que as sandboxes não alcançam. Pedir liberação não resolve: fale com quem administra."
       return block.cause === "limit"

@@ -33,6 +33,7 @@ Quando a rede recusa algo, o terminal diz por quê, e a sandbox mostra **Destino
 | A lista do blueprint não inclui, e você cuida dele | **Incluir na lista** |
 | A lista não inclui, e outra pessoa cuida dele | Falar com ela |
 | A sandbox veio de um blueprint mais restrito | Criar uma sandbox nova |
+| O nome aponta para a [rede interna](#destinos-na-rede-interna) e só um curinga o libera | Se for da empresa, pedir a quem administra que libere o **nome completo** em **Configurações → Rede** |
 | O nome está liberado, mas aponta para a [rede interna](#destinos-na-rede-interna) | Falar com quem administra; pedir liberação não resolve |
 
 Quem administra recebe um aviso e responde em **Configurações → Rede**, em **Pedidos**. A liberação vale só para aquele blueprint, por 7, 30 ou 90 dias ou sem prazo, e começa a valer sem reiniciar nada. A tela avisa quando o destino recebe arquivos de qualquer pessoa: código e dados podem sair por ele.

@@ -232,7 +232,7 @@ func TestNomeLiberadoQueApontaParaDentro(t *testing.T) {
 			resp.Body.Close()
 			status, body = resp.StatusCode, string(text)
 		}
-		if status != http.StatusForbidden || !strings.Contains(body, "aponta para um endereço da rede interna") || strings.Contains(body, "não está liberado") {
+		if status != http.StatusForbidden || !strings.Contains(body, "rede interna") || strings.Contains(body, "o nome completo") != strings.Contains(target, "curinga") || strings.Contains(body, "não está liberado") {
 			t.Errorf("%s: %d %q", target, status, body)
 		}
 		for _, ip := range []string{"10.1.2.3", "172.20", "169.254"} {
@@ -261,7 +261,10 @@ func TestNomeLiberadoQueApontaParaDentro(t *testing.T) {
 		t.Errorf("registros: %s", logs)
 	}
 	blocked := g.blocked.take()
-	if len(blocked) != 3 || slices.ContainsFunc(blocked, func(b protocol.EgressBlock) bool { return b.Cause != protocol.CauseAddress }) {
+	// Só o que está na rede da empresa por um curinga se resolve com o nome completo.
+	if len(blocked) != 3 || slices.ContainsFunc(blocked, func(b protocol.EgressBlock) bool {
+		return (b.Cause == protocol.CauseWildcard) != (b.Host == "git.curinga.example") || b.Cause != protocol.CauseWildcard && b.Cause != protocol.CauseAddress
+	}) {
 		t.Errorf("recusas: %+v", blocked)
 	}
 }
@@ -291,6 +294,10 @@ func TestNomeComVariosEnderecos(t *testing.T) {
 	}
 	if status, _ := g.get(t, "http://todos.curinga.example/"); status != http.StatusForbidden || len(g.took()) != 0 {
 		t.Errorf("todos internos: %d", status)
+	}
+	// Um deles nunca se alcança: não se promete que o nome completo resolva.
+	if got := g.blocked.take(); len(got) != 1 || got[0].Cause != protocol.CauseAddress {
+		t.Errorf("causa: %+v", got)
 	}
 }
 
@@ -331,7 +338,7 @@ func TestNomeExatoComListas(t *testing.T) {
 	if status, _ := g.get(t, "http://git.corp.example/"); status != http.StatusForbidden || len(g.took()) != 0 {
 		t.Errorf("só na lista do blueprint: %d", status)
 	}
-	if got := g.blocked.take(); len(got) != 1 || got[0].Sandbox != "sbx-lista" || got[0].Cause != protocol.CauseAddress {
+	if got := g.blocked.take(); len(got) != 1 || got[0].Sandbox != "sbx-lista" || got[0].Cause != protocol.CauseWildcard {
 		t.Errorf("recusas: %+v", got)
 	}
 	cp.change(func() { cp.callers["127.0.0.1"] = granted })

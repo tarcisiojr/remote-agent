@@ -33,7 +33,7 @@ const (
 // SandboxBlock é um destino recusado à sandbox que continua fora do alcance dela.
 type SandboxBlock struct {
 	Host string `json:"host"`
-	// Cause é organization, blueprint, limit ou address.
+	// Cause é organization, blueprint, limit, address ou wildcard.
 	Cause string `json:"cause"`
 	// Next é o que a pessoa pode fazer: request, pending, include, ask ou none.
 	Next           string    `json:"next"`
@@ -90,10 +90,16 @@ func (s *Service) Sandbox(ctx context.Context, user cp.User, id string) (Sandbox
 	for _, blocked := range blocks {
 		item := SandboxBlock{Host: blocked.Host, Count: blocked.Count, LastAt: blocked.LastAt, AcceptsUploads: AcceptsUploads(blocked.Host)}
 		if cp.HostWithin(reached, blocked.Host) {
-			if blocked.Cause != protocol.CauseAddress {
+			switch blocked.Cause {
+			case protocol.CauseAddress:
+			case protocol.CauseWildcard:
+				if slices.Contains(r.org.hosts, blocked.Host) || slices.Contains(r.granted(), blocked.Host) {
+					continue // o nome completo foi liberado depois da recusa
+				}
+			default:
 				continue // liberado depois da recusa
 			}
-			item.Cause, item.Next = protocol.CauseAddress, NextNone
+			item.Cause, item.Next = blocked.Cause, NextNone
 			out.Blocks = append(out.Blocks, item)
 			continue
 		}

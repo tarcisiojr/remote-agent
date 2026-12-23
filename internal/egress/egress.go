@@ -253,6 +253,7 @@ var reasons = map[string]string{
 	protocol.CauseBlueprint:    "%s está fora da lista do blueprint desta sandbox. Quem cuida dele pode incluir.",
 	protocol.CauseLimit:        "%s está fora do alcance desta sandbox: ela veio de um blueprint mais restrito. Uma sandbox nova usa a rede do blueprint atual.",
 	protocol.CauseAddress:      "%s está liberado, mas aponta para um endereço da rede interna, que as sandboxes não alcançam. Pedir liberação não resolve: fale com quem administra.",
+	protocol.CauseWildcard:     "%s aponta para a rede interna e só está liberado por um curinga. Se for um serviço da sua empresa, quem administra pode liberar o nome completo em Configurações > Rede.",
 }
 
 // deny responde a recusa. details vão só para os registros.

@@ -77,6 +77,10 @@ const (
 	CauseBlueprint = "blueprint"
 	// CauseLimit: a sandbox guarda o alcance que tinha antes de trocar de blueprint.
 	CauseLimit = "limit"
-	// CauseAddress: o destino está liberado, mas o nome aponta para a rede interna.
+	// CauseAddress: o destino está liberado, mas o nome aponta para um endereço que as
+	// sandboxes não alcançam.
 	CauseAddress = "address"
+	// CauseWildcard: o nome aponta para a rede da empresa, e só um curinga o libera. O nome
+	// completo resolve.
+	CauseWildcard = "wildcard"
 )

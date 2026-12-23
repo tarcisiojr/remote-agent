@@ -448,6 +448,8 @@ func TestRecusadosDaSandbox(t *testing.T) {
 		{"sbx-livre", "a.example.com", ""}, {"sbx-livre", "b.example.com", ""},
 		// Liberado, mas aponta para dentro; e o que deixou de estar liberado depois.
 		{"sbx-livre", "pypi.org", protocol.CauseAddress}, {"sbx-livre", "z.example.com", protocol.CauseAddress},
+		// Só um curinga o libera; e o que já tem o nome completo.
+		{"sbx-livre", "git.github.com", protocol.CauseWildcard}, {"sbx-livre", "ghcr.io", protocol.CauseWildcard},
 		{"sbx-lista", "ghcr.io", protocol.CauseBlueprint}, {"sbx-lista", "novo.example.com", ""},
 		{"sbx-ana", "ghcr.io", protocol.CauseBlueprint}, {"sbx-ana", "github.com", protocol.CauseLimit}, {"sbx-ana", "a.example.com", ""},
 		{"", "sem-dono.example.com", ""}, {"sbx-apagada", "c.example.com", ""},
@@ -476,7 +478,7 @@ func TestRecusadosDaSandbox(t *testing.T) {
 			t.Errorf("%s: %q, esperado %q", id, got, want)
 		}
 	}
-	see(o.bia, "sbx-livre", "a.example.com organization request", "b.example.com organization pending", "pypi.org address none", "z.example.com organization request")
+	see(o.bia, "sbx-livre", "a.example.com organization request", "b.example.com organization pending", "git.github.com wildcard none", "pypi.org address none", "z.example.com organization request")
 	see(o.bia, "sbx-lista", "ghcr.io blueprint ask", "novo.example.com organization request")
 	see(o.ana, "sbx-ana", "a.example.com organization request", "ghcr.io blueprint include", "github.com limit none")
 	for _, who := range []cp.User{o.ana, o.caio} {
@@ -502,7 +504,7 @@ func TestRecusadosDaSandbox(t *testing.T) {
 	if _, err := o.Allow(ctx, o.caio, ".example.com"); err != nil {
 		t.Fatal(err)
 	}
-	see(o.bia, "sbx-livre", "pypi.org address none", "z.example.com address none")
+	see(o.bia, "sbx-livre", "git.github.com wildcard none", "pypi.org address none", "z.example.com address none")
 	// Quem perdeu o acesso ao blueprint não pede por ele.
 	o.Blueprints = func(context.Context, cp.User, string) (cp.Blueprint, error) {
 		return cp.Blueprint{}, cp.ErrInvalidInput
@@ -510,7 +512,7 @@ func TestRecusadosDaSandbox(t *testing.T) {
 	if _, err := o.CloseNetworkHost(ctx, ".example.com"); err != nil {
 		t.Fatal(err)
 	}
-	see(o.bia, "sbx-livre", "a.example.com organization none", "b.example.com organization none", "pypi.org address none", "z.example.com organization none")
+	see(o.bia, "sbx-livre", "a.example.com organization none", "b.example.com organization none", "git.github.com wildcard none", "pypi.org address none", "z.example.com organization none")
 }
 
 // CloseNetworkHost fecha direto no banco, sem o que o serviço faz em volta.
