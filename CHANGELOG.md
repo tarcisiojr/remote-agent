@@ -4,6 +4,12 @@ O que muda para quem instala e usa o Remote Agents. O formato segue o [Keep a Ch
 
 ## [Não lançado]
 
+## [0.6.0] - 2026-12-23
+
+A organização, os times e as pessoas passam a guardar pedidos prontos, os playbooks, e a ligar os agentes a servidores MCP sem entregar a credencial à sandbox. Quem acompanha uma sessão pode abrir a aplicação que roda nela, se o dono deixar.
+
+**Os servidores MCP e o preview compartilhado** foram testados com serviços simulados. Experimente primeiro com um servidor de teste e, no preview, com o seu domínio e o seu proxy.
+
 ### Adicionado
 
 - **Playbooks**, em **Configurações → Perfis e skills**: pedidos prontos, com campos a preencher, da organização, do time ou seus. Ao criar uma sandbox ou sessão, escolha um, preencha e leia o texto final antes de enviar, com qualquer agente que receba uma mensagem ao abrir. Há quatro exemplos para começar, e nenhum é criado sozinho. A organização pode desligar os pessoais: [como usar](docs/operations/playbooks.md).
@@ -232,7 +238,8 @@ A primeira versão. A plataforma funciona no ambiente local e no Kubernetes, mas
 
 - Uma sandbox com mais de 30 dias deixava de conectar para sempre, no Docker e no Kubernetes. Agora ela continua conectada, e as que já tinham parado voltam ao retomar.
 
-[Não lançado]: https://github.com/tarcisiojr/remote-agents/compare/v0.5.0...main
+[Não lançado]: https://github.com/tarcisiojr/remote-agents/compare/v0.6.0...main
+[0.6.0]: https://github.com/tarcisiojr/remote-agents/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/tarcisiojr/remote-agents/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/tarcisiojr/remote-agents/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/tarcisiojr/remote-agents/compare/v0.2.0...v0.3.0
