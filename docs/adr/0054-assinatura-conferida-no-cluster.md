@@ -42,4 +42,4 @@ A conferência precisa ser do cluster, antes de o pod existir. O Kubernetes não
 - Sem a internet, a chave pública própria é o caminho sem ressalvas. Com a identidade do workflow, o Kyverno busca as chaves do Sigstore; as alternativas estão no [guia](../operations/assinatura-no-cluster.md#sem-saída-para-a-internet).
 - Uma sandbox criada por etiqueta, ou de um endereço que saiu dos valores, não retoma.
 - Quem pode criar uma `PolicyException` ou mexer no Kyverno passa por cima da política. Ela protege de quem alcança os namespaces, e não de quem administra o cluster.
-- O teste usa o Kyverno de verdade e um Sigstore simulado. O formato dele foi conferido com o cosign.
+- O teste automático usa o Kyverno de verdade e um Sigstore simulado, para não depender do público. Com o público e as imagens da 0.6.0, a prova foi feita à mão.

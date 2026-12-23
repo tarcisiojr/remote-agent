@@ -1,6 +1,6 @@
 # Conferir a assinatura no cluster
 
-Com `imageSignatures` ligado, o cluster só cria um pod da plataforma ou de uma sandbox se a imagem for conhecida e, sendo da plataforma, se tiver a assinatura de quem a publicou. Vale também para quem criar um pod sem passar pelo control plane. Vem desligado. O porquê do desenho está no [ADR 0054](../adr/0054-assinatura-conferida-no-cluster.md).
+Com `imageSignatures` ligado, o cluster só cria um pod da plataforma ou de uma sandbox se a imagem for conhecida e, sendo da plataforma, se tiver a assinatura de quem a publicou. Vale também para quem criar um pod sem passar pelo control plane. Vem desligado. Foi provado com as imagens publicadas da 0.6.0 e o Kyverno 1.20.0. O porquê do desenho está no [ADR 0054](../adr/0054-assinatura-conferida-no-cluster.md).
 
 | Imagens | O que o cluster exige |
 |---|---|
@@ -171,7 +171,7 @@ Com `publicKey`, só ela vale: `identity` e `issuer` são ignorados. Assine as s
 | `identity`, com `trustedRoot` | Só a partir do Kyverno 1.20.1. O 1.20.0 tenta a internet mesmo assim e recusa tudo. Gere o arquivo de novo quando o Sigstore trocar as chaves |
 | `identity`, sem mais nada | Não. O Kyverno busca as chaves em `tuf-repo-cdn.sigstore.dev`, e tudo é recusado |
 
-Se a saída passa por um proxy, configure-o no Kyverno; se o proxy inspeciona o TLS, a CA dele também.
+Se a saída passa por um proxy, configure-o no Kyverno. Se o proxy inspeciona o TLS, entregue também a CA dele, em `admissionController.caCertificates`: sem ela, tudo é recusado com `certificate signed by unknown authority`.
 
 ## O que isto não faz
 
