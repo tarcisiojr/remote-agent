@@ -84,7 +84,7 @@ func TestEnderecoDeInstalacao(t *testing.T) {
 	}
 }
 
-// Quem leu o token antes da renovação segue com o novo, uma vez e no mesmo endereço.
+// O pedido recusado com 401 segue com o token novo, uma vez e no mesmo endereço.
 func TestTokenTrocadoNoMeioDoPedido(t *testing.T) {
 	calls := 0
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -95,52 +95,66 @@ func TestTokenTrocadoNoMeioDoPedido(t *testing.T) {
 		}
 	}))
 	defer ts.Close()
-	r, now := NewRotations(), time.Now()
-	r.now = func() time.Time { return now }
+	stopped := errors.New("a conta parou")
+	r := NewRotations()
 	client := &http.Client{Transport: r.Transport(nil)}
-	send := func(token string, basic, stream bool) int {
+	send := func(authorization string, change func(*http.Request)) (int, error) {
 		t.Helper()
 		calls = 0
-		req, _ := http.NewRequest(http.MethodGet, ts.URL, nil)
-		if stream || !basic {
-			req, _ = http.NewRequest(http.MethodPost, ts.URL, strings.NewReader("corpo"))
-		}
-		if stream {
-			req.GetBody = nil
-		}
-		if req.Header.Set("Authorization", "Bearer "+token); basic {
-			req.SetBasicAuth("oauth2", token)
+		req, _ := http.NewRequest(http.MethodPost, ts.URL, strings.NewReader("corpo"))
+		req.Header.Set("Authorization", authorization)
+		if change != nil {
+			change(req)
 		}
 		resp, err := client.Do(req)
 		if err != nil {
-			t.Fatal(err)
+			return 0, err
 		}
 		resp.Body.Close()
-		return resp.StatusCode
+		return resp.StatusCode, nil
 	}
-	if send("velho", false, false) != 401 || calls != 1 {
-		t.Error("um token que ninguém trocou não se repete")
+	if got, err := send("Bearer velho", nil); got != 401 || calls != 1 || err != nil {
+		t.Errorf("sem ninguém para responder: %d %v", got, err)
 	}
-	r.Replaced("velho", "meio")
-	r.Replaced("meio", "novo")
-	for _, basic := range []bool{false, true} {
-		if got := send("velho", basic, false); got != 200 || calls != 2 {
-			t.Errorf("basic=%t: %d em %d pedidos", basic, got, calls)
+	asked := 0
+	r.Use(func(_ context.Context, token string) (string, error) {
+		asked++
+		switch token {
+		case "velho":
+			return "novo", nil
+		case "ainda-ruim":
+			return "ruim", nil
+		case "parada":
+			return "", stopped
+		}
+		return "", nil
+	})
+	basic := func(req *http.Request) { req.SetBasicAuth("oauth2", "velho") }
+	for name, step := range map[string]struct {
+		authorization       string
+		change              func(*http.Request)
+		status, calls, asks int
+	}{
+		"bearer":             {"Bearer velho", nil, 200, 2, 1},
+		"basic, como o git":  {"", basic, 200, 2, 1},
+		"desconhecido":       {"Bearer outro", nil, 401, 1, 1},
+		"novo que não serve": {"Bearer ainda-ruim", nil, 401, 2, 1},
+		"corpo já enviado":   {"Bearer velho", func(req *http.Request) { req.GetBody = nil }, 401, 1, 1},
+		"corpo que falha":    {"Bearer velho", func(req *http.Request) { req.GetBody = func() (io.ReadCloser, error) { return nil, io.EOF } }, 401, 1, 1},
+		"sem token":          {"", nil, 401, 1, 0},
+		"outro esquema":      {"Outro x", nil, 401, 1, 0},
+		"basic malfeito":     {"Basic %%%", nil, 401, 1, 0},
+	} {
+		asked = 0
+		if got, err := send(step.authorization, step.change); err != nil || got != step.status || calls != step.calls || asked != step.asks {
+			t.Errorf("%s: %d em %d pedidos, %d perguntas, %v", name, got, calls, asked, err)
 		}
 	}
-	if send("velho", false, true) != 401 || calls != 1 {
-		t.Error("um corpo que já foi lido não se repete")
+	if _, err := send("Bearer parada", nil); !errors.Is(err, stopped) || calls != 1 {
+		t.Errorf("conta parada: %v", err)
 	}
-	if now = now.Add(time.Hour); send("velho", false, false) != 401 {
-		t.Error("a troca antiga ainda vale")
-	}
-	r.Replaced("velho", "novo")
-	if r.Forget("novo"); send("velho", false, false) != 401 {
-		t.Error("a conta desconectada ainda leva ao token novo")
-	}
-	for _, header := range []string{"", "Outro x", "Basic %%%"} {
-		if _, ok := r.renewed(header); ok {
-			t.Errorf("%q", header)
-		}
+	c := NewCaller("Teste", client, func(b []byte) string { return string(b) })
+	if err := c.Do(context.Background(), http.MethodGet, ts.URL, http.Header{"Authorization": {"Bearer parada"}}, nil, nil); err != stopped { //nolint:errorlint // sem nada em volta
+		t.Errorf("o erro devia chegar como veio: %v", err)
 	}
 }

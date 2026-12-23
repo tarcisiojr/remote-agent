@@ -28,9 +28,10 @@ type Disconnected struct {
 const revokeLimit = 20 * time.Second
 
 // grantOf são os tokens da conta, se ela tem uma autorização e o cofre responde:
-// servem para revogá-la, e a falta deles não impede de apagar nem de trocar.
+// servem para revogá-la, e a falta deles não impede de apagar nem de trocar. Os de
+// uma cópia restaurada não voltam: a plataforma de origem ainda os usa.
 func (s *Service) grantOf(ctx context.Context, c cp.Connection) cp.CodeGrant {
-	if c.Auth != cp.AuthOAuth {
+	if c.Auth != cp.AuthOAuth || c.Reconnect == cp.ReconnectRestored {
 		return cp.CodeGrant{}
 	}
 	g, err := s.grant(ctx, c)
@@ -40,12 +41,12 @@ func (s *Service) grantOf(ctx context.Context, c cp.Connection) cp.CodeGrant {
 	return g
 }
 
-// revoke encerra a autorização no servidor de código.
+// revoke encerra a autorização no servidor de código. Só não dá erro com a prova de
+// que ela acabou: a recusa de uma renovação pode ser só de um token já gasto.
 func (s *Service) revoke(ctx context.Context, c cp.Connection, g cp.CodeGrant) error {
 	if g.Access == "" {
 		return errors.New("a plataforma não tem mais os tokens desta autorização")
 	}
-	s.oauth.Rotations.Forget(g.Access)
 	ctx, cancel := context.WithTimeout(ctx, revokeLimit)
 	defer cancel()
 	p, app, err := s.credentials(ctx, g.AppID)
@@ -55,9 +56,7 @@ func (s *Service) revoke(ctx context.Context, c cp.Connection, g cp.CodeGrant) e
 	grant := scm.Grant{Access: g.Access, Refresh: g.Refresh}
 	if !s.oauth.Now().Before(g.ExpiresAt) && g.Refresh != "" {
 		// O GitHub só revoga com um acesso que ainda valha.
-		if grant, err = p.OAuth.Renew(ctx, app, g.Refresh); errors.Is(err, scm.ErrGrantRefused) {
-			return nil
-		} else if err != nil && !errors.Is(err, scm.ErrNoExpiry) {
+		if grant, err = p.OAuth.Renew(ctx, app, g.Refresh); err != nil && !errors.Is(err, scm.ErrNoExpiry) {
 			return err
 		}
 	}

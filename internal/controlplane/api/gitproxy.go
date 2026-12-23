@@ -114,6 +114,11 @@ func (s *Server) gitProxy() http.Handler {
 			},
 			ModifyResponse: func(resp *http.Response) error { return explainUnauthorized(resp, call.own, access.Connection) },
 			ErrorHandler: func(w http.ResponseWriter, _ *http.Request, err error) {
+				var stopped *scm.StoppedError
+				if errors.As(err, &stopped) { // o acesso acabou no meio do caminho
+					gitRefuse(w, http.StatusForbidden, s.agentError(r.Context(), access.SandboxID, stopped.Err).Error())
+					return
+				}
 				s.log.WarnContext(r.Context(), "git da sandbox falhou", "sandbox", access.SandboxID, "servidor", call.target.Host, "erro", err)
 				gitRefuse(w, http.StatusBadGateway, "o servidor git não respondeu")
 			},
@@ -134,6 +139,9 @@ func explainUnauthorized(resp *http.Response, own bool, c cp.Connection) error {
 	switch {
 	case own && c.TeamID != "":
 		message = "a conta de código do time não tem acesso a este repositório, ou o token dela venceu; avise quem cuida do time\n"
+	case own && c.Auth == cp.AuthOAuth:
+		// Um pedido com corpo não se repete sozinho, e o acesso pode ter sido trocado agora.
+		message = "o servidor recusou o acesso da conta conectada; repita o comando e, se continuar, confira a conta em Configurações → Contas de código\n"
 	case own:
 		message = "a conta conectada não tem acesso a este repositório; confira o token em Configurações\n"
 	}

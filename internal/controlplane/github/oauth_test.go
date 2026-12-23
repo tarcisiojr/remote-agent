@@ -25,16 +25,19 @@ func TestPermissoesDoApp(t *testing.T) {
 	}))
 	defer ts.Close()
 	const full = `{"account":{"login":"acme"},"permissions":{"contents":"write","pull_requests":"write","issues":"write","organization_projects":"admin","workflows":"write"}}`
+	const personal = `{"account":{"login":"ana","type":"User"},"permissions":{"contents":"write","pull_requests":"write","issues":"write","workflows":"write"}}`
 	const some = `{"account":{"login":"ana"},"permissions":{"contents":"write","pull_requests":"read"}}`
 	for name, c := range map[string]struct {
 		installations string
 		repos         []string
 		want, detail  string
 	}{
-		"sem instalação":     {"", nil, "missing missing missing missing missing", "não está instalado"},
-		"completa":           {full, []string{"acme/api"}, "granted granted granted granted granted", "Contents"},
-		"fora da instalação": {full, []string{"acme/api", "acme/web"}, "missing granted granted granted granted", "não alcança acme/web"},
-		"permissão a menos":  {full + "," + some, nil, "granted missing missing missing missing", "escrita em ana"},
+		"sem instalação":              {"", nil, "missing missing missing missing missing", "não está instalado"},
+		"completa":                    {full, []string{"acme/api"}, "granted granted granted granted granted", "Contents"},
+		"fora da instalação":          {full, []string{"acme/api", "acme/web"}, "missing granted granted granted granted", "não alcança acme/web"},
+		"organização e conta pessoal": {full + "," + personal, nil, "granted granted granted granted granted", "Projects"},
+		"só conta pessoal":            {personal, nil, "granted granted granted missing granted", "token clássico"},
+		"permissão a menos":           {full + "," + some, nil, "granted missing missing missing missing", "escrita em ana"},
 	} {
 		installations = c.installations
 		report, err := NewWithHTTP(ts.Client()).Permissions(context.Background(), ts.URL, "ghu_ana", c.repos)

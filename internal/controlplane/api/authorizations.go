@@ -77,7 +77,7 @@ func (in *Integrations) returnFromServer(s *Server) http.HandlerFunc {
 			return
 		}
 		query := r.URL.Query()
-		id, err := in.Connections.Return(r.Context(), user, login.ID, query.Get("state"), query.Get("code"))
+		id, err := in.Connections.Return(r.Context(), user, login.ID, connections.Answer{State: query.Get("state"), Code: query.Get("code"), Error: query.Get("error")})
 		switch {
 		case errors.Is(err, connections.ErrAuthorizationOther):
 			s.log.WarnContext(r.Context(), "autorização de conta de código recusada: começou em outra sessão", "usuario", user.ID)

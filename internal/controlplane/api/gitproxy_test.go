@@ -491,13 +491,57 @@ func TestAgenteAbreMergeRequest(t *testing.T) {
 
 // O membro não tem como conferir o token do robô: a mensagem diz quem tem.
 func TestTokenDoTimeRecusadoDizQuemResolve(t *testing.T) {
-	for team, want := range map[string]string{"": "confira o token em Configurações", "web": "avise quem cuida do time"} {
+	for want, c := range map[string]cp.Connection{
+		"confira o token em Configurações": {},
+		"avise quem cuida do time":         {TeamID: "web"},
+		"repita o comando":                 {Auth: cp.AuthOAuth},
+	} {
 		resp := &http.Response{StatusCode: http.StatusUnauthorized, Header: http.Header{}, Body: http.NoBody}
-		if err := explainUnauthorized(resp, true, cp.Connection{TeamID: team}); err != nil {
+		if err := explainUnauthorized(resp, true, c); err != nil {
 			t.Fatal(err)
 		}
 		if body, _ := io.ReadAll(resp.Body); resp.StatusCode != http.StatusForbidden || !strings.Contains(string(body), want) {
-			t.Errorf("%q: %d %s", team, resp.StatusCode, body)
+			t.Errorf("%q: %d %s", want, resp.StatusCode, body)
 		}
+	}
+}
+
+// O git das sandboxes troca o acesso recusado pelo novo no meio do clone, e diz
+// por que a conta parou se não houver outro.
+func TestGitComOAcessoTrocadoNoCaminho(t *testing.T) {
+	h := newFullHarness(t)
+	h.login(t, ana)
+	server, seen, _ := gitServer(t)
+	ctx := context.Background()
+	owner, err := h.store.UpsertUser(ctx, cp.User{Subject: ana.Subject, Email: ana.Email, Name: ana.Name, Role: ana.Role})
+	if err != nil {
+		t.Fatal(err)
+	}
+	account := cp.Connection{ID: "con-1", OwnerID: owner.ID, Provider: scm.GitLab, Name: "GitLab", BaseURL: server.URL, Username: "ana", Repositories: cp.AllRepos}
+	h.putAccount(t, account, "velho")
+	if err := h.store.CreateSandbox(ctx, cp.Sandbox{ID: "sbx-git", OwnerID: owner.ID, Blueprint: "linux-claude", RepoURL: server.URL + "/grupo/api.git", State: cp.StateRunning}, cp.Quota{}); err != nil {
+		t.Fatal(err)
+	}
+	clone := func() (string, error) {
+		return runGit(t, t.TempDir(), "-c", "http.extraHeader=Authorization: Bearer "+relayToken, "-c", "http.extraHeader="+protocol.SandboxHeader+": sbx-git",
+			"clone", h.ts.URL+protocol.PlatformGitPath+strings.TrimPrefix(server.URL, "http://")+"/grupo/api")
+	}
+	next, stopped := "bom", error(nil)
+	h.rotations.Use(func(_ context.Context, token string) (string, error) {
+		if token != "velho" {
+			t.Errorf("perguntou por %q", token)
+		}
+		return next, stopped
+	})
+	if out, err := clone(); err == nil || !strings.Contains(out, "403") {
+		// O POST do git leva um corpo que não se relê: o clone para, e quem o fez repete.
+		t.Errorf("clone inteiro com o acesso velho: %v %s", err, out)
+	}
+	if !strings.Contains(seen(), "oauth2:velho@/grupo/api.git/info/refs") || !strings.Contains(seen(), "oauth2:bom@/grupo/api.git/info/refs") {
+		t.Errorf("a leitura devia seguir com o novo:\n%s", seen())
+	}
+	next, stopped = "", cp.ReconnectNeeded(cp.Connection{Provider: scm.GitLab, BaseURL: server.URL, Reconnect: cp.ReconnectRefused})
+	if out, err := clone(); err == nil || !strings.Contains(out, "conectada de novo") {
+		t.Errorf("a conta que parou: %v %s", err, out)
 	}
 }

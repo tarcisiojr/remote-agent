@@ -50,6 +50,9 @@ func (a *Service) ReadIssue(ctx context.Context, sandboxID string) (Ticket, erro
 		return Ticket{}, err
 	}
 	issue, err := a.client(t).GetIssue(ctx, account.BaseURL, account.Token, task.Project, task.IssueIID)
+	if stopped := accountStopped(err); stopped != nil {
+		return Ticket{}, stopped
+	}
 	if errors.Is(err, scm.ErrUnauthorized) {
 		return Ticket{}, tokenRefused(account, "ler a issue", needIssues)
 	}

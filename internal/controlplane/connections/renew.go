@@ -2,8 +2,11 @@ package connections
 
 import (
 	"context"
+	"crypto/sha256"
 	"errors"
+	"maps"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -19,6 +22,12 @@ const (
 	// renewPause é quanto se espera depois de uma falha passageira: um clone faz
 	// vários pedidos, e nenhum deve esperar de novo por um servidor fora do ar.
 	renewPause = 15 * time.Second
+	// forceGap é quanto se espera para renovar de novo uma conta por causa de um 401:
+	// o servidor que recusa até o acesso novo não é por falta de renovar.
+	forceGap = 10 * time.Minute
+	// holdFor é por quanto tempo se sabe de que conta era um acesso já lido: o que
+	// dura o trabalho mais longo que o leu.
+	holdFor = 24 * time.Hour
 	// saveGap é o intervalo entre as tentativas de gravar um acesso já renovado.
 	saveGap = 5 * time.Second
 )
@@ -27,7 +36,7 @@ const (
 type OAuthDeps struct {
 	// Callback é o endereço fixo para onde os servidores devolvem a pessoa.
 	Callback string
-	// Rotations leva o token recém-trocado a quem ainda usa o anterior.
+	// Rotations pergunta às contas pelo token que o servidor recusou.
 	Rotations *scm.Rotations
 	// Notify avisa a pessoa fora da plataforma.
 	Notify func(userID, text string)
@@ -42,10 +51,68 @@ type oauth struct {
 	flows map[string]*flow
 	// unsaved são os acessos renovados que o cofre ainda não aceitou. O anterior já
 	// não vale: eles são a única cópia.
-	unsaved map[string]cp.CodeGrant
+	unsaved map[string]unsaved
 	paused  map[string]pause
-	work    sync.WaitGroup
-	closing chan struct{}
+	// forced é quando um 401 fez renovar cada conta pela última vez.
+	forced map[string]time.Time
+	// held diz de que conta é cada acesso lido, pelo hash dele.
+	held      map[[32]byte]holding
+	work      work
+	closing   chan struct{}
+	closeOnce sync.Once
+}
+
+// work é o que está em andamento. Ao contrário de um sync.WaitGroup, algo pode
+// começar enquanto se espera: a automação ainda renova contas quando a plataforma para.
+type work struct {
+	mu      sync.Mutex
+	running int
+	idle    chan struct{}
+}
+
+func (w *work) Go(do func()) {
+	w.mu.Lock()
+	if w.running == 0 {
+		w.idle = make(chan struct{})
+	}
+	w.running++
+	w.mu.Unlock()
+	go func() {
+		defer func() {
+			w.mu.Lock()
+			defer w.mu.Unlock()
+			if w.running--; w.running == 0 {
+				close(w.idle)
+			}
+		}()
+		do()
+	}()
+}
+
+// Wait espera até um momento sem nada em andamento.
+func (w *work) Wait() {
+	w.mu.Lock()
+	idle := w.idle
+	w.mu.Unlock()
+	if idle != nil {
+		<-idle
+	}
+}
+
+// identity é a quem um acesso pertence: ele só serve a este usuário neste servidor.
+type identity struct{ base, username string }
+
+func identityOf(c cp.Connection) identity { return identity{c.BaseURL, strings.ToLower(c.Username)} }
+
+type unsaved struct {
+	cp.CodeGrant
+	of identity
+}
+
+type holding struct {
+	id    string
+	of    identity
+	until time.Time
 }
 
 type pause struct {
@@ -56,20 +123,25 @@ type pause struct {
 func newOAuth() *oauth {
 	return &oauth{
 		OAuthDeps: OAuthDeps{Rotations: scm.NewRotations(), Notify: func(string, string) {}, Now: time.Now},
-		flows:     map[string]*flow{}, unsaved: map[string]cp.CodeGrant{}, paused: map[string]pause{}, closing: make(chan struct{}),
+		flows:     map[string]*flow{}, unsaved: map[string]unsaved{}, paused: map[string]pause{},
+		forced: map[string]time.Time{}, held: map[[32]byte]holding{}, closing: make(chan struct{}),
 	}
 }
 
 // UseOAuth liga as aplicações dos servidores de código, antes de a plataforma atender.
-func (s *Service) UseOAuth(deps OAuthDeps) { s.oauth.OAuthDeps = deps }
+func (s *Service) UseOAuth(deps OAuthDeps) {
+	s.oauth.OAuthDeps = deps
+	deps.Rotations.Use(s.afterRefusal)
+}
 
 // CallbackURL é o endereço de retorno a cadastrar na aplicação.
 func (s *Service) CallbackURL() string { return s.oauth.Callback }
 
-// Close espera as renovações em andamento e tenta pela última vez gravar o que o
-// cofre não aceitou. Só depois de a plataforma parar de atender.
+// Close espera as autorizações e renovações em andamento e tenta pela última vez
+// gravar o que o cofre não aceitou. Só depois de a plataforma parar de atender.
+// Pode ser chamado de novo, para o que começou depois.
 func (s *Service) Close() {
-	close(s.oauth.closing)
+	s.oauth.closeOnce.Do(func() { close(s.oauth.closing) })
 	s.oauth.work.Wait()
 }
 
@@ -108,6 +180,7 @@ func (s *Service) forget(id string) {
 	defer s.oauth.mu.Unlock()
 	delete(s.oauth.unsaved, id)
 	delete(s.oauth.paused, id)
+	delete(s.oauth.forced, id)
 }
 
 // grant são os tokens da conta: os da memória, se o cofre ainda não os tem.
@@ -115,8 +188,8 @@ func (s *Service) grant(ctx context.Context, c cp.Connection) (cp.CodeGrant, err
 	s.oauth.mu.Lock()
 	g, ok := s.oauth.unsaved[c.ID]
 	s.oauth.mu.Unlock()
-	if ok && g.AppID == c.AppID {
-		return g, nil
+	if ok && g.AppID == c.AppID && g.of == identityOf(c) {
+		return g.CodeGrant, nil
 	}
 	return s.vault.ConnectionGrant(ctx, c)
 }
@@ -131,19 +204,37 @@ func (s *Service) ConnectionToken(ctx context.Context, c cp.Connection) (string,
 		return "", cp.ReconnectNeeded(c)
 	}
 	g, err := s.grant(ctx, c)
-	if err != nil || g.Access == "" || s.oauth.Now().Before(g.RenewAt) {
-		return g.Access, err
+	if err != nil || g.Access == "" {
+		return "", err
 	}
+	s.hold(c, g.Access)
+	if s.oauth.Now().Before(g.RenewAt) {
+		return g.Access, nil
+	}
+	return s.detached(ctx, func(ctx context.Context) (string, error) { return s.renew(ctx, holding{id: c.ID}, "") })
+}
+
+// hold lembra de que conta é o acesso que alguém vai usar.
+func (s *Service) hold(c cp.Connection, access string) {
+	now := s.oauth.Now()
+	s.oauth.mu.Lock()
+	defer s.oauth.mu.Unlock()
+	maps.DeleteFunc(s.oauth.held, func(_ [32]byte, h holding) bool { return now.After(h.until) })
+	s.oauth.held[sha256.Sum256([]byte(access))] = holding{c.ID, identityOf(c), now.Add(holdFor)}
+}
+
+// detached faz uma renovação que vai até o fim mesmo que quem a pediu desista: o
+// token gasto precisa ser gravado.
+func (s *Service) detached(ctx context.Context, renew func(context.Context) (string, error)) (string, error) {
 	type result struct {
 		token string
 		err   error
 	}
 	done := make(chan result, 1)
-	// Quem pediu pode desistir; a renovação, não: o token gasto precisa ser gravado.
 	s.oauth.work.Go(func() {
 		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), renewLimit)
 		defer cancel()
-		token, err := s.renew(ctx, c.ID)
+		token, err := renew(ctx)
 		done <- result{token, err}
 	})
 	select {
@@ -154,13 +245,51 @@ func (s *Service) ConnectionToken(ctx context.Context, c cp.Connection) (string,
 	}
 }
 
+// afterRefusal é o scm.Renewer: acha a conta do acesso que o servidor recusou e o
+// que vale agora no lugar dele. Se ele ainda era o da conta, renova. Uma falha que
+// passa não diz nada: quem pediu fica com o 401.
+func (s *Service) afterRefusal(ctx context.Context, refused string) (string, error) {
+	s.oauth.mu.Lock()
+	h, ok := s.oauth.held[sha256.Sum256([]byte(refused))]
+	s.oauth.mu.Unlock()
+	if !ok {
+		return "", nil
+	}
+	token, err := s.detached(ctx, func(ctx context.Context) (string, error) { return s.renew(ctx, h, refused) })
+	var missing *cp.AccountMissingError
+	switch {
+	case errors.As(err, &missing):
+		return "", err
+	case err != nil || token == refused:
+		return "", nil //nolint:nilerr // passageira, e já está no registro
+	}
+	return token, nil
+}
+
+// forcedNow marca que um 401 vai fazer renovar a conta, e diz se pode: uma vez a cada forceGap.
+func (s *Service) forcedNow(id string) bool {
+	now := s.oauth.Now()
+	s.oauth.mu.Lock()
+	defer s.oauth.mu.Unlock()
+	if last, ok := s.oauth.forced[id]; ok && now.Before(last.Add(forceGap)) {
+		return false
+	}
+	s.oauth.forced[id] = now
+	return true
+}
+
 // renew troca os tokens da conta. Uma renovação por conta de cada vez: a segunda
-// espera e encontra o acesso novo.
-func (s *Service) renew(ctx context.Context, id string) (string, error) {
+// espera e encontra o acesso novo. Com refused, o acesso que o servidor recusou,
+// renova antes da hora se ele ainda é o da conta, e só devolve o do mesmo usuário.
+func (s *Service) renew(ctx context.Context, h holding, refused string) (string, error) {
+	id := h.id
 	defer s.lockGrant(id)()
 	c, err := s.store.GetConnection(ctx, id)
 	if err != nil {
 		return "", err
+	}
+	if refused != "" && (c.Auth != cp.AuthOAuth || h.of != identityOf(c)) {
+		return "", nil
 	}
 	if c.Auth != cp.AuthOAuth {
 		return s.vault.ConnectionToken(ctx, c)
@@ -169,11 +298,18 @@ func (s *Service) renew(ctx context.Context, id string) (string, error) {
 		return "", cp.ReconnectNeeded(c)
 	}
 	g, err := s.grant(ctx, c)
-	if err != nil || g.Access == "" || s.oauth.Now().Before(g.RenewAt) {
-		return g.Access, err
+	if err != nil || g.Access == "" {
+		return "", err
+	}
+	if g.Access != refused && s.oauth.Now().Before(g.RenewAt) {
+		s.hold(c, g.Access)
+		return g.Access, nil
 	}
 	if err := s.pausedBy(id); err != nil {
 		return s.meanwhile(g, err)
+	}
+	if g.Access == refused && !s.forcedNow(id) {
+		return "", nil
 	}
 	p, app, err := s.credentials(ctx, c.AppID)
 	if errors.Is(err, cp.ErrNotFound) {
@@ -199,7 +335,7 @@ func (s *Service) renew(ctx context.Context, id string) (string, error) {
 		return s.later(id, g, &cp.RenewError{Server: p.Name, Err: err})
 	}
 	next := s.granted(c.AppID, got)
-	s.oauth.Rotations.Replaced(g.Access, next.Access)
+	s.hold(c, next.Access)
 	s.adopt(ctx, c, next)
 	return next.Access, nil
 }
@@ -224,6 +360,7 @@ func (s *Service) later(id string, g cp.CodeGrant, err error) (string, error) {
 	s.log.Warn("acesso da conta de código não renovado; a próxima chamada tenta de novo", "conexao", id, "erro", err)
 	s.oauth.mu.Lock()
 	s.oauth.paused[id] = pause{s.oauth.Now().Add(renewPause), err}
+	delete(s.oauth.forced, id) // esta não chegou a renovar
 	s.oauth.mu.Unlock()
 	return s.meanwhile(g, err)
 }
@@ -240,7 +377,7 @@ func (s *Service) meanwhile(g cp.CodeGrant, err error) (string, error) {
 // onde a conta segue, e a gravação é tentada até dar certo.
 func (s *Service) adopt(ctx context.Context, c cp.Connection, g cp.CodeGrant) {
 	s.oauth.mu.Lock()
-	s.oauth.unsaved[c.ID] = g
+	s.oauth.unsaved[c.ID] = unsaved{g, identityOf(c)}
 	delete(s.oauth.paused, c.ID)
 	s.oauth.mu.Unlock()
 	if s.saved(ctx, c, g) {
@@ -283,7 +420,7 @@ func (s *Service) saveAgain(c cp.Connection, g cp.CodeGrant) bool {
 	s.oauth.mu.Lock()
 	now, ok := s.oauth.unsaved[c.ID]
 	s.oauth.mu.Unlock()
-	if !ok || now != g {
+	if !ok || now.CodeGrant != g {
 		return true
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), saveGap)

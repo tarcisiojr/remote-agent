@@ -159,13 +159,14 @@ func (l liveStore) List(ctx context.Context) ([]cp.LiveSandbox, error) {
 
 type fullHarness struct {
 	harness
-	gl       *httptest.Server
-	gh       *httptest.Server
-	sessions *fakeSessionCmds
-	auto     *automation.Service
-	secrets  *secrets.Store
-	lab      *fakeGitLabAPI
-	logs     *strings.Builder
+	rotations *scm.Rotations
+	gl        *httptest.Server
+	gh        *httptest.Server
+	sessions  *fakeSessionCmds
+	auto      *automation.Service
+	secrets   *secrets.Store
+	lab       *fakeGitLabAPI
+	logs      *strings.Builder
 }
 
 // connect conecta uma conta pela API, liberada para todos os repositórios se o
@@ -217,14 +218,15 @@ func newFullHarness(t *testing.T) fullHarness {
 	auto.PollInterval = 5 * time.Millisecond
 	authn := auth.NewDev("/api/auth/callback")
 	relay := &fakeRelay{}
-	srv := New(Config{PublicURL: "/", AllowedOrigins: []string{"http://localhost:5173"}}, services, authn, relay, log,
+	rotations := scm.NewRotations()
+	srv := New(Config{PublicURL: "/", AllowedOrigins: []string{"http://localhost:5173"}, GitTransport: rotations.Transport(nil)}, services, authn, relay, log,
 		&Integrations{Secrets: sec, Connections: connections.New(store, sec, registry, svc, log)},
 		&AutomationRoutes{Automation: auto, HookBaseURL: "https://agents.empresa"},
 		AgentTools{Token: relayToken}, &VariableRoutes{Variables: variables.New(store, sec, svc)},
 	)
 	ts := httptest.NewServer(handler(t, srv))
 	t.Cleanup(ts.Close)
-	return fullHarness{harness: harness{ts: ts, svc: svc, blueprints: services.Blueprints, memories: services.Memories, store: store, relay: relay, authn: authn}, gl: glServer, gh: ghServer, sessions: sessions, auto: auto, secrets: sec, lab: lab, logs: logs}
+	return fullHarness{harness: harness{ts: ts, svc: svc, blueprints: services.Blueprints, memories: services.Memories, store: store, relay: relay, authn: authn}, gl: glServer, gh: ghServer, sessions: sessions, auto: auto, secrets: sec, lab: lab, logs: logs, rotations: rotations}
 }
 
 func TestSegredosPelaAPI(t *testing.T) {

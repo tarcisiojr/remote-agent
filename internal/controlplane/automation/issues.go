@@ -121,7 +121,20 @@ func tokenRefused(account cp.GitAccount, what, need string) error {
 	if account.TeamID != "" {
 		return fmt.Errorf("%w: o token da conta do time não permite %s; peça a quem cuida do time para incluir %s e trocar o token em Times", cp.ErrConflict, what, need)
 	}
+	if account.Auth == cp.AuthOAuth {
+		return fmt.Errorf("%w: a conta da pessoa não permite %s; no GitHub, peça a quem administra para dar ao App %s e instalá-lo no repositório; no GitLab, a pessoa precisa desse acesso no projeto", cp.ErrConflict, what, need)
+	}
 	return fmt.Errorf("%w: o token da pessoa não permite %s; peça a ela para incluir %s e conectar de novo em Configurações", cp.ErrConflict, what, need)
+}
+
+// accountStopped é o motivo de uma conta que parou durante o pedido, porque o
+// servidor recusou o acesso dela; nil se foi outra coisa.
+func accountStopped(err error) error {
+	var missing *cp.AccountMissingError
+	if errors.As(err, &missing) {
+		return missing
+	}
+	return nil
 }
 
 // issueCall é uma ação do agente na issue da tarefa.
@@ -153,7 +166,7 @@ func (a *Service) onIssue(ctx context.Context, sandboxID, session, action, detai
 	}
 	mark := a.svc.SessionMark(ctx, sb, session)
 	err = do(issueCall{a.client(t), account, task, t, mark})
-	if errors.Is(err, cp.ErrInvalidInput) {
+	if errors.Is(err, cp.ErrInvalidInput) || accountStopped(err) != nil {
 		return cp.Task{}, err
 	}
 	if errors.Is(err, scm.ErrUnauthorized) {

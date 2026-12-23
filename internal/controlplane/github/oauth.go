@@ -30,7 +30,7 @@ func (c *Client) Renew(ctx context.Context, app scm.App, refresh string) (scm.Gr
 }
 
 // Revoke invalida o token ou, com everywhere, a autorização inteira da pessoa no
-// App, que leva junto o token de renovação.
+// App. A documentação não diz o que o primeiro faz com o token de renovação.
 func (c *Client) Revoke(ctx context.Context, app scm.App, g scm.Grant, everywhere bool) error {
 	what := "/token"
 	if everywhere {
@@ -39,11 +39,8 @@ func (c *Client) Revoke(ctx context.Context, app scm.App, g scm.Grant, everywher
 	header := headers("")
 	header.Set("Authorization", "Basic "+base64.StdEncoding.EncodeToString([]byte(app.ClientID+":"+app.Secret)))
 	endpoint := apiURL(app.BaseURL) + "/applications/" + url.PathEscape(app.ClientID) + what
-	err := c.api.Do(ctx, http.MethodDelete, endpoint, header, map[string]string{"access_token": g.Access}, nil)
-	if scm.StatusOf(err) == http.StatusNotFound {
-		return nil // já não valia
-	}
-	return err
+	// O 404 é de um acesso que o GitHub não conhece mais: não prova que a autorização acabou.
+	return c.api.Do(ctx, http.MethodDelete, endpoint, header, map[string]string{"access_token": g.Access}, nil)
 }
 
 // appKeys são as permissões do App que a plataforma usa.
@@ -62,6 +59,7 @@ func (c *Client) appReport(ctx context.Context, base, token string, repos []stri
 		Installations []struct {
 			Account struct {
 				Login string `json:"login"`
+				Type  string `json:"type"`
 			} `json:"account"`
 			Permissions map[string]string `json:"permissions"`
 		} `json:"installations"`
@@ -74,7 +72,13 @@ func (c *Client) appReport(ctx context.Context, base, token string, repos []stri
 	for _, k := range appKeys {
 		p := scm.Permission{Key: k.key, State: scm.PermissionGranted, Detail: k.label + ", nas contas em que o App está instalado."}
 		var lacking []string
+		personal := 0
 		for _, in := range found.Installations {
+			// Projects é da organização: numa conta pessoal, o App não tem como tê-la.
+			if k.key == scm.KeyBoards && in.Account.Type == "User" {
+				personal++
+				continue
+			}
 			if level := in.Permissions[k.name]; level != "write" && level != "admin" {
 				lacking = append(lacking, in.Account.Login)
 			}
@@ -84,6 +88,8 @@ func (c *Client) appReport(ctx context.Context, base, token string, repos []stri
 			p.State, p.Detail = scm.PermissionMissing, "O App não está instalado em nenhuma conta sua. Instale-o e escolha os repositórios."
 		case len(lacking) > 0:
 			p.State, p.Detail = scm.PermissionMissing, fmt.Sprintf("Falta %s de escrita em %s: peça a quem cuida do App.", k.label, strings.Join(lacking, ", "))
+		case personal > 0 && personal == len(found.Installations):
+			p.State, p.Detail = scm.PermissionMissing, "O GitHub não deixa um App mexer em projetos de conta pessoal: para o quadro de uma, use um token clássico."
 		case k.key == scm.KeyContents && len(outside) > 0:
 			p.State, p.Detail = scm.PermissionMissing, fmt.Sprintf("O App não alcança %s: inclua na instalação dele.", strings.Join(outside, ", "))
 		}

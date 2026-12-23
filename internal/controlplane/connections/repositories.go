@@ -87,7 +87,7 @@ func (s *Service) Repositories(ctx context.Context, user cp.User, id string, q R
 		err = errors.New("a busca demorou demais")
 	}
 	if err != nil {
-		return RepoResults{}, &RejectedError{p, err}
+		return RepoResults{}, rejected(p, err)
 	}
 	out, err := s.found(ctx, c, q.TeamID, page.Paths)
 	if err != nil {

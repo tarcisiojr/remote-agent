@@ -60,6 +60,15 @@ type RejectedError struct {
 	Err      error
 }
 
+// rejected é a falha de um pedido ao servidor. A conta que parou fala por si.
+func rejected(p scm.Provider, err error) error {
+	var missing *cp.AccountMissingError
+	if errors.As(err, &missing) {
+		return err
+	}
+	return &RejectedError{p, err}
+}
+
 func (e *RejectedError) Error() string {
 	if e.BadToken() {
 		return "o " + e.Provider.Name + " recusou o token: " + e.Err.Error()
@@ -453,11 +462,11 @@ func (s *Service) Delete(ctx context.Context, user cp.User, id string) (Disconne
 	out := Disconnected{Revocation: RevocationManual}
 	if c.Auth == cp.AuthOAuth {
 		out.Revocation = RevocationDone
-		if err := s.revoke(context.WithoutCancel(ctx), c, grant); err != nil {
-			s.log.WarnContext(ctx, "a autorização da conta apagada continua no servidor de código", "conexao", id, "erro", err)
-			out.Revocation = RevocationFailed
-		} else if c.Reconnect == cp.ReconnectRestored {
-			// Os tokens do backup já não valem: o servidor não disse nada sobre os que vieram depois.
+		err := s.revoke(context.WithoutCancel(ctx), c, grant)
+		if err != nil {
+			s.log.WarnContext(ctx, "o servidor de código não confirmou a revogação da conta apagada", "conexao", id, "erro", err)
+		}
+		if err != nil || c.Reconnect != "" { // os tokens de uma conta parada podem não ser os últimos
 			out.Revocation = RevocationFailed
 		}
 	}
@@ -504,7 +513,7 @@ func (s *Service) Permissions(ctx context.Context, user cp.User, id string) (scm
 	}
 	report, err := p.Client.Permissions(ctx, c.BaseURL, token, repos)
 	if err != nil {
-		return scm.TokenReport{}, &RejectedError{p, err}
+		return scm.TokenReport{}, rejected(p, err)
 	}
 	return report, nil
 }
@@ -516,7 +525,7 @@ func (s *Service) checkToken(ctx context.Context, p scm.Provider, base, token st
 	}
 	username, err := p.Client.CurrentUser(ctx, base, token)
 	if err != nil {
-		return "", &RejectedError{p, err}
+		return "", rejected(p, err)
 	}
 	return username, nil
 }

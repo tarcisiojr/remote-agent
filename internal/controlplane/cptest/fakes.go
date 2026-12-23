@@ -548,6 +548,7 @@ func (f *Sessions) SendInput(_ context.Context, sandboxID, session, text string)
 // Accounts conecta todas as pessoas, em todos os servidores, como Username.
 type Accounts struct {
 	Username string
+	Auth     string // cp.AuthToken ou cp.AuthOAuth
 	Err      error
 }
 
@@ -559,7 +560,7 @@ func (f Accounts) Connection(ctx context.Context, use cp.RepoUse) (cp.Connection
 	if f.Username == "" { // ninguém conectou nada
 		return cp.NewAccounts(memstore.New(), nil, SCM(nil)).Connection(ctx, cp.RepoUse{OwnerID: use.OwnerID, RepoURL: use.RepoURL})
 	}
-	c := cp.Connection{ID: use.ConnectionID, OwnerID: use.OwnerID, Provider: cp.ProviderGitLab, Name: "Teste", BaseURL: "https://" + scm.Host(use.RepoURL), Username: f.Username}
+	c := cp.Connection{ID: use.ConnectionID, OwnerID: use.OwnerID, Provider: cp.ProviderGitLab, Name: "Teste", BaseURL: "https://" + scm.Host(use.RepoURL), Username: f.Username, Auth: f.Auth}
 	if scm.Host(use.RepoURL) == "github.com" {
 		c.Provider = cp.ProviderGitHub
 	}

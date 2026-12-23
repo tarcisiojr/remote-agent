@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	cp "remote-agents/internal/controlplane"
+	"remote-agents/internal/controlplane/automation"
 	"remote-agents/internal/controlplane/cptest"
 	"remote-agents/internal/controlplane/scm"
 )
@@ -44,4 +45,38 @@ func TestAgenteLeAPropriaIssueSabendoQuemInstrui(t *testing.T) {
 	if _, err := a.Auto.ReadIssue(ctx, "sbx-nada"); !errors.Is(err, cp.ErrNotFound) {
 		t.Errorf("sandbox sem issue: %v", err)
 	}
+}
+
+// Numa conta conectada sem token não há token a trocar: a mensagem diz o que é, e a
+// conta que para durante o pedido fala por si, também no gatilho.
+func TestContaSemTokenNaoMandaTrocarOToken(t *testing.T) {
+	ctx := context.Background()
+	a := cptest.SetupAuto(t, cptest.Accounts{Username: "ana", Auth: cp.AuthOAuth})
+	tr := cptest.StartedTask(t, a)
+	task, _ := a.Store.FindTaskByIssue(ctx, tr.ID, 7)
+	for want, err := range map[string]error{
+		"App":               scm.ErrUnauthorized,
+		"conectada de novo": cp.ReconnectNeeded(cp.Connection{BaseURL: "https://gitlab.com", Reconnect: cp.ReconnectRefused}),
+	} {
+		a.Commenter.Err = err
+		_, read := a.Auto.ReadIssue(ctx, task.SandboxID)
+		_, comment := a.Auto.CommentIssue(ctx, task.SandboxID, task.Session, "x")
+		if err := a.Auto.HandleNote(ctx, tr, automation.NoteInput{Project: "grupo/api", IssueIID: 7, Author: "ana", Body: "e aí?"}); err != nil {
+			t.Fatal(err)
+		}
+		a.Auto.Wait()
+		trigger, _ := a.Store.GetTrigger(ctx, tr.ID)
+		for where, got := range map[string]string{"ler": errText(read), "comentar": errText(comment), "no gatilho": trigger.LastEvent} {
+			if !strings.Contains(got, want) || strings.Contains(got, "token") {
+				t.Errorf("%s: %q", where, got)
+			}
+		}
+	}
+}
+
+func errText(err error) string {
+	if err == nil {
+		return ""
+	}
+	return err.Error()
 }

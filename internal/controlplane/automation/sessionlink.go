@@ -51,8 +51,16 @@ func (a *Service) commentFailed(ctx context.Context, t cp.Trigger, account cp.Gi
 		return
 	}
 	a.log.Warn("não foi possível comentar", "gatilho", t.ID, "erro", err)
+	if stopped := accountStopped(err); stopped != nil {
+		a.RecordEvent(ctx, t.ID, "atenção: "+stopped.Error())
+		return
+	}
 	if errors.Is(err, scm.ErrUnauthorized) {
 		fix := "o seu token não deixa o agente comentar; inclua " + needIssues + " e conecte de novo em Configurações"
+		if account.Auth == cp.AuthOAuth {
+			err = errors.New("o servidor recusou o acesso") // o texto comum fala de token
+			fix = "a conta conectada não deixa o agente comentar; no GitHub, quem administra precisa dar ao App " + needIssues + " e instalá-lo no repositório; no GitLab, você precisa desse acesso no projeto"
+		}
 		if account.TeamID != "" {
 			fix = "o token da conta do time não deixa o agente comentar; quem cuida do time pode incluir " + needIssues + " e trocá-lo em Times"
 		}

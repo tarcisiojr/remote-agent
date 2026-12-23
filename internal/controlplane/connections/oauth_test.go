@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"slices"
 	"strings"
@@ -27,6 +28,7 @@ type oauthEnv struct {
 	server    *cptest.OAuthServer
 	app       connections.App
 	rotations *scm.Rotations
+	client    scm.Client // como a plataforma chama o servidor
 	mu        sync.Mutex
 	now       time.Time
 	notices   []string
@@ -40,10 +42,13 @@ func (e *oauthEnv) told() []string { e.mu.Lock(); defer e.mu.Unlock(); return sl
 
 // start liga o serviço ao mesmo banco e cofre, como uma partida da plataforma.
 func (e *oauthEnv) start() {
-	provider := gitlab.Provider(e.server.URL, gitlab.NewWithHTTP(e.server.Client()))
+	client := *e.server.Client()
+	client.Transport = e.rotations.Transport(client.Transport)
+	provider := gitlab.Provider(e.server.URL, gitlab.NewWithHTTP(&client))
 	if e.server.GitHub {
-		provider = github.Provider(e.server.URL, github.NewWithHTTP(e.server.Client()))
+		provider = github.Provider(e.server.URL, github.NewWithHTTP(&client))
 	}
+	e.client = provider.Client
 	e.conns = connections.New(e.db, e.sec, scm.Registry{provider}, e.Svc, slog.New(slog.NewTextHandler(e.logs, nil)))
 	e.conns.UseOAuth(connections.OAuthDeps{Callback: cptest.OAuthCallback, Rotations: e.rotations, Now: e.clock, Notify: func(userID, text string) {
 		e.mu.Lock()
@@ -55,6 +60,7 @@ func (e *oauthEnv) start() {
 func setupOAuth(t *testing.T, onGitHub bool) *oauthEnv {
 	t.Helper()
 	e := &oauthEnv{server: cptest.NewOAuthServer(t, onGitHub), now: time.Now(), rotations: scm.NewRotations()}
+	e.server.Now = e.clock
 	e.env = env{Env: cptest.Setup(t, nil, nil), vault: &vault{KV: secrets.NewMemory()}, logs: &bytes.Buffer{}}
 	e.db, e.sec = storetest.NewFaulty(e.Store), secrets.NewStore(e.vault)
 	e.start()
@@ -83,7 +89,7 @@ func (e *oauthEnv) authorize(t *testing.T, req connections.AuthorizeRequest, use
 		t.Fatal(err)
 	}
 	state, code := e.server.Approve(t, started.URL, username)
-	id, err := e.conns.Return(ctx, e.Ana, session, state, code)
+	id, err := e.conns.Return(ctx, e.Ana, session, connections.Answer{State: state, Code: code})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -177,23 +183,23 @@ func TestVoltaDoServidor(t *testing.T) {
 		return e.server.Approve(t, started.URL, "ana")
 	}
 	state, code := start()
-	if _, err := e.conns.Return(ctx, e.Bia, session, state, code); !errors.Is(err, connections.ErrAuthorizationOther) {
+	if _, err := e.conns.Return(ctx, e.Bia, session, connections.Answer{State: state, Code: code}); !errors.Is(err, connections.ErrAuthorizationOther) {
 		t.Errorf("outra pessoa: %v", err)
 	}
-	if _, err := e.conns.Return(ctx, e.Ana, session, state, code); !errors.Is(err, connections.ErrAuthorizationExpired) {
+	if _, err := e.conns.Return(ctx, e.Ana, session, connections.Answer{State: state, Code: code}); !errors.Is(err, connections.ErrAuthorizationExpired) {
 		t.Errorf("depois de outra pessoa tentar, não vale mais: %v", err)
 	}
 	state, code = start()
-	if _, err := e.conns.Return(ctx, e.Ana, "outra-sessao", state, code); !errors.Is(err, connections.ErrAuthorizationOther) {
+	if _, err := e.conns.Return(ctx, e.Ana, "outra-sessao", connections.Answer{State: state, Code: code}); !errors.Is(err, connections.ErrAuthorizationOther) {
 		t.Errorf("outra sessão: %v", err)
 	}
 	state, code = start()
 	e.pass(11 * time.Minute)
-	if _, err := e.conns.Return(ctx, e.Ana, session, state, code); !errors.Is(err, connections.ErrAuthorizationExpired) {
+	if _, err := e.conns.Return(ctx, e.Ana, session, connections.Answer{State: state, Code: code}); !errors.Is(err, connections.ErrAuthorizationExpired) {
 		t.Errorf("vencida: %v", err)
 	}
 	for _, state := range []string{"", "inventado", strings.Repeat("0", 64)} {
-		if _, err := e.conns.Return(ctx, e.Ana, session, state, "x"); !errors.Is(err, connections.ErrAuthorizationExpired) {
+		if _, err := e.conns.Return(ctx, e.Ana, session, connections.Answer{State: state, Code: "x"}); !errors.Is(err, connections.ErrAuthorizationExpired) {
 			t.Errorf("estado %q: %v", state, err)
 		}
 	}
@@ -202,7 +208,7 @@ func TestVoltaDoServidor(t *testing.T) {
 	}
 
 	state, _ = start()
-	id, err := e.conns.Return(ctx, e.Ana, session, state, "")
+	id, err := e.conns.Return(ctx, e.Ana, session, connections.Answer{State: state, Code: ""})
 	if got, _ := e.conns.Authorization(e.Ana, session, id); err != nil || got.State != connections.AuthorizationFailed || got.Connection != nil {
 		t.Errorf("recusada pela pessoa: %+v %v", got, err)
 	}
@@ -210,10 +216,10 @@ func TestVoltaDoServidor(t *testing.T) {
 		t.Errorf("o resultado é só de quem começou: %v", err)
 	}
 	state, code = start()
-	if _, err := e.conns.Return(ctx, e.Ana, session, state, code); err != nil {
+	if _, err := e.conns.Return(ctx, e.Ana, session, connections.Answer{State: state, Code: code}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := e.conns.Return(ctx, e.Ana, session, state, code); !errors.Is(err, connections.ErrAuthorizationExpired) {
+	if _, err := e.conns.Return(ctx, e.Ana, session, connections.Answer{State: state, Code: code}); !errors.Is(err, connections.ErrAuthorizationExpired) {
 		t.Errorf("segunda volta: %v", err)
 	}
 	if list, _ := e.conns.List(ctx, e.Ana); len(list) != 1 {
@@ -226,7 +232,7 @@ func TestVoltaDoServidor(t *testing.T) {
 		e.pass(time.Second)
 		start()
 	}
-	if _, err := e.conns.Return(ctx, e.Ana, session, first, code); !errors.Is(err, connections.ErrAuthorizationExpired) {
+	if _, err := e.conns.Return(ctx, e.Ana, session, connections.Answer{State: first, Code: code}); !errors.Is(err, connections.ErrAuthorizationExpired) {
 		t.Errorf("a mais antiga devia ter saído: %v", err)
 	}
 }
@@ -504,8 +510,9 @@ func TestDesconectarRevoga(t *testing.T) {
 		d := e.connected(t, "bia")
 		e.server.RevokeAll()
 		e.pass(3 * time.Hour)
-		if got := remove(d); got != connections.RevocationDone {
-			t.Errorf("já revogada: %s", got)
+		// A renovação recusada pode ser só de um token já gasto: não é prova.
+		if got := remove(d); got != connections.RevocationFailed {
+			t.Errorf("já revogada, ou gasta: %s", got)
 		}
 		// De volta de um backup, o servidor recusar o que estava nele não quer dizer
 		// que o acesso de agora acabou.
@@ -752,5 +759,302 @@ func TestPararSemOCofre(t *testing.T) {
 	}
 	if now, _ := e.Store.GetConnection(context.Background(), c.ID); now.Reconnect != cp.ReconnectRefused {
 		t.Errorf("%+v", now)
+	}
+}
+
+// call é um pedido à API do servidor com um token que a plataforma já leu.
+func (e *oauthEnv) call(token string) error {
+	_, err := e.client.CurrentUser(context.Background(), e.server.URL, token)
+	return err
+}
+
+// Uma cópia restaurada não gasta nem revoga o acesso da plataforma de origem.
+func TestCopiaRestauradaNaoTocaNaOrigem(t *testing.T) {
+	both(t, func(t *testing.T, e *oauthEnv) {
+		ctx := context.Background()
+		for _, wait := range []time.Duration{0, 3 * time.Hour} { // com o acesso da cópia valendo e vencido
+			deleted, again := e.connected(t, "ana"), e.connected(t, "bia")
+			origin := e.sec
+			for _, c := range []cp.Connection{deleted, again} {
+				if _, err := e.Store.SetReconnect(ctx, c.ID, c.AppID, cp.ReconnectRestored); err != nil {
+					t.Fatal(err)
+				}
+			}
+			before, err := origin.ConnectionGrant(ctx, again)
+			if err != nil {
+				t.Fatal(err)
+			}
+			e.pass(wait)
+			asked, renewals := e.server.Asked(), e.server.Renewals()
+			got, err := e.conns.Delete(ctx, e.Ana, deleted.ID)
+			if err != nil || got.Revocation != connections.RevocationFailed {
+				t.Errorf("apagar: %+v %v", got, err)
+			}
+			if e.server.Asked() != asked {
+				t.Errorf("apagar a cópia falou com o servidor (%s depois)", wait)
+			}
+			if _, got := e.authorize(t, connections.AuthorizeRequest{ConnectionID: again.ID}, "bia"); got.State != connections.AuthorizationConnected {
+				t.Fatalf("%+v", got)
+			}
+			e.conns.Close() // espera o que ficou em segundo plano
+			e.start()
+			if live := e.server.Live(); !slices.Contains(live, "ana") || len(live) != 3 || e.server.Renewals() != renewals || wait == 0 && !e.server.Valid(before.Access) {
+				t.Errorf("a origem perdeu o acesso: %v, %d renovações", live, e.server.Renewals()-renewals)
+			}
+			if _, err := e.conns.Delete(ctx, e.Ana, again.ID); err != nil {
+				t.Fatal(err)
+			}
+			e.server.RevokeAll()
+		}
+	})
+}
+
+// Um 401 numa conta que parecia sadia renova na hora: ou ela segue, ou para e diz por quê.
+func TestAcessoRecusadoAntesDeVencer(t *testing.T) {
+	both(t, func(t *testing.T, e *oauthEnv) {
+		ctx := context.Background()
+		c := e.connected(t, "ana")
+		token := e.mustUse(t, c.ID)
+		e.server.RevokeAll()
+		for range 3 {
+			err := e.call(token)
+			var missing *cp.AccountMissingError
+			if !errors.As(err, &missing) || missing.Reason != cp.AccountReconnect || strings.Contains(err.Error(), "indisponível") {
+				t.Fatalf("revogada no servidor: %v", err)
+			}
+		}
+		if now, _ := e.Store.GetConnection(ctx, c.ID); now.Reconnect != cp.ReconnectRefused || len(e.told()) != 1 {
+			t.Errorf("%+v %v", now, e.told())
+		}
+
+		// Só o acesso caiu: a renovação o repõe, e o pedido segue.
+		b := e.connected(t, "bia")
+		token = e.mustUse(t, b.ID)
+		e.server.DropAccess()
+		asked := e.server.Renewals()
+		if err := e.call(token); err != nil || e.server.Renewals() != asked+1 {
+			t.Fatalf("devia renovar uma vez: %v, %d", err, e.server.Renewals()-asked)
+		}
+		// O servidor que recusa até o acesso novo não derruba a conta nem é chamado sem parar.
+		for range 5 {
+			e.server.DropAccess()
+			if err := e.call(e.mustToken(t, b.ID)); !errors.Is(err, scm.ErrUnauthorized) {
+				t.Fatalf("%v", err)
+			}
+		}
+		if now, _ := e.Store.GetConnection(ctx, b.ID); now.Reconnect != "" || e.server.Renewals() != asked+1 || len(e.told()) != 1 {
+			t.Errorf("%+v, %d renovações, %v", now, e.server.Renewals()-asked, e.told())
+		}
+	})
+}
+
+// mustToken é o token da conta, mesmo que o servidor não o aceite.
+func (e *oauthEnv) mustToken(t *testing.T, id string) string {
+	t.Helper()
+	token, err := e.use(t, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return token
+}
+
+// Uma falha passageira na renovação forçada deixa a conta como estava.
+func TestAcessoRecusadoComOServidorForaDoAr(t *testing.T) {
+	e := setupOAuth(t, false)
+	c := e.connected(t, "ana")
+	token := e.mustUse(t, c.ID)
+	e.server.RevokeAll()
+	e.server.Break(503)
+	if err := e.call(token); !errors.Is(err, scm.ErrUnauthorized) {
+		t.Errorf("%v", err)
+	}
+	if now, _ := e.Store.GetConnection(context.Background(), c.ID); now.Reconnect != "" {
+		t.Errorf("%+v", now)
+	}
+	e.server.Break(0)
+	e.pass(16 * time.Second)
+	if err := e.call(token); !cp.NoAccount(err) && !strings.Contains(err.Error(), "conectada de novo") {
+		t.Errorf("de volta, a recusa aparece: %v", err)
+	}
+	if now, _ := e.Store.GetConnection(context.Background(), c.ID); now.Reconnect != cp.ReconnectRefused {
+		t.Errorf("%+v", now)
+	}
+}
+
+// Quem leva o token anterior segue com o novo, seja a renovação a de agora, seja
+// a pessoa que autorizou de novo; nunca com o de outro usuário.
+func TestTokenAnteriorLevaAoNovo(t *testing.T) {
+	both(t, func(t *testing.T, e *oauthEnv) {
+		c := e.connected(t, "ana")
+		first := e.mustUse(t, c.ID)
+		e.pass(115 * time.Minute)
+		var wait sync.WaitGroup
+		errs := make([]error, 10)
+		e.server.BeforeRenew = func() { time.Sleep(30 * time.Millisecond) }
+		for i := range errs {
+			wait.Go(func() {
+				if i%2 == 0 {
+					_, errs[i] = e.use(t, c.ID)
+					return
+				}
+				time.Sleep(time.Duration(i) * 8 * time.Millisecond) // durante e depois da troca
+				errs[i] = e.call(first)
+			})
+		}
+		wait.Wait()
+		if err := errors.Join(errs...); err != nil || e.server.Renewals() != 1 {
+			t.Fatalf("%d renovações: %v", e.server.Renewals(), err)
+		}
+		e.server.BeforeRenew = nil
+		current := e.mustUse(t, c.ID)
+		if _, got := e.authorize(t, connections.AuthorizeRequest{ConnectionID: c.ID}, "ana"); got.State != connections.AuthorizationConnected {
+			t.Fatalf("%+v", got)
+		}
+		eventually(t, "a anterior é revogada", func() bool { return !e.server.Valid(current) })
+		if err := e.call(current); err != nil {
+			t.Errorf("autorizou de novo, o mesmo usuário: %v", err)
+		}
+		current = e.mustUse(t, c.ID)
+		id, _ := e.authorize(t, connections.AuthorizeRequest{ConnectionID: c.ID}, "bia")
+		if _, err := e.conns.ConfirmAuthorization(context.Background(), e.Ana, session, id); err != nil {
+			t.Fatal(err)
+		}
+		eventually(t, "a de ana é revogada", func() bool { return !e.server.Valid(current) })
+		if err := e.call(current); !errors.Is(err, scm.ErrUnauthorized) {
+			t.Errorf("o pedido de ana seguiu como bia: %v", err)
+		}
+	})
+}
+
+// O acesso que só está na memória é do usuário e do servidor que o deram.
+func TestAcessoNaMemoriaNaoTrocaDeUsuario(t *testing.T) {
+	e := setupOAuth(t, false)
+	ctx := context.Background()
+	c := e.connected(t, "ana")
+	e.pass(115 * time.Minute)
+	e.server.BeforeRenew = func() { e.vault.mu.Lock(); e.vault.fail = "write"; e.vault.mu.Unlock() }
+	fromAna := e.mustUse(t, c.ID)
+	e.server.BeforeRenew = nil
+	now, err := e.Store.GetConnection(ctx, c.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, change := range map[string]func(*cp.Connection){
+		"usuário":  func(c *cp.Connection) { c.Username = "bia" },
+		"servidor": func(c *cp.Connection) { c.BaseURL = "https://git.example.com" },
+	} {
+		other := now
+		change(&other)
+		if token, _ := e.conns.ConnectionToken(ctx, other); token == fromAna {
+			t.Errorf("outro %s recebeu o acesso de ana", name)
+		}
+	}
+	if e.mustUse(t, c.ID) != fromAna {
+		t.Error("ana perdeu o dela")
+	}
+}
+
+// A aplicação apagada no meio não é o cofre fora do ar.
+func TestAplicacaoApagadaDuranteAAutorizacao(t *testing.T) {
+	e := setupOAuth(t, false)
+	ctx := context.Background()
+	started, err := e.conns.Authorize(ctx, e.Ana, session, connections.AuthorizeRequest{AppID: e.app.ID, Repositories: &cp.AllRepos})
+	if err != nil {
+		t.Fatal(err)
+	}
+	state, code := e.server.Approve(t, started.URL, "ana")
+	if err := e.conns.DeleteApp(ctx, e.Admin, e.app.ID); err != nil {
+		t.Fatal(err)
+	}
+	id, got := e.goBack(t, state, code)
+	if got.State != connections.AuthorizationFailed || strings.Contains(got.Message, "cofre") || !strings.Contains(got.Message, "aplicação") || !strings.Contains(got.Message, "apagada") {
+		t.Errorf("%s %+v", id, got)
+	}
+}
+
+func (e *oauthEnv) goBack(t *testing.T, state, code string) (string, connections.Authorization) {
+	t.Helper()
+	id, err := e.conns.Return(context.Background(), e.Ana, session, connections.Answer{State: state, Code: code})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := e.conns.Authorization(e.Ana, session, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return id, got
+}
+
+// Quem já tem o máximo de contas descobre antes de sair da plataforma.
+func TestLimiteDeContasAntesDeSair(t *testing.T) {
+	e := setupOAuth(t, false)
+	ctx := context.Background()
+	for i := range cp.MaxConnections {
+		c := cp.Connection{ID: fmt.Sprintf("con-%d", i), OwnerID: e.Ana.ID, Provider: "gitlab", Name: fmt.Sprint(i), BaseURL: "https://git.example.com", Username: "ana", Repositories: cp.AllRepos}
+		if err := e.Store.CreateConnection(ctx, c, 0); err != nil {
+			t.Fatal(err)
+		}
+	}
+	_, err := e.conns.Authorize(ctx, e.Ana, session, connections.AuthorizeRequest{AppID: e.app.ID, Repositories: &cp.AllRepos})
+	if !errors.Is(err, cp.ErrConflict) || !strings.Contains(err.Error(), "limite") {
+		t.Errorf("%v", err)
+	}
+	if _, err := e.conns.Authorize(ctx, e.Ana, session, connections.AuthorizeRequest{ConnectionID: "con-0"}); errors.Is(err, cp.ErrConflict) {
+		t.Errorf("a que já existe não conta: %v", err)
+	}
+}
+
+// Sem prova de que o acesso acabou, a plataforma não diz que o revogou.
+func TestRevogadoSoComProva(t *testing.T) {
+	both(t, func(t *testing.T, e *oauthEnv) {
+		ctx := context.Background()
+		c := e.connected(t, "ana")
+		if _, err := e.Store.SetReconnect(ctx, c.ID, c.AppID, cp.ReconnectRefused); err != nil {
+			t.Fatal(err)
+		}
+		if got, err := e.conns.Delete(ctx, e.Ana, c.ID); err != nil || got.Revocation != connections.RevocationFailed {
+			t.Errorf("a parada: %+v %v", got, err)
+		}
+	})
+}
+
+// Cada recusa do servidor diz o que houve, e nada do que veio na URL se repete.
+func TestRecusaDoServidorNaVolta(t *testing.T) {
+	e := setupOAuth(t, false)
+	for code, want := range map[string]string{
+		"access_denied": "Você não autorizou", "invalid_scope": "recusou a aplicação", "redirect_uri_mismatch": "recusou a aplicação",
+		"application_suspended": "suspensa", "server_error": "falhou", "unverified_user_email": "e-mail", "": "não concluiu", "inventado-na-url": "não concluiu",
+	} {
+		started, err := e.conns.Authorize(context.Background(), e.Ana, session, connections.AuthorizeRequest{AppID: e.app.ID, Repositories: &cp.AllRepos})
+		if err != nil {
+			t.Fatal(err)
+		}
+		state, _ := e.server.Approve(t, started.URL, "ana")
+		id, err := e.conns.Return(context.Background(), e.Ana, session, connections.Answer{State: state, Error: code})
+		got, _ := e.conns.Authorization(e.Ana, session, id)
+		if err != nil || got.State != connections.AuthorizationFailed || !strings.Contains(got.Message, want) {
+			t.Errorf("%q: %+v %v", code, got, err)
+		}
+	}
+	if logs := e.logs.String(); strings.Contains(logs, "inventado-na-url") || !strings.Contains(logs, "codigo=invalid_scope") {
+		t.Errorf("registro: %s", logs)
+	}
+}
+
+// Parar no meio de uma autorização espera ela chegar ao cofre.
+func TestPararDuranteAAutorizacao(t *testing.T) {
+	e := setupOAuth(t, false)
+	c := e.connected(t, "ana")
+	first := e.mustUse(t, c.ID)
+	e.pass(115 * time.Minute)
+	arrived := make(chan struct{})
+	e.server.BeforeRenew = func() { close(arrived); time.Sleep(50 * time.Millisecond) }
+	ctx, cancel := context.WithCancel(context.Background())
+	go func() { <-arrived; cancel() }()
+	_, _ = e.conns.ConnectionToken(ctx, c) // quem pediu já se foi
+	e.conns.Close()
+	e.conns.Close()
+	if token := e.token(t, c.ID); token == first || !e.server.Valid(token) {
+		t.Errorf("o cofre ficou com %q", token)
 	}
 }

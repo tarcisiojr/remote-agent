@@ -151,6 +151,10 @@ func (c *Caller) DoHeader(ctx context.Context, method, endpoint string, header h
 	req.Header = header.Clone()
 	req.Header.Set("Content-Type", "application/json")
 	resp, err := c.http.Do(req)
+	var stopped *StoppedError
+	if errors.As(err, &stopped) {
+		return nil, stopped.Err
+	}
 	if err != nil {
 		return nil, fmt.Errorf("%s indisponível: %w", c.name, err)
 	}

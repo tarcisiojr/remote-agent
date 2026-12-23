@@ -109,22 +109,46 @@ func (s *Service) Authorize(ctx context.Context, user cp.User, session string, r
 		expires: s.oauth.Now().Add(flowTTL), req: req, app: apps[i], result: Authorization{State: AuthorizationWaiting},
 	}
 	if req.ConnectionID == "" { // o que está errado aparece antes de sair da plataforma
-		c, _, err := s.draft(ctx, user, f.request())
+		c, limit, err := s.draft(ctx, user, f.request())
 		if err == nil {
 			_, err = s.name(ctx, c, req.Name)
+		}
+		if err == nil {
+			err = s.room(ctx, user, c, limit)
 		}
 		if err != nil {
 			return Started{}, err
 		}
 	}
-	p, app, err := s.credentials(ctx, f.app.ID)
+	p, app, err := s.flowApp(ctx, f)
 	if err != nil {
-		return Started{}, cp.TokenError(err)
+		return Started{}, err
 	}
 	state := ids.Hex(32)
 	f.state = sha256.Sum256([]byte(state))
 	s.open(f)
 	return Started{URL: p.OAuth.AuthorizeURL(app, state, scm.Challenge(f.verifier))}, nil
+}
+
+// room recusa a conta que passaria do limite. A gravação confere de novo.
+func (s *Service) room(ctx context.Context, user cp.User, c cp.Connection, limit int) error {
+	list, err := s.store.ListConnections(ctx, user.ID)
+	if err == nil && len(list) >= limit {
+		err = cp.ConnectionLimitError(c, limit)
+	}
+	return err
+}
+
+// flowApp é a aplicação da autorização, que pode ter sido apagada enquanto isso.
+func (s *Service) flowApp(ctx context.Context, f *flow) (scm.Provider, scm.App, error) {
+	p, app, err := s.credentials(ctx, f.app.ID)
+	switch {
+	case errors.Is(err, cp.ErrNotFound):
+		err = fmt.Errorf("%w: a aplicação deste servidor foi apagada enquanto você autorizava; peça a quem administra para cadastrar outra", cp.ErrConflict)
+	case err != nil:
+		err = cp.TokenError(err)
+	}
+	return p, app, err
 }
 
 // request é a conta nova que a autorização descreve.
@@ -189,10 +213,53 @@ func (f *flow) belongs(user cp.User, session string) bool {
 	return f.userID == user.ID && subtle.ConstantTimeCompare(f.session[:], sum[:]) == 1
 }
 
+// Answer é o que o servidor de código mandou na volta. Tudo aqui vem da URL.
+type Answer struct {
+	State, Code string
+	// Error é o código do erro (RFC 6749, 4.1.2.1); a descrição não interessa, porque
+	// qualquer um a escreve.
+	Error string
+}
+
+// refusals são os códigos de erro da volta e o que houve em cada um. Só estes vão
+// para o registro.
+var refusals = map[string]string{
+	"access_denied":             "Você não autorizou o acesso, e nada mudou.",
+	"invalid_request":           appWrong,
+	"invalid_scope":             appWrong,
+	"unauthorized_client":       appWrong,
+	"unsupported_response_type": appWrong,
+	"invalid_client":            appWrong,
+	"invalid_redirect_uri":      appWrong,
+	"redirect_uri_mismatch":     appWrong,
+	"application_suspended":     "A aplicação está suspensa no servidor de código. Peça a quem administra para reativá-la.",
+	"unconfirmed_email":         unconfirmed,
+	"unverified_user_email":     unconfirmed,
+	"server_error":              serverWrong,
+	"temporarily_unavailable":   serverWrong,
+}
+
+const (
+	appWrong    = "O servidor de código recusou a aplicação cadastrada aqui, e não você. Peça a quem administra para conferir nele o endereço de retorno e as permissões dela."
+	serverWrong = "O servidor de código falhou e não concluiu a autorização. Tente de novo daqui a pouco."
+	unconfirmed = "O servidor de código pede que você confirme o seu e-mail nele antes de autorizar."
+	noCode      = "O servidor de código não concluiu a autorização, e nada mudou. Tente de novo; se continuar, fale com quem administra."
+)
+
+// refusal explica a volta sem código.
+func (s *Service) refusal(f *flow, code string) Authorization {
+	message, known := refusals[code]
+	if !known {
+		code, message = "desconhecido", noCode
+	}
+	s.log.Warn("o servidor de código não concluiu uma autorização", "aplicacao", f.app.ID, "codigo", code)
+	return Authorization{State: AuthorizationFailed, Message: message}
+}
+
 // Return termina a autorização com o que o servidor mandou na volta e devolve o
-// id dela, com que a tela lê o resultado. code vazio é a recusa da pessoa.
-func (s *Service) Return(ctx context.Context, user cp.User, session, state, code string) (string, error) {
-	f := s.claim(state)
+// id dela, com que a tela lê o resultado.
+func (s *Service) Return(ctx context.Context, user cp.User, session string, answer Answer) (string, error) {
+	f := s.claim(answer.State)
 	if f == nil {
 		return "", ErrAuthorizationExpired
 	}
@@ -200,27 +267,40 @@ func (s *Service) Return(ctx context.Context, user cp.User, session, state, code
 		s.discard(f.id)
 		return "", ErrAuthorizationOther
 	}
-	if code == "" {
-		s.settle(f, nil, Authorization{State: AuthorizationFailed, Message: "Você não autorizou o acesso, e nada mudou."})
+	if answer.Code == "" {
+		s.settle(f, nil, s.refusal(f, answer.Error))
 		return f.id, nil
 	}
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), exchangeLimit)
-	defer cancel()
-	given, err := s.exchange(ctx, f, code)
-	if err != nil {
-		s.log.WarnContext(ctx, "autorização de conta de código não concluída", "aplicacao", f.app.ID, "erro", err)
-		s.settle(f, nil, Authorization{State: AuthorizationFailed, Message: err.Error()})
-		return f.id, nil
-	}
-	s.complete(ctx, user, f, given, false)
+	s.finishing(ctx, func(ctx context.Context) {
+		given, err := s.exchange(ctx, f, answer.Code)
+		if err != nil {
+			s.log.WarnContext(ctx, "autorização de conta de código não concluída", "aplicacao", f.app.ID, "erro", err)
+			s.settle(f, nil, Authorization{State: AuthorizationFailed, Message: err.Error()})
+			return
+		}
+		s.complete(ctx, user, f, given, false)
+	})
 	return f.id, nil
+}
+
+// finishing faz e espera o que não pode parar no meio, nem se a página se fechar
+// ou a plataforma parar de atender (ver Close).
+func (s *Service) finishing(ctx context.Context, do func(context.Context)) {
+	done := make(chan struct{})
+	s.oauth.work.Go(func() {
+		defer close(done)
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), exchangeLimit)
+		defer cancel()
+		do(ctx)
+	})
+	<-done
 }
 
 // exchange troca o código e confere de quem é a conta.
 func (s *Service) exchange(ctx context.Context, f *flow, code string) (*authorized, error) {
-	p, app, err := s.credentials(ctx, f.app.ID)
+	p, app, err := s.flowApp(ctx, f)
 	if err != nil {
-		return nil, cp.TokenError(err)
+		return nil, err
 	}
 	got, err := p.OAuth.Exchange(ctx, app, code, f.verifier)
 	grant := s.granted(f.app.ID, got)
@@ -231,7 +311,7 @@ func (s *Service) exchange(ctx context.Context, f *flow, code string) (*authoriz
 	username, err := p.Client.CurrentUser(ctx, app.BaseURL, got.Access)
 	if err != nil {
 		s.revokeLater(ctx, cp.Connection{}, grant)
-		return nil, &RejectedError{p, err}
+		return nil, rejected(p, err)
 	}
 	return &authorized{grant, app.BaseURL, username}, nil
 }
@@ -305,7 +385,7 @@ func (s *Service) ConfirmAuthorization(ctx context.Context, user cp.User, sessio
 	if given == nil {
 		return Authorization{}, fmt.Errorf("%w: esta autorização não espera confirmação", cp.ErrConflict)
 	}
-	s.complete(context.WithoutCancel(ctx), user, f, given, true)
+	s.finishing(ctx, func(ctx context.Context) { s.complete(ctx, user, f, given, true) })
 	return s.Authorization(user, session, id)
 }
 

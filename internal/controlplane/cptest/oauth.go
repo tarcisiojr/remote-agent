@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -30,6 +31,8 @@ type OAuthServer struct {
 	GitHub bool
 	// Life é quanto vale cada acesso.
 	Life time.Duration
+	// Now é o relógio que decide o que venceu.
+	Now func() time.Time
 	// BeforeRenew, se houver, roda antes de cada renovação ser atendida.
 	BeforeRenew func()
 
@@ -39,18 +42,23 @@ type OAuthServer struct {
 	codes  map[string]oauthCode
 	grants []*oauthGrant
 	seq    int
+	// asked conta os pedidos de troca, renovação e revogação, aceitos ou não.
+	asked int
 	// Renewals conta as renovações aceitas.
 	renewals int
 }
 
 type oauthCode struct{ username, challenge string }
 
-type oauthGrant struct{ username, access, refresh string }
+type oauthGrant struct {
+	username, access, refresh string
+	expires                   time.Time
+}
 
 // NewOAuthServer sobe o servidor simulado.
 func NewOAuthServer(t *testing.T, github bool) *OAuthServer {
 	t.Helper()
-	s := &OAuthServer{GitHub: github, Life: 2 * time.Hour, secret: OAuthClientSecret, codes: map[string]oauthCode{}}
+	s := &OAuthServer{GitHub: github, Life: 2 * time.Hour, Now: time.Now, secret: OAuthClientSecret, codes: map[string]oauthCode{}}
 	s.Server = httptest.NewTLSServer(http.HandlerFunc(s.serve))
 	t.Cleanup(s.Close)
 	return s
@@ -77,6 +85,13 @@ func (s *OAuthServer) Renewals() int {
 	return s.renewals
 }
 
+// Asked é quantas vezes a plataforma pediu para trocar, renovar ou revogar.
+func (s *OAuthServer) Asked() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.asked
+}
+
 // Live são os usuários com uma autorização que ainda vale, na ordem em que a deram.
 func (s *OAuthServer) Live() []string {
 	s.mu.Lock()
@@ -95,6 +110,16 @@ func (s *OAuthServer) RevokeAll() {
 	s.grants = nil
 }
 
+// DropAccess derruba os acessos sem tocar na autorização: o próximo pedido leva 401,
+// e a renovação ainda vale.
+func (s *OAuthServer) DropAccess() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, g := range s.grants {
+		g.expires = time.Time{}
+	}
+}
+
 // Valid diz se o servidor aceita o token de acesso.
 func (s *OAuthServer) Valid(access string) bool {
 	s.mu.Lock()
@@ -102,9 +127,10 @@ func (s *OAuthServer) Valid(access string) bool {
 	return s.find(access) != nil
 }
 
-func (s *OAuthServer) find(token string) *oauthGrant {
+// find acha a autorização por um acesso que ainda vale.
+func (s *OAuthServer) find(access string) *oauthGrant {
 	for _, g := range s.grants {
-		if token != "" && (g.access == token || g.refresh == token) {
+		if g.access == access && s.Now().Before(g.expires) {
 			return g
 		}
 	}
@@ -155,10 +181,14 @@ func (s *OAuthServer) serve(w http.ResponseWriter, r *http.Request) {
 		s.issue(r, reply)
 	case "POST /oauth/revoke":
 		body := s.body(r)
+		s.mu.Lock()
+		s.asked++
+		s.mu.Unlock()
 		s.drop(body["client_secret"], reply, func(g *oauthGrant) bool { return g.access == body["token"] || g.refresh == body["token"] })
 	case "DELETE /api/v3/applications/" + OAuthClientID + "/token", "DELETE /api/v3/applications/" + OAuthClientID + "/grant":
 		_, secret, _ := r.BasicAuth()
 		s.mu.Lock()
+		s.asked++
 		g := s.find(s.body(r)["access_token"])
 		s.mu.Unlock()
 		if g == nil {
@@ -207,6 +237,7 @@ func (s *OAuthServer) issue(r *http.Request, reply func(int, any)) {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.asked++
 	// O GitHub recusa com 200 e o motivo no corpo.
 	refuse := func(status int, gitlab, github string) {
 		if s.GitHub {
@@ -225,10 +256,12 @@ func (s *OAuthServer) issue(r *http.Request, reply func(int, any)) {
 	}
 	var g *oauthGrant
 	if renewing {
-		if g = s.find(body["refresh_token"]); g == nil || g.refresh != body["refresh_token"] {
+		i := slices.IndexFunc(s.grants, func(g *oauthGrant) bool { return g.refresh == body["refresh_token"] })
+		if i < 0 {
 			refuse(http.StatusBadRequest, "invalid_grant", "bad_refresh_token")
 			return
 		}
+		g = s.grants[i]
 		s.renewals++
 	} else {
 		code, ok := s.codes[body["code"]]
@@ -242,8 +275,11 @@ func (s *OAuthServer) issue(r *http.Request, reply func(int, any)) {
 	}
 	s.seq++
 	g.access, g.refresh = "acesso-"+strconv.Itoa(s.seq), "renovacao-"+strconv.Itoa(s.seq)
+	g.expires = s.Now().Add(s.Life)
 	out := map[string]any{"access_token": g.access, "token_type": "bearer"}
-	if s.Life > 0 {
+	if s.Life <= 0 {
+		g.expires = s.Now().AddDate(100, 0, 0)
+	} else {
 		out["refresh_token"], out["expires_in"] = g.refresh, int(s.Life.Seconds())
 	}
 	reply(http.StatusOK, out)

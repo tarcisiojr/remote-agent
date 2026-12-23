@@ -210,7 +210,7 @@ func flowProblem(err error, column scm.Column) string {
 	case errors.Is(err, scm.ErrRateLimited):
 		return "o servidor de código atingiu o limite de uso da conta; a plataforma tenta de novo daqui a pouco"
 	case errors.Is(err, scm.ErrUnauthorized):
-		return "a conta de código não alcança o quadro; inclua no token " + needBoards + " e conecte de novo em Configurações ou, se a conta é do time, troque o token em Times"
+		return "a conta de código não alcança o quadro. Conectada por token, inclua nele " + needBoards + " e troque-o em Configurações ou, se a conta é do time, em Times. Conectada sem token, confira a permissão Projects do GitHub App, que não alcança quadros de conta pessoal, ou o acesso da pessoa ao projeto no GitLab"
 	}
 	return "o servidor de código não respondeu como esperado; a plataforma tenta de novo daqui a pouco"
 }

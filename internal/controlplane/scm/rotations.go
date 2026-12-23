@@ -1,98 +1,69 @@
 package scm
 
 import (
-	"crypto/sha256"
+	"context"
 	"encoding/base64"
 	"net/http"
 	"strings"
-	"sync"
-	"time"
+	"sync/atomic"
 )
 
-// rotationMemory é por quanto tempo um token trocado ainda leva ao novo: o que
-// dura o trabalho que o leu antes da troca.
-const rotationMemory = 30 * time.Minute
+// Renewer responde pelo token que o servidor acabou de recusar com 401: devolve o
+// que vale agora no lugar dele, ou vazio se não há outro. O erro é para quem fez o
+// pedido, no lugar do 401: a conta do token parou, e só o dono a conecta de novo.
+type Renewer func(ctx context.Context, token string) (string, error)
 
-// Rotations lembra os tokens que acabaram de ser renovados. O servidor recusa o
-// anterior na hora, e quem o leu um instante antes (uma revisão, um clone)
-// receberia um 401 sem culpa. Só guarda o hash do antigo.
-type Rotations struct {
-	mu   sync.Mutex
-	next map[[32]byte]rotation
-	now  func() time.Time
-}
+// Rotations leva o token novo a quem ainda usa o anterior. O servidor recusa o
+// anterior na hora da troca, ou antes de ele vencer, se a pessoa o revogou.
+type Rotations struct{ renewer atomic.Pointer[Renewer] }
 
-type rotation struct {
-	token string
-	until time.Time
-}
+// NewRotations cria o Rotations. Até Use, nenhum token tem outro no lugar.
+func NewRotations() *Rotations { return &Rotations{} }
 
-// NewRotations cria a memória das trocas.
-func NewRotations() *Rotations {
-	return &Rotations{next: map[[32]byte]rotation{}, now: time.Now}
-}
+// Use diz quem responde pelos tokens recusados.
+func (r *Rotations) Use(renewer Renewer) { r.renewer.Store(&renewer) }
 
-// Replaced registra que o token passou a ser outro. Os que levavam a ele seguem
-// até o novo.
-func (r *Rotations) Replaced(old, token string) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	now := r.now()
-	for key, to := range r.next {
-		switch {
-		case !to.until.After(now):
-			delete(r.next, key)
-		case to.token == old:
-			r.next[key] = rotation{token, to.until}
-		}
-	}
-	r.next[sha256.Sum256([]byte(old))] = rotation{token, now.Add(rotationMemory)}
-}
-
-// Forget esquece os caminhos que levam ao token: a conta foi desconectada.
-func (r *Rotations) Forget(token string) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	for key, to := range r.next {
-		if to.token == token {
-			delete(r.next, key)
-		}
-	}
-}
-
-func (r *Rotations) current(token string) (string, bool) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	to, ok := r.next[sha256.Sum256([]byte(token))]
-	return to.token, ok && to.until.After(r.now())
-}
-
-// Transport repete uma vez, com o token novo, o pedido recusado com 401 por ter
-// levado um que acabou de ser trocado. O pedido vai ao mesmo endereço.
+// Transport repete uma vez, com o token novo, o pedido recusado com 401. O pedido
+// vai ao mesmo endereço. Um corpo que já foi enviado e não se relê não se repete.
 func (r *Rotations) Transport(next http.RoundTripper) http.RoundTripper {
 	if next == nil {
 		next = http.DefaultTransport
 	}
-	return retryRotated{r, next}
+	return retryRenewed{r, next}
 }
 
-type retryRotated struct {
+type retryRenewed struct {
 	rotations *Rotations
 	next      http.RoundTripper
 }
 
-func (t retryRotated) RoundTrip(req *http.Request) (*http.Response, error) {
+// StoppedError leva o erro do Renewer através do cliente HTTP.
+type StoppedError struct{ Err error }
+
+func (e *StoppedError) Error() string { return e.Err.Error() }
+func (e *StoppedError) Unwrap() error { return e.Err }
+
+func (t retryRenewed) RoundTrip(req *http.Request) (*http.Response, error) {
 	resp, err := t.next.RoundTrip(req)
-	if err != nil || resp.StatusCode != http.StatusUnauthorized {
+	renewer := t.rotations.renewer.Load()
+	if err != nil || resp.StatusCode != http.StatusUnauthorized || renewer == nil {
 		return resp, err
 	}
-	header, ok := t.rotations.renewed(req.Header.Get("Authorization"))
+	token, write := bearer(req.Header.Get("Authorization"))
+	if token == "" {
+		return resp, nil
+	}
+	token, err = (*renewer)(req.Context(), token)
+	if err != nil {
+		_ = resp.Body.Close()
+		return nil, &StoppedError{err}
+	}
 	empty := req.Body == nil || req.Body == http.NoBody
-	if !ok || !empty && req.GetBody == nil {
+	if token == "" || !empty && req.GetBody == nil {
 		return resp, nil
 	}
 	again := req.Clone(req.Context())
-	again.Header.Set("Authorization", header)
+	again.Header.Set("Authorization", write(token))
 	if !empty {
 		if again.Body, err = req.GetBody(); err != nil {
 			return resp, nil //nolint:nilerr // vale a primeira resposta
@@ -102,21 +73,21 @@ func (t retryRotated) RoundTrip(req *http.Request) (*http.Response, error) {
 	return t.next.RoundTrip(again)
 }
 
-// renewed é o cabeçalho Authorization com o token novo, se o dele foi trocado.
-func (r *Rotations) renewed(header string) (string, bool) {
+// bearer é o token de um cabeçalho Authorization e como escrever outro no lugar.
+func bearer(header string) (token string, write func(string) string) {
 	if token, ok := strings.CutPrefix(header, "Bearer "); ok {
-		token, ok = r.current(token)
-		return "Bearer " + token, ok
+		return token, func(token string) string { return "Bearer " + token }
 	}
 	encoded, ok := strings.CutPrefix(header, "Basic ")
 	if !ok {
-		return "", false
+		return "", nil
 	}
 	pair, err := base64.StdEncoding.DecodeString(encoded)
 	if err != nil {
-		return "", false
+		return "", nil
 	}
 	user, token, _ := strings.Cut(string(pair), ":")
-	token, ok = r.current(token)
-	return "Basic " + base64.StdEncoding.EncodeToString([]byte(user+":"+token)), ok
+	return token, func(token string) string {
+		return "Basic " + base64.StdEncoding.EncodeToString([]byte(user+":"+token))
+	}
 }
