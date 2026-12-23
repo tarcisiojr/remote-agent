@@ -74,7 +74,7 @@ function totals(g: Group, days: number[]): UsageTotals {
         { agent: "OpenCode", count: sessions - claude },
       ].filter((a) => a.count > 0),
     },
-    tasks: { total: tasks, done: tasks - failed - stopped - active, failed, stopped, active },
+    tasks: { total: tasks, done: tasks - failed - stopped - active, failed, stopped, canceled: 0, active },
   }
 }
 
@@ -105,6 +105,7 @@ function add(all: UsageTotals[], activePeople: number): UsageTotals {
       done: sum((t) => t.tasks.done),
       failed: sum((t) => t.tasks.failed),
       stopped: sum((t) => t.tasks.stopped),
+      canceled: sum((t) => t.tasks.canceled),
       active: sum((t) => t.tasks.active),
     },
   }

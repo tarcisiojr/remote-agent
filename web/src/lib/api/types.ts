@@ -1847,7 +1847,7 @@ export interface UsageTotals {
   memoryMbSeconds: number
   byKind: { person: number; task: number; reserve: number }
   sessions: { total: number; assisted: number; autonomous: number; byAgent: { agent: string; count: number }[] }
-  tasks: { total: number; done: number; failed: number; stopped: number; active: number }
+  tasks: { total: number; done: number; failed: number; stopped: number; canceled: number; active: number }
   /** Em milionésimos da moeda; só com um preço definido. */
   cost?: number
 }

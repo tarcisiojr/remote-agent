@@ -361,6 +361,19 @@ func TestRestauradaSoComecaComConfirmacao(t *testing.T) {
 	}
 }
 
+// Sem saber se ela já foi feita, a que voltou de um backup sai da fila sem dizer nada na issue.
+func TestRestauradaSaiEmSilencio(t *testing.T) {
+	a, tr, _ := full(t)
+	db := &aged{Store: a.Store, restored: true}
+	a.BuildAuto(db, cptest.Accounts{Username: "ana"})
+	asked(t, a, tr, 1, cp.AskedByLabel)
+	db.by = (cp.DefaultWaitDays + 1) * 24 * time.Hour
+	next(t, a)
+	if got := settled(t, a, tr, 1); got.State != cp.TaskCanceled || !strings.Contains(got.Detail, "venceu") || len(a.Commenter.Comments) != 0 {
+		t.Errorf("%+v %q", got, a.Commenter.Comments)
+	}
+}
+
 // Um gatilho com muitas issues não segura os outros do time: a vaga alterna.
 func TestAVagaDoTimeAlternaEntreOsGatilhos(t *testing.T) {
 	ctx := context.Background()

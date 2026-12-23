@@ -17,7 +17,7 @@ const totals: UsageReport["totals"] = {
   memoryMbSeconds: 0,
   byKind: { person: 3600, task: 0, reserve: 0 },
   sessions: { total: 1, assisted: 1, autonomous: 0, byAgent: [] },
-  tasks: { total: 0, done: 0, failed: 0, stopped: 0, active: 0 },
+  tasks: { total: 0, done: 0, failed: 0, stopped: 0, canceled: 0, active: 0 },
 }
 const month = { month: "2026-12", currency: "BRL" }
 const budgets: Budgets = {

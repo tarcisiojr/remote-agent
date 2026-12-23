@@ -31,6 +31,7 @@ export function UsageSummary({ totals, currency }: { totals: UsageTotals; curren
           tasks.done > 0 && count(tasks.done, "concluída", "concluídas"),
           tasks.failed > 0 && `${formatCount(tasks.failed)} com falha`,
           tasks.stopped > 0 && count(tasks.stopped, "parada", "paradas"),
+          tasks.canceled > 0 && count(tasks.canceled, "cancelada na fila", "canceladas na fila"),
           tasks.active > 0 && `${formatCount(tasks.active)} em andamento`,
         ]),
       ],

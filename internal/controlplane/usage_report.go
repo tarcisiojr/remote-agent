@@ -111,7 +111,9 @@ type UsageTasks struct {
 	Done    int `json:"done"`
 	Failed  int `json:"failed"`
 	Stopped int `json:"stopped"`
-	Active  int `json:"active"`
+	// Canceled são as que saíram da fila sem começar.
+	Canceled int `json:"canceled"`
+	Active   int `json:"active"`
 }
 
 // UsageDay é o tempo de um dia.
@@ -304,6 +306,8 @@ func totalsOf(g *UsageTally, price *Price) UsageTotals {
 			out.Tasks.Failed += n
 		case TaskStopped:
 			out.Tasks.Stopped += n
+		case TaskCanceled:
+			out.Tasks.Canceled += n
 		default:
 			out.Tasks.Active += n
 		}

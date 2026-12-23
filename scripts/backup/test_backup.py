@@ -316,7 +316,9 @@ class EstadoAntigo(Caso):
             INSERT INTO workspace_leftovers (volume, since) VALUES ('ra-tpl-api-1', {VELHO});
             INSERT INTO tasks (id, trigger_id, owner_id, sandbox_id, session, project, issue_iid, branch, state) VALUES
               ('abrindo', 'trg-issue', '{ANA}', 'ligada', '', 'acme/api', 1, 'a', 'starting'), ('pronta', 'trg-issue', '{ANA}', 'suspensa', 's', 'acme/api', 2, 'b', 'done'),
-              ('agendada', 'trg-agenda', '{ANA}', 'ligada', 's', 'Agendada', 0, 'c', 'running'), ('na-fila', 'trg-issue', '{ANA}', '', '', 'acme/api', 3, 'd', 'waiting');
+              ('agendada', 'trg-agenda', '{ANA}', 'ligada', 's', 'Agendada', 0, 'c', 'running'), ('na-fila', 'trg-issue', '{ANA}', '', '', 'acme/api', 3, 'd', 'waiting'), ('na-fila-antes', 'trg-issue', '{ANA}', '', '', 'acme/api', 4, 'e', 'waiting');
+            UPDATE tasks SET pending = 'faça', waiting_since = {VELHO} WHERE state = 'waiting';
+            UPDATE tasks SET waiting_since = waiting_since - interval '1 hour' WHERE id = 'na-fila-antes';
             UPDATE triggers SET fix = '{{"attempts": 2}}' WHERE id = 'trg-issue';
             INSERT INTO change_fixes (id, task_id, iid, branch, state, attempts, check_at, version, data) VALUES
               ('fix-1', 'pronta', 1, 'b', 'sending', 1, {VELHO}, 3, '{{"undo": {{}}, "url": "https://git.example.com/1"}}'),
@@ -371,7 +373,11 @@ class EstadoAntigo(Caso):
 
     def test_nada_que_o_control_plane_apagaria_ou_reaproveitaria(self):
         self.restaurar(self.criar())
-        self.assertEqual(sql("destino", "SELECT id, state, detail <> '' FROM tasks ORDER BY id"), ["abrindo|failed|t", "agendada|running|f", "na-fila|failed|t", "pronta|done|f"])
+        self.assertEqual(sql("destino", "SELECT id, state, detail <> '' FROM tasks ORDER BY id"), ["abrindo|failed|t", "agendada|running|f", "na-fila|waiting|f", "na-fila-antes|waiting|f", "pronta|done|f"])
+        # Quem esperava continua na ordem, com o prazo novo, e só começa se alguém confirmar.
+        self.assertEqual(sql("destino", "SELECT id, restored, pending, waiting_since > now() - interval '1 hour' FROM tasks WHERE state = 'waiting' ORDER BY waiting_since"),
+                         ["na-fila-antes|t|faça|t", "na-fila|t|faça|t"])
+        self.assertEqual(sql("destino", "SELECT count(*) FROM tasks WHERE state <> 'waiting' AND (restored OR pending <> '' OR waiting_since IS NOT NULL)"), ["0"])
         # Em suspending, ele confere se está ligada; em deleting, apagaria. Sem a
         # referência, retomar copiaria o blueprint por cima do workspace.
         self.assertEqual(sql("destino", "SELECT id, state, provider_ref FROM sandboxes WHERE id <> 'sbx1' ORDER BY id"), [
@@ -440,7 +446,9 @@ class EstadoAntigo(Caso):
         # O webhook antigo não acha mais o gatilho, e o histórico continua ligado a ele.
         self.assertEqual(sql("destino", "SELECT count(*) FROM triggers WHERE id = 'trg-issue'"), ["0"])
         self.assertEqual(sql("destino", "SELECT k.id, t.provider FROM tasks k JOIN triggers t ON t.id = k.trigger_id ORDER BY k.id"),
-                         ["abrindo|github", "agendada|schedule", "na-fila|github", "pronta|github"])
+                         ["abrindo|github", "agendada|schedule", "na-fila|github", "na-fila-antes|github", "pronta|github"])
+        # A cópia para testes não trabalha no repositório de verdade.
+        self.assertEqual(sql("destino", "SELECT count(*) FROM tasks WHERE state = 'waiting' OR restored OR pending <> ''"), ["0"])
 
     def test_os_ajustes_valem_para_toda_versao_do_banco(self):
         for i, migracao in enumerate(sorted((pathlib.Path(backup.__file__).parent / "migrations").glob("*.sql"))):

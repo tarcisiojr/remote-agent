@@ -171,6 +171,7 @@ func (a *Service) take(ctx context.Context, by cp.User, task cp.Task, l leaving)
 	if err != nil {
 		return cp.Task{}, err
 	}
+	out.Restored = task.Restored
 	a.svc.Audit(ctx, by, "task.cancel", out.ID, taskName(out)+": "+l.detail)
 	if by.ID != out.OwnerID {
 		a.svc.NotifyTaskCanceled(out.OwnerID, out.Title, l.detail, out.IssueURL)
@@ -179,8 +180,10 @@ func (a *Service) take(ctx context.Context, by cp.User, task cp.Task, l leaving)
 }
 
 // tellLeft move o cartão e responde na issue. A resposta vem depois de a tarefa sair da
-// fila: um reinício no meio pode calá-la, mas nunca repeti-la.
+// fila: um reinício no meio pode calá-la, mas nunca repeti-la. A que voltou de um backup sai
+// em silêncio: ela pode ter sido feita, e contada, depois da cópia.
 func (a *Service) tellLeft(ctx context.Context, t cp.Trigger, task cp.Task, l leaving) {
+	l.stays = l.stays || task.Restored
 	a.changeCard(ctx, task, func(card *cp.FlowCard) string {
 		switch {
 		case l.stays:
@@ -193,6 +196,9 @@ func (a *Service) tellLeft(ctx context.Context, t cp.Trigger, task cp.Task, l le
 		}
 		return cp.StageFailed
 	})
+	if task.Restored {
+		return
+	}
 	a.tellIssue(ctx, task, func(t cp.Trigger) string {
 		return "Esta tarefa saiu da fila sem começar: " + l.public + ". " + askAgain(t)
 	})

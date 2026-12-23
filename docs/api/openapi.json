@@ -9302,6 +9302,9 @@
           "stopped": {
             "type": "integer"
           },
+          "canceled": {
+            "type": "integer"
+          },
           "active": {
             "type": "integer"
           }
@@ -9311,6 +9314,7 @@
           "done",
           "failed",
           "stopped",
+          "canceled",
           "active"
         ]
       },

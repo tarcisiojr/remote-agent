@@ -9,11 +9,16 @@ ser de uma versão anterior a ela.
 """
 
 SEMPRE = [
-    # Ao iniciar, o control plane apaga a sandbox da tarefa que ainda abria. A que
-    # esperava uma vaga pode já ter rodado depois da cópia.
+    # A que esperava uma vaga pode já ter rodado depois da cópia: fica na fila, na mesma
+    # ordem, até uma pessoa confirmar que ela ainda precisa começar. O prazo recomeça.
+    ("tasks", "restored", """UPDATE public.tasks t SET restored = true, updated_at = now(), waiting_since = now() + f.lugar * interval '1 microsecond'
+        FROM (SELECT id, row_number() OVER (ORDER BY waiting_since, id) AS lugar FROM public.tasks WHERE state = 'waiting') f WHERE f.id = t.id"""),
+    # Ao iniciar, o control plane apaga a sandbox da tarefa que ainda abria. Um pacote de
+    # antes da confirmação não tem como guardar a que esperava.
     ("tasks", "state", """UPDATE public.tasks SET state = 'failed', updated_at = now(),
-        detail = 'a plataforma foi restaurada de um backup antes de o agente começar; acione de novo' WHERE state IN ('starting', 'waiting')"""),
-    ("tasks", "pending", "UPDATE public.tasks SET pending = '', waiting_since = NULL"),
+        detail = 'a plataforma foi restaurada de um backup antes de o agente começar; acione de novo'
+        WHERE state = 'starting' OR state = 'waiting' AND to_jsonb(tasks) ->> 'restored' IS DISTINCT FROM 'true'"""),
+    ("tasks", "pending", "UPDATE public.tasks SET pending = '', waiting_since = NULL WHERE state <> 'waiting'"),
     # A sandbox de teste e a de um revisor não têm o trabalho de ninguém, e sem o pool
     # elas apareceriam entre as da pessoa, com permissão de publicar. Vem antes da linha que o esvazia.
     ("sandboxes", "pool", "DELETE FROM public.sandboxes WHERE pool LIKE 'test:%' OR pool LIKE 'review:%'"),
@@ -102,6 +107,9 @@ SEMPRE = [
 ]
 
 SEM_AUTOMACAO = [
+    # Quem espera trabalharia no repositório de verdade, a partir de uma cópia para testes.
+    ("tasks", "restored", """UPDATE public.tasks SET state = 'failed', restored = false, pending = '', waiting_since = NULL,
+        detail = 'esta plataforma foi restaurada sem automação' WHERE state = 'waiting'"""),
     ("triggers", "warm", "UPDATE public.triggers SET warm = 0"),
     ("triggers", "next_run_at", "UPDATE public.triggers SET next_run_at = NULL"),
     # O endereço e o segredo do webhook vêm do id: com outro, o antigo é recusado.

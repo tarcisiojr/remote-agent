@@ -199,7 +199,8 @@ O banco volta ao instante da cópia, e os containers e workspaces não. Ao ligar
 
 | Na cópia | No banco restaurado | Sem isso |
 |---|---|---|
-| Tarefa ainda abrindo ou à espera de uma vaga | Falha; acione de novo | A sandbox dela seria apagada ao ligar, ou ela rodaria duas vezes |
+| Tarefa ainda abrindo | Falha; acione de novo | A sandbox dela seria apagada ao ligar |
+| [Tarefa à espera de uma vaga](tarefas-em-espera.md) | Continua na fila, na mesma ordem e com o prazo recomeçado, mas só começa depois que uma pessoa a confirmar em **Configurações > Automação**. Com `--sem-automacao`, ou num pacote de antes da migração 0070, falha | Rodaria duas vezes, se já rodou depois da cópia |
 | Sandbox sendo apagada | O control plane confere se ela está ligada e mantém | Seria apagada ao ligar |
 | Sandbox sendo criada, ou que falhou ao ser criada | Aponta para a que pode já existir. Se não existir, apague-a e crie outra | Retomá-la copiaria o blueprint por cima do workspace |
 | Outras sandboxes | O control plane anota se estão ligadas ou suspensas de fato, e os prazos recomeçam | A de uma tarefa concluída poderia ser apagada logo |

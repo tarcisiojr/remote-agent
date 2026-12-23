@@ -19,7 +19,7 @@ const totals: UsageReport["totals"] = {
   memoryMbSeconds: 40 * HOUR * 1024,
   byKind: { person: 6 * HOUR, task: 3 * HOUR, reserve: HOUR },
   sessions: { total: 5, assisted: 4, autonomous: 1, byAgent: [{ agent: "Eco", count: 4 }, { agent: "", count: 1 }] },
-  tasks: { total: 4, done: 1, failed: 1, stopped: 1, active: 1 },
+  tasks: { total: 5, done: 1, failed: 1, stopped: 1, canceled: 1, active: 1 },
 }
 const nothing: UsageReport["totals"] = {
   runSeconds: 0,
@@ -27,7 +27,7 @@ const nothing: UsageReport["totals"] = {
   memoryMbSeconds: 0,
   byKind: { person: 0, task: 0, reserve: 0 },
   sessions: { total: 0, assisted: 0, autonomous: 0, byAgent: [] },
-  tasks: { total: 0, done: 0, failed: 0, stopped: 0, active: 0 },
+  tasks: { total: 0, done: 0, failed: 0, stopped: 0, canceled: 0, active: 0 },
 }
 
 function daysOf({ from, to }: UsageQuery) {
@@ -90,7 +90,7 @@ describe("uso", () => {
     expect(screen.getByText("40 GB·h")).toBeVisible()
     expect(screen.getByText("4 acompanhadas, 1 autônoma")).toBeVisible()
     expect(await screen.findByText("4 com Eco, 1 com agente não identificado")).toBeVisible()
-    expect(screen.getByText("1 concluída, 1 com falha, 1 parada, 1 em andamento")).toBeVisible()
+    expect(screen.getByText("1 concluída, 1 com falha, 1 parada, 1 cancelada na fila, 1 em andamento")).toBeVisible()
     expect(screen.getByText(/não o que consumiram/)).toBeVisible()
     expect(screen.getByText("60%")).toBeVisible()
   })
