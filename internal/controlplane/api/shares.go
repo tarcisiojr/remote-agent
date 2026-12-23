@@ -123,6 +123,10 @@ func (s *Server) handleWatchSession(w http.ResponseWriter, r *http.Request) {
 	defer gone()
 	screen, err := s.relay.Watch(watch, watch.SandboxID, watch.Session)
 	if err != nil {
+		if why, ended := errors.AsType[sharing.Reason](context.Cause(watch)); ended { // acabou enquanto abria
+			viewer.Close(closeFor(why))
+			return
+		}
 		viewer.Close(watchRefused(err))
 		return
 	}
