@@ -110,6 +110,7 @@ test("o gatilho segue a versão que o dono aceitou, e o texto da issue chega mar
 
   await test.step("apagar o playbook mostra o gatilho e não o para", async () => {
     await app.getByRole("button", { name: "Perfis e skills" }).click()
+    await app.getByRole("button", { name: /^Corrigir do meu jeito/ }).click()
     await app.getByRole("button", { name: "Excluir o playbook Corrigir do meu jeito" }).click()
     const confirm = app.getByRole("alertdialog")
     await expect(confirm).toContainText("acme/api")
