@@ -17,9 +17,11 @@ Cada um mostra uma coisa diferente. O repositório é da sandbox, e não da sess
 - **A organização decide o que se pode oferecer, e o time só restringe.** Mudanças vêm ligadas (`sharing.changes`): quem vê a tela já vê boa parte delas. Anexos vêm desligados (`sharing.attachments`).
 - **Desligar a regra apaga a permissão.** Ligar de novo não a devolve: o dono decidiu com outra regra em vigor. O mesmo vale se a sandbox muda de time, e por isso a permissão guarda o time em que foi dada.
 - **Cada leitura é uma conexão registrada, como a da tela.** É conferida antes de começar e outra vez com a resposta pronta. O que encerra o acesso cancela as que estão abertas, e um download no meio é abortado, para o navegador não tomar um pedaço pelo arquivo.
-- **As mudanças são da sandbox inteira, e a tela diz isso ao ligar.** O diário dos agentes não vai: traz as instruções e os comandos de todas as sessões.
+- **Cada pedido muda só a permissão que cita,** e o que desliga vale antes de qualquer recusa. Uma tela desatualizada não religa o que o dono acabou de desligar.
+- **Pedidos iguais e simultâneos usam uma consulta só,** e a sandbox atende no máximo duas de quem acompanha por vez. A permissão é conferida por pessoa, antes e depois da resposta.
+- **As mudanças são da sandbox inteira, com o que não foi commitado, e a tela diz isso ao ligar.** O diário dos agentes não vai: traz as instruções e os comandos de todas as sessões.
 - **Os anexos são só os da conversa.** O `agentd` passa a guardar cada um numa pasta com o nome e o nascimento da sessão. Os enviados antes não aparecem, porque não se sabe de qual sessão são.
-- **O conteúdo de um anexo é tratado como hostil:** sempre `application/octet-stream`, para baixar, sem prévia na origem da plataforma.
+- **O conteúdo de um anexo é tratado como hostil:** sempre `application/octet-stream`, para baixar, sem prévia na origem da plataforma. A lista vem de dentro da sandbox e é conferida, e nada afirma que foi o dono quem enviou.
 - **Administrar não abre nada.** Vale a regra dos convites: só pelo nome.
 - **Token de API não liga nem lê.**
 
@@ -39,5 +41,6 @@ Cada um mostra uma coisa diferente. O repositório é da sandbox, e não da sess
 - Sem contato com a sandbox ou com o banco, nada se abre: a leitura é recusada, e a pessoa tenta de novo.
 - A auditoria guarda quem ligou, desligou e baixou. O nome do arquivo só aparece para o dono da sandbox.
 - Sandboxes criadas antes deste recurso mostram as mudanças, e não os anexos.
-- Se o agente apaga ou troca um arquivo da pasta de anexos, a lista reflete isso: a pasta é da sandbox.
+- Se o agente cria, apaga ou troca um arquivo da pasta de anexos, a lista reflete isso: a pasta é da sandbox.
+- Um download em que a sandbox para de enviar acaba em 30 segundos.
 - A restauração de um backup apaga os convites, e com eles as permissões.

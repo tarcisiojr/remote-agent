@@ -25,8 +25,8 @@ Todo convite nasce só com a tela. Em **Compartilhar**, abra **Mudanças e anexo
 
 | Permissão | O que a pessoa vê | O que conferir antes |
 |---|---|---|
-| **Mudanças** | Os commits, os arquivos mudados e o diff de cada um | **É da sandbox inteira**, também o que as outras sessões dela mudaram: o repositório é um só, e não há como separar. O que você pediu aos agentes não aparece |
-| **Anexos** | Os arquivos enviados nesta sessão, para baixar, e os que você enviar depois | Podem ter senhas e chaves. O que já foi baixado fica com a pessoa |
+| **Mudanças** | Os commits, os arquivos mudados e o diff de cada um | **É da sandbox inteira**, também o que as outras sessões dela mudaram: o repositório é um só, e não há como separar. **Inclui o que não foi commitado e os arquivos novos:** um `.env` fora do `.gitignore` aparece com as senhas dele. O que você pediu aos agentes não aparece |
+| **Anexos** | Os arquivos da pasta de anexos desta sessão, para baixar: os que você enviou e os que enviar depois | Podem ter senhas e chaves. Um programa da sandbox, como o agente, também pode pôr arquivos ali. O que já foi baixado fica com a pessoa |
 
 Se você convidou um time, dá para ligar de uma vez para **Todos do time**. Quem foi convidado pelo nome não entra nessa escolha, e quem entrar no time depois não ganha nada.
 
@@ -35,7 +35,7 @@ Desligar vale na hora e interrompe um download no meio. O painel da pessoa fecha
 - a organização ou o time desliga a regra. Ligá-la de novo **não** devolve a permissão: é preciso você ligar outra vez;
 - a sandbox sai do time, ou vai para outro que vocês dois também dividem.
 
-Os anexos chegam como arquivo, sem abrir no navegador, e a plataforma não os verifica. Aparecem os 200 mais novos.
+Os anexos chegam como arquivo, sem abrir no navegador, e a plataforma não os verifica. Aparecem os 200 mais novos, e um caractere invisível no nome vira `�`. **Quem recebe não deve supor que foi você quem enviou:** abra só o arquivo que espera.
 
 ## Sugerir
 
@@ -224,10 +224,10 @@ Em **Configurações → Auditoria** ficam quem convidou quem e até quando, que
 | "O texto está na linha do terminal, sem enviar" | Algo mudou entre a colagem e o Enter, como um pedido de permissão. Confira a linha e tecle Enter, ou apague |
 | "Não foi possível confirmar se chegou" | A sandbox não respondeu a tempo. Olhe o terminal antes de repetir: a plataforma nunca envia de novo sozinha |
 | **Mudanças** ou **Anexos** não aparece para ligar | A organização ou o time não deixa mostrar |
-| "os anexos só aparecem em uma sandbox nova" | A sandbox foi criada antes deste recurso. As mudanças funcionam nela; os anexos, não |
+| **Anexos** está desabilitado, e o texto diz que a sandbox é de antes deste recurso | As mudanças funcionam nela; os anexos, não. Abra outra sandbox |
 | Um anexo antigo não está na lista | Ele foi enviado em outra sessão. Envie-o de novo nesta |
-| "Você já está baixando 6 arquivos desta sessão" | Espere um download terminar |
-| "O download foi interrompido" | O acesso acabou no meio, ou a conexão caiu. Se **Anexos** ainda aparece, baixe de novo |
+| "Você já tem 6 leituras de mudanças e anexos em andamento" | O limite soma todas as sessões que você acompanha. Espere uma terminar |
+| "O download foi interrompido" | O acesso acabou no meio, a conexão caiu ou a sandbox parou de enviar. Se **Anexos** ainda aparece, baixe de novo |
 | **Dar o controle** não aparece | A organização ou o time não liga a opção, ou a pessoa não divide um time com você |
 | "esta sandbox é de antes deste recurso" | Crie outra sandbox. Nesta, a pessoa só acompanha |
 | "Só dá para dar o controle a quem está vendo" | Peça para a pessoa abrir a sessão |

@@ -341,12 +341,13 @@ O dono também pode mostrar as mudanças e os anexos ([ADR 0042](../adr/0042-mud
 | Só com a regra da organização, e o time só fecha | `sharing.changes` e `sharing.attachments`, conferidas ao ligar e a cada leitura. Desligar a regra apaga a permissão, e ligar de novo não a devolve |
 | A permissão é da sandbox no time em que ela estava | O convite guarda o time. Se a sandbox muda de time, a permissão é apagada |
 | O corte interrompe o que já começou | Cada leitura fica registrada como uma tela aberta, em `sharing/watch.go`. O fim do acesso cancela a leitura na sandbox e a escrita ao navegador, e a conexão é abortada: um pedaço não passa pelo arquivo inteiro |
-| Só os anexos da conversa do convite | O `agentd` guarda cada um na pasta da sessão, com o nascimento dela, e só abre arquivo comum dessa pasta, sem seguir links |
+| Só os anexos da conversa do convite | O `agentd` guarda cada um na pasta da sessão, com o nascimento dela, e só abre arquivo comum dessa pasta, sem seguir links. O control plane confere a lista: quantidade, tamanho, ids repetidos e caracteres escondidos no nome |
 | O anexo não roda na origem da plataforma | Sempre `application/octet-stream`, para baixar, com `nosniff` e CSP `sandbox` |
 | O que os agentes receberam e rodaram não aparece | `guestChanges` monta a resposta com a lista do que pode ir, sem o diário |
-| A auditoria não traz conteúdo | Quem ligou, desligou e baixou, com quem e quando |
+| Muita gente lendo não ocupa a máquina do dono | Pedidos iguais usam uma consulta só, com no máximo duas por sandbox e 6 leituras por pessoa, em `sharing/reads.go` |
+| A auditoria não traz conteúdo | Quem ligou, desligou e baixou, com quem e quando, e o motivo quando foi a plataforma |
 
-**O que não dá para garantir ao mostrar as mudanças:** o repositório é da sandbox, e o diff traz o que qualquer sessão dela mudou. A tela diz isso ao ligar. O que foi baixado não volta.
+**O que não dá para garantir ao mostrar as mudanças:** o repositório é da sandbox, e o diff traz o que qualquer sessão dela mudou, também sem commit: um `.env` fora do `.gitignore` aparece. Qualquer programa da sandbox também pode pôr um arquivo na pasta de anexos. A tela diz as duas coisas. O que foi baixado não volta.
 
 Com o controle ([ADR 0034](../adr/0034-conduzir-a-sessao.md)), a pessoa digita. **Isso empresta a conta do dono**, e por isso vem desligado:
 
