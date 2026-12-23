@@ -377,6 +377,17 @@ func TestEscolherAAtualizacaoDoWorkspace(t *testing.T) {
 	if err := ask(e.Bia, func(*blueprints.UpkeepRequest) {}); !errors.Is(err, cp.ErrNotFound) {
 		t.Errorf("quem não edita: %v", err)
 	}
+	// Já ligada, as mesmas regras valem: ela não fica sem o que ler nem sem o que atualizar.
+	e.set(t, e.Ana, withWorkspace(weekly))
+	for name, change := range map[string]func(*blueprints.UpkeepRequest){
+		"tirar o repositório": func(r *blueprints.UpkeepRequest) { r.RepoURL, r.Branch = "", "" },
+		"tirar o workspace":   func(r *blueprints.UpkeepRequest) { r.Workspace = false },
+	} {
+		if err := ask(e.Ana, change); !errors.Is(err, cp.ErrInvalidInput) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	e.set(t, e.Ana, blueprints.UpkeepRequest{Test: true, RepoURL: upkeepRepo, Branch: "dev"})
 	if _, err := e.Blueprints.StartRun(ctx, e.Ana, e.id, blueprints.RunRequest{Kind: cp.RunImage}); !errors.Is(err, cp.ErrInvalidInput) {
 		t.Errorf("sem Dockerfile, não há imagem a refazer: %v", err)
 	}

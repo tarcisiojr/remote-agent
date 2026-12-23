@@ -315,6 +315,7 @@ export function createHttpApi(fetcher: typeof fetch = fetch): PlatformApi {
     restoreBlueprint: (id) => mutate(`/v1/blueprints/${encodeURIComponent(id)}/versions`, "DELETE", undefined, fetcher),
     getUpkeep: (id) => request(`${blueprint(id)}/upkeep`, undefined, fetcher),
     setUpkeep: (id, req) => mutate(`${blueprint(id)}/upkeep`, "PUT", req, fetcher),
+    getSavedWorkspace: (id) => request(`${blueprint(id)}/workspace`, undefined, fetcher),
     listRuns: (id) => listAll<BlueprintRun>(`${blueprint(id)}/runs`, fetcher),
     getRun: (id, run) => request(`${blueprint(id)}/runs/${encodeURIComponent(run)}`, undefined, fetcher),
     startRun: (id, kind, testRepo) => mutate(`${blueprint(id)}/runs`, "POST", { kind, testRepo }, fetcher),

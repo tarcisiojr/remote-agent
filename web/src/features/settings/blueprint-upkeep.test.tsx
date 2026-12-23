@@ -1,6 +1,6 @@
 import { screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
-import { beforeEach, expect, it, vi } from "vitest"
+import { beforeEach, describe, expect, it, vi } from "vitest"
 
 import type { BlueprintDetail, BlueprintRun, BlueprintUpkeep, BlueprintVersion } from "@/lib/api"
 import { account, OWNER_CAN, PERSONAL_ACCOUNT, renderWithQuery } from "@/test/render"
@@ -12,6 +12,7 @@ const { api, toast } = vi.hoisted(() => ({
     getBlueprintNetwork: vi.fn(),
     updateBlueprint: vi.fn(),
     getUpkeep: vi.fn(),
+    getSavedWorkspace: vi.fn(),
     setUpkeep: vi.fn(),
     listRuns: vi.fn(),
     getRun: vi.fn(),
@@ -58,7 +59,9 @@ const upkeep = (p: Partial<BlueprintUpkeep> = {}): BlueprintUpkeep => ({
   test: true,
   refresh: false,
   onFix: false,
+  workspace: false,
   refreshable: false,
+  saved: false,
   checks: [],
   editable: true,
   ...p,
@@ -68,6 +71,7 @@ const KEPT = {
   test: true,
   refresh: false,
   onFix: false,
+  workspace: false,
   cron: "0 3 * * 0",
   timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
 }
@@ -99,6 +103,7 @@ beforeEach(() => {
   })
   api.getUpkeep.mockResolvedValue(upkeep())
   api.setUpkeep.mockImplementation(async (_id: string, req: Partial<BlueprintUpkeep>) => upkeep(req))
+  api.getSavedWorkspace.mockResolvedValue({ bytes: 3e9, shared: false })
   api.listRuns.mockResolvedValue([])
   api.listConnections.mockResolvedValue([account(), PERSONAL_ACCOUNT])
   api.listTeamConnections.mockResolvedValue({ items: [] })
@@ -523,4 +528,82 @@ it("ao ligar, mostra os arquivos em vigor se o editor está com outros", async (
   expect(screen.getByLabelText("Dockerfile em vigor, versão 7")).toHaveValue(dockerfile)
   await userEvent.click(screen.getByRole("switch", { name: AUTO }))
   await saved({ filesDigest: "d7", cron: "0 3 * * 0", timeZone: expect.any(String) })
+})
+
+describe("workspace salvo", () => {
+  const WORKSPACE = "Atualizar também o workspace salvo"
+  const me = { name: "Ana", me: true }
+  const original = { version: 0, devcontainer: "{}", dockerfile: "", digest: "d0" }
+  const saved0 = (p: Partial<BlueprintUpkeep> = {}) =>
+    upkeep({ saved: true, refreshable: true, inForce: original, repoUrl: REPO, responsible: me, ...p })
+
+  it("sem Dockerfile, a atualização é a do workspace, com o disco e o que ele leva à vista", async () => {
+    api.getUpkeep.mockResolvedValue(saved0())
+    api.startRun.mockResolvedValue(run({ kind: "workspace" }))
+    api.setUpkeep.mockImplementation(async (_id: string, req: Partial<BlueprintUpkeep>) => saved0(req))
+    mount()
+    expect(await screen.findByText(/O workspace tem 3 GB/)).toHaveTextContent("precisa desse espaço livre outra vez")
+    expect(screen.getByText(/Um commit não enviado ou um conflito/)).toBeTruthy()
+    expect(screen.getByText(/com o workspace inteiro/)).toBeTruthy()
+    await userEvent.click(screen.getByRole("switch", { name: AUTO }))
+    expect(api.setUpkeep).toHaveBeenLastCalledWith(
+      "bp-api",
+      expect.objectContaining({ refresh: true, workspace: true, filesDigest: "d0" })
+    )
+    expect(screen.queryByRole("switch", { name: WORKSPACE })).toBeNull()
+    await userEvent.click(screen.getByRole("button", { name: "Atualizar agora" }))
+    expect(api.startRun).toHaveBeenCalledWith("bp-api", "workspace", REPO)
+  })
+
+  it("sem o repositório, diz o que falta para ligar", async () => {
+    api.getUpkeep.mockResolvedValue(saved0({ repoUrl: "", responsible: undefined }))
+    mount()
+    expect(await screen.findByText(/escolha acima o repositório de onde ele veio/)).toBeTruthy()
+    expect(screen.getByRole("switch", { name: AUTO })).toHaveAttribute("aria-disabled", "true")
+    expect(screen.queryByRole("button", { name: "Atualizar agora" })).toBeNull()
+    expect(api.getSavedWorkspace).not.toHaveBeenCalled()
+  })
+
+  it("com Dockerfile, o workspace é uma escolha à parte", async () => {
+    const inForce = { ...original, version: 7, dockerfile: "FROM ra/base" }
+    const both = (p: Partial<BlueprintUpkeep> = {}) => refreshing({ ...saved0({ inForce }), refresh: true, ...p })
+    api.getBlueprint.mockResolvedValue(withDocker())
+    api.getSavedWorkspace.mockResolvedValue({ bytes: 3e9, shared: true })
+    api.getUpkeep.mockResolvedValue(both())
+    const first = mount()
+    expect(await screen.findByText(/divide o disco com a atual/)).toBeTruthy()
+    await userEvent.click(screen.getByRole("switch", { name: WORKSPACE }))
+    await saved({ workspace: true })
+    first.unmount()
+
+    api.getUpkeep.mockResolvedValue(both({ repoUrl: "" }))
+    const second = mount()
+    expect(await screen.findByRole("switch", { name: WORKSPACE })).toHaveAttribute("aria-disabled", "true")
+    expect(screen.getByText(/escolha acima o repositório/)).toBeTruthy()
+    second.unmount()
+
+    api.getUpkeep.mockResolvedValue(both({ responsible: { name: "Bia", me: false } }))
+    api.getSavedWorkspace.mockRejectedValue(new Error("fora do ar"))
+    mount()
+    expect(await screen.findByRole("switch", { name: WORKSPACE })).toHaveAttribute("aria-disabled", "true")
+    expect(screen.getByText(/assuma a manutenção/)).toBeTruthy()
+    expect(await screen.findByText("Não foi possível medir o workspace.")).toBeTruthy()
+  })
+
+  it("acompanha a rodada até o workspace ficar salvo", async () => {
+    api.getUpkeep.mockResolvedValue(saved0())
+    api.getBlueprint.mockResolvedValue(
+      detail({ latestVersion: 8, versions: [version({ version: 8, status: "testing" }), version()] })
+    )
+    api.listRuns.mockResolvedValue([
+      run({ id: "run-2", kind: "workspace", state: "saving", error: undefined, finishedAt: undefined }),
+      run({ kind: "workspace", state: "done", version: 7, error: undefined, commit: "0123456789abcdef" }),
+    ])
+    mount()
+    expect(await screen.findByText(/passou no teste. Salvando o workspace/)).toHaveTextContent(
+      "A versão 7 continua valendo."
+    )
+    expect(screen.getByRole("button", { name: "Cancelar a rodada da versão 8" })).toBeTruthy()
+    expect(screen.getByText("01234567").parentElement).toHaveTextContent("Workspace atualizado no commit 01234567")
+  })
 })

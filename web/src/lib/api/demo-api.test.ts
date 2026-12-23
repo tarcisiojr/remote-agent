@@ -121,7 +121,7 @@ describe("edição de blueprints na demonstração", () => {
     let at = fixedNow()
     const api = createDemoApi({ now: () => at })
     const { id } = await api.duplicateBlueprint("linux-claude")
-    const upkeep = { test: true, refresh: false, cron: "", timeZone: "UTC", onFix: false, branch: "" }
+    const upkeep = { test: true, refresh: false, cron: "", timeZone: "UTC", onFix: false, workspace: false, branch: "" }
     await expect(api.getUpkeep(id)).resolves.toMatchObject({ test: false, checks: [], editable: true })
     expect((await api.setUpkeep(id, { ...upkeep, repoUrl: "" })).responsible).toBeUndefined()
     const repoUrl = "https://gitlab.com/empresa/api"
@@ -167,10 +167,31 @@ describe("edição de blueprints na demonstração", () => {
     const [edit, refresh] = await api.listRuns(id)
     expect([edit.state, refresh.state, refresh.error]).toEqual(["testing", "canceled", "cancelada por uma edição"])
 
-    const request = { test: true, cron, timeZone, onFix: true, repoUrl: "", branch: "" }
+    const request = { test: true, cron, timeZone, onFix: true, workspace: false, repoUrl: "", branch: "" }
     const off = await api.setUpkeep(id, { ...request, refresh: false })
     expect(off).toMatchObject({ refresh: false, onFix: false, cron, nextRunAt: undefined })
     await expect(api.setUpkeep("bp-demosite", { ...request, refresh: true })).rejects.toMatchObject({ status: 422 })
+  })
+
+  it("atualiza o workspace de um blueprint salvo sem Dockerfile", async () => {
+    let at = fixedNow()
+    const api = createDemoApi({ now: () => at })
+    const id = "snap-demoapi"
+    await api.restoreBlueprint(id)
+    await expect(api.getUpkeep(id)).resolves.toMatchObject({
+      saved: true,
+      refreshable: true,
+      inForce: { version: 0, dockerfile: "" },
+    })
+    await expect(api.getSavedWorkspace(id)).resolves.toMatchObject({ bytes: expect.any(Number) })
+    await expect(api.getSavedWorkspace("bp-demosite")).rejects.toMatchObject({ status: 404 })
+    const request = { test: true, refresh: true, cron: "0 3 * * 0", timeZone: "UTC", onFix: false, workspace: true }
+    await expect(api.setUpkeep(id, { ...request, repoUrl: "", branch: "" })).rejects.toMatchObject({ status: 400 })
+    const repoUrl = "https://gitlab.com/empresa/api"
+    await expect(api.setUpkeep(id, { ...request, repoUrl, branch: "" })).resolves.toMatchObject({ workspace: true })
+    await expect(api.startRun(id, "workspace")).resolves.toMatchObject({ kind: "workspace", version: 1 })
+    at += DEMO_TEST_MS
+    await expect(api.getBlueprint(id)).resolves.toMatchObject({ version: 1 })
   })
 })
 

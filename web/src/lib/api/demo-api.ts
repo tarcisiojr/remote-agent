@@ -188,7 +188,9 @@ const NO_UPKEEP: BlueprintUpkeep = {
   test: false,
   refresh: false,
   onFix: false,
+  workspace: false,
   refreshable: false,
+  saved: false,
   checks: [],
   editable: true,
 }
@@ -2030,19 +2032,26 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
     },
     async getUpkeep(id) {
       const current = judged(id).find((v) => v.status === "ready")
-      const { version = 0, devcontainer = "", dockerfile = "" } = current ?? {}
+      const { name } = findBlueprint(id)
+      const saved = id.startsWith("snap-")
+      const { version = 0, devcontainer = JSON.stringify({ name }, null, 2) + "\n", dockerfile = "" } = current ?? {}
+      const refreshable = !!dockerfile || saved
       return {
         ...upkeepOf(id),
         checks: checksOf(devcontainer),
         noRoom: limits.runningPerUser === 1 ? "person" : undefined,
-        refreshable: !!dockerfile,
-        inForce: dockerfile ? { version, devcontainer, dockerfile, digest: `v${version}` } : undefined,
+        refreshable,
+        saved,
+        inForce: refreshable ? { version, devcontainer, dockerfile, digest: `v${version}` } : undefined,
       }
     },
-    async setUpkeep(id, { test, refresh, cron, timeZone, onFix, repoUrl, branch, connectionId, assume }) {
+    async setUpkeep(id, { test, refresh, cron, timeZone, onFix, workspace, repoUrl, branch, connectionId, assume }) {
       const before = await this.getUpkeep(id)
       if (refresh && !before.refreshable) {
         throw new ApiError(422, "upkeep_not_supported", "Este blueprint usa uma imagem pronta: não há o que refazer.")
+      }
+      if (refresh && workspace && (!before.saved || !repoUrl)) {
+        throw new ApiError(400, "invalid_input", "Escolha o repositório de onde vem o código do workspace salvo.")
       }
       const lends = assume || refresh || before.responsible?.me || repoUrl !== ""
       const saved: BlueprintUpkeep = {
@@ -2050,12 +2059,17 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
         test,
         refresh,
         onFix: refresh && onFix,
+        workspace: refresh && workspace,
         ...(refresh && { cron, timeZone }),
         nextRunAt: refresh ? nextSunday(now()) : undefined,
         ...(lends && { repoUrl, branch, connectionId, responsible: me }),
       }
       upkeep.set(id, saved)
       return saved
+    },
+    async getSavedWorkspace(id) {
+      if (!id.startsWith("snap-")) throw new ApiError(404, "not_found", "Este blueprint não guarda um workspace.")
+      return { bytes: 1.8e9, shared: false }
     },
     async listRuns(id) {
       findBlueprint(id)
@@ -2070,18 +2084,19 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
     async startRun(id, kind) {
       findBlueprint(id)
       const current = judged(id).find((v) => v.status === "ready")
-      if (kind === "test" || !current) return openRun(id, current?.version ?? 0, "manual")
-      const list = versions.get(id)!
+      if (kind === "test") return openRun(id, current?.version ?? 0, "manual")
+      const list = versions.get(id) ?? []
+      const { devcontainer = "", dockerfile = "" } = (await this.getUpkeep(id)).inForce ?? {}
       const version: BlueprintVersion = {
-        ...current,
-        version: list[0].version + 1,
+        ...(current ?? { devcontainer, dockerfile }),
+        version: (list[0]?.version ?? 0) + 1,
         status: "testing",
         automatic: true,
         author: "Plataforma",
         createdAt: new Date(now()).toISOString(),
       }
       versions.set(id, [version, ...list])
-      return openRun(id, version.version, "manual", "image")
+      return openRun(id, version.version, "manual", kind)
     },
     async cancelRun(id, runId) {
       const run = await this.getRun(id, runId)

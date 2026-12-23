@@ -322,7 +322,7 @@ function EditorForm({
               <ConfirmButton
                 label="Restaurar original"
                 title="Restaurar o blueprint original?"
-                description="Todas as versões editadas são apagadas. As sandboxes abertas continuam como estão."
+                description={`Todas as versões editadas são apagadas. As sandboxes abertas continuam como estão.${upkeep?.saved ? " O workspace salvo continua o atual." : ""}`}
                 disabled={busy || building}
                 onConfirm={() => restore.mutate()}
               />

@@ -28,7 +28,7 @@ export function useRuns(blueprintId: string) {
 /** Começou sozinha, na data ou por uma correção. */
 const isAutomatic = (run: BlueprintRun) => run.reason === "schedule" || run.reason === "fix"
 
-const versionName = (version: number) => (version ? `versão ${version}` : "versão original")
+export const versionName = (version: number) => (version ? `versão ${version}` : "versão original")
 const stillValid = (current?: number) => `A ${versionName(current ?? 0)} continua valendo.`
 
 /** Texto do servidor, com os comandos em mono. */
@@ -129,7 +129,12 @@ export function TrialStatus({ detail }: { detail: BlueprintDetail }) {
   const [open, setOpen] = useState(false)
   const latest = detail.versions[0]
   const active = activeRun(runs)
-  if (latest?.status === "testing" || active?.state === "waiting" || active?.state === "testing") {
+  if (
+    latest?.status === "testing" ||
+    active?.state === "waiting" ||
+    active?.state === "testing" ||
+    active?.state === "saving"
+  ) {
     const version = active?.version ?? latest.version
     return (
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
@@ -142,7 +147,9 @@ export function TrialStatus({ detail }: { detail: BlueprintDetail }) {
           <span>
             {active?.state === "waiting"
               ? `O teste da ${versionName(version)} aguarda ${active.error || `uma vaga entre as sandboxes de quem ${isAutomatic(active) ? "empresta a conta" : "o pediu"}`}.`
-              : `Testando a ${versionName(version)}.`}{" "}
+              : active?.state === "saving"
+                ? `A ${versionName(version)} passou no teste. Salvando o workspace.`
+                : `Testando a ${versionName(version)}.`}{" "}
             {version !== (detail.version ?? 0) && stillValid(detail.version)}
           </span>
         </p>
@@ -150,7 +157,7 @@ export function TrialStatus({ detail }: { detail: BlueprintDetail }) {
       </div>
     )
   }
-  if (active?.kind === "image") {
+  if (active && active.kind !== "test") {
     return (
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
         <p className="min-w-0 text-sm text-muted-foreground">
@@ -212,6 +219,8 @@ const RUN_ICON: Partial<Record<BlueprintRun["state"], LucideIcon>> = {
 function runText(run: BlueprintRun): string {
   if (run.state === "done") {
     if (run.kind === "test") return "Passou no teste"
+    if (run.kind === "workspace")
+      return `Workspace atualizado${run.commit ? ` no commit \`${run.commit.slice(0, 8)}\`` : ""}`
     return run.reason === "fix" ? "Atualizado por uma correção de segurança" : "Atualizado"
   }
   const reason = run.error ?? ""

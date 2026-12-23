@@ -250,7 +250,9 @@ func (s *Service) setRefresh(ctx context.Context, b cp.Blueprint, req UpkeepRequ
 	}
 	u.Cron, u.TimeZone = recurrence.Clean(req.Cron), req.TimeZone
 	accepts := req.Assume || !before.Refresh || u.Workspace && !before.Workspace
-	if accepts || u.PausedReason == PausedAccount && u.ConnectionID != before.ConnectionID {
+	changes := u.Workspace != before.Workspace || u.Workspace && u.RepoURL != before.RepoURL
+	resumes := accepts || u.PausedReason == PausedAccount && u.ConnectionID != before.ConnectionID
+	if resumes || changes {
 		current, _, err := s.refreshable(ctx, b)
 		if err == nil {
 			err = checkKind(kindOf(*u, cp.RunBySchedule), b, current, u.RepoURL)
@@ -265,7 +267,10 @@ func (s *Service) setRefresh(ctx context.Context, b cp.Blueprint, req UpkeepRequ
 		if accepts {
 			u.Approved = source
 		}
-		if u.PausedReason = ""; u.Approved != source { // trocar a conta não é aceitar os arquivos
+		if resumes {
+			u.PausedReason = ""
+		}
+		if resumes && u.Approved != source { // trocar a conta não é aceitar os arquivos
 			u.PausedReason = PausedChanged
 		}
 	}

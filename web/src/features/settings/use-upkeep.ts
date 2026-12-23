@@ -9,11 +9,12 @@ const DEFAULT_CRON = "0 3 * * 0"
 
 /** O pedido que mantém tudo como está, menos o que se passa. */
 function requestOf(upkeep: BlueprintUpkeep, change: Partial<BlueprintUpkeepRequest>): BlueprintUpkeepRequest {
-  const { test, refresh, onFix, cron, timeZone, repoUrl = "", branch = "", connectionId, inForce } = upkeep
+  const { test, refresh, onFix, workspace, cron, timeZone, repoUrl = "", branch = "", connectionId, inForce } = upkeep
   return {
     test,
     refresh,
     onFix,
+    workspace,
     cron: cron || DEFAULT_CRON,
     timeZone: timeZone || Intl.DateTimeFormat().resolvedOptions().timeZone,
     repoUrl,

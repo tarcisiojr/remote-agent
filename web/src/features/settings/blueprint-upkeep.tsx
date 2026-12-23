@@ -17,7 +17,7 @@ import { queryKeys } from "@/lib/query-keys"
 import { validateRepoUrl } from "@/lib/repo-url"
 import { toastError } from "@/lib/toast-error"
 import { activeRun, RunHistory, useRuns } from "./blueprint-runs"
-import { InForceFiles, RefreshOptions } from "./blueprint-refresh"
+import { InForceFiles, onlyWorkspace, RefreshOptions } from "./blueprint-refresh"
 import { LoadError } from "./load-error"
 import { SettingsGroupBlock } from "./settings-section"
 import { PolicySwitch } from "./teams/policy-switch"
@@ -83,13 +83,13 @@ function RunNow({ blueprintId, upkeep, busy }: { blueprintId: string; upkeep: Bl
   const start = useMutation({
     mutationFn: (kind: BlueprintRun["kind"]) => api.startRun(blueprintId, kind, upkeep.repoUrl),
     onSuccess: (_, kind) => {
-      toast.success(kind === "image" ? "Atualização pedida" : "Teste pedido", {
+      toast.success(kind === "test" ? "Teste pedido" : "Atualização pedida", {
         description: "Usa a sua conta e uma vaga entre as suas sandboxes.",
       })
       return queryClient.invalidateQueries({ queryKey: queryKeys.blueprints })
     },
     onError: (err, kind) => {
-      toastError(kind === "image" ? "Não foi possível atualizar" : "Não foi possível testar")(err)
+      toastError(kind === "test" ? "Não foi possível testar" : "Não foi possível atualizar")(err)
       return queryClient.invalidateQueries({ queryKey: queryKeys.upkeep(blueprintId) })
     },
   })
@@ -104,10 +104,13 @@ function RunNow({ blueprintId, upkeep, busy }: { blueprintId: string; upkeep: Bl
       {label}
     </Button>
   )
+  const only = onlyWorkspace(upkeep)
   return (
     <div className="flex flex-wrap gap-2">
       {button("test", "Testar agora")}
-      {upkeep.refreshable && button("image", "Atualizar agora")}
+      {upkeep.refreshable &&
+        (!only || upkeep.repoUrl) &&
+        button(only || upkeep.workspace ? "workspace" : "image", "Atualizar agora")}
     </div>
   )
 }

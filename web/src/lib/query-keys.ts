@@ -15,6 +15,7 @@ export const queryKeys = {
   blueprint: (id: string) => ["blueprints", id],
   imageFindings: (id: string, version: number) => ["blueprints", id, "findings", version],
   upkeep: (id: string) => ["blueprints", id, "upkeep"],
+  savedWorkspace: (id: string) => ["blueprints", id, "workspace"],
   /** Alcança a saída de cada uma. */
   blueprintRuns: (id: string) => ["blueprints", id, "runs"],
   blueprintRun: (id: string, run: string) => ["blueprints", id, "runs", run],

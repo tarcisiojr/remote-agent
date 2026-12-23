@@ -417,8 +417,12 @@ export interface BlueprintUpkeep {
   nextRunAt?: string
   /** Refaz também quando surge a correção de uma falha da imagem. */
   onFix: boolean
-  /** Há um Dockerfile em vigor; sem ele, não há o que refazer. */
+  /** Também leva o workspace salvo ao código de agora, e o salva de novo. */
+  workspace: boolean
+  /** Há o que atualizar: um Dockerfile em vigor ou um workspace salvo. */
   refreshable: boolean
+  /** O blueprint guarda um workspace, salvo de uma sandbox. */
+  saved: boolean
   /** Os arquivos que uma atualização roda: quem empresta a conta os lê antes de aceitar. */
   inForce?: { version: number; devcontainer: string; dockerfile: string; digest: string }
   /** Por que as atualizações pararam; ausente, seguem. */
@@ -444,6 +448,8 @@ export interface BlueprintUpkeepRequest {
   cron: string
   timeZone: string
   onFix: boolean
+  /** Exige `refresh`, `repoUrl` e um workspace salvo; sem Dockerfile, é o que há para atualizar. */
+  workspace: boolean
   repoUrl: string
   branch: string
   /** Uma conta de quem pede; vazio, a plataforma escolhe entre as dela. */
@@ -454,13 +460,21 @@ export interface BlueprintUpkeepRequest {
   filesDigest?: string
 }
 
+/** O disco que o workspace salvo de um blueprint usa. */
+export interface SavedWorkspace {
+  bytes: number
+  /** Uma cópia divide o disco com o original: só o que muda ocupa mais. */
+  shared: boolean
+}
+
 /** Uma rodada da manutenção; há no máximo uma em curso por blueprint. */
 export interface BlueprintRun {
   id: string
-  kind: "test" | "image"
+  kind: "test" | "image" | "workspace"
   reason: "edit" | "schedule" | "fix" | "manual"
   /** Os quatro últimos são finais. */
-  state: "queued" | "building" | "scanning" | "waiting" | "testing" | "done" | "failed" | "canceled" | "skipped"
+  state:
+    "queued" | "building" | "scanning" | "waiting" | "testing" | "saving" | "done" | "failed" | "canceled" | "skipped"
   /** 0 é o blueprint original. */
   version: number
   commit?: string
@@ -2243,6 +2257,8 @@ export interface PlatformApi {
   restoreBlueprint(id: string): Promise<void>
   getUpkeep(blueprintId: string): Promise<BlueprintUpkeep>
   setUpkeep(blueprintId: string, req: BlueprintUpkeepRequest): Promise<BlueprintUpkeep>
+  /** Mede o workspace salvo, para quem edita; a primeira vez pode demorar. */
+  getSavedWorkspace(blueprintId: string): Promise<SavedWorkspace>
   /** As últimas rodadas, da mais nova para a mais antiga, sem a saída. */
   listRuns(blueprintId: string): Promise<BlueprintRun[]>
   getRun(blueprintId: string, runId: string): Promise<BlueprintRun>
