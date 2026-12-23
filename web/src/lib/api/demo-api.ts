@@ -1048,14 +1048,25 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
     const organization = networkHosts.filter((h) => h.allowed).map((h) => h.host)
     const granted = networkGrants.filter((g) => g.blueprintId === id)
     const available = [...organization, ...granted.map((g) => g.host)]
+    const teamHosts = networkGrants
+      .filter((g) => g.teamId && !reaches(available, g.host))
+      .map((g) => ({ host: g.host, team: teams.get(g.teamId!)?.team.name ?? "" }))
     const asked = networkRequests.filter((r) => r.blueprintId === id && r.status === "pending").map((r) => r.host)
     return {
       restricted: !!list,
       hosts: (list?.hosts ?? []).map((host) => {
         const grant = reaches(organization, host) ? undefined : granted.find((g) => reaches([g.host], host))
+        const inTeams = teamHosts.filter((t) => reaches([t.host], host)).map((t) => t.team)
         return {
           host,
-          status: reaches(available, host) ? "active" : asked.includes(host) ? "pending" : "outside",
+          status: reaches(available, host)
+            ? "active"
+            : inTeams.length
+              ? "team"
+              : asked.includes(host)
+                ? "pending"
+                : "outside",
+          teams: inTeams.length ? inTeams : undefined,
           acceptsUploads: acceptsUploads(host),
           granted: !!grant,
           expiresAt: grant?.expiresAt,
@@ -1069,6 +1080,7 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
           : [],
       editable: true,
       available,
+      teamHosts,
     }
   }
   /** Outra aba da demonstração pode ter mudado a lista. */

@@ -738,7 +738,9 @@ it("restringe a rede de um blueprint e recusa a revisão velha", async () => {
   await expect(api.setBlueprintNetwork(id, { hosts: [], revision: 0 })).rejects.toMatchObject({
     code: "network_list_changed",
   })
-  await api.clearBlueprintNetwork(id, 1)
+  const team = await api.setBlueprintNetwork(id, { hosts: ["registry.example.com"], revision: 1 })
+  expect(team.hosts[0]).toMatchObject({ status: "team", teams: ["Pagamentos"] })
+  await api.clearBlueprintNetwork(id, 2)
   expect((await api.getBlueprintNetwork(id)).restricted).toBe(false)
 })
 
