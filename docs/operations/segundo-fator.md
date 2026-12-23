@@ -11,7 +11,7 @@ Além da senha, a pessoa informa um código que muda a cada 30 segundos num apli
 
 Ao ligar ou trocar, os seus outros navegadores saem da conta. Os [tokens de API](../development/api-tokens.md) continuam, a não ser que você marque para apagá-los: faça isso se outra pessoa pode ter usado a sua senha.
 
-Na mesma tela, com a senha e um código, você troca de aplicativo, gera outros códigos de recuperação (os de antes param) e desliga. Cada mudança vai para a auditoria e avisa você no Google Chat, se você ligou os avisos em **Configurações → Avisos**.
+Na mesma tela, com a senha e um código, você troca de aplicativo, gera outros códigos de recuperação (os de antes param) e desliga. Cada mudança vai para a auditoria e avisa você no Google Chat, se você ligou os avisos em **Configurações → Avisos**. Os avisos também chegam quando quem administra zera o seu segundo fator ou gera uma senha nova para a sua conta.
 
 ## Exigir de todos, ou de quem administra
 
@@ -34,7 +34,9 @@ Quando a regra passa a exigir, para quem ainda não tem:
 | Tokens de API | Param, sem ser apagados, e voltam quando a pessoa ligar |
 | Gatilhos e agendamentos | Continuam: não dependem de login |
 
-Vale também para quem vira administrador com a regra em `admins`.
+Vale também para quem vira administrador com a regra em `admins`, e para quem já teve um segundo fator e o desligou: só conta o que a pessoa tem agora.
+
+**Com o login por senha desligado,** uma conta com senha não tem onde ligar o segundo fator, e os tokens dela ficam parados. Crie os tokens com a conta que entra pelo provedor, ou religue o login por senha enquanto a pessoa liga o dela.
 
 > **Antes de exigir, saiba o limite:** no primeiro login depois da mudança, quem liga o segundo fator prova só a senha. Se a senha de alguém já vazou, quem a tem pode ligar o próprio aplicativo primeiro. Peça que as pessoas liguem antes, ou gere senhas novas para as contas em dúvida. A pessoa é avisada quando ele é ligado.
 
@@ -61,14 +63,14 @@ A plataforma não pede um segundo código a quem entra por um provedor. Ela pode
 | Campo | O que é | Exemplos |
 |---|---|---|
 | `acr` | O nível do login, como o provedor o nomeia | `phr` no Okta, o nível que você definir no Keycloak |
-| `amr` | Os métodos usados, da [RFC 8176](https://www.rfc-editor.org/rfc/rfc8176) | `mfa`, `otp`, `hwk` |
+| `amr` | Os métodos usados, da [RFC 8176](https://www.rfc-editor.org/rfc/rfc8176): uma lista, ou um texto só | `mfa`, `otp`, `hwk` |
 
 De cada campo preenchido, o token precisa trazer ao menos um dos valores, escrito igual. Vazios, nada é exigido.
 
 - **Provedores cadastrados:** em **Configurações → Acesso**, edite o provedor em **Exigir segundo fator do provedor**. O Google não informa esses campos: exija a verificação em duas etapas no painel dele.
 - **SSO da instalação:** `CP_OIDC_REQUIRE_ACR` e `CP_OIDC_REQUIRE_AMR`, em `deploy/compose/.env`, ou `oidc.requireACR` e `oidc.requireAMR` no `values.yaml`, com os valores separados por vírgula.
 
-**Teste antes de sair da sua conta.** Se o valor não for o que o provedor manda, ninguém mais entra por ele. Entre em outra janela: quem é recusado vê o que fazer, e o log do control plane mostra o `acr` e o `amr` que vieram.
+**Teste antes de sair da sua conta.** Se o valor não for o que o provedor manda, ninguém mais entra por ele. Entre em outra janela: quem é recusado vê o que fazer, e o log do control plane mostra o `acr` e o `amr` como vieram, com o tamanho limitado.
 
 A exigência vale a partir do próximo login. Para cobrá-la de quem já entrou, [encerre os logins](login.md#encerrar-os-logins-de-alguém) ou encurte a validade.
 
@@ -76,7 +78,9 @@ A exigência vale a partir do próximo login. Para cobrá-la de quem já entrou,
 
 - Um código aceito não serve de novo. O relógio do celular pode estar até 30 segundos adiantado ou atrasado.
 - Depois da senha certa, há 5 minutos e 5 tentativas para informar o código, ou 15 minutos para ligar o segundo fator. Passou disso, comece pela senha.
-- Uma conta aceita 10 códigos errados por hora. Só quem já acertou a senha gasta essas tentativas, então um estranho não tranca a conta de ninguém. Quando elas acabam, a pessoa é avisada, e um código de recuperação ainda entra.
+- Uma conta aceita 10 códigos errados por hora e 30 por dia. Só quem já acertou a senha gasta essas tentativas, então um estranho não tranca a conta de ninguém. Quando elas acabam, um código de recuperação ainda entra. Um código certo, do aplicativo ou de recuperação, zera as duas contas.
+- **No 5º código errado em uma hora, a pessoa é avisada**, e a auditoria registra `login.second_factor_errors`: quem chegou ali sabe a senha dela. Há outro aviso quando o limite do dia acaba. Se não foi você, troque a senha.
+- Um cofre fora do ar não gasta tentativas. Até ele voltar, só um código de recuperação entra.
 - Antes de a senha estar certa, a resposta não diz se a conta existe nem se tem segundo fator.
 
 ## Backup

@@ -163,8 +163,9 @@ Detalhes no [ADR 0026](../adr/0026-verificacao-e-assinatura-das-imagens.md) e no
 - **O login no navegador tem prazo** ([ADR 0045](../adr/0045-login-no-navegador.md), [como usar](../operations/login.md)): 12 horas de fábrica, e a organização escolhe a validade e o tempo sem uso. Só o que a pessoa faz conta como uso. Quando ele acaba, o terminal, os previews e as sessões compartilhadas abertos com ele caem.
 - **Segundo fator no login com senha** ([ADR 0057](../adr/0057-segundo-fator.md), [como usar](../operations/segundo-fator.md)): códigos por tempo, opcionais de fábrica, que a organização pode exigir de quem administra ou de todos.
   - A senha certa sem o código não cria login. Fica um login à espera, preso ao navegador, curto, de uso único e com 5 tentativas, que só abre as rotas que o terminam.
+  - Uma conta aceita 10 códigos errados por hora e 30 por dia, contados só depois da senha certa. No 5º da hora, a pessoa é avisada.
   - Um código aceito não vale de novo, nem em dois pedidos ao mesmo tempo. A chave fica no cofre, e os códigos de recuperação só como hash.
-  - Quando a regra passa a exigir, os logins e os tokens de API de quem não tem fator param. Senha nova, troca de senha e restauração de backup não o tiram.
+  - Quando a regra passa a exigir, os logins e os tokens de API de quem não tem fator param, também os de quem tinha um e o desligou. Senha nova, troca de senha e restauração de backup não o tiram. A pessoa é avisada quando quem administra zera o fator ou gera uma senha para ela.
   - De um provedor, a plataforma pode exigir a prova no ID token (`acr` ou `amr`).
   - **Limites:** ele não protege de uma página falsa que repasse o código na hora, e, no primeiro login depois da exigência, quem o liga prova só a senha.
 - **Cada pessoa vê onde está conectada e sai de lá**, e a administração encerra os logins de alguém sem ver quais eram. Do dispositivo fica só o nome do navegador e do sistema. Quem sai de todos sai também do SSO, no navegador em que está. **Limite:** encerrar um login à distância não encerra a sessão no provedor.

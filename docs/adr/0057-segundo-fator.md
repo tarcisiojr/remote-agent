@@ -13,10 +13,11 @@ A conta com senha da própria plataforma dependia só da senha. Quem a descobre 
 - **Chaves de acesso (WebAuthn) ficam para depois.** Resistem a páginas falsas, o que o TOTP não faz, mas são presas ao domínio e pedem um caminho próprio de cadastro e recuperação. O fator já é uma linha própria com `kind`: outro tipo entra sem mudar o login à espera, a regra nem os códigos de recuperação.
 - **A senha certa não cria login.** Cria um login à espera, noutro cookie e noutra tabela, com 5 minutos (15 para ligar o fator) e 5 tentativas. Só as rotas que confirmam o código o leem, e só um pedido o termina.
 - **O passo aceito fica gravado.** A troca é uma única instrução no banco, que só anda para a frente: dois pedidos com o mesmo código, ou um relógio que voltou, não passam. A janela é de um passo para cada lado.
-- **O limite por conta conta só quem acertou a senha.** Um estranho não a gasta. Ele não alcança os códigos de recuperação, que têm 80 bits: há sempre uma saída para a pessoa.
+- **O limite por conta conta só quem acertou a senha:** 10 erros por hora e 30 por dia. Um estranho não o gasta. O do dia existe para quem espera a hora virar: com 240 tentativas por dia, a chance de acertar cresce a cada semana. Ele não alcança os códigos de recuperação, que têm 80 bits: há sempre uma saída para a pessoa. No 5º erro da hora ela é avisada, porque quem erra o código já sabe a senha.
 - **A chave fica no cofre; os códigos de recuperação, só como hash.** SHA-256 basta para um valor sorteado de 80 bits.
-- **O login guarda se passou pelo segundo fator.** Quando a regra passa a exigir, os logins que não passaram deixam de valer na conferência seguinte, e os tokens de API de quem não tem fator param. Nada é apagado: os tokens voltam quando a pessoa o liga.
+- **O login guarda se passou pelo segundo fator, e a marca só vale com o fator que a pessoa tem agora.** Desligá-lo a apaga: senão, um login antigo passaria pela regra sem fator nenhum na conta. Quando a regra passa a exigir, os logins que não passaram deixam de valer na conferência seguinte, e os tokens de API de quem não tem fator param. Nada é apagado: os tokens voltam quando a pessoa o liga.
 - **Quem liga a regra precisa ter o próprio fator.** Senão, seria o primeiro a cair.
+- **A senha nova e o segundo fator ligados no mesmo login são gravados juntos.** Uma falha entre os dois deixaria a pessoa com o fator ligado e sem ver os códigos de recuperação.
 - **Mudar o fator pede a senha e o fator atual,** e avisa a pessoa. Ligar e trocar encerram os outros logins.
 - **Zerar o de alguém é da administração, e nunca o próprio.** Para o único administrador, há um comando no binário do control plane, que exige o banco e o cofre.
 - **No SSO, a prova é o `acr` ou o `amr` do ID token assinado.** Os nomes são de cada provedor, então a lista é de quem administra. `acr_values` vai no pedido, mas é só um pedido. A plataforma não pede um segundo código a quem entra por lá.
@@ -33,6 +34,7 @@ A conta com senha da própria plataforma dependia só da senha. Quem a descobre 
 ## Consequências
 
 - No primeiro login depois da regra, ligar o fator prova só a senha. Quem já tem a senha de alguém pode chegar antes. O aviso à pessoa e o guia tratam disso; evitar de vez pediria um segundo canal, que a plataforma não tem.
+- Quem administra pode zerar o fator de alguém e gerar uma senha para a conta. Não dá para impedir sem tirar a saída de quem perdeu o celular: a pessoa é avisada das duas coisas, e as duas vão para a auditoria.
 - O TOTP não protege de uma página falsa que repasse o código na hora.
 - O aviso à pessoa depende de ela ter configurado o canal. Sem ele, fica só a auditoria.
 - A exigência do SSO vale no login seguinte: os abertos seguem até vencer ou ser encerrados.
