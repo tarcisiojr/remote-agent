@@ -25,7 +25,7 @@ O token é o da [conta de código](contas-de-time.md) do gatilho.
 
 Em **Configurações → Contas de código → Permissões**, confira se o token do GitHub lê o Actions.
 
-**Sem a permissão**, nada quebra: a tarefa e o MR seguem como antes, o agente não recebe a falha, nenhuma tentativa é gasta, e a tarefa mostra que o servidor não deixou ler o CI. Dada a permissão, a plataforma volta a olhar em até uma hora.
+**Sem a permissão**, nada quebra: a tarefa e o MR seguem como antes, o agente não recebe a falha, nenhuma tentativa é gasta, e a tarefa mostra que o servidor não deixou ler o CI. Dada a permissão, a plataforma volta a olhar em até uma hora. Se o servidor responde que não achou, a tarefa diz as duas causas: o projeto ou o MR não existe mais, ou a conta do gatilho não o alcança.
 
 **Sem o evento no webhook**, a correção funciona, mas demora mais: a plataforma consulta o CI a cada minuto na primeira hora do commit, a cada 10 minutos no primeiro dia e de hora em hora até 14 dias. Depois disso, só um evento a faz olhar.
 
@@ -41,7 +41,11 @@ Só quando tudo isto vale, conferido na API do servidor e nunca pelo que o webho
 - há lugar no limite de sandboxes ligadas, e verba no [orçamento do time](orcamento.md);
 - ninguém está usando a sessão. Se o agente não informa quando está livre, a plataforma espera a sessão ser fechada e a tela ficar um minuto parada.
 
-Enquanto espera, a tarefa mostra o motivo, e a tentativa não é gasta.
+Enquanto espera, a tarefa mostra o motivo, e a tentativa não é gasta. O cartão do quadro só vai para "Trabalhando" quando o agente recebe a falha.
+
+**No meio da correção, nada se decide.** Se um commit parcial, do agente ou de outra pessoa, falha enquanto ele ainda trabalha ou espera uma resposta, a plataforma espera a rodada acabar para comparar a falha, contar as tentativas e parar.
+
+**Se não se sabe se o aviso chegou**, ele não é repetido, e a tarefa mostra o que conferir: "não se sabe se o aviso chegou ao agente" ou "o aviso ficou escrito na linha da sessão, sem o Enter". No segundo caso, abra a sessão e envie.
 
 ## O que o agente recebe
 
@@ -53,11 +57,11 @@ Os commits e as respostas levam a [identificação do agente](autoria-no-git.md)
 
 ## Quando a plataforma para
 
-- **A mesma falha voltou** depois da correção. Números, horas e hashes não contam como diferença.
+- **A mesma falha voltou** depois da correção. Números, horas e hashes não contam como diferença, nem o que o servidor de CI escreve depois do erro. Sem o log de um dos jobs, a plataforma não conclui que é a mesma, e vale o limite de tentativas.
 - **As tentativas acabaram**, e o CI continua falhando.
-- **A definição do pipeline mudou** depois de o agente receber uma falha, mesmo que o CI tenha passado. Um CI verde porque o teste foi tirado não vale. São conferidos `.gitlab-ci.yml` (ou o arquivo que o projeto escolheu) e a pasta `.gitlab/ci`, no GitLab, e `.github/workflows` e `.github/actions`, no GitHub.
+- **A definição do pipeline mudou** entre o agente receber uma falha e o CI passar. Um CI verde porque o teste foi tirado não vale. Trazer o branch de destino para o MR não para: a definição igual à dele não é uma mudança do agente. Depois que o CI passa e o agente termina, o pipeline deixa de ser conferido, até a próxima falha. São conferidos `.gitlab-ci.yml` (ou o arquivo que o projeto escolheu) e a pasta `.gitlab/ci`, no GitLab, e `.github/workflows` e `.github/actions`, no GitHub. **Um arquivo de CI incluído de outra pasta não é conferido.**
 
-Ela comenta uma vez no MR ou PR, com os links dos jobs, e avisa o dono da tarefa. **A parada é definitiva naquele MR ou PR.** Para o agente continuar, comente nele, como em qualquer tarefa.
+Ela comenta no MR ou PR, com os links dos jobs, e avisa o dono da tarefa. O comentário sai uma vez; só se repete se o servidor o aceitar e a resposta se perder no caminho. **A parada é definitiva naquele MR ou PR.** Para o agente continuar, comente nele, como em qualquer tarefa.
 
 Em **Configurações → Automação**, a tarefa mostra a tentativa atual, por que parou e os jobs que falharam. As entregas e as paradas ficam na auditoria (`task.ci` e `task.ci_stopped`).
 
@@ -72,17 +76,18 @@ Em **Configurações → Segurança → Correção do CI**. O time só restringe
 | Tentativas por MR ou PR | `fix.maxAttempts` | 5 | 5 |
 | Trecho do log do CI, somando os jobs | `fix.logKB` | 32 KB | 128 |
 
-As tentativas ficam no banco: reiniciar a plataforma não as devolve. Se ela cair no meio de uma entrega, a tentativa fica gasta.
+As tentativas ficam no banco: reiniciar a plataforma não as devolve. Se ela cair no meio de uma entrega, a tentativa fica gasta, a falha vai de novo se ainda houver tentativa, e o pipeline continua conferido.
 
 ## O log do CI
 
 O log é texto de terceiros: qualquer dependência ou teste escreve nele, e pode tentar comandar o agente.
 
 - A plataforma tira cores, sequências de terminal e caracteres invisíveis, corta o começo e troca por `***` o que parece credencial.
-- O agente o recebe entre marcas que o texto não consegue fechar, com o aviso de que é só informação.
+- O filtro conhece nomes como `password`, `DB_PASS`, `token` e `auth`, opções como `--password x`, `mysql -px` e `curl -u`, `Cookie` e `Authorization`, senhas em endereços, tokens de serviços conhecidos, também quebrados em duas linhas, e tudo isso dentro de um texto em base64.
+- O agente o recebe entre marcas sorteadas a cada leitura, que o texto não tem como fechar, com o aviso de que é só informação.
 - O GitHub guarda o log em outro servidor. A plataforma o busca sem a credencial e recusa um endereço da rede interna, a não ser que o próprio servidor de código esteja nela.
 
-**O que isso não garante:** nenhum filtro acha todas as credenciais, e o que passar chega ao agente e ao serviço de modelo dele. Não deixe o CI imprimir segredos. E um texto bem escrito ainda pode enganar o agente: ele tem na sandbox o mesmo alcance de sempre, com as [mesmas políticas](politicas-de-seguranca.md).
+**O que isso não garante:** nenhum filtro acha todas as credenciais. Uma senha solta, sem um nome por perto, um base64 dentro de outro ou um arquivo comprimido passam, e o que passar chega ao agente e ao serviço de modelo dele. Não deixe o CI imprimir segredos. E um texto bem escrito ainda pode enganar o agente: ele tem na sandbox o mesmo alcance de sempre, com as [mesmas políticas](politicas-de-seguranca.md).
 
 ## O que fica de fora
 
