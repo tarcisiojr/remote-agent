@@ -24,6 +24,7 @@ type fakeDocker struct {
 	running   map[string]bool
 	failPath  string
 	exitCode  int
+	output    string // o que os containers escrevem
 	nextID    int
 	missingID string
 	// named são os containers achados pelo nome; lost, os volumes que não existem.
@@ -123,6 +124,8 @@ func (f *fakeDocker) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case strings.HasSuffix(r.URL.Path, "/stop"):
 		f.running[strings.Split(r.URL.Path, "/")[2]] = false
 		w.WriteHeader(http.StatusNoContent)
+	case strings.HasSuffix(r.URL.Path, "/logs"):
+		_, _ = w.Write(append([]byte{1, 0, 0, 0, 0, 0, 0, byte(len(f.output))}, f.output...))
 	case strings.HasSuffix(r.URL.Path, "/wait"):
 		_ = json.NewEncoder(w).Encode(map[string]int{"StatusCode": f.exitCode})
 	case strings.HasPrefix(call, "GET /volumes/") && !f.lost[strings.TrimPrefix(r.URL.Path, "/volumes/")]:
@@ -348,7 +351,7 @@ func TestSnapshotVolume(t *testing.T) {
 	if fake.has("DELETE /volumes/tpl") {
 		t.Fatal("o volume do blueprint deveria ficar")
 	}
-	for code, want := range map[int]string{credentialsExit: "credencial", 1: "código 1"} {
+	for code, want := range map[int]string{credentialsExit: "credencial", noSpaceExit: "não há espaço", 1: "código 1"} {
 		d, fake := setup(t)
 		fake.exitCode = code
 		err := d.SnapshotVolume(ctx, "img", "ws", "tpl")
@@ -385,6 +388,15 @@ func TestScanScript(t *testing.T) {
 		{".git-credentials", "x", true},
 		{"home/.claude/.credentials.json", "{}", true},
 		{"home/.aws/credentials", "x", true},
+		{".git/config", "[remote \"origin\"]\n\turl = https://git.example.com/acme/api.git\n", false},
+		{".git/config", "\turl = https://git@git.example.com/acme/api.git\n\turl = ssh://git@git.example.com:22/acme/api\n\turl = git@git.example.com:acme/api\n", false},
+		{".git/config", "\turl = https://ana:abc123@git.example.com/acme/api.git\n", true},
+		{".git/config", "\turl = https://" + strings.Repeat("a", 40) + "@git.example.com/acme/api.git\n", true},
+		{".git/config", "[http \"https://git.example.com/\"]\n\textraheader = AUTHORIZATION: basic eA==\n", true},
+		{".git/config", "[credential]\n\thelper = \"!f() { echo password=abc; }; f\"\n", true},
+		{"vendor/lib/.git/config", "\turl = https://ana:abc123@git.example.com/acme/lib.git\n", true},
+		{".git/modules/lib/config", "\turl = https://ana:abc123@git.example.com/acme/lib.git\n", true},
+		{"config", "url = https://ana:abc123@db.example.com\n", false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.file+"="+tt.content, func(t *testing.T) {
@@ -402,6 +414,82 @@ func TestScanScript(t *testing.T) {
 				t.Fatalf("código %d, bloquear=%v: %s", code, tt.blocked, out)
 			}
 		})
+	}
+}
+
+// TestSpaceScript roda o script real, com um disco do tamanho que cada caso diz.
+func TestSpaceScript(t *testing.T) {
+	bin := t.TempDir()
+	for name, script := range map[string]string{
+		"du": `echo "$NEED	/from"`,
+		"df": `printf 'Filesystem 1024-blocks Used Available Capacity Mounted\n/dev/sda1   100  50  %s  50%% /to\n' "$FREE"`,
+	} {
+		if err := os.WriteFile(filepath.Join(bin, name), []byte("#!/bin/sh\n"+script+"\n"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, c := range []struct {
+		need, free   string
+		margin, want int
+	}{
+		{"100", "200", 0, 0}, {"200", "200", 0, 0}, {"201", "200", 0, noSpaceExit}, {"150", "200", 60, noSpaceExit}, {"150", "", 0, 0}, {"", "200", 0, 0}, {"150", "-", 0, 0},
+	} {
+		cmd := exec.Command("sh", "-c", spaceScript(c.margin))
+		cmd.Env = []string{"PATH=" + bin + ":" + os.Getenv("PATH"), "NEED=" + c.need, "FREE=" + c.free}
+		out, _ := cmd.CombinedOutput()
+		if code := cmd.ProcessState.ExitCode(); code != c.want {
+			t.Errorf("%+v: código %d: %s", c, code, out)
+		}
+	}
+}
+
+func TestTamanhoDoVolume(t *testing.T) {
+	ctx := context.Background()
+	d, fake := setup(t)
+	fake.output = "3072\n"
+	if size, err := d.VolumeSize(ctx, "img", "tpl"); err != nil || size != 3<<20 {
+		t.Fatalf("no Docker, o que ele ocupa: %d %v", size, err)
+	}
+	host := fake.bodies["POST /containers/create"]["HostConfig"].(map[string]any)
+	if host["Binds"] != nil || host["NetworkMode"] != "none" || !fake.has("DELETE /containers/c1") {
+		t.Fatalf("só lê, sem rede, e sai: %v %v", host, fake.calls)
+	}
+	fake.output = "?"
+	if _, err := d.VolumeSize(ctx, "img", "tpl"); err == nil {
+		t.Fatal("sem um número, não há tamanho")
+	}
+	fake.failPath = "GET /containers/c3/logs"
+	if _, err := d.VolumeSize(ctx, "img", "tpl"); err == nil {
+		t.Fatal("sem a saída, não há tamanho")
+	}
+	fake.lost["foi"] = true
+	if _, err := d.VolumeSize(ctx, "img", "foi"); !errors.Is(err, ErrVolumeMissing) {
+		t.Fatalf("volume que não existe: %v", err)
+	}
+
+	k, cluster := setupKube(t)
+	if err := k.ensureClaim(ctx, "tpl", "10Gi", "ReadWriteOnce", nil); err != nil {
+		t.Fatal(err)
+	}
+	if size, err := k.VolumeSize(ctx, "img", "tpl"); err != nil || size != 10<<30 {
+		t.Fatalf("no Kubernetes, o que ele reserva: %d %v", size, err)
+	}
+	if _, err := k.VolumeSize(ctx, "img", "foi"); !errors.Is(err, ErrVolumeMissing) {
+		t.Fatalf("volume que não existe: %v", err)
+	}
+	cluster.failCall = "GET persistentvolumeclaims"
+	if _, err := k.VolumeSize(ctx, "img", "tpl"); err == nil || errors.Is(err, ErrVolumeMissing) {
+		t.Fatalf("cluster fora do ar: %v", err)
+	}
+	for in, want := range map[string]int64{"500M": 5e8, "1.5Gi": 3 << 29, "1024": 1024, "1Ti": 1 << 40} {
+		if got, err := quantity(in); err != nil || got != want {
+			t.Errorf("%s: %d %v", in, got, err)
+		}
+	}
+	for _, in := range []string{"", "Gi", "1Xi"} {
+		if _, err := quantity(in); err == nil {
+			t.Errorf("%q deveria ser recusado", in)
+		}
 	}
 }
 

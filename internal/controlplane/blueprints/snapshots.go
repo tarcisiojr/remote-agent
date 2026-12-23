@@ -93,8 +93,11 @@ func (s *Service) Save(ctx context.Context, user cp.User, sandboxID string, req 
 
 	err = s.prov.SnapshotVolume(ctx, s.cfg.SandboxImage, cp.WorkspaceVolume(sb.ID), bp.TemplateVolume)
 	if errors.Is(err, provider.ErrCredentialsFound) {
-		return cp.Blueprint{}, fmt.Errorf("%w: o workspace tem credenciais (chaves, .netrc, .env ou .npmrc com tokens); "+
+		return cp.Blueprint{}, fmt.Errorf("%w: o workspace tem credenciais (chaves, .netrc, .env ou .npmrc com tokens, ou um token na configuração do git); "+
 			"remova-as e use as variáveis de ambiente das Configurações", cp.ErrInvalidInput)
+	}
+	if errors.Is(err, provider.ErrNoSpace) {
+		return cp.Blueprint{}, fmt.Errorf("%w: %w; apague blueprints ou sandboxes sem uso, ou peça mais disco a quem administra a plataforma", cp.ErrConflict, err)
 	}
 	if errors.Is(err, provider.ErrVolumeMissing) {
 		return cp.Blueprint{}, fmt.Errorf("%w: o workspace desta sandbox não existe mais, e não há o que salvar", cp.ErrConflict)

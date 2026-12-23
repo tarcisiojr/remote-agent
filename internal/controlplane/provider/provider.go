@@ -44,6 +44,9 @@ var ErrDockerUnavailable = errors.New("este ambiente não oferece Docker dentro 
 // ErrCredentialsFound indica credenciais no workspace que viraria blueprint.
 var ErrCredentialsFound = errors.New("o workspace contém arquivos de credencial")
 
+// ErrNoSpace recusa uma cópia que não caberia no disco, antes de ela começar.
+var ErrNoSpace = errors.New("não há espaço em disco para copiar o workspace")
+
 // Spec descreve uma sandbox a ser criada.
 type Spec struct {
 	SandboxID string
@@ -148,8 +151,12 @@ type Provider interface {
 	// devolve ErrVolumeMissing se a origem não existe.
 	CopyVolume(ctx context.Context, image, from, to string) error
 	// SnapshotVolume copia um workspace para um volume de blueprint, recusando
-	// com ErrCredentialsFound se houver arquivos de credencial conhecidos.
+	// com ErrCredentialsFound se houver credenciais conhecidas, também na configuração
+	// do git, e com ErrNoSpace se ele não cabe. Numa falha, o destino é removido.
 	SnapshotVolume(ctx context.Context, image, from, to string) error
+	// VolumeSize é o disco de um volume, em bytes: o que ele ocupa ou, no Kubernetes, o
+	// que ele reserva. Mede na hora, e pode demorar.
+	VolumeSize(ctx context.Context, image, name string) (int64, error)
 }
 
 // size são os recursos que a Spec pede.

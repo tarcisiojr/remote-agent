@@ -60,6 +60,7 @@ func (nopProvider) CopyVolume(context.Context, string, string, string) error {
 	return nil
 }
 
+func (nopProvider) VolumeSize(context.Context, string, string) (int64, error)    { return 0, nil }
 func (nopProvider) SnapshotVolume(context.Context, string, string, string) error { return nil }
 
 // fakeRelay registra o que chegou "ao Relay".

@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"net/url"
 	"sort"
+	"strconv"
 	"strings"
 )
 
@@ -425,15 +426,34 @@ const credentialsExit = 3
 
 // scanScript procura credenciais que não podem ir para um blueprint, que é
 // compartilhado com toda a empresa: chaves privadas, credenciais do git, da
-// AWS e do Claude Code, e .env/.npmrc com valores sensíveis preenchidos.
+// AWS e do Claude Code, .env/.npmrc com valores sensíveis preenchidos, e a
+// configuração do repositório com senha ou token no endereço ou num cabeçalho.
 const scanScript = `cd /from || exit 1
 tools="-path ./.git/remote-agents -o -path ./.remote-agents" # caches trazem chaves de exemplo
 hits=$(find . \( -name node_modules -o $tools \) -prune -o -type f \( -name id_rsa -o -name id_ecdsa -o -name id_ed25519 \
   -o -name .netrc -o -name .git-credentials -o -name .credentials.json -o -path '*/.aws/credentials' \) -print)
 env=$(find . \( -name node_modules -o $tools \) -prune -o -type f \( -name .env -o -name '.env.local' -o -name '.env.production' -o -name .npmrc \) \
   -exec grep -lEi '(token|secret|password|passwd|api_?key|private_?key)[a-z0-9_]*[[:space:]]*=[[:space:]]*[^[:space:]$]' {} +)
-[ -z "$hits$env" ] || exit 3
+git=$(find . \( -name node_modules -o $tools \) -prune -o -type f \( -path '*/.git/config' -o -path '*/.git/config.worktree' -o -path '*/.git/modules/*/config' \) \
+  -exec grep -lEi '://[^/@[:space:]]*:[^/@[:space:]]+@|https?://[^/@[:space:]]{20,}@|extraheader[[:space:]]*=[[:space:]]*[^[:space:]]|password=[^[:space:]$]' {} +)
+[ -z "$hits$env$git" ] || exit 3
 `
+
+// noSpaceExit é o código de saída do script quando a cópia não cabe.
+const noSpaceExit = 4
+
+// spaceScript confere se /from cabe em /to, deixando livres os KiB de margin. Um disco
+// que não informa o espaço não impede a cópia.
+func spaceScript(margin int) string {
+	return `need=$(du -sk /from 2>/dev/null | cut -f1)
+free=$(df -Pk /to 2>/dev/null | tail -n 1 | tr -s ' ' | cut -d ' ' -f 4)
+case "$need:$free" in :*|*:|*[!0-9:]*) ;; *) [ "$((need + ` + strconv.Itoa(margin) + `))" -le "$free" ] || exit 4 ;; esac
+`
+}
+
+// dockerSpareKB fica livre depois de uma cópia: no Docker, o disco é o mesmo do banco e
+// de todas as sandboxes.
+const dockerSpareKB = 1 << 20
 
 // InstantCopy: no Docker, a cópia é arquivo a arquivo.
 func (d *Docker) InstantCopy() bool { return false }
@@ -465,28 +485,52 @@ func (d *Docker) SnapshotVolume(ctx context.Context, image, from, to string) err
 	if err := d.createVolume(ctx, to, map[string]string{labelPrefix + "template": "true"}); err != nil {
 		return err
 	}
-	code, err := d.runHelper(ctx, image, from, to, scanScript+copyScript)
-	switch {
-	case err != nil:
-	case code == credentialsExit:
-		err = ErrCredentialsFound
-	case code != 0:
-		err = fmt.Errorf("snapshot do workspace terminou com código %d", code)
-	default:
-		return nil
+	code, err := d.runHelper(ctx, image, from, to, scanScript+spaceScript(dockerSpareKB)+copyScript)
+	if err == nil {
+		err = copyResult(code)
 	}
-	_ = d.DeleteVolume(context.WithoutCancel(ctx), to)
+	if err != nil {
+		_ = d.DeleteVolume(context.WithoutCancel(ctx), to)
+	}
 	return err
+}
+
+// VolumeSize mede o que o volume ocupa.
+func (d *Docker) VolumeSize(ctx context.Context, image, name string) (int64, error) {
+	if err := requireVolume(ctx, d, name); err != nil {
+		return 0, err
+	}
+	var size int64
+	_, err := d.runHelperThen(ctx, image, name, "", "du -sk /from | cut -f1", func(id string) error {
+		out, err := d.output(ctx, id, true)
+		if err != nil {
+			return err
+		}
+		kb, err := strconv.ParseInt(strings.TrimSpace(string(out)), 10, 64)
+		if err != nil {
+			return fmt.Errorf("medindo o volume %s: %w", name, err)
+		}
+		size = kb << 10
+		return nil
+	})
+	return size, err
 }
 
 // runHelper roda um script num container temporário, sem rede, com a origem em
 // /from (somente leitura) e o destino em /to, se houver, e devolve o código de
 // saída.
 func (d *Docker) runHelper(ctx context.Context, image, from, to, script string) (int, error) {
+	return d.runHelperThen(ctx, image, from, to, script, func(string) error { return nil })
+}
+
+// runHelperThen é runHelper com then antes de o container ser removido.
+func (d *Docker) runHelperThen(ctx context.Context, image, from, to, script string, then func(id string) error) (int, error) {
 	host := map[string]any{"NetworkMode": "none"}
 	create := d.createContainer
 	if from != "" {
-		host["Binds"] = []string{to + ":/to"}
+		if to != "" {
+			host["Binds"] = []string{to + ":/to"}
+		}
 		host["Mounts"] = []map[string]any{markedMount(from, "/from", true)}
 		create = func(ctx context.Context, query string, body any) (string, error) {
 			return d.createOver(ctx, from, query, body)
@@ -511,6 +555,8 @@ func (d *Docker) runHelper(ctx context.Context, image, from, to, script string) 
 	var wait struct {
 		StatusCode int `json:"StatusCode"`
 	}
-	err = d.do(ctx, http.MethodPost, "/containers/"+id+"/wait", nil, &wait)
-	return wait.StatusCode, err
+	if err := d.do(ctx, http.MethodPost, "/containers/"+id+"/wait", nil, &wait); err != nil {
+		return 0, err
+	}
+	return wait.StatusCode, then(id)
 }

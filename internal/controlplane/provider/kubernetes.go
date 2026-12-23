@@ -17,6 +17,7 @@ import (
 	"net/netip"
 	"net/url"
 	"os"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -725,6 +726,30 @@ func (k *Kubernetes) SnapshotVolume(ctx context.Context, image, from, to string)
 	return err
 }
 
+// VolumeSize é o tamanho do disco pedido para o volume.
+func (k *Kubernetes) VolumeSize(ctx context.Context, _, name string) (int64, error) {
+	size, _, err := k.claim(ctx, name)
+	if errors.Is(err, ErrNotFound) {
+		return 0, fmt.Errorf("%w: %s", ErrVolumeMissing, name)
+	}
+	if err != nil {
+		return 0, err
+	}
+	return quantity(size)
+}
+
+// quantity lê um tamanho do Kubernetes, como 10Gi.
+func quantity(s string) (int64, error) {
+	units := map[string]float64{"": 1, "k": 1e3, "M": 1e6, "G": 1e9, "T": 1e12, "Ki": 1 << 10, "Mi": 1 << 20, "Gi": 1 << 30, "Ti": 1 << 40}
+	number := strings.TrimRight(s, "kKMGTi")
+	n, err := strconv.ParseFloat(number, 64)
+	unit, ok := units[s[len(number):]]
+	if err != nil || !ok {
+		return 0, fmt.Errorf("tamanho de volume ilegível: %q", s)
+	}
+	return int64(n * unit), nil
+}
+
 // copyVolume copia from → to, com size (vazio, o da origem), depois que check
 // aprova o conteúdo. Usa a cópia instantânea quando o disco aceita e, se ela
 // falhar, copia os arquivos.
@@ -752,6 +777,9 @@ func (k *Kubernetes) copyVolume(ctx context.Context, image, from, to, size strin
 	if err := k.ensureClaim(ctx, to, size, "ReadWriteOnce", labels); err != nil {
 		return err
 	}
+	if check != "" {
+		check += spaceScript(0) // o destino é um disco só dele
+	}
 	code, err := k.runHelper(ctx, image, check+kubeCopyScript, from, to)
 	if err != nil {
 		return err
@@ -765,6 +793,8 @@ func copyResult(code int) error {
 		return nil
 	case credentialsExit:
 		return ErrCredentialsFound
+	case noSpaceExit:
+		return ErrNoSpace
 	}
 	return fmt.Errorf("cópia do volume terminou com código %d", code)
 }

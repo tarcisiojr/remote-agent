@@ -445,7 +445,7 @@ func TestKubernetesFalhas(t *testing.T) {
 
 func TestKubernetesSnapshot(t *testing.T) {
 	ctx := context.Background()
-	for code, want := range map[int]string{0: "", credentialsExit: "credencial", 1: "código 1"} {
+	for code, want := range map[int]string{0: "", credentialsExit: "credencial", noSpaceExit: "não há espaço", 1: "código 1"} {
 		k, fake := setupKube(t)
 		fake.exitCode = code
 		fake.objects["persistentvolumeclaims/ws"] = map[string]any{}

@@ -231,6 +231,14 @@ func (f *Provider) SnapshotVolume(_ context.Context, _, from, to string) error {
 	return f.Record("snapshot " + from + " " + to)
 }
 
+// VolumeSize é sempre 3 GiB.
+func (f *Provider) VolumeSize(_ context.Context, _, name string) (int64, error) {
+	if f.missing(name) != nil {
+		return 0, provider.ErrVolumeMissing
+	}
+	return 3 << 30, f.Record("size " + name)
+}
+
 // Builder é um provider que também constrói imagens; Build decide o resultado.
 type Builder struct {
 	*Provider

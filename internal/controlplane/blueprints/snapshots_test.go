@@ -83,6 +83,10 @@ func TestSalvarBlueprintRecusado(t *testing.T) {
 	if _, err := e.Blueprints.Save(ctx, e.Ana, sb.ID, ok); !errors.Is(err, cp.ErrInvalidInput) || !strings.Contains(err.Error(), "credenciais") {
 		t.Fatalf("workspace com credenciais: %v", err)
 	}
+	e.Prov.Fail["snapshot"] = provider.ErrNoSpace
+	if _, err := e.Blueprints.Save(ctx, e.Ana, sb.ID, ok); !errors.Is(err, cp.ErrConflict) || !strings.Contains(err.Error(), "não há espaço em disco") {
+		t.Fatalf("sem espaço: %v", err)
+	}
 	e.Prov.Fail["snapshot"] = errors.New("disco cheio")
 	if _, err := e.Blueprints.Save(ctx, e.Ana, sb.ID, ok); err == nil || !strings.Contains(err.Error(), "disco cheio") {
 		t.Fatalf("falha da cópia: %v", err)

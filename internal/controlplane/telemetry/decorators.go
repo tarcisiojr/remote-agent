@@ -82,7 +82,7 @@ func (p *prov) done(operation string, err error) error {
 		return nil
 	}
 	result := resultError
-	for _, expected := range []error{provider.ErrNotFound, provider.ErrInUse, provider.ErrDockerUnavailable, provider.ErrCredentialsFound, provider.ErrVolumeMissing, provider.ErrVolumeDoubt, provider.ErrRemoving, provider.ErrNameTaken, provider.ErrRegistryBusy, context.Canceled} {
+	for _, expected := range []error{provider.ErrNotFound, provider.ErrInUse, provider.ErrDockerUnavailable, provider.ErrCredentialsFound, provider.ErrNoSpace, provider.ErrVolumeMissing, provider.ErrVolumeDoubt, provider.ErrRemoving, provider.ErrNameTaken, provider.ErrRegistryBusy, context.Canceled} {
 		if errors.Is(err, expected) {
 			result = resultRefused
 		}
@@ -145,6 +145,11 @@ func (p *prov) CopyVolume(ctx context.Context, image, from, to string) error {
 
 func (p *prov) SnapshotVolume(ctx context.Context, image, from, to string) error {
 	return p.done("snapshot_volume", p.inner.SnapshotVolume(ctx, image, from, to))
+}
+
+func (p *prov) VolumeSize(ctx context.Context, image, name string) (int64, error) {
+	size, err := p.inner.VolumeSize(ctx, image, name)
+	return size, p.done("volume_size", err)
 }
 
 // Endpoints diz de quem é cada endereço, se o provider souber.

@@ -177,11 +177,11 @@ func (d *Docker) output(ctx context.Context, id string, stdoutOnly bool) ([]byte
 	}
 	resp, err := d.client.Do(req)
 	if err != nil {
-		return nil, fmt.Errorf("lendo a saída do verificador: %w", err)
+		return nil, fmt.Errorf("lendo a saída do container: %w", err)
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("lendo a saída do verificador: %d", resp.StatusCode)
+		return nil, fmt.Errorf("lendo a saída do container: %d", resp.StatusCode)
 	}
 	out := &limitedBuffer{max: scanOutputLimit}
 	header := make([]byte, 8)
@@ -189,10 +189,10 @@ func (d *Docker) output(ctx context.Context, id string, stdoutOnly bool) ([]byte
 		if _, err := io.ReadFull(resp.Body, header); errors.Is(err, io.EOF) {
 			return out.Bytes(), nil
 		} else if err != nil {
-			return nil, fmt.Errorf("lendo a saída do verificador: %w", err)
+			return nil, fmt.Errorf("lendo a saída do container: %w", err)
 		}
 		if _, err := io.CopyN(out, resp.Body, int64(binary.BigEndian.Uint32(header[4:]))); err != nil {
-			return nil, fmt.Errorf("lendo a saída do verificador: %w", err)
+			return nil, fmt.Errorf("lendo a saída do container: %w", err)
 		}
 	}
 }
