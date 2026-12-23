@@ -192,7 +192,7 @@ func (s *Service) deleteOld(ctx context.Context, builder provider.ImageBuilder) 
 	}
 	look, err := s.newUsage(ctx, builder)
 	if err != nil {
-		return err
+		return s.explain(ctx, fmt.Errorf("conferindo o que está em uso: %w", err))
 	}
 	var gone []cp.ImageLeftover
 	var failed []string
@@ -220,14 +220,22 @@ func (s *Service) deleteOld(ctx context.Context, builder provider.ImageBuilder) 
 	if len(failed) == 0 {
 		return err
 	}
-	failure := fmt.Errorf("imagens que não saíram: %d. A primeira, %s", len(failed), failed[0])
+	return errors.Join(err, s.explain(ctx, fmt.Errorf("imagens que não saíram: %d. A primeira, %s", len(failed), failed[0])))
+}
+
+// explain guarda para a tela por que a limpeza não terminou, e devolve o erro. Com ele
+// gravado, ela tenta de novo em sweepRetry.
+func (s *Service) explain(ctx context.Context, failure error) error {
+	if ctx.Err() != nil {
+		return failure
+	}
 	_, saved := s.Store.UpdateImageCleanup(ctx, func(c *cp.ImageCleanup) error {
 		if c.Mode != cp.CleanupOff {
 			c.LastError = shortError(failure)
 		}
 		return nil
 	})
-	return errors.Join(err, failure, saved)
+	return errors.Join(failure, saved)
 }
 
 // deletesAt é quando a limpeza apaga l. O registry apaga pelo conteúdo: a que tem outro

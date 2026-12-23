@@ -315,6 +315,21 @@ func TestImagemQueNaoSaiNaoTravaAsSeguintes(t *testing.T) {
 	}
 }
 
+// Sem conseguir ler o uso logo antes de apagar, nada sai, e a tela também diz.
+func TestUsoQueNaoSeLeApareceNaTela(t *testing.T) {
+	e := cleaner(t, cp.CleanupDelete)
+	current := e.build(t, "linux-claude").Image
+	e.now = e.now.Add(7 * day)
+	e.during("resolve "+current, func() { // o da lista responde; o seguinte, não
+		e.during("resolve "+current, func() { e.Prov.Fail["resolve"] = errors.New("registry fora") })
+	})
+	err := e.Images.Clean(t.Context())
+	delete(e.Prov.Fail, "resolve")
+	if c := e.cleanup(t); err == nil || !strings.Contains(c.LastError, "registry fora") || !e.exists(t, oldImage) {
+		t.Fatalf("%v, na tela: %q", err, c.LastError)
+	}
+}
+
 // audits guarda se cada registro chegou com o pedido ainda de pé.
 type audits struct{ alive []bool }
 
