@@ -44,7 +44,7 @@ As dependências seguem as setas, nunca o contrário. `controlplane` não conhec
 | `sharing` | Convites para acompanhar uma sessão: quem recebe, quando acabam e quem está vendo. Também as sugestões que o dono aceita, o controle que ele dá e os trabalhos passados adiante |
 | `tokens` | Tokens de API e as regras deles |
 | `webhooks` | Webhooks de saída: quem cria, a assinatura, a conferência do destino e a entrega. Quem põe os eventos na fila é o store |
-| `connections` | Contas de código, da pessoa e do time: conectar, trocar o token, apagar, onde são usadas e a importação do formato antigo |
+| `connections` | Contas de código, da pessoa e do time: conectar por token ou pela aplicação do servidor, renovar e revogar o acesso, apagar, onde são usadas e a importação do formato antigo |
 | `variables` | Variáveis de um time e as da pessoa num repositório: guardar, trocar e apagar. Quais uma sandbox recebe é de `controlplane` (`variables.go`) |
 | `automation` | Gatilhos, webhooks, tarefas, agendamentos e comentários |
 | `recurrence` | A periodicidade que uma pessoa escolhe (cron e fuso), dos agendamentos e da manutenção dos blueprints |

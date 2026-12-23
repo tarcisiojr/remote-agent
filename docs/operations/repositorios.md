@@ -1,6 +1,6 @@
 # Repositórios liberados
 
-Quem conecta uma conta de código entrega à plataforma tudo o que o token dela alcança. As listas de repositórios dizem em quais deles os agentes podem trabalhar.
+Quem conecta uma conta de código entrega à plataforma tudo o que o acesso dela alcança. As listas de repositórios dizem em quais deles os agentes podem trabalhar.
 
 ## As três listas
 

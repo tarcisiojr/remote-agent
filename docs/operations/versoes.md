@@ -145,6 +145,12 @@ A versão que traz várias contas de GitLab e GitHub por pessoa importa as que j
 
 Se o cofre não responder, a plataforma sobe assim mesmo e tenta de novo a cada 30 segundos. Até terminar, sandboxes e gatilhos antigos respondem que as contas ainda estão sendo importadas, e o log repete `as contas de código antigas ainda não foram importadas`. O segredo ilegível de uma pessoa não segura as outras. Veja em [Backup](backup.md#depois-de-atualizar-espere-a-importação-das-contas) como saber se terminou, antes de fazer o próximo. Se o motivo for um 404 do cofre, confira o `CP_OPENBAO_URL` e se o motor KV v2 está em `secret/`.
 
+### Conectar sem colar token
+
+A versão que traz as [aplicações do GitLab e do GitHub](conectar-por-oauth.md) não muda nada até alguém cadastrar uma: as contas seguem com o token que têm. Na API, `DELETE /connections/{id}` passa a responder 200 com `revocation`, e não mais 204 sem corpo.
+
+Se houver um proxy ou Ingress na frente da interface, tire `/api/auth/connection` do registro dele antes de cadastrar a primeira aplicação.
+
 ### Repositórios liberados
 
 A versão que traz as [listas de repositórios](repositorios.md) não muda nenhum acesso: a organização, os times e as contas que já existem ficam em "todos". Na API, `POST /connections` passa a exigir `repositories`: um script que conecta contas precisa mandar `{"all": true, "only": []}` para continuar como antes.

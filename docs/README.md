@@ -26,6 +26,7 @@ Plataforma para provisionar ambientes remotos (VMs e pods) e operar **clients de
 | [Observabilidade](operations/observabilidade.md) | Prontidão, métricas do Prometheus, alertas, painel e registros |
 | [Perfis e skills](operations/perfis-e-skills.md) | Instruções e skills da organização, do time e de cada pessoa: exemplo completo, regras e importação |
 | [Repositórios liberados](operations/repositorios.md) | Limitar os repositórios em que os agentes trabalham, na organização, no time e na conta |
+| [Conectar contas de código sem colar token](operations/conectar-por-oauth.md) | Cadastrar a aplicação do GitLab e o GitHub App, as permissões de cada um, quando a conta pede para conectar de novo e como exigir |
 | [Contas de código do time](operations/contas-de-time.md) | Criar um robô para o time, limitar os repositórios dele, trocar o token e o que acontece quando alguém sai |
 | [Variáveis de ambiente](operations/variaveis.md) | Guardar segredos seus ou do time, para todos os repositórios ou um só: quem recebe, qual vence, quando vale e o que fazer quando alguém sai |
 | [Trabalhar pelo quadro](operations/trabalhar-pelo-quadro.md) | Acionar e acompanhar o agente pelos quadros do GitLab e do GitHub: passo a passo, quem comanda e o que fazer quando o cartão não anda |
@@ -100,6 +101,7 @@ Plataforma para provisionar ambientes remotos (VMs e pods) e operar **clients de
 | [0041](adr/0041-politica-por-arquivo.md) | Perfis de segurança e política por arquivo: comparar antes, aplicar tudo ou nada, e só o que muda | Aceito |
 | [0042](adr/0042-mudancas-e-anexos-no-convite.md) | Mudanças e anexos numa sessão compartilhada: uma permissão para cada, só leitura, e o corte interrompe o que já começou | Aceito |
 | [0043](adr/0043-atualizar-o-workspace-salvo.md) | O workspace de um blueprint salvo é atualizado numa cópia, que só vale depois do teste | Aceito |
+| [0044](adr/0044-conectar-contas-por-oauth.md) | Conectar contas de código por OAuth do GitLab e GitHub App: a mesma conta, com acesso curto e renovação de uso único | Aceito |
 | [0045](adr/0045-login-no-navegador.md) | Login no navegador: prazos da organização, só a pessoa conta como uso, e o mínimo sobre o dispositivo | Aceito |
 | [0046](adr/0046-tarefas-em-espera.md) | Quem espera na fila é conferido na hora de começar, e a vaga alterna entre os gatilhos | Aceito |
 

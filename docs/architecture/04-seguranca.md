@@ -71,9 +71,13 @@ A sandbox é operada **pelo agente**, não por um terminal livre:
 
 ### Credenciais (T3)
 
-- **Tokens de curta duração e escopo mínimo**: token de instalação do GitHub App por repositório; token de projeto do GitLab com expiração.
-- **Hoje**, enquanto isso não existe, vale o token pessoal de cada conta de código, mas **ele não entra na sandbox**. O git passa pelo Relay, que identifica a sandbox, e o control plane acrescenta a credencial só no clone, fetch e push do repositório dela. Outros repositórios do mesmo servidor são lidos sem credencial, se as listas da organização e do time os liberam, e cada push vai para a auditoria. MR e PR são abertos por uma ferramenta da plataforma, sempre como rascunho.
-- **Contas de código**: cada pessoa conecta quantas usar, até 20 ([ADR 0012](../adr/0012-varias-contas-de-codigo.md)). O cofre guarda só o token, e nenhuma rota o devolve; o banco, o nome, o servidor e o usuário.
+- **Tokens de curta duração**: com a aplicação do servidor cadastrada, a pessoa conecta por OAuth do GitLab ou GitHub App, e o acesso vence em horas ([ADR 0044](../adr/0044-conectar-contas-por-oauth.md), [como usar](../operations/conectar-por-oauth.md)). Sem ela, vale um token pessoal, que a organização pode recusar.
+  - A volta do servidor só vale uma vez, por 10 minutos, na sessão e para a pessoa que começou, com PKCE e endereço de retorno fixo. O código e o `state` não vão para registro nenhum da plataforma.
+  - Cada renovação vale uma vez: a plataforma faz uma por conta de cada vez e grava antes de a anterior ser esquecida. Só a recusa do servidor para a conta, e o dono é avisado.
+  - O acesso fica preso ao servidor, ao usuário e à aplicação para os quais foi emitido, e os pedidos com o segredo da aplicação não seguem redirecionamento.
+  - Apagar a conta revoga o acesso no servidor, e a tela diz se ele não confirmou. Bloquear a pessoa impede o uso, mas não revoga.
+- **A credencial não entra na sandbox**, seja qual for. O git passa pelo Relay, que identifica a sandbox, e o control plane acrescenta a credencial só no clone, fetch e push do repositório dela. Outros repositórios do mesmo servidor são lidos sem credencial, se as listas da organização e do time os liberam, e cada push vai para a auditoria. MR e PR são abertos por uma ferramenta da plataforma, sempre como rascunho.
+- **Contas de código**: cada pessoa conecta quantas usar, até 20 ([ADR 0012](../adr/0012-varias-contas-de-codigo.md)). O cofre guarda os tokens e o segredo de cada aplicação, e nenhuma rota os devolve; o banco, o nome, o servidor e o usuário.
   - A sandbox, o gatilho e o agendamento ficam presos à conta com que nasceram ou, se não havia uma, à do primeiro uso. Se ela for apagada, param até o dono escolher outra: a plataforma nunca troca a identidade do agente sozinha.
   - Só o dono vê e escolhe a conta, e conectar, mudar, apagar ou trocar vai para a auditoria (`connection.*`, `sandbox.connection`, `trigger.connection`), sem o token.
   - O token guardado nunca vai a outro endereço: mudar o do servidor exige informar o token de novo. Se o novo for de outro usuário ou servidor, é preciso confirmar.

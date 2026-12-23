@@ -10,6 +10,8 @@ O que muda para quem instala e usa o Remote Agents. O formato segue o [Keep a Ch
 - **Prazos do login no navegador**, em **Configurações → Segurança**: a organização escolhe a validade, de 1 hora a 30 dias, e o tempo sem uso. Só o que a pessoa faz conta como uso, e não a tela que se atualiza sozinha. A plataforma avisa antes, e dá para entrar de novo por cima da tela, sem perder o que se escrevia. O que roda nas sandboxes continua. Diminuir vale também para quem já entrou. De fábrica, continuam as 12 horas: [como funciona](docs/operations/login.md).
 - **Onde você está conectado**, em **Configurações → Logins**: veja os navegadores em que entrou e saia de um ou de todos; sair de todos sai também do SSO da instalação. Quem administra encerra os logins de alguém em **Acesso**. Do dispositivo, a plataforma guarda só o nome do navegador e do sistema.
 - **Ver e tirar tarefas da fila**, em **Configurações → Automação → Na fila**: o que espera uma vaga ou a verba do time, por gatilho, há quanto tempo, por quê e até quando, com as revisões e as correções do CI na mesma lista. O dono do gatilho e quem mantém o time tiram uma tarefa ou todas, e a issue recebe uma resposta. Cada gatilho tem um prazo de espera, de 1 a 90 dias: [como funciona](docs/operations/tarefas-em-espera.md).
+- **Conectar contas de código sem colar token**: com a aplicação do GitLab ou o GitHub App cadastrado em **Configurações → Acesso**, cada pessoa autoriza na página do servidor. O acesso dura horas, a plataforma o renova, inclusive durante um clone longo, e apagar a conta o revoga lá. Uma conta com token passa para a aplicação sem mudar as sandboxes nem os gatilhos que a usam. Se o servidor recusar a renovação, a conta para, diz por quê e avisa o dono. As contas de time continuam por token. **Testado com servidores simulados, e ainda não com contas reais**: [como usar](docs/operations/conectar-por-oauth.md).
+- **Recusar tokens pessoais novos**, em **Configurações → Times**, para a organização toda. Os que já existem continuam valendo, mas não podem ser trocados por outro. Vem desligado.
 
 ### Alterado
 
@@ -35,6 +37,9 @@ O que muda para quem instala e usa o Remote Agents. O formato segue o [Keep a Ch
 - **Uma tarefa espera na fila por no máximo 35 dias**, ou pelo prazo do gatilho. As que já esperavam contam desde quando entraram.
 - **Uma tarefa que esperava na hora do backup volta à fila**, em vez de falhar, e só começa depois que uma pessoa a confirma.
 - Os webhooks ganham o evento `task.canceled`, e o estado de uma tarefa na API, o valor `canceled`.
+- **Nada muda nas contas até alguém cadastrar uma aplicação.** Se houver um proxy ou Ingress na frente da interface, tire `/api/auth/connection` do registro dele antes disso: a URL traz um código de uso único.
+- **`DELETE /api/v1/connections/{id}` responde 200 com `revocation`**, que diz se o acesso foi revogado no servidor, e não mais 204 sem corpo. A das contas de time não mudou.
+- **Depois de restaurar um backup**, quem conectou sem token precisa conectar de novo: a renovação guardada na cópia já foi gasta.
 
 ## [0.4.0] - 2026-12-23
 

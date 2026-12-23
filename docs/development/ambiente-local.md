@@ -86,7 +86,7 @@ colima ssh -- sudo systemctl restart docker
 
 - Tenha uma conta no gitlab.com ou numa instância própria.
 - Crie um **grupo de testes** com um ou dois repositórios de exemplo.
-- A plataforma usa hoje o **token pessoal** de cada usuário, guardado no OpenBao. O plano é trocá-lo por OAuth e tokens de curta duração ([ADR 0004](../adr/0004-credenciais-e-licencas.md)).
+- Para testar, um **token pessoal** basta. Para as pessoas conectarem sem colar um, [cadastre a aplicação](../operations/conectar-por-oauth.md) do GitLab ou do GitHub: o retorno em `localhost` funciona nos dois.
 
 ## Subindo o ambiente
 
@@ -163,7 +163,7 @@ Se ainda houver dúvida, **Nova sandbox** e **Novo gatilho** pedem a escolha. O 
 
 ### GitLab e automação
 
-1. Em **Configurações → Contas de código**, conecte o GitLab com um token pessoal com o escopo `api`.
+1. Em **Configurações → Contas de código**, conecte o GitLab com um token pessoal com o escopo `api` ou, se houver [aplicação cadastrada](../operations/conectar-por-oauth.md), autorizando na página dele.
 2. Em **Configurações → Automação**, crie um gatilho e copie a URL e o token para o webhook do projeto (eventos de issues, comentários e merge requests). Quem põe a label ou comenta precisa ser o dono do gatilho ou alguém que ele liberou em **Quem aciona**. O agente age sempre com a conta do dono, então libere só quem poderia usá-la.
 3. O gitlab.com e o github.com não alcançam `localhost`. Para receber webhooks reais é preciso um túnel para a porta 8090, com `CP_HOOK_BASE_URL` apontando para o endereço público. O túnel expõe o control plane à internet: use só durante o teste.
 
