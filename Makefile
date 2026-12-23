@@ -140,6 +140,14 @@ kube-upgrade-check: ## Ensaia num cluster kind descartável a atualização da �
 	docker build -q -t remote-agents/dockerd:dev -f deploy/images/dockerd.Dockerfile .
 	sh deploy/k8s/test-upgrade.sh
 
+.PHONY: kube-signatures-check
+kube-signatures-check: ## Prova num cluster kind descartável que ele só aceita imagens assinadas (imageSignatures)
+	sh deploy/k8s/test-signatures.sh
+
+.PHONY: chart-test
+chart-test: ## Testa o que o chart gera e recusa, sem cluster
+	python3 -m unittest discover -s deploy/k8s -p test_chart.py
+
 .PHONY: openapi
 openapi: ## Regrava docs/api/openapi.json a partir das rotas (o go-check confere)
 	go test ./internal/controlplane/api -run '^TestEspecificacaoEmDia$$' -count=1 -update

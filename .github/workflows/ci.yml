@@ -34,7 +34,7 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0 # para comparar com a base
-      - run: make workflows-check release-test observability-check
+      - run: make workflows-check release-test chart-test observability-check
       # Num pull request ou num branch, a base é a main; num push nela, o que havia antes dele.
       - env:
           BASE: ${{ github.ref == 'refs/heads/main' && github.event.before || '' }}

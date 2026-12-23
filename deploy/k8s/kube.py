@@ -26,8 +26,8 @@ def login():
     opener.open(BASE + "/api/auth/login").read()
 
 
-def kubectl(*args):
-    return subprocess.run(["kubectl", *args], capture_output=True, text=True)
+def kubectl(*args, stdin=None):
+    return subprocess.run(["kubectl", *args], capture_output=True, text=True, input=stdin)
 
 
 def fail(message):

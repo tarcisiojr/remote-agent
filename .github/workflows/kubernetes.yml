@@ -1,7 +1,8 @@
 # Instala o chart num cluster descartável e testa a plataforma nele, inclusive as
-# políticas de rede. Em outro, ao mesmo tempo, ensaia a atualização da última versão
-# publicada. Quem chama: o CI, quando muda algo que afeta o chart ou as migrações, e a
-# conferência semanal. Uma versão passa por aqui dentro do CI.
+# políticas de rede. Em outros, ao mesmo tempo, ensaia a atualização da última versão
+# publicada e prova a política de assinatura. Quem chama: o CI, quando muda algo que
+# afeta o chart ou as migrações, e a conferência semanal. Uma versão passa por aqui
+# dentro do CI.
 name: Kubernetes
 
 on:
@@ -43,3 +44,16 @@ jobs:
       - run: make env kube-upgrade-check 2>&1 | tee "$RUNNER_TEMP/testes.log"
       - if: failure()
         run: test ! -f "$RUNNER_TEMP/testes.log" || sh scripts/ci-failures.sh "Ensaio da atualização" "$RUNNER_TEMP/testes.log"
+
+  # O Kyverno de verdade, com imagens e assinaturas de teste.
+  signatures:
+    name: Assinatura
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: make kube-signatures-check 2>&1 | tee "$RUNNER_TEMP/testes.log"
+      - if: failure()
+        run: test ! -f "$RUNNER_TEMP/testes.log" || sh scripts/ci-failures.sh "Assinatura no cluster" "$RUNNER_TEMP/testes.log"
