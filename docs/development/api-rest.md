@@ -432,8 +432,8 @@ Endereços relativos a `/api/v1`.
 | `POST /access/providers` | Cadastra |
 | `PUT /access/providers/{id}` | Altera |
 | `DELETE /access/providers/{id}` | Remove, com as ligações dos grupos dele |
-| `GET /access/groups/{provider}` | Que [grupos do provedor](../operations/grupos-do-login.md) dão que times: `claim`, `adminGroup`, `links` e, se alguém entrou sem os grupos, `problem` e `problemAt`. `provider` é o ID do provedor, ou `sso` para o da instalação |
-| `PUT /access/groups/{provider}` | Troca tudo de uma vez: `{claim, adminGroup, links: [{group, teamId, role}]}`. Vale a partir do próximo login de cada pessoa |
+| `GET /access/groups/{provider}` | Que [grupos do provedor](../operations/grupos-do-login.md) dão que times: `claim`, `adminGroup`, `links` e `revision`. `stopped` diz por que não valem agora: `absent` (a instalação não tem mais esse login), `moved` (o endereço do provedor mudou) ou `disabled`. `problem` e `problemAt` aparecem se o último login veio sem os grupos. `provider` é o ID do provedor, ou `sso` para o da instalação |
+| `PUT /access/groups/{provider}` | Troca tudo de uma vez: `{claim, adminGroup, links: [{group, teamId, role}], revision}`. Com `revision`, 409 se as regras ou o endereço do provedor mudaram desde a leitura. Vale a partir do próximo login de cada pessoa |
 | `GET /access/people` | Pessoas |
 | `POST /access/people` | Cria uma conta com senha provisória |
 | `PUT /access/people/{id}` | Papel (`admin`, `auditor` ou `dev`) e bloqueio; 409 se não sobrar nenhum administrador |
