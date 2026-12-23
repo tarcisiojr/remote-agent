@@ -66,6 +66,9 @@ const (
 	// TypeSetEnv grava (ou, com Unset, apaga) uma variável da pessoa na sandbox
 	// que já está ligada: as demais chegam na criação.
 	TypeSetEnv = "set_env"
+	// TypeRefreshEnv pede ao agentd que busque de novo as variáveis da sandbox
+	// (AgentVariablesPath): alguma mudou. O agentd diz que o atende com FeatureVariables.
+	TypeRefreshEnv = "refresh_env"
 	// TypeSessionNote anota numa sessão o que o agente pediu à pessoa pelo
 	// Platform MCP: uma pergunta (Text) ou uma variável (EnvName). Vale para
 	// qualquer agente, com ou sem hooks próprios.
@@ -99,6 +102,8 @@ const (
 	FeatureSuggest = "suggest"
 	// FeatureDrive: atende TypeDriveTerminal, e marca os commits de quem conduziu.
 	FeatureDrive = "drive"
+	// FeatureVariables: busca as variáveis em AgentVariablesPath e atende TypeRefreshEnv.
+	FeatureVariables = "variables"
 )
 
 // StatusSessionNotFound é o código WebSocket que fecha o fluxo quando a sessão
@@ -461,6 +466,11 @@ func NewApplyProfile(requestID string) ControlMessage {
 	return ControlMessage{Type: TypeApplyProfile, RequestID: requestID}
 }
 
+// NewRefreshEnv pede que a sandbox busque as variáveis de agora.
+func NewRefreshEnv(requestID string) ControlMessage {
+	return ControlMessage{Type: TypeRefreshEnv, RequestID: requestID}
+}
+
 // MaxNoteText limita o texto de uma anotação, que vira o texto do alerta.
 const MaxNoteText = 1024
 
@@ -569,7 +579,7 @@ func (m ControlMessage) Validate() error {
 			return fmt.Errorf("%w: caminho", ErrInvalidMessage)
 		}
 		return requireID("requestId", m.RequestID)
-	case TypeApplyProfile:
+	case TypeApplyProfile, TypeRefreshEnv:
 		return requireID("requestId", m.RequestID)
 	case TypeBrowser:
 		if m.Session != "" && !ValidID(m.Session) {

@@ -50,6 +50,10 @@ type Adapter interface {
 	// skills no formato Agent Skills. Vazia, ele não as conhece: recebe um índice
 	// delas nas instruções, com o caminho em SharedSkillsDir.
 	SkillsDir() string
+	// SteeringEnv são as variáveis que mudam para onde o agente fala ou como ele roda;
+	// "NOME_*" é um prefixo. Uma variável de time não pode ter esses nomes: ela
+	// mandaria no agente de cada membro, com o login dele.
+	SteeringEnv() []string
 }
 
 // SharedSkillsDir é onde as skills dos perfis ficam para qualquer agente.
@@ -124,3 +128,4 @@ func (generic) WithTools(command, _ string) string      { return command }
 func (generic) LauncherOptions() string                 { return "" }
 func (generic) Env(string, string) map[string]string    { return nil }
 func (generic) SkillsDir() string                       { return "" }
+func (generic) SteeringEnv() []string                   { return nil }

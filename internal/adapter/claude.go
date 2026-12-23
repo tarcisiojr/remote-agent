@@ -72,6 +72,12 @@ func (claude) Env(home, login string) map[string]string {
 // do repositório com o mesmo nome. A do login não serve: é compartilhada.
 func (claude) SkillsDir() string { return "/etc/claude-code/.claude/skills" }
 
+// SteeringEnv deixa passar as chaves, como ANTHROPIC_API_KEY: compartilhar uma é o uso
+// comum de uma variável de time.
+func (claude) SteeringEnv() []string {
+	return []string{"CLAUDE_*", "ANTHROPIC_BASE_URL", "ANTHROPIC_BEDROCK_*", "ANTHROPIC_VERTEX_*", "ANTHROPIC_FOUNDRY_*", "ANTHROPIC_CUSTOM_HEADERS", "ANTHROPIC_UNIX_SOCKET", "ANTHROPIC_CONFIG_DIR"}
+}
+
 // skillCommand é a marca de um comando que o Claude Code roda ao abrir a skill,
 // antes de o agente lê-la: !`comando` ou um bloco ```!. Vale em qualquer ponto
 // da linha: ele também a reconhece depois de um texto ou num item de lista. Um

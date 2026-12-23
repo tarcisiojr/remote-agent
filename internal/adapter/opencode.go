@@ -25,3 +25,7 @@ func (openCode) Env(string, string) map[string]string    { return nil }
 // SkillsDir entra na chave "skills" do opencode.json, que aceita um caminho
 // absoluto e vale mais do que as pastas da pessoa e do repositório.
 func (openCode) SkillsDir() string { return SharedSkillsDir }
+
+func (openCode) SteeringEnv() []string {
+	return []string{"OPENCODE_*", "OPENAI_BASE_URL", "OPENAI_API_BASE"}
+}

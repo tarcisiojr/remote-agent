@@ -1,7 +1,6 @@
 package agentd
 
 import (
-	"bytes"
 	"cmp"
 	"context"
 	"encoding/json"
@@ -20,7 +19,6 @@ import (
 	"time"
 
 	"remote-agents/internal/protocol"
-	"remote-agents/internal/tlsconf"
 )
 
 const (
@@ -31,9 +29,6 @@ const (
 	// staged marca as pastas em montagem. Nenhuma skill começa com ponto.
 	staged = ".novo-"
 )
-
-// errNoProfiles é a resposta de um Relay ou control plane sem perfis.
-var errNoProfiles = errors.New("a plataforma não tem perfis")
 
 // Profiles busca o perfil da sandbox na plataforma e o aplica: as instruções
 // vão para o ContextFile e as skills, para pastas só da plataforma. Nada fora
@@ -87,7 +82,7 @@ func (p *Profiles) Start(ctx context.Context) {
 }
 
 func retryProfile(ctx context.Context, err error) bool {
-	return err != nil && ctx.Err() == nil && !errors.Is(err, errNoProfiles)
+	return err != nil && ctx.Err() == nil && !errors.Is(err, errNotServed)
 }
 
 func (p *Profiles) sleep(ctx context.Context) {
@@ -108,7 +103,7 @@ func (p *Profiles) Apply(ctx context.Context) error {
 	if err == nil {
 		err = p.install(profile)
 	}
-	if errors.Is(err, errNoProfiles) {
+	if errors.Is(err, errNotServed) {
 		return err
 	}
 	result := protocol.ProfileResult{Hash: profile.Hash}
@@ -140,49 +135,7 @@ func (p *Profiles) fetch(ctx context.Context) (protocol.Profile, error) {
 }
 
 func (p *Profiles) call(ctx context.Context, method string, body any) ([]byte, error) {
-	u, err := relayHTTPURL(p.RelayURL)
-	if err != nil {
-		return nil, err
-	}
-	var sent io.Reader
-	if body != nil {
-		data, err := json.Marshal(body)
-		if err != nil {
-			return nil, err
-		}
-		sent = bytes.NewReader(data)
-	}
-	req, err := http.NewRequestWithContext(ctx, method, u.JoinPath(protocol.AgentProfilePath).String(), sent)
-	if err != nil {
-		return nil, err
-	}
-	req.Header.Set("Authorization", "Bearer "+p.Identity.Token())
-	req.Header.Set("Content-Type", "application/json")
-	transport, err := tlsconf.Transport(p.RelayCA)
-	if err != nil {
-		return nil, err
-	}
-	defer transport.CloseIdleConnections()
-	resp, err := (&http.Client{Transport: transport}).Do(req)
-	if err != nil {
-		return nil, fmt.Errorf("falando com a plataforma: %w", err)
-	}
-	defer resp.Body.Close()
-	data, err := io.ReadAll(io.LimitReader(resp.Body, protocol.MaxProfileSize+1))
-	switch {
-	case resp.StatusCode == http.StatusUnauthorized:
-		p.Identity.Refused()
-		return nil, errors.New("a plataforma recusou o token ao pedir o perfil")
-	case resp.StatusCode == http.StatusNotFound:
-		return nil, errNoProfiles
-	case resp.StatusCode >= http.StatusMultipleChoices:
-		return nil, fmt.Errorf("a plataforma respondeu %d ao pedido do perfil", resp.StatusCode)
-	case err != nil:
-		return nil, fmt.Errorf("recebendo o perfil: %w", err)
-	case len(data) > protocol.MaxProfileSize:
-		return nil, errors.New("o perfil passa do tamanho aceito")
-	}
-	return data, nil
+	return platformRoute{p.RelayURL, p.RelayCA, p.Identity, protocol.AgentProfilePath, protocol.MaxProfileSize, "o perfil"}.call(ctx, method, body)
 }
 
 // install deixa a sandbox com este perfil, e só com ele.

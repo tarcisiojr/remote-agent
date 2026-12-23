@@ -37,10 +37,40 @@ func (a *Agent) answerEnv(ctx context.Context, conn *websocket.Conn, msg protoco
 	}
 }
 
+// errNoVariables recusa a busca quando o agentd não a faz.
+var errNoVariables = errors.New("sandbox sem busca de variáveis")
+
+// answerRefreshEnv busca as variáveis de agora e diz ao Relay se deu certo.
+func (a *Agent) answerRefreshEnv(ctx context.Context, conn *websocket.Conn, msg protocol.ControlMessage) {
+	reply := protocol.NewReply(msg.RequestID, "", "")
+	if err := a.refreshEnv(ctx); err != nil {
+		reply.Error, reply.ErrorCode = err.Error(), protocol.ErrCodeInternal
+	}
+	if err := wsjson.Write(ctx, conn, reply); err != nil {
+		a.log.Warn("falha ao responder ao relay", "erro", err)
+	}
+}
+
+// refreshEnv busca as variáveis e avisa as sessões que pediram uma das que chegaram.
+func (a *Agent) refreshEnv(ctx context.Context) error {
+	if a.cfg.RefreshEnv == nil {
+		return errNoVariables
+	}
+	changed, err := a.cfg.RefreshEnv(ctx)
+	if err != nil {
+		a.log.Warn("variáveis não atualizadas", "erro", err)
+		return err
+	}
+	for _, name := range changed {
+		a.notifyEnv(ctx, name)
+	}
+	return nil
+}
+
 // notifyEnv digita nas sessões que pediram a variável que ela chegou, e como
 // carregá-la: o agente segue sem a pessoa precisar voltar ao terminal.
 func (a *Agent) notifyEnv(ctx context.Context, name string) {
-	if a.cfg.WaitingFor == nil {
+	if a.cfg.WaitingFor == nil || a.cfg.Env == nil {
 		return
 	}
 	text := fmt.Sprintf("A pessoa salvou a variável %s. Carregue no shell antes de usar: %s", name, a.cfg.Env.LoadCommand())

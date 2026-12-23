@@ -77,6 +77,9 @@ type TmuxSessions struct {
 	// Prepare roda antes de cada sessão abrir e devolve variáveis a mais para ela
 	// (GitMarks.Prepare); nil, nenhuma.
 	Prepare func(ctx context.Context, session string) []string
+	// Env, com as variáveis que mudaram depois da partida, é carregado por cada sessão
+	// nova; nil, nada.
+	Env *EnvFile
 	// PreviewLines é quantas linhas não vazias o preview traz.
 	PreviewLines int
 	// Run substitui a execução do tmux (testes); nil usa o binário real.
@@ -239,7 +242,11 @@ func (t *TmuxSessions) Create(ctx context.Context, name, command string, agent *
 	// O tmux usa o default-shell (bash, ver tmux.conf) só para interpretar a
 	// linha; quando o agente termina, a janela e a sessão fecham.
 	// Por fora de withGitBin: o git que marca os commits fica à frente do PATH.
-	args = append(args, withAgentPath(line, agent))
+	line = withAgentPath(line, agent)
+	if t.Env != nil {
+		line = t.Env.Load(line)
+	}
+	args = append(args, line)
 	pane, err := t.run(ctx, args...)
 	if err != nil {
 		if strings.Contains(err.Error(), "duplicate session") { // feita por fora: não aparece na lista

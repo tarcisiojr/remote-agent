@@ -29,6 +29,7 @@
 //	AGENTD_GIT_TRAILERS     marca dos commits das sessões que o agentd abre sozinho, em JSON
 //	AGENTD_STATE_DIR        pasta num volume, para o que precisa voltar depois de suspender
 //	LOG_FORMAT, LOG_LEVEL   registros: text (padrão) ou json; debug, info (padrão), warn ou error
+//	AGENTD_USER_ENV         nomes das variáveis da pessoa que vieram neste ambiente, separados por vírgula
 //	AGENTD_SAVE_WIP         "true" envia o trabalho não commitado ao repositório ao parar
 //
 // "agentd credential <socket> <operação>" é o git pedindo o token de agora.
@@ -172,6 +173,15 @@ func run(log *slog.Logger) error {
 	if err := env.Reset(); err != nil {
 		log.Warn("arquivo de variáveis da execução anterior", "erro", err)
 	}
+	sessions.Env = env
+	variables := &agentd.Variables{
+		RelayURL: identity.RelayURL, RelayCA: identity.RelayCA, Identity: identity, File: env, Log: log,
+		Initial: strings.FieldsFunc(os.Getenv("AGENTD_USER_ENV"), func(r rune) bool { return r == ',' }),
+		Backoff: agentd.Backoff{Min: time.Second, Max: 5 * time.Minute},
+	}
+	if tools.CAFile() != "" {
+		variables.Keep = []string{"NODE_EXTRA_CA_CERTS"} // a do Relay já soma a da pessoa
+	}
 	instructions := &agentd.ContextFile{Text: os.Getenv("AGENTD_CONTEXT"), Org: os.Getenv("AGENTD_CONTEXT_ORG")}
 	profiles := &agentd.Profiles{
 		RelayURL: os.Getenv("AGENTD_RELAY_URL"), RelayCA: os.Getenv("AGENTD_RELAY_CA"), Identity: identity,
@@ -208,6 +218,10 @@ func run(log *slog.Logger) error {
 		OnNote:         notes.Note,
 		Workspace:      answer,
 		ApplyProfile:   profiles.Apply,
+	}
+	if trial == nil { // o teste não leva nada de pessoal
+		config.RefreshEnv = variables.Refresh
+		variables.Start(ctx)
 	}
 	if web.Installed() {
 		config.Browser = web.Answer

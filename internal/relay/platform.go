@@ -28,6 +28,8 @@ func (s *Server) newPlatformProxy(raw string) (http.Handler, error) {
 			switch r.In.URL.Path {
 			case protocol.AgentProfilePath:
 				path = protocol.PlatformProfilePath
+			case protocol.AgentVariablesPath:
+				path = protocol.PlatformVariablesPath
 			case protocol.AgentRenewPath:
 				path = protocol.PlatformRenewPath
 			}

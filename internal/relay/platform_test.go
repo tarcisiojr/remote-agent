@@ -56,6 +56,35 @@ func TestFerramentasSeguemComASandboxDoToken(t *testing.T) {
 	}
 }
 
+func TestVariaveisSeguemComASandboxDoToken(t *testing.T) {
+	platform := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.WriteString(w, r.Method+" "+r.URL.Path+" "+strings.Join(r.Header.Values(protocol.SandboxHeader), "+"))
+	}))
+	defer platform.Close()
+	ts := platformRelay(t, platform.URL)
+	call := func(method, token string) (int, string) {
+		req, _ := http.NewRequest(method, ts.URL+protocol.AgentVariablesPath, nil)
+		req.Header.Set("Authorization", "Bearer "+token)
+		req.Header.Set(protocol.SandboxHeader, "sbx-vitima")
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		data, _ := io.ReadAll(resp.Body)
+		return resp.StatusCode, string(data)
+	}
+	if status, got := call(http.MethodGet, tok("sbx-a")); status != http.StatusOK || got != "GET /internal/variables sbx-a" {
+		t.Errorf("%d %q", status, got)
+	}
+	if status, _ := call(http.MethodGet, "falso"); status != http.StatusUnauthorized {
+		t.Errorf("token falso: %d", status)
+	}
+	if status, _ := call(http.MethodPost, tok("sbx-a")); status == http.StatusOK {
+		t.Error("a sandbox só lê")
+	}
+}
+
 func TestFerramentasDesligadasEConfiguracaoInvalida(t *testing.T) {
 	if status, _ := callPlatform(t, platformRelay(t, ""), tok("sbx-a")); status != http.StatusNotFound {
 		t.Fatalf("sem control plane: %d", status)

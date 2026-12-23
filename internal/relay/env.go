@@ -68,6 +68,16 @@ func (s *Server) handleApplyProfile(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// handleRefreshEnv pede à sandbox que busque as variáveis de agora.
+func (s *Server) handleRefreshEnv(w http.ResponseWriter, r *http.Request) {
+	if !s.requires(w, r.PathValue("id"), protocol.FeatureVariables) {
+		return
+	}
+	if _, ok := s.sessionCommand(w, r, protocol.NewRefreshEnv); ok {
+		w.WriteHeader(http.StatusNoContent)
+	}
+}
+
 // handleWorkspace pergunta à sandbox o que mudou no workspace: o resumo ou,
 // com ?path=, o diff de um arquivo. A resposta do agentd vai como veio.
 func (s *Server) handleWorkspace(w http.ResponseWriter, r *http.Request) {

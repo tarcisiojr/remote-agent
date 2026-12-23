@@ -35,6 +35,8 @@ type SandboxInfo struct {
 	// tirou, por sessão.
 	Drives    bool                         `json:"drives,omitempty"`
 	DriveEnds map[string]protocol.DriveEnd `json:"driveEnds,omitempty"`
+	// Variables diz se o agentd busca as variáveis da sandbox.
+	Variables bool `json:"variables,omitempty"`
 }
 
 // agentSession é a conexão de controle de um agentd.

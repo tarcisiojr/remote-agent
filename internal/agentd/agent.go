@@ -55,6 +55,9 @@ type Config struct {
 	LocalPort int
 	// Env recebe as variáveis salvas pela pessoa com a sandbox ligada; nil as recusa.
 	Env *EnvFile
+	// RefreshEnv busca as variáveis de agora e devolve o nome das que mudaram
+	// (Variables.Refresh); nil recusa.
+	RefreshEnv func(ctx context.Context) ([]string, error)
 	// WaitingFor diz quais sessões pediram uma variável; nil não avisa ninguém.
 	WaitingFor func(name string) []string
 	// OnNote recebe o que o agente pediu à pessoa numa sessão; nil recusa.
@@ -156,6 +159,9 @@ func (a *Agent) connectOnce(ctx context.Context) error {
 	if a.cfg.Browser != nil {
 		features = append(features, protocol.FeatureBrowser)
 	}
+	if a.cfg.RefreshEnv != nil {
+		features = append(features, protocol.FeatureVariables)
+	}
 	if err := wsjson.Write(ctx, conn, protocol.NewHello(a.cfg.SandboxID, a.cfg.Version, features...)); err != nil {
 		return fmt.Errorf("enviando hello: %w", err)
 	}
@@ -166,6 +172,8 @@ func (a *Agent) connectOnce(ctx context.Context) error {
 	defer cancel()
 	go a.reportSessions(connCtx, conn)
 	go a.presentToken(connCtx, conn)
+	// Um aviso pode ter se perdido enquanto não havia conexão.
+	go func() { _ = a.refreshEnv(ctx) }()
 
 	for {
 		var msg protocol.ControlMessage
@@ -215,6 +223,8 @@ func (a *Agent) handleControl(ctx context.Context, conn *websocket.Conn, msg pro
 		go a.answerSuggest(ctx, conn, msg)
 	case protocol.TypeSetEnv:
 		go a.answerEnv(ctx, conn, msg)
+	case protocol.TypeRefreshEnv:
+		go a.answerRefreshEnv(ctx, conn, msg)
 	case protocol.TypeSessionNote:
 		go a.answerNote(ctx, conn, msg)
 	case protocol.TypeWorkspace:

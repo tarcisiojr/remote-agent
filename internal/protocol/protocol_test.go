@@ -68,6 +68,8 @@ func TestControlMessageValidate(t *testing.T) {
 		{"anotação sem pedido", NewSessionNote("", "s1", "a", ""), true},
 		{"anotação longa", NewSessionNote("r1", "s1", strings.Repeat("a", MaxNoteText+1), ""), true},
 		{"anotação com variável inválida", NewSessionNote("r1", "s1", "a", "A-B"), true},
+		{"refresh_env válido", NewRefreshEnv("r1"), false},
+		{"refresh_env sem pedido", NewRefreshEnv(""), true},
 		{"set_env vazio", NewSetEnv("r1", "VAZIA", ""), false},
 		{"unset_env válido", NewUnsetEnv("r1", "STRIPE_KEY"), false},
 		{"set_env sem pedido", NewSetEnv("", "A", "1"), true},

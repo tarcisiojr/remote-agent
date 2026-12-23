@@ -132,6 +132,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("DELETE /v1/sandboxes/{id}/env/{name}", s.api(s.handleSetEnv))
 	mux.HandleFunc("POST /v1/sandboxes/{id}/sessions/{name}/notes", s.api(s.handleSessionNote))
 	mux.HandleFunc("POST /v1/sandboxes/{id}/profile", s.api(s.handleApplyProfile))
+	mux.HandleFunc("POST /v1/sandboxes/{id}/variables", s.api(s.handleRefreshEnv))
 	mux.HandleFunc("GET /v1/sandboxes/{id}/workspace", s.api(s.handleWorkspace))
 	mux.HandleFunc("POST /v1/sandboxes/{id}/browser", s.api(s.handleBrowser))
 	mux.HandleFunc("POST /v1/sandboxes/{id}/revoke", s.api(s.handleRevoke))
@@ -142,6 +143,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc(protocol.AgentGitPath, s.handlePlatform)
 	mux.HandleFunc("GET "+protocol.AgentProfilePath, s.handlePlatform)
 	mux.HandleFunc("POST "+protocol.AgentProfilePath, s.handlePlatform)
+	mux.HandleFunc("GET "+protocol.AgentVariablesPath, s.handlePlatform)
 	return logging.Identify(httpwatch.Watch(mux, s.log, s.cfg.Observe))
 }
 
@@ -228,6 +230,7 @@ func (s *Server) readHello(ctx context.Context, conn *websocket.Conn) (*agentSes
 		ConnectedAt: time.Now().UTC(),
 		Sessions:    []protocol.SessionInfo{},
 		Drives:      slices.Contains(msg.Features, protocol.FeatureDrive),
+		Variables:   slices.Contains(msg.Features, protocol.FeatureVariables),
 	}
 	return &agentSession{info: info, conn: conn, features: msg.Features, expires: make(chan time.Time, 1)}, nil
 }
