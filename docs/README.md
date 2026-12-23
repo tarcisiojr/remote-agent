@@ -35,6 +35,7 @@ Plataforma para provisionar ambientes remotos (VMs e pods) e operar **clients de
 | [Trabalhar pelo quadro](operations/trabalhar-pelo-quadro.md) | Acionar e acompanhar o agente pelos quadros do GitLab e do GitHub: passo a passo, quem comanda e o que fazer quando o cartão não anda |
 | [Acesso das sandboxes e troca da chave](operations/chave-dos-agentes.md) | Prazo do token das sandboxes, trocar a `AGENT_KEY` sem parar ninguém e o que fazer quando uma perde o acesso |
 | [Políticas de segurança](operations/politicas-de-seguranca.md) | Branches protegidos, opções de push, Docker, preview, navegador e variáveis de time, por organização e time, e o que o token precisa |
+| [Grupos do login e times](operations/grupos-do-login.md) | Que grupo do provedor de login dá que time, o que acontece a cada login e quando os grupos não vêm |
 | [Login no navegador](operations/login.md) | Validade e tempo sem uso, onde cada um está conectado, encerrar os logins de alguém e o que sair faz no provedor |
 | [Rede](operations/rede.md) | A que destinos da internet as sandboxes chegam: a lista da organização, a de cada blueprint, os destinos de cada time, os pedidos e o que o cluster precisa garantir |
 | [Navegador da sandbox](operations/navegador.md) | O agente abre a aplicação, testa e tira prints: oferecer a imagem, ligar no blueprint, quem vê, publicar no MR e o que fica de fora |
@@ -114,6 +115,7 @@ Plataforma para provisionar ambientes remotos (VMs e pods) e operar **clients de
 | [0050](adr/0050-preview-no-convite.md) | Preview numa sessão compartilhada: um endereço por pessoa e porta, com corte na hora, e cookies que um vizinho não planta | Aceito |
 | [0051](adr/0051-servidores-mcp-pela-plataforma.md) | Servidores MCP do cadastro, atendidos pela plataforma: a credencial fora da sandbox e tudo conferido a cada pedido | Aceito |
 | [0052](adr/0052-robo-por-github-app.md) | O GitHub App instalado como robô do time: um token por repositório e operação, e a prova de quem administra | Aceito |
+| [0053](adr/0053-grupos-do-login-ligados-a-times.md) | Grupos do provedor de login ligados a times: valem a cada login, só mexem em quem colocaram, e a falta do campo não tira ninguém | Aceito |
 | [0054](adr/0054-assinatura-conferida-no-cluster.md) | O cluster confere a assinatura das imagens com o Kyverno que ele já tem, recusa o que não conhece e não prende o que já roda | Aceito |
 | [0055](adr/0055-dono-ausente-e-relay-antigo.md) | Quem conduz uma sessão, com o dono ausente ou o Relay de versão anterior: o uso da interface como presença, e o corte no servidor | Aceito |
 | [0056](adr/0056-aproveitar-a-aprovacao-do-ci.md) | A versão aproveita o CI que já aprovou o mesmo commit | Aceito |

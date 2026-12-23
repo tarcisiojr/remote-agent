@@ -17,7 +17,7 @@ Quem administra os muda em **Configurações → Segurança**, em **Login no nav
 
 ### Antes de aumentar a validade
 
-- **O papel e o acesso vêm do provedor só na entrada.** Quem saiu da empresa, ou perdeu o papel lá, continua com o de antes até entrar de novo. Com 30 dias de validade, pode ser um mês: bloqueie a pessoa em **Configurações → Acesso**.
+- **O papel, os [times por grupo](grupos-do-login.md) e o acesso vêm do provedor só na entrada.** Quem saiu da empresa, ou perdeu o papel ou o grupo lá, continua com o de antes até entrar de novo. Com 30 dias de validade, pode ser um mês: bloqueie a pessoa em **Configurações → Acesso**.
 - **Os [tokens de API](../development/api-tokens.md) têm validade própria, mas contam a última entrada.** Os de quem usa um provedor param 30 dias depois dela, ou no prazo da organização, e continuar conectado não conta como entrar. Se o login durar esse prazo ou mais, os tokens param com a pessoa ainda na plataforma: é preciso sair e entrar de novo. A tela avisa quando os dois prazos se encontram.
 
 ## Quando o login acaba

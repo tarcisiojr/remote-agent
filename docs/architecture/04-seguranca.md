@@ -158,6 +158,7 @@ Detalhes no [ADR 0026](../adr/0026-verificacao-e-assinatura-das-imagens.md) e no
   - senhas com Argon2id, de 12 caracteres ou mais, trocadas no primeiro acesso, com até 10 tentativas a cada 15 minutos por conta. O login próprio ainda não tem segundo fator: prefira um provedor com MFA;
   - no Google, a lista de domínios e e-mails é obrigatória, e o domínio vale pela organização da conta (`hd`), não pelo texto do e-mail. Nos demais provedores, a lista só aceita e-mail verificado;
   - contas de provedores diferentes nunca se juntam, mesmo com o mesmo e-mail;
+  - os grupos de um provedor podem dar e tirar times a cada login ([ADR 0053](../adr/0053-grupos-do-login-ligados-a-times.md), [como usar](../operations/grupos-do-login.md)). Um grupo só vale no provedor em que foi ligado, e um campo ausente ou ilegível não tira ninguém. **Limite:** quem perde o grupo continua no time até o próximo login, e a plataforma confia que a pessoa não edita o campo no provedor;
   - bloquear uma pessoa encerra as sessões dela na hora e para os gatilhos de que ela é dona.
 - **O login no navegador tem prazo** ([ADR 0045](../adr/0045-login-no-navegador.md), [como usar](../operations/login.md)): 12 horas de fábrica, e a organização escolhe a validade e o tempo sem uso. Só o que a pessoa faz conta como uso. Quando ele acaba, o terminal, os previews e as sessões compartilhadas abertos com ele caem.
 - **Cada pessoa vê onde está conectada e sai de lá**, e a administração encerra os logins de alguém sem ver quais eram. Do dispositivo fica só o nome do navegador e do sistema. Quem sai de todos sai também do SSO, no navegador em que está. **Limite:** encerrar um login à distância não encerra a sessão no provedor.
@@ -326,7 +327,8 @@ Sandbox, gatilho, agendamento, blueprint salvo e nota são pessoais, a não ser 
   3. Essa pessoa entra e bloqueia o outro em **Configurações > Acesso**. Sendo dois, o SSO também volta a poder rebaixá-lo. Se o papel dela vem do SSO, dê a ela o de administrador lá antes: ele é refeito a cada login.
 
   Só quem opera a instalação faz o passo 2: a plataforma não tem um caminho para isso, de propósito.
-- O SSO da instalação só distingue administrador e dev. Ele não cria auditores, e refaz o papel a cada login: para ter um auditor, use uma conta da plataforma ou um provedor sem papel de administrador configurado.
+- O SSO da instalação só distingue administrador e dev. Ele não cria auditores, e refaz o papel a cada login: para ter um auditor, use uma conta da plataforma ou um provedor sem papel nem grupo de administrador configurado.
+- Ligar um grupo do provedor a um time nunca dá o papel de administrador. Um grupo só o dá por uma opção à parte, desligada de fábrica.
 - Mudanças na organização, em times, membros e papéis vão para a auditoria.
 
 ### Acompanhar uma sessão

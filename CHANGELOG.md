@@ -15,11 +15,15 @@ O que muda para quem instala e usa o Remote Agents. O formato segue o [Keep a Ch
 - **O cluster pode recusar imagens sem a assinatura esperada**, com `imageSignatures.enabled` no chart e o Kyverno 1.20 ou mais novo, que você instala. As da plataforma precisam da assinatura do workflow que as publicou ou da sua chave; as outras conhecidas, do digest; e o resto é recusado. Vem desligado, e `auditOnly` só relata: [como ligar, com espelho interno e sem internet](docs/operations/assinatura-no-cluster.md).
 - **O controle de uma sessão acaba se o dono se afasta**, mesmo com a tela aberta. Depois de 5 minutos sem usar a plataforma, quem conduzia volta a só ver, com o motivo na tela. Um minuto antes, a tela do dono pergunta **Você ainda está aí?**, e a resposta não digita nada no terminal: [como funciona](docs/operations/compartilhar-sessao.md#fique-por-perto).
 - **Regra `sharing.driveIdleSeconds`**, em **Configurações → Times**, com o nome **Espera pelo dono ausente**: de 3 a 15 minutos, e o time só diminui. O perfil Restrito usa 3.
+- **Os grupos do provedor de login podem dar e tirar times**, com o papel de cada um. Quem administra diz, em **Configurações → Acesso**, que campo do token traz os grupos e que grupo entra em que time. Vale a cada login, para o SSO da instalação e para os provedores OpenID Connect. Quem foi incluído à mão continua no time, e um campo que falta não tira ninguém: [como usar](docs/operations/grupos-do-login.md).
+- **Um grupo pode dar o papel de administrador**, por uma opção à parte, desligada de fábrica.
 
 ### O que muda ao atualizar
 
 - **Quem já deixa dar o controle passa a ter o prazo de 5 minutos.** Para outro valor, use **Configurações → Times**. Não há como desligá-lo.
 - **Quem já aplicou o perfil Restrito** continua com 5 minutos: aplique-o de novo para ter os 3.
+- **Nada muda até alguém ligar um grupo a um time.**
+- **Restaurar um backup** desliga os grupos de todos os provedores. As ligações ficam para conferir.
 
 ## [0.7.0] - 2026-12-23
 

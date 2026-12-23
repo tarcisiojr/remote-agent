@@ -34,4 +34,4 @@ Havia dois papéis (`admin` e `dev`) e um dono por recurso, conferidos em cerca 
 - O último administrador ativo não é rebaixado, nem pelo SSO. O provedor deixa de ter a palavra final nesse caso, e o desvio fica na auditoria e no log.
 - O banco precisa ser PostgreSQL 15 ou mais novo, por causa do `ON DELETE SET NULL` só na coluna do time.
 - O suporte a um dev deixa de passar pelo terminal dele. Compartilhar uma sessão, com consentimento, está no [ADR 0021](0021-compartilhar-sessao.md).
-- Grupos do SSO ainda não alimentam os times: os membros são geridos na plataforma.
+- Os membros são geridos na plataforma. Desde a [ADR 0053](0053-grupos-do-login-ligados-a-times.md), os grupos do provedor de login também podem dar e tirar times.
