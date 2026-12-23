@@ -404,6 +404,8 @@ type Trigger struct {
 	FlowError string `json:"flowError"`
 	// Review liga o revisor de MRs e PRs; nil, desligado.
 	Review *TriggerReview `json:"review"`
+	// Fix liga a correção do CI dos MRs e PRs das tarefas; nil, desligada.
+	Fix *TriggerFix `json:"fix"`
 	// Cron, TimeZone e NextRunAt são das tarefas agendadas. Sem NextRunAt, a
 	// tarefa está pausada.
 	Cron      string     `json:"-"`

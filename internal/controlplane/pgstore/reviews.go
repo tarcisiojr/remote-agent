@@ -24,7 +24,7 @@ func (s *Store) PutReview(ctx context.Context, r cp.Review) (int, error) {
 	if r.Version == 0 {
 		_, err := s.pool.Exec(ctx, `INSERT INTO reviews (id, trigger_id, state, head, reviewed, sandbox_id, deadline, data, version, repo, iid)
 			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::integer + 1, $10, $11)`, append(args, r.Repo, r.IID)...)
-		if missingTrigger(err) {
+		if missingParent(err) {
 			return 0, cp.ErrNotFound
 		}
 		return 1, mapErr(err)
@@ -32,7 +32,7 @@ func (s *Store) PutReview(ctx context.Context, r cp.Review) (int, error) {
 	tag, err := s.pool.Exec(ctx, `UPDATE reviews SET trigger_id = $2, state = $3, head = $4, reviewed = $5, sandbox_id = $6, deadline = $7, data = $8,
 		version = version + 1, updated_at = now() WHERE id = $1 AND version = $9`, args...)
 	switch {
-	case missingTrigger(err):
+	case missingParent(err):
 		return 0, cp.ErrNotFound
 	case err != nil:
 		return 0, mapErr(err)
@@ -45,8 +45,8 @@ func (s *Store) PutReview(ctx context.Context, r cp.Review) (int, error) {
 	return 0, cp.ErrConflict
 }
 
-// missingTrigger diz se o gatilho da revisão foi apagado.
-func missingTrigger(err error) bool {
+// missingParent diz se o gatilho, ou a tarefa, de que a linha depende foi apagado.
+func missingParent(err error) bool {
 	var pgErr *pgconn.PgError
 	return errors.As(err, &pgErr) && pgErr.SQLState() == "23503"
 }

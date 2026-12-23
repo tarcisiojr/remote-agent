@@ -198,6 +198,15 @@ var ruleLoosens = map[string]loosens{
 	"review.maxDiffKB":   reviewGrows(func(r ReviewRules) *int64 { return r.MaxDiffKB }, func(p ReviewPolicy) Setting { return p.MaxDiffKB }),
 	"review.maxMinutes":  reviewGrows(func(r ReviewRules) *int64 { return r.MaxMinutes }, func(p ReviewPolicy) Setting { return p.MaxMinutes }),
 	"review.maxComments": reviewGrows(func(r ReviewRules) *int64 { return r.MaxComments }, func(p ReviewPolicy) Setting { return p.MaxComments }),
+	"fix.enabled":        switchesOn(func(p TeamPolicy) bool { return EffectiveFix(p.Fix, nil).Enabled.Value }),
+	"fix.pipelineFiles": func(from, to TeamPolicy, team bool) bool {
+		allows := func(p TeamPolicy) bool {
+			return p.Fix.PipelineFiles == nil && team || p.Fix.PipelineFiles != nil && *p.Fix.PipelineFiles
+		}
+		return allows(to) && !allows(from)
+	},
+	"fix.maxAttempts": fixGrows(func(r FixRules) *int64 { return r.MaxAttempts }, func(p FixPolicy) Setting { return p.MaxAttempts }),
+	"fix.logKB":       fixGrows(func(r FixRules) *int64 { return r.LogKB }, func(p FixPolicy) Setting { return p.LogKB }),
 }
 
 // reviewGrows é o limite do revisor que abre ao crescer. No time, não escolher é o maior.
@@ -208,6 +217,20 @@ func reviewGrows(chosen func(ReviewRules) *int64, effective func(ReviewPolicy) S
 				return math.MaxInt64
 			}
 			return effective(EffectiveReview(p.Review, nil)).Value
+		}
+		return size(to) > size(from)
+	}
+}
+
+// fixGrows é o limite da correção do CI que abre ao crescer. No time, não escolher é o
+// maior.
+func fixGrows(chosen func(FixRules) *int64, effective func(FixPolicy) Setting) loosens {
+	return func(from, to TeamPolicy, team bool) bool {
+		size := func(p TeamPolicy) int64 {
+			if team && chosen(p.Fix) == nil {
+				return math.MaxInt64
+			}
+			return effective(EffectiveFix(p.Fix, nil)).Value
 		}
 		return size(to) > size(from)
 	}

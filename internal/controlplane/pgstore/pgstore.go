@@ -531,18 +531,18 @@ func (s *Store) audit(ctx context.Context, rest string, args ...any) ([]cp.Audit
 
 func (s *Store) CreateTrigger(ctx context.Context, t cp.Trigger) error {
 	_, err := s.pool.Exec(ctx, `
-		INSERT INTO triggers (id, provider, owner_id, repo_url, label, blueprint, permission_mode, secret_hash, allowed_users, instructions, name, listen, mention, cron, time_zone, next_run_at, agent, team_id, connection_id, review)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, COALESCE($9::text[], '{}'), $10, $11, COALESCE(NULLIF($12, ''), 'task'), $13, $14, $15, $16, $17, NULLIF($18, ''), $19, $20)`,
-		t.ID, t.Provider, t.OwnerID, t.RepoURL, t.Label, t.Blueprint, t.PermissionMode, t.SecretHash, t.AllowedUsers, t.Instructions, t.Name, t.Listen, t.Mention, t.Cron, t.TimeZone, t.NextRunAt, t.Agent, t.TeamID, t.ConnectionID, t.Review)
+		INSERT INTO triggers (id, provider, owner_id, repo_url, label, blueprint, permission_mode, secret_hash, allowed_users, instructions, name, listen, mention, cron, time_zone, next_run_at, agent, team_id, connection_id, review, fix)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, COALESCE($9::text[], '{}'), $10, $11, COALESCE(NULLIF($12, ''), 'task'), $13, $14, $15, $16, $17, NULLIF($18, ''), $19, $20, $21)`,
+		t.ID, t.Provider, t.OwnerID, t.RepoURL, t.Label, t.Blueprint, t.PermissionMode, t.SecretHash, t.AllowedUsers, t.Instructions, t.Name, t.Listen, t.Mention, t.Cron, t.TimeZone, t.NextRunAt, t.Agent, t.TeamID, t.ConnectionID, t.Review, t.Fix)
 	return mapErr(err)
 }
 
-const triggerCols = "id, provider, owner_id::text, repo_url, label, blueprint, permission_mode, secret_hash, allowed_users, instructions, created_at, name, last_event, last_event_at, listen, mention, cron, time_zone, next_run_at, agent, warm, coalesce(team_id, ''), connection_id, secret_drawn, flow, flow_error, review"
+const triggerCols = "id, provider, owner_id::text, repo_url, label, blueprint, permission_mode, secret_hash, allowed_users, instructions, created_at, name, last_event, last_event_at, listen, mention, cron, time_zone, next_run_at, agent, warm, coalesce(team_id, ''), connection_id, secret_drawn, flow, flow_error, review, fix"
 
 func scanTrigger(row pgx.Row) (cp.Trigger, error) {
 	var t cp.Trigger
 	err := row.Scan(&t.ID, &t.Provider, &t.OwnerID, &t.RepoURL, &t.Label, &t.Blueprint, &t.PermissionMode, &t.SecretHash, &t.AllowedUsers, &t.Instructions, &t.CreatedAt,
-		&t.Name, &t.LastEvent, &t.LastEventAt, &t.Listen, &t.Mention, &t.Cron, &t.TimeZone, &t.NextRunAt, &t.Agent, &t.Warm, &t.TeamID, &t.ConnectionID, &t.SecretDrawn, &t.Flow, &t.FlowError, &t.Review)
+		&t.Name, &t.LastEvent, &t.LastEventAt, &t.Listen, &t.Mention, &t.Cron, &t.TimeZone, &t.NextRunAt, &t.Agent, &t.Warm, &t.TeamID, &t.ConnectionID, &t.SecretDrawn, &t.Flow, &t.FlowError, &t.Review, &t.Fix)
 	return t, mapErr(err)
 }
 
@@ -736,6 +736,11 @@ func (s *Store) TaskRequester(ctx context.Context, id string) (string, error) {
 	var by string
 	err := s.pool.QueryRow(ctx, "SELECT requested_by FROM tasks WHERE id = $1", id).Scan(&by)
 	return by, mapErr(err)
+}
+
+// GetTask devolve uma tarefa.
+func (s *Store) GetTask(ctx context.Context, id string) (cp.Task, error) {
+	return scanTask(s.pool.QueryRow(ctx, "SELECT "+taskCols+" FROM tasks WHERE id = $1", id))
 }
 
 func (s *Store) FindTaskByBranch(ctx context.Context, triggerID, branch string) (cp.Task, error) {

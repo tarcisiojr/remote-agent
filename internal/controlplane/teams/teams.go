@@ -130,6 +130,8 @@ type PolicyChange struct {
 	Blueprints *cp.BlueprintRules `json:"blueprints,omitempty"`
 	// Review ausente fica como está; vazio, volta a herdar tudo.
 	Review *cp.ReviewRules `json:"review,omitempty"`
+	// Fix ausente fica como está; vazio, volta a herdar tudo.
+	Fix *cp.FixRules `json:"fix,omitempty"`
 }
 
 func (c PolicyChange) apply(p cp.TeamPolicy) (cp.TeamPolicy, error) {
@@ -181,6 +183,12 @@ func (c PolicyChange) apply(p cp.TeamPolicy) (cp.TeamPolicy, error) {
 			return cp.TeamPolicy{}, err
 		}
 		p.Review = *c.Review
+	}
+	if c.Fix != nil {
+		if err := c.Fix.Check(); err != nil {
+			return cp.TeamPolicy{}, err
+		}
+		p.Fix = *c.Fix
 	}
 	return p, nil
 }

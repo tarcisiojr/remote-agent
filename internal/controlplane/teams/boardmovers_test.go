@@ -58,3 +58,17 @@ func TestQuemMoveCartoesComandaSoSeAOrganizacaoDeixar(t *testing.T) {
 		t.Fatalf("a mudança vai para a auditoria: %s", text)
 	}
 }
+
+func TestRegrasDaCorrecaoDoCI(t *testing.T) {
+	e := cptest.Setup(t, nil, nil)
+	s, ctx := teams.New(e.Store, e.Svc, nil), context.Background()
+	if _, err := s.SetOrganization(ctx, e.Admin, "Acme", teams.PolicyChange{Fix: &cp.FixRules{MaxAttempts: new(int64(9))}}, ""); !errors.Is(err, cp.ErrInvalidInput) {
+		t.Errorf("limite inválido: %v", err)
+	}
+	if _, err := s.SetOrganization(ctx, e.Admin, "Acme", teams.PolicyChange{Fix: &cp.FixRules{MaxAttempts: new(int64(1))}}, ""); err != nil {
+		t.Fatal(err)
+	}
+	if o, err := e.Store.Organization(ctx); err != nil || o.Policy.Fix.MaxAttempts == nil || *o.Policy.Fix.MaxAttempts != 1 {
+		t.Errorf("regras: %+v %v", o.Policy.Fix, err)
+	}
+}

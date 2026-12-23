@@ -59,6 +59,8 @@ type TeamPolicy struct {
 	Blueprints BlueprintRules `json:"blueprints,omitzero"`
 	// Review é o que o revisor de código pode fazer (ver EffectiveReview).
 	Review ReviewRules `json:"review,omitzero"`
+	// Fix é o que a correção do CI pode fazer (ver EffectiveFix).
+	Fix FixRules `json:"fix,omitzero"`
 }
 
 // ErrPolicyChanged recusa uma mudança feita sobre um nome ou regras que não são

@@ -83,6 +83,7 @@ type Store struct {
 	prints         map[string][]savedPrint // por sandbox, do mais antigo para o mais novo
 	flowCards      map[cardKey]cp.FlowCard
 	reviews        map[string]cp.Review
+	fixes          map[string]cp.ChangeFix
 
 	// PublicURL é o endereço da interface, para os links dos eventos.
 	PublicURL string
@@ -101,6 +102,7 @@ func New() *Store {
 		prints:       map[string][]savedPrint{},
 		flowCards:    map[cardKey]cp.FlowCard{},
 		reviews:      map[string]cp.Review{},
+		fixes:        map[string]cp.ChangeFix{},
 		sessions:     map[string]webSession{},
 		sandboxes:    map[string]cp.Sandbox{},
 		blueprints:   map[string]cp.Blueprint{},
@@ -706,6 +708,7 @@ func (s *Store) DeleteTrigger(_ context.Context, id string) error {
 			delete(s.notes, task.ID)
 			delete(s.issueActions, task.ID)
 			delete(s.waiting, task.ID)
+			maps.DeleteFunc(s.fixes, func(_ string, f cp.ChangeFix) bool { return f.TaskID == task.ID })
 		}
 	}
 	maps.DeleteFunc(s.reviews, func(_ string, r cp.Review) bool { return r.TriggerID == id })
@@ -795,6 +798,11 @@ func (s *Store) findTask(match func(cp.Task) bool) (cp.Task, error) {
 		}
 	}
 	return cp.Task{}, cp.ErrNotFound
+}
+
+// GetTask devolve uma tarefa.
+func (s *Store) GetTask(_ context.Context, id string) (cp.Task, error) {
+	return s.findTask(func(t cp.Task) bool { return t.ID == id })
 }
 
 func (s *Store) FindTaskByBranch(_ context.Context, triggerID, branch string) (cp.Task, error) {

@@ -23,6 +23,8 @@ type Rules struct {
 	Blueprints BlueprintPolicy `json:"blueprints"`
 	// Review é o que o revisor de código pode fazer.
 	Review ReviewPolicy `json:"review"`
+	// Fix é o que a correção do CI pode fazer.
+	Fix FixPolicy `json:"fix"`
 }
 
 // EffectiveRules junta a organização e o time, que só restringe. É o único lugar
@@ -44,6 +46,7 @@ func EffectiveRules(org TeamPolicy, team *TeamPolicy) Rules {
 		Sharing:         EffectiveSharing(org.Sharing, team.Sharing),
 		Blueprints:      EffectiveBlueprints(org.Blueprints, &team.Blueprints),
 		Review:          EffectiveReview(org.Review, &team.Review),
+		Fix:             EffectiveFix(org.Fix, &team.Fix),
 	}
 }
 

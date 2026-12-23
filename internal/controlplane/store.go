@@ -386,6 +386,7 @@ type TriggerStore interface {
 // TaskStore guarda as tarefas autônomas.
 type TaskStore interface {
 	CreateTask(ctx context.Context, t Task) error
+	GetTask(ctx context.Context, id string) (Task, error)
 	// UpdateTask com uma sandbox a liga à tarefa, que vira a origem dela.
 	UpdateTask(ctx context.Context, id, sandboxID, session, state, detail string) error
 	// SetTaskRequester guarda quem, no servidor de código, acionou a tarefa por último.
@@ -485,6 +486,7 @@ type Store interface {
 	TaskStore
 	FlowStore
 	ReviewStore
+	FixStore
 	WebhookStore
 	UsageStore
 	BudgetStore
