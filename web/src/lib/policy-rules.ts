@@ -7,6 +7,10 @@ export interface PolicyRule {
   value: (value: never) => string
   /** O que acontece, quando ela fecha, com o que já está ligado ou compartilhado. */
   closing?: string
+  /** O que passa a poder acontecer quando ela abre: é o risco que a pessoa lê antes de confirmar. */
+  opening?: string | ((to: never, from: never) => string)
+  /** O efeito da que não abre nem fecha. */
+  changing?: string
 }
 
 const allowed = (on: boolean) => (on ? "Permitido" : "Proibido")
@@ -30,156 +34,301 @@ const level = (value: Level) => LEVEL_NAMES[value]
 
 const NEXT_PUSH = "Vale a partir do próximo push."
 const NEXT_REVIEW = "Vale a partir da próxima revisão."
-const NEXT_IMAGE = "As imagens em uso continuam. Uma falha conhecida depois só impede uma semana mais tarde."
+const REFUSED = "são recusadas na hora, também por gatilho e agendamento. As que já existem continuam."
+const NEXT_IMAGE = `Sandboxes novas de um blueprint cuja imagem não passa na regra ${REFUSED}`
 const NEXT_SAVE = "O que já existe fica guardado."
+
+const protectDefaultRisk = (to: Level) =>
+  to === "off"
+    ? "Os agentes poderão publicar direto no branch padrão, sem revisão, também nas tarefas. Uma issue mal-intencionada pode levar código ao que vai para produção."
+    : "Nas sandboxes que as pessoas abrem, os agentes poderão publicar direto no branch padrão, sem revisão. As tarefas continuam impedidas."
+const pushOptionsRisk = (to: Level) =>
+  `${to === "off" ? "Também nas tarefas" : "Nas sandboxes que as pessoas abrem"}, o agente poderá abrir um MR por fora da plataforma: pronto para merge e sem dizer que foi ele. Onde há branch protegido, continua recusado.`
+const protectedRisk = (to: string[], from: string[]) =>
+  `Os agentes poderão publicar direto em ${from.filter((name) => !to.includes(name)).join(", ")}, sem revisão, se outra regra não o proteger.`
+const blockFromRisk = (to: BlockFrom) =>
+  to === "never"
+    ? "Versões com falhas conhecidas, até as críticas, valerão com um aviso. O que as pessoas abrirem delas roda com a conta e os segredos de cada uma."
+    : `Só as falhas da faixa “${BLOCK_NAMES[to].toLowerCase()}” impedirão uma versão. As mais leves viram aviso.`
 
 /** Pelo nome na API. Uma regra do perfil Padrão que falte aqui reprova os testes. */
 export const POLICY_RULES: Record<string, PolicyRule> = {
-  "git.protectDefault": { label: "Proteger o branch padrão", value: level, closing: NEXT_PUSH },
+  "git.protectDefault": {
+    label: "Proteger o branch padrão",
+    value: level,
+    closing: NEXT_PUSH,
+    opening: protectDefaultRisk,
+  },
   "git.protected": {
     label: "Outros branches protegidos",
     value: (names: string[]) => names.join(", ") || "Nenhum",
     closing: NEXT_PUSH,
+    opening: protectedRisk,
   },
-  "git.pushOptions": { label: "Recusar as opções do git push", value: level, closing: NEXT_PUSH },
+  "git.pushOptions": {
+    label: "Recusar as opções do git push",
+    value: level,
+    closing: NEXT_PUSH,
+    opening: pushOptionsRisk,
+  },
   "sandbox.docker": {
     label: "Docker",
     value: allowed,
-    closing: "As sandboxes que já o têm continuam com ele, também ao retomar. As de reserva são apagadas.",
+    closing:
+      "As sandboxes que já o têm continuam com ele, também ao retomar. As novas de blueprints que o usam são recusadas, também por gatilho e agendamento.",
+    opening: "As sandboxes novas poderão rodar containers, isolados na microVM de cada uma.",
   },
-  "sandbox.preview": { label: "Preview", value: allowed, closing: "As abas abertas param em até 30 segundos." },
+  "sandbox.preview": {
+    label: "Preview",
+    value: allowed,
+    closing: "As abas abertas param em até 30 segundos.",
+    opening: "Quem é dono de uma sandbox poderá abrir no navegador o que o agente publicar numa porta dela.",
+  },
   "sandbox.browser": {
     label: "Navegador do agente",
     value: allowed,
-    closing: "Para na hora, também nas sandboxes abertas.",
+    closing:
+      "Para na hora, também nas sandboxes abertas. As novas de blueprints que o ligam são recusadas, também por gatilho e agendamento.",
+    opening: "Nos blueprints que o ligam, o agente poderá abrir páginas num navegador dentro da sandbox.",
   },
   "review.enabled": {
     label: "Revisor de código",
     value: allowed,
-    closing: "Vale também para as revisões na fila. Os gatilhos guardam a configuração.",
+    closing:
+      "As revisões na fila param. A que já começou pode seguir até o fim do prazo dela, mas não publica mais nada. Os gatilhos guardam a configuração.",
+    opening:
+      "Quem edita um gatilho poderá ligar o revisor, que lê textos de quem abre o MR ou PR e comenta nele. Um texto mal-intencionado pode levar o agente a copiar o próprio login para um comentário, que todos do repositório leem.",
   },
-  "review.forkLogin": { label: "Login do agente em forks", value: allowed, closing: NEXT_REVIEW },
-  "review.maxDiffKB": { label: "Maior mudança revisada", value: kb, closing: NEXT_REVIEW },
+  "review.forkLogin": {
+    label: "Login do agente em forks",
+    value: allowed,
+    closing: NEXT_REVIEW,
+    opening:
+      "O login e as chaves do agente irão à sandbox que lê o código de um fork. Quem escreveu esse código pode fazer o agente copiá-los, disfarçados, para um comentário do PR, que num repositório público qualquer pessoa lê. A plataforma só barra as formas mais simples.",
+  },
+  "review.maxDiffKB": {
+    label: "Maior mudança revisada",
+    value: kb,
+    closing: NEXT_REVIEW,
+    opening: "Mudanças maiores serão lidas, o que gasta mais do agente.",
+  },
   "review.maxMinutes": {
     label: "Tempo de cada revisão",
     value: (n: number) => formatDuration(n * 60),
     closing: NEXT_REVIEW,
+    opening: "Cada revisão poderá ocupar uma sandbox por mais tempo.",
   },
-  "review.maxComments": { label: "Comentários por revisão", value: count, closing: NEXT_REVIEW },
+  "review.maxComments": {
+    label: "Comentários por revisão",
+    value: count,
+    closing: NEXT_REVIEW,
+    opening: "Uma revisão poderá publicar mais comentários no MR ou PR.",
+  },
   "blueprints.blockFrom": {
     label: "Impedir versões com falhas",
     value: (from: BlockFrom) => BLOCK_NAMES[from],
     closing: NEXT_IMAGE,
+    opening: blockFromRisk,
   },
   "blueprints.unfixed": {
     label: "Contar falhas sem correção",
     value: (on: boolean) => (on ? "Contam" : "Não contam"),
     closing: NEXT_IMAGE,
+    opening: "As falhas que ninguém corrigiu ainda deixam de impedir e viram aviso.",
   },
   "blueprints.unverified": {
     label: "Imagens não verificadas",
     value: (on: boolean) => (on ? "Impedir" : "Só avisar"),
-    closing: "Sem a base de falhas em dia, nenhuma versão nova passa a valer. As imagens em uso continuam.",
+    closing: `Sandboxes novas de um blueprint sem verificação em dia ${REFUSED}`,
+    opening: "Imagens que não foi possível verificar valerão com um aviso, sem que se saiba que falhas têm.",
   },
   maintainersEdit: {
     label: "Maintainers agem no que é dos colegas",
     value: allowed,
     closing: "Vale na hora. O que eles já puseram para rodar continua.",
+    opening:
+      "Os maintainers poderão fazer os agentes agirem com a conta dos colegas, e editar os blueprints do time, que executam scripts nas sandboxes de quem os usa.",
   },
   teamAccounts: {
     label: "Contas de código do time",
     value: allowed,
     closing:
       "Continuam cadastradas, mas param: os gatilhos e agendamentos que as usam param também, e as tarefas em curso perdem o acesso ao repositório.",
+    opening:
+      "Quem cuida de um time poderá cadastrar uma conta que os membros usam sem ver o token, até em repositórios que eles não alcançam. As que estavam paradas voltam a funcionar.",
   },
   teamAccountsAnyRepo: {
     label: "Conta de time em qualquer repositório",
     value: allowed,
     closing: "As que estavam em todos param até alguém escolher os repositórios.",
+    opening: "Uma conta de time poderá alcançar todos os repositórios que o token dela alcança.",
   },
   boardMovers: {
     label: "Quem move cartões no quadro comanda o agente",
     value: allowed,
     closing: "Vale a partir do próximo movimento.",
+    opening:
+      "O dono de um gatilho poderá aceitar comandos de qualquer pessoa que mova cartões no quadro. O agente age com a conta do dono.",
   },
   "sharing.watch": {
     label: "Convidar para acompanhar uma sessão",
     value: allowed,
     closing: "Os convites em vigor acabam na hora, também para quem está vendo agora.",
+    opening: "O dono poderá convidar alguém para ver a sessão dele ao vivo. Segredos que aparecem na tela são vistos.",
   },
   "sharing.suggest": {
     label: "Aceitar sugestões de quem acompanha",
     value: allowed,
     closing: "Os convites em vigor continuam, só para ver.",
+    opening: "Quem é convidado poderá escrever sugestões. Nada chega ao agente sem o dono aceitar.",
   },
   "sharing.drive": {
     label: "Dar o controle de uma sessão",
     value: allowed,
     closing: "Quem está no controle o perde na hora. O que essa pessoa deixou rodando continua.",
+    opening:
+      "O dono poderá deixar um colega de time digitar no terminal dele. Quem digita alcança os segredos da sandbox e publica com as contas do dono.",
   },
   "sharing.driveSeconds": {
     label: "Maior prazo do controle",
     value: formatDuration,
     closing: "Vale para o próximo controle dado.",
+    opening: "Quem recebe o controle poderá digitar na sessão do dono por mais tempo.",
   },
   "sharing.handoff": {
     label: "Passar o trabalho adiante",
     value: allowed,
     closing: "As ofertas sem resposta acabam na hora. O que já foi aceito fica com quem aceitou.",
+    opening: "O dono poderá passar o branch e um resumo do trabalho a outra pessoa, que continua numa sandbox dela.",
   },
   "sharing.outsideTeam": {
     label: "Convidar quem é de fora do time",
     value: allowed,
     closing: "Os convites e as ofertas a quem é de fora acabam na hora.",
+    opening:
+      "O dono poderá convidar qualquer pessoa da plataforma, ou passar o trabalho a ela, e não só quem é do time.",
   },
   "sharing.maxSeconds": {
     label: "Maior prazo de um convite",
     value: formatDuration,
     closing: "Os convites em vigor que passam do novo prazo são encurtados.",
+    opening: "Quem é convidado poderá ver a sessão, e os segredos que aparecerem nela, por mais tempo.",
   },
   noWebhooks: {
     label: "Webhooks levam o que é dos times",
     value: (closed: boolean) => allowed(!closed),
     closing: "Vale a partir da próxima entrega. Os webhooks continuam cadastrados.",
+    opening:
+      "O que é dos times passa a sair também pelos webhooks deles e pelos pessoais, para os endereços já cadastrados.",
   },
   "apiTokens.enabled": {
     label: "Tokens de API",
     value: allowed,
     closing: "Todos param na hora, sem ser apagados: voltam a valer se a regra for reaberta.",
+    opening:
+      "Cada pessoa poderá criar tokens que agem por ela fora do navegador. Os que já existem e não venceram voltam a valer.",
   },
   "apiTokens.maxDays": {
     label: "Maior validade de um token",
     value: days,
     closing: "Vale também para os que já existem, desde a criação deles.",
+    opening: "Um token que vazar poderá ser usado por mais tempo.",
   },
   "apiTokens.loginDays": {
     label: "Entrar de novo para o token valer",
     value: (n: number) => (n === 0 ? "Não exige" : `A cada ${days(n)}`),
     closing: "Vale também para os tokens que já existem.",
+    opening: (to: number) =>
+      to === 0
+        ? "Um token continua valendo mesmo que a pessoa nunca mais entre na plataforma."
+        : "Um token valerá por mais tempo sem a pessoa entrar na plataforma.",
   },
   "profiles.personalSkills": {
     label: "Skills pessoais",
     value: allowed,
     closing: "Saem das próximas entregas às sandboxes, sem ser apagadas.",
+    opening: "Cada pessoa poderá guardar skills próprias, que vão às sandboxes dela.",
   },
   "profiles.commands": {
     label: "Skills com scripts e comandos",
     value: allowed,
     closing: "Saem das próximas entregas às sandboxes, sem ser apagadas.",
+    opening: "As skills poderão levar scripts e comandos, que o agente executa nas sandboxes de quem as usa.",
   },
-  "profiles.maxFileKb": { label: "Tamanho de cada arquivo de skill", value: kb, closing: NEXT_SAVE },
-  "profiles.maxFiles": { label: "Arquivos por skill", value: count, closing: NEXT_SAVE },
-  "profiles.maxSkills": { label: "Skills por perfil", value: count, closing: NEXT_SAVE },
-  "profiles.maxLevelKb": { label: "Tamanho de cada perfil", value: kb, closing: NEXT_SAVE },
-  "authorship.commit": { label: "Identificar o agente nos commits", value: onOff },
-  "authorship.mergeRequest": { label: "Identificar o agente nos MRs e PRs", value: onOff },
-  "authorship.comment": { label: "Identificar o agente nos comentários", value: onOff },
-  "authorship.sessionLink": { label: "Pôr o endereço da sessão no git", value: onOff },
-  "authorship.label": { label: "Label dos MRs do agente", value: (name: string) => name || "Nenhuma" },
-  "authorship.teamsChange": { label: "Times mudam a identificação do agente", value: allowed },
+  "profiles.maxFileKb": {
+    label: "Tamanho de cada arquivo de skill",
+    value: kb,
+    closing: NEXT_SAVE,
+    opening: "Cada skill poderá levar arquivos maiores às sandboxes.",
+  },
+  "profiles.maxFiles": {
+    label: "Arquivos por skill",
+    value: count,
+    closing: NEXT_SAVE,
+    opening: "Cada skill poderá levar mais arquivos às sandboxes.",
+  },
+  "profiles.maxSkills": {
+    label: "Skills por perfil",
+    value: count,
+    closing: NEXT_SAVE,
+    opening: "Cada perfil poderá levar mais skills às sandboxes.",
+  },
+  "profiles.maxLevelKb": {
+    label: "Tamanho de cada perfil",
+    value: kb,
+    closing: NEXT_SAVE,
+    opening: "Cada perfil poderá levar mais conteúdo às sandboxes.",
+  },
+  "authorship.commit": {
+    label: "Identificar o agente nos commits",
+    value: onOff,
+    changing: "Vale para as sessões que abrirem depois. Com a conta do time, os commits saem sempre identificados.",
+  },
+  "authorship.mergeRequest": {
+    label: "Identificar o agente nos MRs e PRs",
+    value: onOff,
+    changing: "Vale para os próximos MRs e PRs. Com a conta do time, eles saem sempre identificados.",
+  },
+  "authorship.comment": {
+    label: "Identificar o agente nos comentários",
+    value: onOff,
+    changing: "Vale para os próximos comentários.",
+  },
+  "authorship.sessionLink": {
+    label: "Pôr o endereço da sessão no git",
+    value: onOff,
+    opening:
+      "O endereço da plataforma passa a aparecer nos MRs e nas issues, para quem lê o repositório. Só o dono abre a sessão.",
+    closing: "Vale para o que for escrito a partir de agora. Os endereços já publicados continuam no git.",
+  },
+  "authorship.label": {
+    label: "Label dos MRs do agente",
+    value: (name: string) => name || "Nenhuma",
+    changing: "Vale para os próximos MRs e PRs.",
+  },
+  "authorship.teamsChange": {
+    label: "Times mudam a identificação do agente",
+    value: allowed,
+    opening:
+      "Cada time poderá deixar de identificar o agente, ou publicar o endereço da sessão. O que os times já tinham escolhido volta a valer.",
+    closing: "O que cada time escolheu deixa de ter efeito, e todos seguem a organização.",
+  },
 }
 
 /** Uma regra que esta interface ainda não conhece aparece pelo nome, e não some. */
 export function describeRule(rule: string): PolicyRule {
   return POLICY_RULES[rule] ?? { label: rule, value: (value: unknown) => JSON.stringify(value) }
+}
+
+/** O risco de abrir a regra; vazio se ela não tem um. */
+export function openingOf(rule: string, to: unknown, from: unknown): string | undefined {
+  const { opening } = describeRule(rule)
+  return typeof opening === "function" ? opening(to as never, from as never) : opening
+}
+
+/** Quantas sandboxes têm Docker: proibi-lo não o tira delas. */
+export function dockerInUse(count: number | undefined, allowed: boolean): string | undefined {
+  if (!count) return undefined
+  const [has, keep] = count === 1 ? ["1 sandbox", "continua"] : [`${count} sandboxes`, "continuam"]
+  return allowed ? `${has} com Docker hoje.` : `${has} de antes ${keep} com Docker.`
 }

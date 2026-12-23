@@ -41,7 +41,7 @@ function openness(rule: string, value: unknown): number {
 
 /** No control plane, quem decide é `DirectionOf`; aqui, uma versão curta dele. */
 function direction(rule: string, from: unknown, to: unknown): PolicyChange["direction"] {
-  if (rule.startsWith("authorship.")) return "changed"
+  if (profiles.sideless.includes(rule)) return "changed"
   if (Array.isArray(from) && Array.isArray(to)) return from.every((v) => to.includes(v)) ? "tightened" : "loosened"
   return openness(rule, to) > openness(rule, from) ? "loosened" : "tightened"
 }
@@ -79,7 +79,7 @@ export function demoPolicyFile(
     const rules = Object.keys(STANDARD)
     const brought = rules.filter((rule) => rule in file)
     return {
-      revision: JSON.stringify(before),
+      revision: JSON.stringify([before, file]),
       changes: brought
         .filter((rule) => !same(rule))
         .map((rule) => ({
@@ -90,6 +90,8 @@ export function demoPolicyFile(
         })),
       kept: rules.filter((rule) => !(rule in file)).map((rule) => ({ rule, value: before[rule] })),
       same: brought.filter(same).length,
+      // Na demonstração, um blueprint está sem verificação em dia.
+      blockedBlueprints: before["blueprints.unverified"] === false && file["blueprints.unverified"] === true ? 1 : 0,
     }
   }
   return {

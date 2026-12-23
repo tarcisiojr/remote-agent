@@ -6,17 +6,36 @@ import { Button } from "@/components/ui/button"
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible"
 import { Spinner } from "@/components/ui/spinner"
 import type { PolicyChange, PolicyComparison } from "@/lib/api"
-import { describeRule } from "@/lib/policy-rules"
+import { describeRule, openingOf } from "@/lib/policy-rules"
 
 const rules = (n: number) => (n === 1 ? "1 regra" : `${n} regras`)
 const valueOf = (rule: string, value: unknown) => describeRule(rule).value(value as never)
+
+const ENDED = {
+  stale: {
+    title: "As regras mudaram depois desta comparação",
+    text: "Esta tentativa não foi aplicada. Compare de novo para ver o que muda agora.",
+  },
+  unconfirmed: {
+    title: "Não foi possível confirmar se as regras mudaram",
+    text: "A resposta não chegou. Compare de novo: se nada mais aparecer para mudar, elas foram aplicadas.",
+  },
+}
+
+/** Os blueprints em uso que as regras novas deixariam sem sandboxes novas. */
+const blocked = (n: number) =>
+  n === 1
+    ? "1 blueprint em uso deixa de abrir sandboxes novas, pela imagem que tem hoje."
+    : `${n} blueprints em uso deixam de abrir sandboxes novas, pelas imagens que têm hoje.`
 
 interface PolicyComparisonViewProps {
   /** Do perfil ou do arquivo. */
   name: string
   result: PolicyComparison
-  /** As regras mudaram depois da comparação: não dá mais para aplicá-la. */
-  stale: boolean
+  /** Quantas sandboxes têm Docker, se ele fecha. */
+  dockerNote?: string
+  /** Por que não dá mais para aplicar esta comparação. */
+  ended?: keyof typeof ENDED
   busy: boolean
   applying: boolean
   onApply: () => void
@@ -28,7 +47,8 @@ interface PolicyComparisonViewProps {
 export function PolicyComparisonView({
   name,
   result,
-  stale,
+  dockerNote,
+  ended,
   busy,
   applying,
   onApply,
@@ -38,11 +58,11 @@ export function PolicyComparisonView({
   const id = useId()
   const title = useRef<HTMLHeadingElement>(null)
   useEffect(() => title.current?.focus(), [])
-  const { changes, kept, same } = result
+  const { changes, kept, same, blockedBlueprints } = result
   const of = (direction: PolicyChange["direction"]) => changes.filter((c) => c.direction === direction)
   const [loosened, tightened, changed] = [of("loosened"), of("tightened"), of("changed")]
   return (
-    <section aria-labelledby={id} className="flex flex-col gap-4 rounded-lg border border-border p-4">
+    <section aria-labelledby={id} className="@container flex flex-col gap-4 rounded-lg border border-border p-4">
       <div className="flex flex-col gap-1">
         <h4 id={id} ref={title} tabIndex={-1} className="text-sm font-semibold break-words outline-none">
           {changes.length === 0 ? `${name}: nada muda` : `${name}: ${rules(changes.length)} para mudar`}
@@ -53,17 +73,21 @@ export function PolicyComparisonView({
         title="Ficam mais abertas"
         icon={<TriangleAlertIcon aria-hidden className="size-4 shrink-0 text-destructive" />}
         changes={loosened}
+        effect={({ rule, from, to }) => openingOf(rule, to, from)}
       />
       <Changes
         title="Ficam mais fechadas"
         icon={<LockIcon aria-hidden className="size-4 shrink-0 text-muted-foreground" />}
         changes={tightened}
-        closing
+        effect={({ rule }) => describeRule(rule).closing}
+        note={blockedBlueprints > 0 ? blocked(blockedBlueprints) : undefined}
+        dockerNote={dockerNote}
       />
       <Changes
-        title="Mudam, sem abrir nem fechar"
+        title="Mudam, sem um lado claro"
         icon={<PencilIcon aria-hidden className="size-4 shrink-0 text-muted-foreground" />}
         changes={changed}
+        effect={({ rule }) => describeRule(rule).changing}
       />
       {kept.length > 0 && (
         <Folded title={`Ficam como estão: ${rules(kept.length)}, sem valor no ${name}`}>
@@ -83,20 +107,23 @@ export function PolicyComparisonView({
             O que depende da instalação: destinos de rede, repositórios liberados, endereços dos webhooks, tempos e
             limites, e formas de entrar.
           </li>
-          <li>As regras de cada time. Elas continuam valendo, e só fecham mais.</li>
+          <li>
+            As regras de cada time. Elas continuam valendo e só fecham mais, menos na identificação do agente no git: se
+            a organização deixa, cada time escolhe a dele.
+          </li>
           <li>Os webhooks da organização e as chaves que as pessoas guardaram nas variáveis delas.</li>
           <li>A proteção de branch do servidor de código e a revisão de uma pessoa, que nenhum perfil substitui.</li>
         </ul>
       </Folded>
-      {stale && (
+      {ended && (
         <Alert>
           <TriangleAlertIcon aria-hidden />
-          <AlertTitle>As regras mudaram depois desta comparação</AlertTitle>
-          <AlertDescription>Nada foi aplicado. Compare de novo para ver o que muda agora.</AlertDescription>
+          <AlertTitle>{ENDED[ended].title}</AlertTitle>
+          <AlertDescription>{ENDED[ended].text}</AlertDescription>
         </Alert>
       )}
       <div className="flex flex-wrap gap-2">
-        {stale ? (
+        {ended ? (
           <Button size="sm" className="pointer-coarse:h-11" disabled={busy} onClick={onAgain}>
             Comparar de novo
           </Button>
@@ -128,13 +155,18 @@ function Changes({
   title,
   icon,
   changes,
-  closing,
+  effect,
+  note,
+  dockerNote,
 }: {
   title: string
   icon: ReactNode
   changes: PolicyChange[]
-  /** Diz o que acontece com o que já está ligado ou compartilhado. */
-  closing?: boolean
+  /** O que a mudança causa. */
+  effect: (change: PolicyChange) => string | undefined
+  /** O que há hoje nesta instalação que as mudanças do grupo alcançam. */
+  note?: string
+  dockerNote?: string
 }) {
   if (changes.length === 0) return null
   return (
@@ -143,20 +175,23 @@ function Changes({
         {icon}
         {title} ({changes.length})
       </h5>
+      {note && <p className="max-w-[60ch] text-sm font-medium">{note}</p>}
       <ul className="flex flex-col divide-y divide-border">
-        {changes.map(({ rule, from, to }) => {
-          const { label, closing: effect } = describeRule(rule)
+        {changes.map((change) => {
+          const { rule, from, to } = change
+          const text = effect(change)
           return (
-            <li key={rule} className="flex flex-col gap-1 py-2 md:flex-row md:justify-between md:gap-8">
-              <div className="flex max-w-[60ch] min-w-0 flex-col gap-0.5">
-                <p className="text-sm">{label}</p>
-                {closing && effect && <p className="text-sm text-muted-foreground">{effect}</p>}
-              </div>
-              <p className="flex min-w-0 flex-wrap items-center gap-x-1.5 self-start text-sm break-words md:w-64 md:shrink-0">
+            <li key={rule} className="grid gap-x-8 gap-y-0.5 py-2 @2xl:grid-cols-[1fr_19rem]">
+              <p className="min-w-0 text-sm">{describeRule(rule).label}</p>
+              <p className="flex min-w-0 flex-wrap items-center gap-x-1.5 text-sm break-words">
                 <span className="text-muted-foreground">{valueOf(rule, from)}</span>
                 <ArrowRightIcon aria-label="passa a" className="size-3.5 shrink-0 text-muted-foreground" />
                 <span className="font-medium">{valueOf(rule, to)}</span>
               </p>
+              {text && <p className="max-w-[60ch] text-sm text-muted-foreground @2xl:col-start-1">{text}</p>}
+              {rule === "sandbox.docker" && dockerNote && (
+                <p className="max-w-[60ch] text-sm font-medium @2xl:col-start-1">{dockerNote}</p>
+              )}
             </li>
           )
         })}

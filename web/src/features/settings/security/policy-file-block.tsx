@@ -1,11 +1,12 @@
 import { useRef, useState } from "react"
-import { useMutation, useQueryClient } from "@tanstack/react-query"
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { DownloadIcon, FileUpIcon } from "lucide-react"
 import { toast } from "sonner"
 
 import { Button } from "@/components/ui/button"
 import { Spinner } from "@/components/ui/spinner"
 import { api, ApiError, type PolicyComparison, type PolicyProfile, type PolicySource } from "@/lib/api"
+import { dockerInUse } from "@/lib/policy-rules"
 import { queryKeys } from "@/lib/query-keys"
 import { toastError } from "@/lib/toast-error"
 import { SettingsGroupBlock } from "../settings-section"
@@ -50,9 +51,9 @@ export function PolicyFileBlock() {
   const compare = useMutation({
     mutationFn: async ({ name, source }: { name: string; source: PolicySource | File }) => {
       if (source instanceof File && source.size > MAX_FILE) {
-        throw new Error("O arquivo passa de 64 KB. Uma política exportada daqui tem menos de 2 KB.")
+        throw new Error("O arquivo passa de 64 KB.")
       }
-      const from = source instanceof File ? { file: await source.text() } : source
+      const from = source instanceof File ? { file: await readText(source) } : source
       return { name, source: from, result: await api.comparePolicy(from) }
     },
     onSuccess: (next) => setCompared((last) => ({ ...next, id: (last?.id ?? 0) + 1 })),
@@ -69,8 +70,8 @@ export function PolicyFileBlock() {
       close()
     },
     onError: (err) => {
-      // A recusa por mudança de outra pessoa aparece na comparação, com o que fazer.
-      if (!isStale(err)) toastError("Nenhuma regra mudou")(err)
+      // As outras falhas aparecem na comparação, com o que fazer.
+      if (!endedBy(err)) toastError("Nenhuma regra mudou")(err)
     },
     onSettled: refresh,
   })
@@ -84,6 +85,12 @@ export function PolicyFileBlock() {
       URL.revokeObjectURL(link.href)
     },
     onError: toastError("O arquivo não foi baixado"),
+  })
+  const closesDocker = !!compared?.result.changes.some((c) => c.rule === "sandbox.docker" && c.to === false)
+  const docker = useQuery({
+    queryKey: queryKeys.dockerSandboxes(""),
+    queryFn: () => api.countDockerSandboxes(),
+    enabled: closesDocker,
   })
   const start = (name: string, source: PolicySource | File) => {
     apply.reset()
@@ -173,7 +180,14 @@ export function PolicyFileBlock() {
           key={compared.id}
           name={compared.name}
           result={compared.result}
-          stale={isStale(apply.error)}
+          dockerNote={
+            closesDocker
+              ? docker.isError
+                ? "Não foi possível contar as sandboxes com Docker."
+                : dockerInUse(docker.data, false)
+              : undefined
+          }
+          ended={endedBy(apply.error)}
           busy={busy}
           applying={apply.isPending}
           onApply={() => apply.mutate(compared)}
@@ -185,5 +199,22 @@ export function PolicyFileBlock() {
   )
 }
 
-/** Outra pessoa mudou as regras depois da comparação. */
-const isStale = (err: unknown) => err instanceof ApiError && err.status === 409
+/**
+ * Se a falha ao aplicar encerra a comparação: outra pessoa mudou as regras, ou a resposta se perdeu e não se sabe
+ * se elas mudaram. Só uma recusa do control plane garante que não.
+ */
+function endedBy(err: unknown): "stale" | "unconfirmed" | undefined {
+  if (!err) return undefined
+  const status = err instanceof ApiError ? err.status : 0
+  if (status === 409) return "stale"
+  return status >= 400 && status < 500 ? undefined : "unconfirmed"
+}
+
+/** O texto como foi escrito. Trocar o que não é UTF-8 por outro caractere mudaria um nome sem a pessoa saber. */
+async function readText(file: File): Promise<string> {
+  try {
+    return new TextDecoder("utf-8", { fatal: true }).decode(await file.arrayBuffer())
+  } catch {
+    throw new Error("O arquivo não está em UTF-8. Salve-o com essa codificação e compare de novo.")
+  }
+}

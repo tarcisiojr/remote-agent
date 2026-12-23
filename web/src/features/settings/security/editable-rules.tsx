@@ -12,7 +12,7 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog"
 import { api, type BlockFrom, type Level, type Organization, type Policy, type Team, type TeamPolicy } from "@/lib/api"
-import { BLOCK_NAMES, LEVEL_NAMES } from "@/lib/policy-rules"
+import { BLOCK_NAMES, dockerInUse, LEVEL_NAMES, openingOf } from "@/lib/policy-rules"
 import { queryKeys } from "@/lib/query-keys"
 import { BLOCK_FROM, blocksMore, FACTORY, isStricter, LEVELS } from "@/lib/security"
 import { toastError } from "@/lib/toast-error"
@@ -25,42 +25,17 @@ import { RuleList } from "./rule-row"
 const levelName = (level: Level) => LEVEL_NAMES[level]
 const allowedName = (on: boolean) => (on ? "Permitido" : "Proibido")
 
-/** O que passa a poder acontecer ao baixar o nível de uma regra. */
-const LEVEL_RISK: Record<"protectDefault" | "pushOptions", Record<"off" | "tasks", string>> = {
-  protectDefault: {
-    off: "Os agentes poderão publicar direto no branch padrão, sem revisão, também nas tarefas. Uma issue mal-intencionada pode levar código ao que vai para produção.",
-    tasks:
-      "Nas sandboxes que as pessoas abrem, os agentes poderão publicar direto no branch padrão, sem revisão. As tarefas continuam impedidas.",
-  },
-  pushOptions: {
-    off: "Também nas tarefas, o agente poderá abrir um MR por fora da plataforma: pronto para merge e sem dizer que foi ele. Onde há branch protegido, continua recusado.",
-    tasks:
-      "Nas sandboxes que as pessoas abrem, o agente poderá abrir um MR por fora da plataforma: pronto para merge e sem dizer que foi ele. Onde há branch protegido, continua recusado.",
-  },
-}
-const SANDBOX_RISK = {
-  docker: "As sandboxes novas poderão rodar containers, isolados na microVM de cada uma.",
-  browser: "Nos blueprints que o ligam, o agente poderá abrir páginas num navegador dentro da sandbox.",
-  preview: "Quem é dono de uma sandbox poderá abrir no navegador o que o agente publicar numa porta dela.",
-}
-
 const blockName = (from: BlockFrom) => BLOCK_NAMES[from]
-const blockRisk = (to: BlockFrom) =>
-  to === "never"
-    ? "Versões com falhas conhecidas, até as críticas, valerão com um aviso. O que as pessoas abrirem delas roda com a conta e os segredos de cada uma."
-    : `Só as falhas da faixa “${blockName(to).toLowerCase()}” impedirão uma versão. As mais leves viram aviso.`
 const IMAGE_RULES = {
   unfixed: {
     label: "Contar falhas sem correção",
     help: "São as que ninguém corrigiu ainda. Uma versão impedida por elas só vale com uma exceção.",
     names: (on: boolean) => (on ? "Contam" : "Não contam"),
-    risk: "As falhas que ninguém corrigiu ainda deixam de impedir e viram aviso.",
   },
   unverified: {
     label: "Imagens não verificadas",
-    help: "Sem a base de falhas, ou com a de mais de 7 dias, nada é verificado. Com Impedir, nenhuma versão nova passa a valer até a base voltar.",
+    help: "Sem a base de falhas, ou com a de mais de 7 dias, nada é verificado. Com Impedir, o que está sem verificação em dia não abre sandboxes novas até a base voltar.",
     names: (on: boolean) => (on ? "Impedir" : "Só avisar"),
-    risk: "Imagens que não foi possível verificar valerão com um aviso, sem que se saiba que falhas têm.",
   },
 }
 
@@ -68,12 +43,10 @@ const REVIEW_SWITCHES = {
   enabled: {
     label: "Revisor de código",
     help: "Um gatilho pode pôr um agente para comentar os MRs e PRs. Ele lê numa sandbox que não publica código.",
-    risk: "Quem edita um gatilho poderá ligar o revisor, que lê textos de quem abre o MR ou PR e comenta nele. Um texto mal-intencionado pode levar o agente a copiar o próprio login para um comentário, que todos do repositório leem.",
   },
   forkLogin: {
     label: "Login do agente em forks",
     help: "Sem ele, um agente que precisa de login ou de chave não revisa um fork. A revisão de um fork só começa a pedido de quem administra o repositório.",
-    risk: "O login e as chaves do agente irão à sandbox que lê o código de um fork. Quem escreveu esse código pode fazer o agente copiá-los, disfarçados, para um comentário do PR, que num repositório público qualquer pessoa lê. A plataforma só barra as formas mais simples.",
   },
 }
 const REVIEW_LIMITS = {
@@ -82,29 +55,19 @@ const REVIEW_LIMITS = {
     help: "É o tamanho do diff. Acima dele, o agente não lê, e a plataforma avisa no MR ou PR.",
     steps: [64, 128, 256, 512, 1024, 2048],
     names: (n: number) => (n >= 1024 ? `${n / 1024} MB` : `${n} KB`),
-    risk: "Mudanças maiores serão lidas, o que gasta mais do agente.",
   },
   maxMinutes: {
     label: "Tempo de cada revisão",
     help: "Passado ele, a sandbox é apagada, e a plataforma avisa no MR ou PR.",
     steps: [5, 10, 20, 40, 60, 120],
     names: (n: number) => (n === 1 ? "1 minuto" : `${n} minutos`),
-    risk: "Cada revisão poderá ocupar uma sandbox por mais tempo.",
   },
   maxComments: {
     label: "Comentários por revisão",
     help: "O agente escolhe os mais graves.",
     steps: [5, 10, 20, 50, 100],
     names: (n: number) => (n === 1 ? "1 comentário" : `${n} comentários`),
-    risk: "Uma revisão poderá publicar mais comentários no MR ou PR.",
   },
-}
-
-/** Quantas sandboxes têm Docker: proibi-lo não o tira delas. */
-function inUse(count: number | undefined, allowed: boolean): string | undefined {
-  if (!count) return undefined
-  const [has, keep] = count === 1 ? ["1 sandbox", "continua"] : [`${count} sandboxes`, "continuam"]
-  return allowed ? `${has} com Docker hoje.` : `${has} de antes ${keep} com Docker.`
 }
 
 /** As regras que se mudam aqui: as da organização ou, com `team`, as do time. */
@@ -171,7 +134,7 @@ export function EditableRules({
         const next = value ?? above
         change(
           { git: { ...git, [key]: value } },
-          next !== "all" && isStricter(policy.git[key].value, next) ? LEVEL_RISK[key][next] : undefined
+          isStricter(policy.git[key].value, next) ? openingOf(`git.${key}`, next, policy.git[key].value) : undefined
         )
       },
     }
@@ -188,7 +151,10 @@ export function EditableRules({
       chosen: sandbox[key],
       disabled,
       onChoose: (value: boolean | undefined) =>
-        change({ sandbox: { ...sandbox, [key]: value } }, value === undefined ? SANDBOX_RISK[key] : undefined),
+        change(
+          { sandbox: { ...sandbox, [key]: value } },
+          value === undefined ? openingOf(`sandbox.${key}`, true, false) : undefined
+        ),
     }
   }
   const blockFrom = () => {
@@ -205,13 +171,15 @@ export function EditableRules({
         const next = value ?? above
         change(
           { blueprints: { ...blueprints, blockFrom: value } },
-          blocksMore(policy.blueprints.blockFrom.value, next) ? blockRisk(next) : undefined
+          blocksMore(policy.blueprints.blockFrom.value, next)
+            ? openingOf("blueprints.blockFrom", next, policy.blueprints.blockFrom.value)
+            : undefined
         )
       },
     }
   }
   const image = (key: "unfixed" | "unverified") => {
-    const { label, help, names, risk } = IMAGE_RULES[key]
+    const { label, help, names } = IMAGE_RULES[key]
     const above = team ? base.blueprints[key].value : FACTORY[key]
     return {
       label,
@@ -227,12 +195,12 @@ export function EditableRules({
       onChoose: (value: boolean | undefined) =>
         change(
           { blueprints: { ...blueprints, [key]: value } },
-          value === undefined && policy.blueprints[key].value ? risk : undefined
+          value === undefined && policy.blueprints[key].value ? openingOf(`blueprints.${key}`, false, true) : undefined
         ),
     }
   }
   const reviewSwitch = (key: "enabled" | "forkLogin") => {
-    const { label, help, risk } = REVIEW_SWITCHES[key]
+    const { label, help } = REVIEW_SWITCHES[key]
     const above = team ? base.review[key].value : FACTORY[key]
     return {
       label,
@@ -248,12 +216,12 @@ export function EditableRules({
       onChoose: (value: boolean | undefined) =>
         change(
           { review: { ...review, [key]: value } },
-          (value ?? above) && !policy.review[key].value ? risk : undefined
+          (value ?? above) && !policy.review[key].value ? openingOf(`review.${key}`, true, false) : undefined
         ),
     }
   }
   const reviewLimit = (key: "maxDiffKB" | "maxMinutes" | "maxComments") => {
-    const { label, help, names, steps, risk } = REVIEW_LIMITS[key]
+    const { label, help, names, steps } = REVIEW_LIMITS[key]
     const above: number = team ? base.review[key].value : FACTORY[key]
     const own = review[key]
     // Pela API, o valor pode ser outro que não os da lista.
@@ -269,7 +237,12 @@ export function EditableRules({
       chosen: own,
       disabled,
       onChoose: (value: number | undefined) =>
-        change({ review: { ...review, [key]: value } }, (value ?? above) > policy.review[key].value ? risk : undefined),
+        change(
+          { review: { ...review, [key]: value } },
+          (value ?? above) > policy.review[key].value
+            ? openingOf(`review.${key}`, value ?? above, policy.review[key].value)
+            : undefined
+        ),
     }
   }
   const dockerOn = policy.sandbox.docker.value
@@ -302,7 +275,7 @@ export function EditableRules({
             onRemove={(branch, field) =>
               change(
                 { git: { ...git, protected: own.filter((b) => b !== branch) } },
-                `Os agentes poderão publicar direto em ${branch}, sem revisão, se outra regra não o proteger.`,
+                openingOf("git.protected", [], [branch]),
                 field
               )
             }
@@ -320,7 +293,9 @@ export function EditableRules({
             label="Docker"
             help="Criar sandboxes de blueprints com Docker. As que já existem continuam com o delas."
             {...allowed("docker")}
-            note={docker.isError ? "Não foi possível contar as sandboxes com Docker." : inUse(docker.data, dockerOn)}
+            note={
+              docker.isError ? "Não foi possível contar as sandboxes com Docker." : dockerInUse(docker.data, dockerOn)
+            }
           />
           <ChoiceRule
             label="Preview"

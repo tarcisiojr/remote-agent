@@ -1,7 +1,8 @@
 import { expect, it } from "vitest"
 
-import { describeRule, POLICY_RULES } from "./policy-rules"
+import { describeRule, openingOf, POLICY_RULES } from "./policy-rules"
 import profiles from "./policy-profiles.json"
+import { FACTORY } from "./security"
 
 const names = (tree: object, prefix = ""): string[] =>
   Object.entries(tree).flatMap(([name, value]) =>
@@ -9,10 +10,31 @@ const names = (tree: object, prefix = ""): string[] =>
   )
 
 // O control plane confere que o Padrão tem todas as regras e que este arquivo é igual ao dele.
-it("toda regra do perfil Padrão tem nome na tela, e diz o que acontece ao fechar", () => {
+it("toda regra do perfil Padrão tem nome na tela, e diz o que causa ao abrir, fechar ou mudar", () => {
   expect(Object.keys(POLICY_RULES).sort()).toEqual(names(profiles.standard).sort())
-  const silent = Object.keys(POLICY_RULES).filter((rule) => !POLICY_RULES[rule].closing)
-  expect(silent.every((rule) => rule.startsWith("authorship."))).toBe(true)
+  for (const [rule, { opening, closing, changing }] of Object.entries(POLICY_RULES)) {
+    const sideless = profiles.sideless.includes(rule)
+    expect([rule, !!opening, !!closing, !!changing]).toEqual([rule, !sideless, !sideless, sideless])
+  }
+})
+
+it("o risco diz o que passa a valer com o valor novo", () => {
+  expect(openingOf("git.protectDefault", "off", "all")).toMatch(/também nas tarefas/)
+  expect(openingOf("git.protectDefault", "tasks", "all")).toMatch(/As tarefas continuam impedidas/)
+  expect(openingOf("git.pushOptions", "off", "all")).toMatch(/^Também nas tarefas/)
+  expect(openingOf("git.pushOptions", "tasks", "all")).toMatch(/^Nas sandboxes que as pessoas abrem/)
+  expect(openingOf("git.protected", ["b", "c"], ["a", "b", "d/*"])).toMatch(/direto em a, d\/\*, sem revisão/)
+  expect(openingOf("blueprints.blockFrom", "never", "high")).toMatch(/até as críticas/)
+  expect(openingOf("blueprints.blockFrom", "critical", "high")).toMatch(/faixa “críticas”/)
+  expect(openingOf("apiTokens.loginDays", 0, 30)).toMatch(/nunca mais entre/)
+  expect(openingOf("apiTokens.loginDays", 60, 30)).toMatch(/por mais tempo sem/)
+  expect(openingOf("sandbox.gpu", true, false)).toBeUndefined()
+})
+
+// FACTORY fica no código para a tela não carregar os perfis; aqui se vê que são os mesmos valores.
+it("os valores de uma instalação nova são os do perfil Padrão", () => {
+  const { git, sandbox, blueprints, review } = profiles.standard
+  expect({ ...git, ...sandbox, ...blueprints, ...review }).toEqual({ ...FACTORY, protected: [] })
 })
 
 it("mostra os valores como a pessoa os lê", () => {

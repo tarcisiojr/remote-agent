@@ -1,4 +1,5 @@
 {
+  "sideless": ["authorship.commit", "authorship.mergeRequest", "authorship.comment", "authorship.label"],
   "standard": {
     "apiTokens": {
       "enabled": false,

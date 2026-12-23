@@ -737,7 +737,7 @@ export interface PolicyChange {
   rule: string
   from: unknown
   to: unknown
-  /** "changed" é a que não abre nem fecha nada. Quem decide é o control plane. */
+  /** "changed" é a que não tem um lado: só muda como o agente se identifica. Quem decide é o control plane. */
   direction: "loosened" | "tightened" | "changed"
 }
 
@@ -750,6 +750,8 @@ export interface PolicyComparison {
   kept: { rule: string; value: unknown }[]
   /** Quantas já têm o valor do arquivo. */
   same: number
+  /** Quantos blueprints em uso deixariam de abrir sandboxes novas, pela imagem que têm. */
+  blockedBlueprints: number
 }
 
 /** As regras de segurança da organização num arquivo. */

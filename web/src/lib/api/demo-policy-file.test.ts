@@ -19,7 +19,7 @@ it("a demonstração compara, aplica e exporta como o control plane", async () =
   expect(direction("noWebhooks")).toBe("loosened")
   expect(direction("blueprints.blockFrom")).toBe("loosened")
   expect(direction("git.protected")).toBe("loosened")
-  expect(direction("authorship.sessionLink") ?? "changed").toBe("changed")
+  expect(direction("authorship.sessionLink")).toBe("loosened")
 
   const file = JSON.stringify(await api.exportPolicy())
   expect(await api.comparePolicy({ file })).toMatchObject({ changes: [], kept: [] })
