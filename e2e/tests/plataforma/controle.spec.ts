@@ -104,6 +104,21 @@ test("a dona dá o controle por pouco tempo, retoma ao digitar, e o commit diz q
     await screen.expectText("eco: depois")
     expect(await terminal.text()).not.toContain("invasao")
   })
+
+  await test.step("o Enter com que a dona retoma não envia a linha da colega", async () => {
+    await giveControl(page, "Duda")
+    await takeOver(guest)
+    await screen.expectText("eco: depois") // conectada: antes disso, as teclas não vão
+    await guest.getByRole("textbox", { name: "Terminal input" }).focus()
+    await guest.keyboard.type("pendente")
+    await terminal.expectText("pendente")
+    await page.getByRole("textbox", { name: "Terminal input" }).focus()
+    await page.keyboard.press("Enter")
+    await watchingAgain(guest)
+    expect(await terminal.text()).not.toContain("eco: pendente")
+    await page.keyboard.press("Enter")
+    await terminal.expectText("eco: pendente")
+  })
   await guest.context().close()
 })
 
