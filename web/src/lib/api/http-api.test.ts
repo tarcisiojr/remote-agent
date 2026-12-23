@@ -1035,3 +1035,19 @@ it("consulta, renova e encerra logins", async () => {
     "DELETE /api/v1/access/people/u%2F1/logins",
   ])
 })
+
+it("chama as rotas da instalação de um App no time", async () => {
+  const fetcher = vi.fn().mockImplementation(async () => jsonResponse(200, { items: [] }))
+  const api = createHttpApi(fetcher)
+  const choice = { appId: "app 1", installationId: 7 }
+  await api.listTeamInstallations("t/1")
+  await api.listInstallationRepositories("t1", choice)
+  await api.installTeamAccount("t1", { ...choice, repositories: ALL_REPOS })
+  await api.reinstallTeamAccount("t1", "con-1", { ...choice, repositories: { ...ALL_REPOS, previous: ALL_REPOS } })
+  expect(fetcher.mock.calls.map((c) => `${c[1]?.method ?? "GET"} ${c[0]}`)).toEqual([
+    "GET /api/v1/teams/t%2F1/installations",
+    "GET /api/v1/teams/t1/installations/7/repositories?appId=app+1",
+    "POST /api/v1/teams/t1/installations",
+    "PUT /api/v1/teams/t1/connections/con-1/installation",
+  ])
+})

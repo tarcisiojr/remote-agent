@@ -999,3 +999,36 @@ it("abre o preview de uma porta a quem acompanha", async () => {
   expect((await api.getSessionShares("sbx-api", "fix-auth")).shares[0].previewPort).toBeUndefined()
   expect((await api.openSharedPreview("shrdemo")).url).toContain("shrdemo-3000")
 })
+
+it("um time usa o App instalado, e a conta dele passa do token para o App", async () => {
+  const api = createDemoApi({ now: fixedNow, activityRate: 0 })
+  const teamId = "team-pagamentos"
+  expect((await api.listTeamInstallations(teamId)).items).toEqual([])
+  const app = await api.createCodeApp({ provider: "github", clientId: "Iv1", clientSecret: "s" })
+  await api.updateCodeApp(app.id, { privateKey: "PEM" })
+  const [found] = (await api.listTeamInstallations(teamId)).items
+  const choice = { appId: found.id, installationId: found.installations[0].id }
+  expect((await api.listInstallationRepositories(teamId, choice)).items).toContain("acme/api")
+  await expect(
+    api.listInstallationRepositories(teamId, { ...choice, installationId: found.installations[1].id })
+  ).rejects.toMatchObject({ status: 422 })
+  await expect(api.listInstallationRepositories(teamId, { ...choice, appId: "outra" })).rejects.toMatchObject({
+    status: 422,
+  })
+  const repositories = { all: false, only: ["github.com/acme/api"] }
+  const robot = await api.installTeamAccount(teamId, { ...choice, repositories })
+  expect(robot).toMatchObject({ auth: "installation", username: "acme-agentes[bot]", default: true })
+  await expect(api.installTeamAccount(teamId, { ...choice, repositories })).rejects.toMatchObject({ status: 409 })
+
+  await api.updateConnection(robot.id, { token: "ghp_robo" }, teamId)
+  const previous = repositories
+  await expect(
+    api.reinstallTeamAccount(teamId, robot.id, { ...choice, repositories: { ...repositories, previous } })
+  ).resolves.toMatchObject({ id: robot.id, auth: "installation" })
+  const other = await api.createConnection({ provider: "github", token: "ghp_x", repositories }, teamId)
+  const move = { ...choice, repositories: { ...repositories, previous } }
+  await expect(api.reinstallTeamAccount(teamId, other.id, move)).rejects.toMatchObject({ code: "identity_change" })
+  await expect(api.reinstallTeamAccount(teamId, other.id, { ...move, confirm: true })).resolves.toMatchObject({
+    username: "acme-agentes[bot]",
+  })
+})

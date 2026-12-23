@@ -27,6 +27,10 @@ export const queryKeys = {
   /** Alcança o que depende das contas: permissões, uso e a escolha por repositório. */
   connections: ["connections"],
   teamAccounts: (teamId: string) => ["connections", "team", teamId],
+  /** Alcança os repositórios de cada instalação. */
+  teamInstallations: (teamId: string) => ["team-installations", teamId],
+  installationRepos: (teamId: string, appId: string, installationId: number) =>
+    ["team-installations", teamId, appId, installationId] as const,
   connectionOptions: ["connection-options"],
   authorization: (id: string) => ["connection-authorizations", id],
   codeApps: ["code-apps"],

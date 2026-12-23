@@ -57,7 +57,7 @@ export function TeamAccounts({ team, links }: { team: Team; links: UsageLinks })
       {enabled && accounts.length === 0 && !adding && (
         <p className="max-w-[65ch] text-sm text-muted-foreground">
           {manages
-            ? "Nenhuma conta ainda. Crie no GitLab ou no GitHub um usuário só para o time e cadastre o token dele aqui."
+            ? "Nenhuma conta ainda. No GitHub, use o App instalado nos repositórios do time; no GitLab, um token de acesso de projeto ou de grupo. O token de um usuário só do time também serve."
             : "Nenhuma conta ainda. Um maintainer do time pode cadastrar uma."}
         </p>
       )}

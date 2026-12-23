@@ -3,16 +3,6 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
 
 import { OptionSelect } from "@/components/option-select"
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from "@/components/ui/alert-dialog"
 import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
 import { Field, FieldContent, FieldDescription, FieldGroup, FieldLabel } from "@/components/ui/field"
@@ -30,7 +20,9 @@ import { hostOf, parseScopes, SCM, type ScmProvider } from "@/lib/scm"
 import { toastError } from "@/lib/toast-error"
 import type { ConnectionDraft } from "../duplicate/drafts"
 import { AppAccess, AuthorizeButton } from "./connect-with-app"
+import { ConfirmIdentity } from "./confirm-identity"
 import { ALL_LABEL } from "./connection-repos"
+import { InstallationFields, InstallationForm, useInstallation, useTeamApp } from "./installation"
 
 const PROVIDERS = [
   { value: "gitlab", label: SCM.gitlab.name },
@@ -58,6 +50,18 @@ const TOKENS: Record<ScmProvider, { placeholder: string; help: ReactNode }> = {
       </>
     ),
   },
+}
+
+/** O robô de um time no GitLab já tem token próprio: o de projeto ou de grupo. */
+const TEAM_TOKEN_HELP: Record<ScmProvider, ReactNode> = {
+  gitlab: (
+    <>
+      Use um token de acesso de projeto ou de grupo, com o papel Developer e o escopo{" "}
+      <code className="font-mono">api</code>: ele já é um robô, com validade própria. Crie em Configurações → Tokens de
+      acesso, no projeto ou no grupo. Onde ele não existe, use o token de um usuário só do time.
+    </>
+  ),
+  github: TOKENS.github.help,
 }
 
 interface NewConnectionFormProps {
@@ -100,7 +104,10 @@ export function NewConnectionForm({
   const [personal, setPersonal] = useState("")
   const [byToken, setByToken] = useState(false)
   const suggested = options.data?.items.find((s) => s.provider === provider)?.baseUrl ?? ""
-  // A conta de um time é um robô, que entra sempre por token.
+  // A conta de um time é um robô: entra pelo GitHub App instalado ou por token.
+  const robot = useTeamApp(team?.id, provider, baseUrl.trim() || suggested)
+  const installing = useInstallation(team?.id ?? "", byToken ? undefined : robot.app)
+  const byInstallation = !!installing.app
   const app = team ? undefined : appAt(options.data, provider, baseUrl.trim() || suggested)
   const tokensOff = !team && !!options.data?.tokensOff
   const withApp = tokensOff || !byToken ? app : undefined
@@ -120,8 +127,15 @@ export function NewConnectionForm({
   }
   const authorize = useAuthorize()
   const connect = useMutation({
-    mutationFn: (confirm: boolean) =>
-      api.createConnection(
+    mutationFn: (confirm: boolean) => {
+      if (team && byInstallation) {
+        return api.installTeamAccount(team.id, {
+          ...installing.choice,
+          ...described,
+          repositories: { all: false, only: installing.only },
+        })
+      }
+      return api.createConnection(
         {
           provider,
           token: token.trim(),
@@ -130,12 +144,13 @@ export function NewConnectionForm({
           ...(confirm && { confirm }),
         },
         team?.id
-      ),
+      )
+    },
     onSuccess: async (c) => {
       setToken("")
       await queryClient.invalidateQueries({ queryKey: queryKeys.connections })
       toast.success(`Conectado como @${c.username}`)
-      if (repos === "only") onChooseRepos(c.id)
+      if (repos === "only" && !byInstallation) onChooseRepos(c.id)
       onDone()
     },
     onError: (err) => {
@@ -147,7 +162,8 @@ export function NewConnectionForm({
     },
   })
   const pending = connect.isPending || authorize.isPending
-  const ready = !pending && (!!withApp || (!tokensOff && token.trim() !== ""))
+  const ready =
+    !pending && (byInstallation ? installing.ready : !!withApp || (!tokensOff && !robot.pending && token.trim() !== ""))
   const nameField = (
     <NameField
       id="connection-name"
@@ -188,7 +204,14 @@ export function NewConnectionForm({
           onChange={setBaseUrl}
           help="Só mude se a sua empresa hospeda o próprio servidor."
         />
-        {!team && options.isPending ? (
+        {byInstallation ? (
+          <>
+            <InstallationFields id="connection-app" installing={installing} />
+            <div>
+              <SwitchAccess onClick={() => setByToken(true)}>Usar um token no lugar do App</SwitchAccess>
+            </div>
+          </>
+        ) : (!team && options.isPending) || robot.pending ? (
           <Skeleton className="h-20 w-full" />
         ) : withApp ? (
           <div className="flex flex-col items-start gap-1">
@@ -205,8 +228,9 @@ export function NewConnectionForm({
               provider={provider}
               value={token}
               onChange={setToken}
-              help={TOKENS[provider].help}
+              help={team ? TEAM_TOKEN_HELP[provider] : TOKENS[provider].help}
             />
+            {robot.app && <SwitchAccess onClick={() => setByToken(false)}>Usar o GitHub App instalado</SwitchAccess>}
             {app && (
               <SwitchAccess onClick={() => setByToken(false)}>
                 Autorizar no {SCM[provider].name}, sem token
@@ -214,7 +238,7 @@ export function NewConnectionForm({
             )}
           </div>
         )}
-        {(!team || team.anyRepo) && (
+        {!byInstallation && (!team || team.anyRepo) && (
           <Field>
             <FieldLabel htmlFor="connection-repos">Repositórios em que os agentes trabalham</FieldLabel>
             <OptionSelect
@@ -243,7 +267,9 @@ export function NewConnectionForm({
           <div className="flex flex-col gap-2">
             <TeamReach people={team.people} />
             <p className="max-w-[65ch] text-sm text-muted-foreground">
-              Use um usuário só do time, com o papel mínimo de escrita. Você escolhe os repositórios assim que salvar.
+              {byInstallation
+                ? "O que os agentes publicam sai com o nome do App e diz a pedido de quem foi."
+                : "Use um usuário só do time, com o papel mínimo de escrita. Você escolhe os repositórios assim que salvar."}
             </p>
           </div>
         )}
@@ -293,10 +319,13 @@ export function EditConnectionForm({ connection: c, accounts, onChooseRepos, onD
   const app = c.teamId ? undefined : appAt(options.data, c.provider, c.baseUrl)
   const tokensOff = !c.teamId && !!options.data?.tokensOff
   const oauth = c.auth === "oauth"
-  // Numa conta autorizada no servidor, um token só entra se a pessoa pedir.
+  const installed = c.auth === "installation"
+  // Numa conta sem token, um só entra se a pessoa pedir.
   const [byToken, setByToken] = useState(false)
-  const withToken = !tokensOff && (byToken || !oauth || (!!options.data && !app))
+  const withToken = !tokensOff && (byToken || !(oauth || installed) || (oauth && !!options.data && !app))
   const authorize = useAuthorize()
+  const robot = useTeamApp(c.teamId, c.provider, c.baseUrl)
+  const [installing, setInstalling] = useState(false)
 
   const save = useMutation({
     mutationFn: (confirm: boolean) =>
@@ -328,6 +357,7 @@ export function EditConnectionForm({ connection: c, accounts, onChooseRepos, onD
     },
   })
   const ready = !!name.trim() && !!baseUrl.trim() && (!moved || !!token.trim())
+  if (installing) return <InstallationForm connection={c} onDone={onDone} />
   return (
     <form
       className="max-w-md"
@@ -357,7 +387,13 @@ export function EditConnectionForm({ connection: c, accounts, onChooseRepos, onD
             <TokenField
               id={id("token")}
               label={
-                moved ? "Token do servidor novo" : oauth ? "Token no lugar da autorização" : "Novo token (opcional)"
+                moved
+                  ? "Token do servidor novo"
+                  : oauth
+                    ? "Token no lugar da autorização"
+                    : installed
+                      ? "Token no lugar do App"
+                      : "Novo token (opcional)"
               }
               provider={c.provider}
               value={token}
@@ -365,7 +401,7 @@ export function EditConnectionForm({ connection: c, accounts, onChooseRepos, onD
               help={
                 moved
                   ? TOKENS[c.provider].help
-                  : `Em branco, ${oauth ? "a autorização continua" : "o atual continua"}. Trocar o acesso não mexe nas sandboxes nem nos gatilhos que usam a conta.`
+                  : `Em branco, ${oauth ? "a autorização continua" : installed ? "o App continua" : "o atual continua"}. Trocar o acesso não mexe nas sandboxes nem nos gatilhos que usam a conta.`
               }
             />
           </>
@@ -391,6 +427,30 @@ export function EditConnectionForm({ connection: c, accounts, onChooseRepos, onD
             <FieldDescription>
               A conta continua a mesma: sandboxes, gatilhos e repositórios não mudam. O que você mudou acima e não
               salvou se perde.
+            </FieldDescription>
+          </Field>
+        )}
+        {(installed || robot.app) && !moved && (
+          <Field>
+            <p className="text-sm font-medium">
+              {installed ? "GitHub App instalado" : "Trocar o token pelo GitHub App instalado"}
+            </p>
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="pointer-coarse:h-11"
+                onClick={() => setInstalling(true)}
+              >
+                {installed ? "Trocar ou confirmar a instalação" : "Usar o App instalado"}
+              </Button>
+              {installed && !withToken && (
+                <SwitchAccess onClick={() => setByToken(true)}>Usar um token no lugar do App</SwitchAccess>
+              )}
+            </div>
+            <FieldDescription>
+              A conta continua a mesma: sandboxes e gatilhos não mudam. O que você mudou acima e não salvou se perde.
             </FieldDescription>
           </Field>
         )}
@@ -437,41 +497,6 @@ function NoAccess({ provider, apps }: { provider: ScmProvider; apps: AppOption[]
       cadastrada.{" "}
       {hosts.length > 0 ? `Dá para conectar em ${hosts.join(", ")}.` : "Peça a quem administra a plataforma."}
     </p>
-  )
-}
-
-/** Pede a confirmação de com o nome de quem os agentes passam a agir. */
-export function ConfirmIdentity({
-  title,
-  message,
-  action,
-  onCancel,
-  onConfirm,
-  children,
-}: {
-  title: string
-  /** O que a plataforma respondeu; vazio, nada a confirmar. */
-  message: string
-  action: string
-  onCancel: () => void
-  onConfirm: () => void
-  children: ReactNode
-}) {
-  return (
-    <AlertDialog open={message !== ""} onOpenChange={(open) => !open && onCancel()}>
-      <AlertDialogContent>
-        <AlertDialogHeader>
-          <AlertDialogTitle>{title}</AlertDialogTitle>
-          <AlertDialogDescription>
-            <span className="first-letter:uppercase">{message.replace(/\.$/, "")}</span>. {children}
-          </AlertDialogDescription>
-        </AlertDialogHeader>
-        <AlertDialogFooter>
-          <AlertDialogCancel>Cancelar</AlertDialogCancel>
-          <AlertDialogAction onClick={onConfirm}>{action}</AlertDialogAction>
-        </AlertDialogFooter>
-      </AlertDialogContent>
-    </AlertDialog>
   )
 }
 

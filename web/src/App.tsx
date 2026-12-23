@@ -18,7 +18,7 @@ import type { FocusHandle } from "@/features/terminal/focus-view"
 import type { SettingsSectionId } from "@/features/settings/sections"
 import { SettingsPage } from "@/features/settings/settings-page"
 import { useProposals } from "@/features/settings/use-proposals"
-import { isDemo } from "@/lib/api"
+import { isDemo, type Connection } from "@/lib/api"
 import { forgetSettings, noteSettings, rememberedSettings } from "@/lib/session-link"
 import { sessionKey } from "@/lib/session-status"
 import { matchShortcut, type ShortcutAction } from "@/lib/shortcuts"
@@ -50,7 +50,9 @@ export function App() {
   const { query, sandboxes, now, markSeen } = useSessionViews()
   // De volta do servidor de código, o resultado está nas contas. Quem estava nas
   // configurações quando o login acabou volta a elas.
-  const [returning] = useState(() => (authorizationReturn(window.location.search) ? "connections" : rememberedSettings()))
+  const [returning] = useState(() =>
+    authorizationReturn(window.location.search) ? "connections" : rememberedSettings()
+  )
   const [mode, setMode] = useState<Mode>(returning ? "settings" : "overview")
   const [settingsSection, setSettingsSection] = useState((returning ?? "connections") as SettingsSectionId)
   useEffect(() => forgetSettings(), [])
@@ -136,9 +138,9 @@ export function App() {
     setMode("settings")
   }
 
-  const openAccounts = () => {
+  const openAccounts = (stopped: Pick<Connection, "teamId">) => {
     setSecretDraft("")
-    setSettingsSection("connections")
+    setSettingsSection(stopped.teamId ? "teams" : "connections")
     setMode("settings")
   }
 

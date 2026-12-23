@@ -15,6 +15,7 @@ import { RowMenu } from "../duplicate/row-menu"
 import { AuthorizeButton } from "./connect-with-app"
 import { EditConnectionForm } from "./connection-form"
 import { ConnectionRepos } from "./connection-repos"
+import { InstallationForm } from "./installation"
 import { DeleteConnectionButton, DeleteConnectionDialog } from "./delete-connection"
 import { TokenPermissions } from "./token-permissions"
 import type { UsageLinks } from "./usage-details"
@@ -91,6 +92,7 @@ export function ConnectionRow({
             {SCM[c.provider].name} · <span className="font-mono">@{c.username}</span> em{" "}
             <span className="font-mono">{c.baseUrl}</span>
             {c.auth === "oauth" && !c.reconnect && " · acesso renovado pela plataforma"}
+            {c.auth === "installation" && " · GitHub App instalado"}
           </p>
           {c.scopes.length > 0 && (
             <p className="text-xs break-words text-muted-foreground">
@@ -119,8 +121,8 @@ export function ConnectionRow({
                 {c.repositories.only.length === 0
                   ? "Nenhum repositório liberado"
                   : c.repositories.only.length === 1
-                    ? "Só em 1 repositório ou grupo"
-                    : `Só em ${c.repositories.only.length} repositórios ou grupos`}
+                    ? `Só em 1 repositório${c.auth === "installation" ? "" : " ou grupo"}`
+                    : `Só em ${c.repositories.only.length} repositórios${c.auth === "installation" ? "" : " ou grupos"}`}
               </p>
             )
           )}
@@ -184,7 +186,12 @@ export function ConnectionRow({
           </div>
         )}
       </div>
-      {c.reconnect && <Reconnect connection={c} onEdit={() => setEditing(true)} />}
+      {c.reconnect &&
+        (c.auth === "installation" ? (
+          <StoppedInstallation connection={c} readOnly={readOnly} />
+        ) : (
+          <Reconnect connection={c} onEdit={() => setEditing(true)} />
+        ))}
       <div id={repositories} hidden={!listing} className="pt-4 pb-2 sm:pl-7">
         {listing && (
           <ConnectionRepos
@@ -207,6 +214,42 @@ const WHY: Record<NonNullable<Connection["reconnect"]>, (server: string) => stri
   refused: (server) => `O ${server} não renovou o acesso: ele foi revogado ou venceu sem uso.`,
   app_gone: () => "A aplicação que autorizava esta conta foi apagada por quem administra.",
   restored: () => "A plataforma voltou de um backup, e o acesso guardado nele já não vale.",
+  suspended: () => "A instalação do App foi suspensa. Quem a suspendeu precisa reativá-la no servidor.",
+  removed: () => "O App foi desinstalado. Instale-o de novo nos repositórios do time.",
+  renamed: () => "O App mudou de nome no servidor, e a conta passaria a agir como outro usuário.",
+}
+
+/** Por que a conta pelo App parou, no lugar do motivo de uma autorização. */
+const WHY_INSTALLED: typeof WHY = {
+  ...WHY,
+  app_gone: () => "A aplicação dela foi apagada por quem administra a plataforma.",
+  restored: () => "A plataforma voltou de um backup. Confirme que esta cópia pode agir pelo App.",
+}
+
+/** A conta do time pelo App parou: quem cuida dela confirma a instalação; os outros veem o motivo. */
+function StoppedInstallation({ connection: c, readOnly }: { connection: Connection; readOnly: boolean }) {
+  const [confirming, setConfirming] = useState(false)
+  if (!c.reconnect) return null
+  return (
+    <div className="flex flex-col items-start gap-2 pt-2 sm:pl-7">
+      <p className="flex max-w-[65ch] gap-2 text-sm">
+        <TriangleAlertIcon aria-hidden className="mt-0.5 size-4 shrink-0 text-warning" />
+        <span>
+          <strong className="font-medium">Conta parada.</strong> {WHY_INSTALLED[c.reconnect](SCM[c.provider].name)}{" "}
+          Sandboxes e gatilhos do time que a usam estão parados no git
+          {readOnly ? " até um maintainer confirmar a instalação." : ", e voltam assim que você confirmar."}
+        </span>
+      </p>
+      {!readOnly &&
+        (confirming ? (
+          <InstallationForm connection={c} onDone={() => setConfirming(false)} />
+        ) : (
+          <Button size="sm" className="pointer-coarse:h-11" onClick={() => setConfirming(true)}>
+            Confirmar a instalação
+          </Button>
+        ))}
+    </div>
+  )
 }
 
 /** A conta parou, e só a pessoa a põe para funcionar de novo. */

@@ -5,9 +5,10 @@ import { toast } from "sonner"
 
 import { OptionSelect } from "@/components/option-select"
 import { Button } from "@/components/ui/button"
-import { Field, FieldGroup, FieldLabel } from "@/components/ui/field"
+import { Field, FieldDescription, FieldGroup, FieldLabel } from "@/components/ui/field"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Spinner } from "@/components/ui/spinner"
+import { Textarea } from "@/components/ui/textarea"
 import { api, type CodeApp } from "@/lib/api"
 import { queryKeys } from "@/lib/query-keys"
 import { hostOf, SCM, type ScmProvider } from "@/lib/scm"
@@ -64,7 +65,8 @@ export function CodeAppsBlock() {
     >
       <p className="max-w-[65ch] text-sm text-muted-foreground">
         Com a aplicação de um servidor, as pessoas conectam a conta de código autorizando na página dele, sem criar nem
-        colar um token. Sem ela, tudo segue por token pessoal.
+        colar um token. Sem ela, tudo segue por token pessoal. No GitHub, com a chave privada, os times também usam o
+        App instalado como robô.
       </p>
       {apps.isPending && <Skeleton className="h-12 w-full" />}
       {apps.isError && <LoadError what="as aplicações" error={apps.error} onRetry={() => void apps.refetch()} />}
@@ -83,6 +85,7 @@ export function CodeAppsBlock() {
                     <span className="truncate text-sm font-medium">{where(a)}</span>
                     <span className="text-xs wrap-anywhere text-muted-foreground">
                       {using(a.accounts)} · <span className="font-mono">{a.slug || a.clientId}</span>
+                      {a.hasKey && " · times podem usar o App instalado"}
                     </span>
                   </div>
                   <Button
@@ -102,7 +105,7 @@ export function CodeAppsBlock() {
                     title={`Apagar a aplicação do ${where(a)}?`}
                     description={
                       a.accounts === 0
-                        ? "Ninguém mais conecta uma conta por ela."
+                        ? "Ninguém mais conecta uma conta por ela, e nenhum time a usa como robô."
                         : `${using(a.accounts)}. ${a.accounts === 1 ? "Ela para de funcionar até o dono" : "Elas param de funcionar até cada dono"} conectar de novo, e o aviso aparece no sino ${a.accounts === 1 ? "dele" : "de cada um"}. O acesso que já foi dado só acaba quando vencer: para cortá-lo já, apague também a aplicação no servidor.`
                     }
                     confirmLabel="Apagar aplicação"
@@ -134,6 +137,7 @@ function AppForm({
   const [clientId, setClientId] = useState("")
   const [clientSecret, setClientSecret] = useState("")
   const [slug, setSlug] = useState(app?.slug ?? "")
+  const [privateKey, setPrivateKey] = useState("")
   const github = provider === "github"
   // O endereço que a instalação usa nem sempre é o público, e a aplicação não muda de servidor depois.
   const servers = useQuery({ queryKey: queryKeys.connectionOptions, queryFn: () => api.getConnectionOptions() })
@@ -141,10 +145,13 @@ function AppForm({
   const save = useMutation({
     mutationFn: () => {
       const secret = clientSecret.trim()
-      const name = github ? slug.trim() : undefined
+      const key = github ? privateKey.trim() : ""
+      // Com a chave, quem diz o nome do App é o GitHub.
+      const name = github && !key && !app?.hasKey ? slug.trim() : undefined
       return app
         ? api.updateCodeApp(app.id, {
             ...(secret && { clientSecret: secret }),
+            ...(key && { privateKey: key }),
             ...(name !== undefined && name !== (app.slug ?? "") && { slug: name }),
           })
         : api.createCodeApp({
@@ -153,6 +160,7 @@ function AppForm({
             clientId: clientId.trim(),
             clientSecret: secret,
             slug: name || undefined,
+            ...(key && { privateKey: key }),
           })
     },
     onSuccess: async (saved) => {
@@ -162,7 +170,7 @@ function AppForm({
     },
     onError: toastError("Não foi possível salvar a aplicação"),
   })
-  const changed = clientSecret.trim() !== "" || slug.trim() !== (app?.slug ?? "")
+  const changed = clientSecret.trim() !== "" || privateKey.trim() !== "" || slug.trim() !== (app?.slug ?? "")
   const ready = app ? changed : address !== "" && clientId.trim() !== "" && clientSecret.trim() !== ""
   return (
     <form
@@ -239,6 +247,28 @@ function AppForm({
           onChange={setClientSecret}
         />
         {github && (
+          <Field>
+            <FieldLabel htmlFor="code-app-key">Chave privada{!app?.hasKey && " (opcional)"}</FieldLabel>
+            <Textarea
+              id="code-app-key"
+              aria-describedby="code-app-key-help"
+              autoComplete="off"
+              autoCapitalize="none"
+              spellCheck={false}
+              rows={3}
+              className="max-h-40 font-mono text-xs"
+              placeholder={app?.hasKey ? "Deixe vazio para manter a atual" : "-----BEGIN RSA PRIVATE KEY-----"}
+              value={privateKey}
+              onChange={(e) => setPrivateKey(e.target.value)}
+            />
+            <FieldDescription id="code-app-key-help">
+              Cole o arquivo <code className="font-mono">.pem</code> gerado em Private keys, na página do App. Com ela,
+              um time usa o App instalado como robô, com acesso de cerca de uma hora a um repositório por vez. Ela fica
+              no cofre e não aparece de novo.
+            </FieldDescription>
+          </Field>
+        )}
+        {github && !app?.hasKey && !privateKey.trim() && (
           <TextField
             id="code-app-slug"
             label="Nome do App no endereço (opcional)"

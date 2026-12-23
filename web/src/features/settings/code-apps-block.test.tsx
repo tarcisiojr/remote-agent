@@ -130,3 +130,21 @@ it("sem saber o servidor da instalação, só salva com o endereço digitado", a
   await userEvent.type(screen.getByLabelText("Endereço"), "https://git.example.com")
   expect(screen.getByRole("button", { name: "Salvar" })).toBeEnabled()
 })
+
+it("com a chave privada, os times usam o App, e o nome dele vem do GitHub", async () => {
+  renderWithQuery(<CodeAppsBlock />)
+  await userEvent.click(await screen.findByRole("button", { name: /^Editar a aplicação/ }))
+  await userEvent.type(screen.getByLabelText("Chave privada (opcional)"), "PEM")
+  expect(screen.queryByLabelText(/Nome do App/)).toBeNull()
+  await userEvent.click(screen.getByRole("button", { name: "Salvar" }))
+  await waitFor(() => expect(api.updateCodeApp).toHaveBeenCalledWith("app-gh", { privateKey: "PEM" }))
+})
+
+it("com a chave guardada, não a mostra nem pede o nome", async () => {
+  api.listCodeApps.mockResolvedValue({ items: [{ ...HUB, hasKey: true }], callbackUrl })
+  renderWithQuery(<CodeAppsBlock />)
+  expect(await screen.findByText(/times podem usar o App instalado/)).toBeInTheDocument()
+  await userEvent.click(screen.getByRole("button", { name: /^Editar a aplicação/ }))
+  expect(screen.getByLabelText("Chave privada")).toHaveValue("")
+  expect(screen.queryByLabelText(/Nome do App/)).toBeNull()
+})

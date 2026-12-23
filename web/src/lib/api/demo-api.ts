@@ -595,8 +595,21 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
     },
   ]
   let codeApps: CodeApp[] = []
+  // Onde o App da demonstração está instalado e o que a pessoa administra lá.
+  const installations = [
+    { id: 101, account: "acme", suspended: false, repos: ["acme/api", "acme/pagamentos", "acme/site"] },
+    { id: 102, account: "acme-antiga", suspended: true, repos: [] },
+  ]
+  const installed = (appId: string, installationId: number) => {
+    const app = codeApps.find((a) => a.id === appId && a.hasKey)
+    if (!app) throw new ApiError(422, "invalid_input", "a aplicação escolhida não existe mais")
+    const place = installations.find((i) => i.id === installationId && !i.suspended)
+    if (!place) throw new ApiError(422, "invalid_input", "Escolha uma instalação que você alcança.")
+    return { app, place }
+  }
   const appAt = (c: Pick<Connection, "provider" | "baseUrl">) =>
     codeApps.find((a) => a.provider === c.provider && a.baseUrl === c.baseUrl)
+  const byApp = (c: Connection) => c.auth === "oauth" || c.auth === "installation"
   let organizationRepos = ALL_REPOS
   const teamRepos = new Map<string, RepoRule>()
   const teamRule = (id: string) => teamRepos.get(id) ?? ALL_REPOS
@@ -2405,12 +2418,13 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
       return {
         items: codeApps.map((a) => ({
           ...a,
-          accounts: connections.filter((c) => c.auth === "oauth" && appAt(c) === a).length,
+          accounts: connections.filter((c) => byApp(c) && appAt(c) === a).length,
         })),
         callbackUrl: `${window.location.origin}/api/auth/connection`,
       }
     },
-    async createCodeApp({ provider, baseUrl, clientId, slug }) {
+    async createCodeApp({ provider, baseUrl, clientId, slug: written, privateKey }) {
+      const slug = privateKey ? "acme-agentes" : written
       counter += 1
       const address = baseUrl || `https://${provider}.com`
       if (appAt({ provider, baseUrl: address })) {
@@ -2422,14 +2436,17 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
         baseUrl: address,
         clientId,
         accounts: 0,
+        hasKey: !!privateKey,
         ...(slug && { slug, installUrl: `${address}/apps/${slug}/installations/new` }),
       }
       codeApps.push(app)
       return { ...app }
     },
-    async updateCodeApp(id, { slug }) {
+    async updateCodeApp(id, { slug: written, privateKey }) {
       const app = codeApps.find((a) => a.id === id)
       if (!app) throw new ApiError(404, "not_found", "Aplicação não encontrada.")
+      const slug = privateKey ? "acme-agentes" : written
+      if (privateKey) app.hasKey = true
       if (slug !== undefined) {
         Object.assign(app, { slug, installUrl: slug ? `${app.baseUrl}/apps/${slug}/installations/new` : undefined })
       }
@@ -2437,7 +2454,7 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
     },
     async deleteCodeApp(id) {
       const app = codeApps.find((a) => a.id === id)
-      connections.filter((c) => c.auth === "oauth" && appAt(c) === app).forEach((c) => (c.reconnect = "app_gone"))
+      connections.filter((c) => byApp(c) && appAt(c) === app).forEach((c) => (c.reconnect = "app_gone"))
       codeApps = codeApps.filter((a) => a !== app)
     },
     async createConnection(
@@ -2471,6 +2488,70 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
       connections.push(created)
       return { ...created }
     },
+    async listTeamInstallations() {
+      return {
+        items: codeApps
+          .filter((a) => a.hasKey)
+          .map(({ id, provider, baseUrl, installUrl }) => ({
+            id,
+            provider,
+            baseUrl,
+            installUrl,
+            connected: true,
+            installations: installations.map(({ id, account, suspended }) => ({ id, account, suspended })),
+          })),
+      }
+    },
+    async listInstallationRepositories(_teamId, { appId, installationId }) {
+      return { items: [...installed(appId, installationId).place.repos], more: false }
+    },
+    async installTeamAccount(teamId, { appId, installationId, name, scopes = [], default: preferred, repositories }) {
+      const { app } = installed(appId, installationId)
+      const others = connectionsAt(app.baseUrl, teamId)
+      const username = `${app.slug}[bot]`
+      if (others.some((c) => c.username === username)) {
+        throw new ApiError(409, "conflict", `@${username} já está neste time.`)
+      }
+      counter += 1
+      const at = new Date(now()).toISOString()
+      const created: TeamAccount = {
+        id: `con-demo${counter}`,
+        teamId,
+        createdBy: "Dev Demonstração",
+        provider: app.provider,
+        name: name || `${username} em ${hostOf(app.baseUrl)}`,
+        baseUrl: app.baseUrl,
+        username,
+        scopes,
+        default: !!preferred || others.length === 0,
+        repositories: { all: false, only: [...repositories.only] },
+        auth: "installation",
+        installationId,
+        createdAt: at,
+        updatedAt: at,
+      }
+      if (created.default) others.forEach((c) => (c.default = false))
+      connections.push(created)
+      return { ...created }
+    },
+    async reinstallTeamAccount(_teamId, id, { appId, installationId, repositories, confirm }) {
+      const { app } = installed(appId, installationId)
+      const c = findConnection(id)
+      const username = `${app.slug}[bot]`
+      if (c.username !== username && !confirm) {
+        throw new ApiError(409, "identity_change", `A conta passaria de @${c.username} a @${username}.`)
+      }
+      const rule = changeRule(c.repositories, repositories)
+      delete c.reconnect
+      Object.assign(c, {
+        username,
+        repositories: rule,
+        auth: "installation",
+        installationId,
+        updatedAt: new Date(now()).toISOString(),
+      })
+      return { ...c }
+    },
     async updateConnection(id, { token, confirm, repositories, ...change }) {
       const c = findConnection(id)
       const rule = repositories ? changeRule(c.repositories, repositories) : c.repositories
@@ -2479,6 +2560,7 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
         throw new ApiError(409, "identity_change", `A conta passaria a ser @${c.username} em ${change.baseUrl}.`)
       }
       if (change.default) connectionsAt(c.baseUrl, c.teamId).forEach((other) => (other.default = false))
+      if (token) Object.assign(c, { auth: "token", installationId: undefined, reconnect: undefined })
       Object.assign(c, change, { repositories: rule, updatedAt: new Date(now()).toISOString() })
       return { ...c }
     },

@@ -1010,10 +1010,15 @@ export interface Connection {
   default: boolean
   /** Em quais repositórios a plataforma usa a conta. */
   repositories: RepoRule
-  /** Ausente ou "token", um token que a pessoa colou; "oauth", a autorização dada à aplicação do servidor. */
-  auth?: "token" | "oauth"
-  /** Por que a conta precisa de outra autorização; ausente, ela funciona. */
-  reconnect?: "refused" | "app_gone" | "restored"
+  /**
+   * Ausente ou "token", um token que a pessoa colou; "oauth", a autorização dada à aplicação do servidor;
+   * "installation", o GitHub App instalado, só na conta de um time.
+   */
+  auth?: "token" | "oauth" | "installation"
+  /** A instalação do GitHub App que a conta usa. */
+  installationId?: number
+  /** Por que a conta parou; ausente, ela funciona. As três últimas são só da instalação de um App. */
+  reconnect?: "refused" | "app_gone" | "restored" | "suspended" | "removed" | "renamed"
   createdAt: string
   updatedAt: string
 }
@@ -1169,6 +1174,26 @@ export interface AppOption {
   installUrl?: string
 }
 
+/** Uma aplicação que um time pode usar como robô, e onde a pessoa a alcança. */
+export interface AppInstallations extends AppOption {
+  /** A pessoa tem a própria conta conectada por ela: é o que prova o que administra. */
+  connected: boolean
+  installations: { id: number; account: string; suspended: boolean }[]
+}
+
+/** Os repositórios de uma instalação que a pessoa administra, como "acme/api". */
+export interface AdministeredRepos {
+  items: string[]
+  /** Há outros além destes. */
+  more: boolean
+}
+
+/** O GitHub App instalado com que uma conta de time passa a trabalhar. */
+export interface InstallationChoice {
+  appId: string
+  installationId: number
+}
+
 /** O que dá para escolher ao conectar uma conta. */
 export interface ConnectionOptions {
   items: ConnectionServer[]
@@ -1202,6 +1227,8 @@ export interface CodeApp extends AppOption {
   slug?: string
   /** Quantas contas ela autorizou. */
   accounts: number
+  /** O cofre tem a chave privada do GitHub App: os times podem usar a instalação dele. */
+  hasKey?: boolean
 }
 
 export interface CodeApps {
@@ -1216,6 +1243,8 @@ export interface CodeAppInput {
   clientId: string
   clientSecret: string
   slug?: string
+  /** O arquivo .pem do GitHub App. */
+  privateKey?: string
 }
 
 /** Pedido de conexão de uma conta; o que falta fica com o padrão da plataforma. */
@@ -2713,10 +2742,26 @@ export interface PlatformApi {
   cancelAuthorization(id: string): Promise<void>
   listCodeApps(): Promise<CodeApps>
   createCodeApp(req: CodeAppInput): Promise<CodeApp>
-  updateCodeApp(id: string, patch: Partial<Pick<CodeAppInput, "clientSecret" | "slug">>): Promise<CodeApp>
+  updateCodeApp(
+    id: string,
+    patch: Partial<Pick<CodeAppInput, "clientSecret" | "slug" | "privateKey">>
+  ): Promise<CodeApp>
   deleteCodeApp(id: string): Promise<void>
   /** Contas de um time. Nas operações seguintes, `teamId` diz que a conta é dele. */
   listTeamAccounts(teamId: string): Promise<TeamAccounts>
+  listTeamInstallations(teamId: string): Promise<{ items: AppInstallations[] }>
+  listInstallationRepositories(teamId: string, choice: InstallationChoice): Promise<AdministeredRepos>
+  /** Cadastra no time a conta do GitHub App instalado. */
+  installTeamAccount(
+    teamId: string,
+    req: InstallationChoice & Pick<ConnectionRequest, "name" | "scopes" | "default" | "repositories">
+  ): Promise<Connection>
+  /** Passa a conta do time para o App instalado, ou confirma a instalação de uma que parou. */
+  reinstallTeamAccount(
+    teamId: string,
+    id: string,
+    req: InstallationChoice & { repositories: RepoRuleChange; confirm?: boolean }
+  ): Promise<Connection>
   createConnection(req: ConnectionRequest, teamId?: string): Promise<Connection>
   updateConnection(id: string, patch: ConnectionPatch, teamId?: string): Promise<Connection>
   /** A conta de um time não diz o que houve no servidor: o token é dele. */

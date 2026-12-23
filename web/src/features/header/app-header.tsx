@@ -20,7 +20,7 @@ import { ShortcutsPopover } from "@/features/shortcuts/shortcuts-popover"
 import { EndSessionButton } from "@/features/terminal/end-session-button"
 import { MergeRequestPopover } from "@/features/terminal/merge-request-popover"
 import { useIsTouch } from "@/hooks/use-touch"
-import { MAX_UPLOAD_BYTES } from "@/lib/api"
+import { MAX_UPLOAD_BYTES, type Connection } from "@/lib/api"
 import { formatBytes } from "@/lib/attachments"
 import { allows } from "@/lib/permissions"
 import { LABELS_FIT, placeActions, PLAIN_FITS, useHeaderSpace, type HeaderAction } from "./header-space"
@@ -50,7 +50,7 @@ interface AppHeaderProps {
   onOpen: (session: SessionView) => void
   onSecret: (name: string) => void
   /** Abre as contas de código, para conectar de novo a que parou. */
-  onAccounts: () => void
+  onAccounts: (account: Connection) => void
   onEnded: (session: SessionView) => void
   onAttach: () => void
   /** Devolve o foco ao terminal. */

@@ -5,6 +5,7 @@ import { useMe } from "@/features/auth/auth-gate"
 import { useDebounced } from "@/hooks/use-debounced"
 import { api } from "@/lib/api"
 import type { Connection, TeamAccounts } from "@/lib/api/types"
+import { allows } from "@/lib/permissions"
 import { queryKeys } from "@/lib/query-keys"
 import { covers, repoName } from "@/lib/repo-rule"
 import { validateRepoUrl } from "@/lib/repo-url"
@@ -17,14 +18,24 @@ export function useConnections() {
 
 const STOPPED_EVERY = 60_000
 
-/** As contas da pessoa que pararam e só ela conecta de novo, conferidas de tempos em tempos. */
+/** As contas que pararam e esperam a pessoa, dela e dos times de que ela cuida, conferidas de tempos em tempos. */
 export function useStoppedAccounts(): Connection[] {
+  const teams = useMe().teams.filter((t) => allows(t, "team:accounts_manage"))
+  const ofTeams = useQueries({
+    queries: teams.map((t) => ({
+      queryKey: queryKeys.teamAccounts(t.id),
+      queryFn: () => api.listTeamAccounts(t.id),
+      refetchInterval: STOPPED_EVERY,
+    })),
+  })
   const { data } = useQuery({
     queryKey: queryKeys.connections,
     queryFn: () => api.listConnections(),
     refetchInterval: STOPPED_EVERY,
   })
-  return data?.filter((c) => c.reconnect) ?? []
+  // Desligadas pela regra, as de um time não esperam ninguém.
+  const robots = ofTeams.flatMap((q) => (q.data?.rules.enabled ? q.data.items : []))
+  return [...(data ?? []), ...robots].filter((c) => c.reconnect)
 }
 
 /** As contas de um time, para quem é dele ou cuida delas. */

@@ -8,7 +8,7 @@ import { authorizationReturn } from "@/features/connections/authorization"
 import { api, type Authorization } from "@/lib/api"
 import { queryKeys } from "@/lib/query-keys"
 import { toastError } from "@/lib/toast-error"
-import { ConfirmIdentity } from "./connection-form"
+import { ConfirmIdentity } from "./confirm-identity"
 
 /** Como terminou a autorização de que a pessoa acabou de voltar. */
 export function ReturnedAuthorization({ onChooseRepos }: { onChooseRepos: (connectionId: string) => void }) {

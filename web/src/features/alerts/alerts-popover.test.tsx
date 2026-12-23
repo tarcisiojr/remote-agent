@@ -130,3 +130,19 @@ it.each([
   if (text) expect(screen.getByText(text)).toBeTruthy()
   else expect(screen.queryByText(/volte aqui/)).toBeNull()
 })
+
+it("a conta parada de um time pede a confirmação da instalação", async () => {
+  const onAccounts = vi.fn()
+  const robot = {
+    id: "con-robo",
+    teamId: "team-web",
+    name: "Robô da Web",
+    baseUrl: "https://github.com",
+    auth: "installation",
+    reconnect: "suspended",
+  } as Connection
+  render(<Bell accounts={[robot]} onAccounts={onAccounts} />)
+  await userEvent.click(screen.getByRole("button", { name: /^Alertas/ }))
+  await userEvent.click(await screen.findByRole("button", { name: /Confirme a instalação do App em github\.com/ }))
+  expect(onAccounts).toHaveBeenCalledWith(robot)
+})

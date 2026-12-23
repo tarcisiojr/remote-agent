@@ -382,6 +382,15 @@ export function createHttpApi(fetcher: typeof fetch = fetch): PlatformApi {
     updateCodeApp: (id, patch) => mutate(`/v1/code-apps/${encodeURIComponent(id)}`, "PATCH", patch, fetcher),
     deleteCodeApp: (id) => mutate(`/v1/code-apps/${encodeURIComponent(id)}`, "DELETE", undefined, fetcher),
     listTeamAccounts: (teamId) => request(connections(teamId), undefined, fetcher),
+    listTeamInstallations: (teamId) => request(`${team(teamId)}/installations`, undefined, fetcher),
+    listInstallationRepositories: (teamId, { appId, installationId }) =>
+      request(
+        `${team(teamId)}/installations/${installationId}/repositories?${new URLSearchParams({ appId })}`,
+        undefined,
+        fetcher
+      ),
+    installTeamAccount: (teamId, req) => mutate(`${team(teamId)}/installations`, "POST", req, fetcher),
+    reinstallTeamAccount: (teamId, id, req) => mutate(`${connection(id, teamId)}/installation`, "PUT", req, fetcher),
     createConnection: (req, teamId) => mutate(connections(teamId), "POST", req, fetcher),
     updateConnection: (id, patch, teamId) => mutate(connection(id, teamId), "PATCH", patch, fetcher),
     deleteConnection: (id, teamId) => mutate(connection(id, teamId), "DELETE", undefined, fetcher),

@@ -32,6 +32,8 @@ interface RepoRuleFormProps<T> {
   allLabel: string
   /** Não oferece "todos", a não ser que já seja a lista em vigor. */
   onlyList?: boolean
+  /** A lista só aceita repositórios, sem grupos: os que quem salva administra. */
+  byRepo?: boolean
   /** O que dizer antes de salvar. */
   notice?: ReactNode
   /** A pessoa abriu isto para escolher: a busca já recebe o foco. */
@@ -62,6 +64,7 @@ function RuleForm<T>({
   rule,
   allLabel,
   onlyList = false,
+  byRepo = false,
   notice,
   autoFocus = false,
   accounts,
@@ -108,6 +111,10 @@ function RuleForm<T>({
   /** Põe na lista o que foi digitado; null, com o erro na tela, se não é uma entrada. */
   const add = (value: string): RepoRule | null => {
     const entry = parseRepoEntry(value, host)
+    if (entry && byRepo && entry.split("/").length !== 3) {
+      setError("Diga o repositório inteiro, como acme/api. Esta conta não aceita grupos.")
+      return null
+    }
     if (!entry) {
       setError(
         host
@@ -174,6 +181,7 @@ function RuleForm<T>({
           onAdd={add}
           accounts={accounts}
           host={host}
+          byRepo={byRepo}
           autoFocus={autoFocus || rule.all}
         />
       )}
@@ -224,6 +232,7 @@ function EntryList({
   onAdd,
   accounts,
   host,
+  byRepo,
   autoFocus,
 }: {
   id: string
@@ -236,17 +245,18 @@ function EntryList({
   onAdd: (text: string) => void
   accounts: Connection[]
   host?: string
+  byRepo: boolean
   autoFocus: boolean
 }) {
   return (
     <>
       <Field data-invalid={error ? true : undefined}>
-        <FieldLabel htmlFor={id}>Adicionar repositório ou grupo</FieldLabel>
+        <FieldLabel htmlFor={id}>Adicionar repositório{!byRepo && " ou grupo"}</FieldLabel>
         <div className="flex gap-2">
           <RepoSearch
             id={id}
             className="font-mono"
-            placeholder={host ? "acme ou acme/api" : "gitlab.example.com/acme"}
+            placeholder={byRepo ? "acme/api" : host ? "acme ou acme/api" : "gitlab.example.com/acme"}
             autoFocus={autoFocus}
             aria-invalid={error ? true : undefined}
             aria-describedby={`${id}-help`}
@@ -277,7 +287,11 @@ function EntryList({
         {error ? (
           <FieldError id={`${id}-help`}>{error}</FieldError>
         ) : (
-          <FieldDescription id={`${id}-help`}>Um grupo libera tudo o que está dentro dele.</FieldDescription>
+          <FieldDescription id={`${id}-help`}>
+            {byRepo
+              ? "Só entram os que você administra e em que o App está instalado."
+              : "Um grupo libera tudo o que está dentro dele."}
+          </FieldDescription>
         )}
       </Field>
       {only.length === 0 ? (

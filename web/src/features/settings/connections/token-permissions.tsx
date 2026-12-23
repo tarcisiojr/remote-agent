@@ -45,11 +45,15 @@ export function TokenPermissions({ connection: { id, teamId, provider, auth } }:
     <section aria-labelledby={`${id}-token`} className="flex max-w-2xl flex-col gap-3">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
         <h3 id={`${id}-token`} className="text-sm font-medium">
-          {auth === "oauth" ? "O que a autorização permite" : "O que o token permite"}
+          {auth === "oauth"
+            ? "O que a autorização permite"
+            : auth === "installation"
+              ? "O que a instalação permite"
+              : "O que o token permite"}
         </h3>
         {report.data && (
           <span className="text-sm text-muted-foreground">
-            {auth === "oauth" ? "" : "Token "}
+            {auth === "oauth" || auth === "installation" ? "" : "Token "}
             {report.data.kind}
             {missing > 0 && `, ${missing === 1 ? "1 permissão falta" : `${missing} permissões faltam`}`}
           </span>

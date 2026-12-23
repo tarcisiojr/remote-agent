@@ -25,7 +25,8 @@ interface AlertsPopoverProps extends PanelProps {
   onOpen: (session: SessionView) => void
   /** Abre o formulário de variáveis com o nome que o agente pediu. */
   onSecret: (name: string) => void
-  onAccounts: () => void
+  /** Leva à conta parada: às contas da pessoa ou às dos times. */
+  onAccounts: (account: Connection) => void
   notices: ReturnType<typeof useBrowserNotices>
 }
 
@@ -71,7 +72,7 @@ export function AlertsPopover(props: AlertsPopoverProps) {
                   account={c}
                   onOpen={() => {
                     setOpen(false)
-                    onAccounts()
+                    onAccounts(c)
                   }}
                 />
               </li>
@@ -123,8 +124,8 @@ function AccountRow({ account, onOpen }: { account: Connection; onOpen: () => vo
         <span className="shrink-0 text-xs">Conta parada</span>
       </span>
       <span className="col-start-2 text-xs wrap-anywhere text-muted-foreground">
-        Conecte de novo em {hostOf(account.baseUrl)}. Até lá, as sandboxes e os gatilhos que a usam ficam sem acesso ao
-        código.
+        {account.teamId ? "Confirme a instalação do App" : "Conecte de novo"} em {hostOf(account.baseUrl)}. Até lá, as
+        sandboxes e os gatilhos que a usam ficam sem acesso ao código.
       </span>
     </button>
   )

@@ -25,7 +25,8 @@ export function ConnectionRepos({
     <RepoRuleForm
       rule={c.repositories}
       allLabel={ALL_LABEL}
-      onlyList={!anyRepo}
+      onlyList={!anyRepo || c.auth === "installation"}
+      byRepo={c.auth === "installation"}
       notice={c.teamId && <TeamReach people={people} />}
       autoFocus={!c.repositories.all && c.repositories.only.length === 0}
       accounts={[c]}
