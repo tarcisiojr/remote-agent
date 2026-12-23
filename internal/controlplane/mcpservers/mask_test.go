@@ -42,10 +42,11 @@ func TestMask(t *testing.T) {
 	if _, err := m.data([]byte(`{`)); err == nil {
 		t.Error("o que não é JSON")
 	}
-	// Uma resposta feita para demorar não prende a plataforma.
+	// Uma resposta feita para demorar não prende a plataforma: o tempo cresce com o tamanho, e
+	// não com o quadrado dele. A folga é para a medição de cobertura, que o torna 40 vezes maior.
 	start := time.Now()
-	m.text(strings.Repeat(`\`, 1<<20) + strings.Repeat("chave-secret", 1<<16))
-	if took := time.Since(start); took > 5*time.Second {
+	m.text(strings.Repeat(`\`, 1<<17) + strings.Repeat("chave-secret", 1<<13))
+	if took := time.Since(start); took > 10*time.Second {
 		t.Errorf("demorou %s", took)
 	}
 }
