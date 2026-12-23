@@ -281,7 +281,7 @@ class EstadoAntigo(Caso):
 
     def setUp(self):
         super().setUp()
-        self.addCleanup(sql, "origem", "DELETE FROM blueprint_runs; DELETE FROM blueprint_upkeep; DELETE FROM blueprint_versions; DELETE FROM image_leftovers; DELETE FROM image_cleanup; INSERT INTO image_cleanup DEFAULT VALUES; DELETE FROM triggers; DELETE FROM repo_bases; DELETE FROM api_tokens; DELETE FROM webhooks; DELETE FROM webhook_policy; DELETE FROM network_lists; DELETE FROM network_grants; DELETE FROM network_requests; DELETE FROM network_identity; DELETE FROM sandboxes WHERE id <> 'sbx1'; DELETE FROM users WHERE subject = 'bia'")
+        self.addCleanup(sql, "origem", "DELETE FROM blueprint_runs; DELETE FROM blueprint_upkeep; DELETE FROM blueprint_versions; DELETE FROM image_leftovers; DELETE FROM image_cleanup; INSERT INTO image_cleanup DEFAULT VALUES; DELETE FROM triggers; DELETE FROM repo_bases; DELETE FROM api_tokens; DELETE FROM webhooks; DELETE FROM webhook_policy; DELETE FROM network_lists; DELETE FROM network_grants; DELETE FROM network_requests; DELETE FROM network_identity; DELETE FROM teams; DELETE FROM sandboxes WHERE id <> 'sbx1'; DELETE FROM users WHERE subject = 'bia'")
         sql("origem", f"""
             INSERT INTO triggers (id, owner_id, repo_url, label, blueprint, permission_mode, secret_hash, provider, warm, next_run_at) VALUES
               ('trg-issue', '{ANA}', 'https://git.example.com/acme/api', 'agent', 'linux', 'plan', 'h', 'github', 1, NULL),
@@ -318,9 +318,13 @@ class EstadoAntigo(Caso):
               VALUES ('hof-1', 'ligada', '{ANA}', '{BIA}', 'Login', 'login', 'a', 'resumo', {VELHO}, now() + interval '1 day');
             INSERT INTO sandbox_briefs (sandbox_id, from_id, from_name, text, created_at) VALUES ('ligada', '{BIA}', 'Bia', 'resumo', {VELHO});
             INSERT INTO network_lists (scope, target_id, hosts) VALUES ('blueprint', 'linux', '{{}}');
-            INSERT INTO network_grants (blueprint_id, host, reason) VALUES ('linux', 'repo.example.com', 'bibliotecas');
+            INSERT INTO teams (id, name) VALUES ('time-rede', 'Rede');
+            INSERT INTO team_members (team_id, user_id, role) VALUES ('time-rede', '{ANA}', 'member');
+            INSERT INTO network_grants (blueprint_id, team_id, host, reason) VALUES ('linux', NULL, 'repo.example.com', 'bibliotecas'), (NULL, 'time-rede', 'registry.example.com', 'imagens');
             INSERT INTO network_requests (id, blueprint_id, host, reason, requested_by, status, expires_at)
               VALUES ('nrq-1', 'linux', 'cdn.example.com', 'bibliotecas', '{ANA}', 'pending', now() + interval '1 day');
+            INSERT INTO network_requests (id, team_id, host, reason, requested_by, status, expires_at)
+              VALUES ('nrq-2', 'time-rede', 'cdn.example.com', 'imagens', '{ANA}', 'pending', now() + interval '1 day');
             INSERT INTO network_identity (state, checked_at) VALUES ('ok', {VELHO});
             UPDATE sandboxes SET network_limit = '{{}}' WHERE id = 'suspensa';
             INSERT INTO webhook_policy (enabled, hosts) VALUES (true, '{{}}');
@@ -360,9 +364,9 @@ class EstadoAntigo(Caso):
         # Nem o trabalho que esperava resposta; o resumo do que já foi aceito fica.
         self.assertEqual([sql(b, "SELECT count(*) FROM handoffs") for b in ("origem", "destino")], [["1"], ["0"]])
         self.assertEqual(sql("destino", "SELECT sandbox_id, text FROM sandbox_briefs"), ["ligada|resumo"])
-        # Nem um destino liberado a um blueprint, que pode ter sido encerrado; o que restringe fica.
-        for tabela in ("network_grants", "network_requests", "network_identity"):
-            self.assertEqual([sql(b, f"SELECT count(*) FROM {tabela}") for b in ("origem", "destino")], [["1"], ["0"]], tabela)
+        # Nem um destino liberado a um blueprint ou a um time, que pode ter sido encerrado; o que restringe fica.
+        for tabela, havia in (("network_grants", "2"), ("network_requests", "2"), ("network_identity", "1")):
+            self.assertEqual([sql(b, f"SELECT count(*) FROM {tabela}") for b in ("origem", "destino")], [[havia], ["0"]], tabela)
         self.assertEqual(sql("destino", "SELECT target_id, hosts FROM network_lists"), ["linux|{}"])
         self.assertEqual(sql("destino", "SELECT network_limit FROM sandboxes WHERE id = 'suspensa'"), ["{}"])
         # Nenhum evento velho sai de novo; os webhooks continuam ligados.

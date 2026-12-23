@@ -14,6 +14,8 @@ const ALLOWED = "git.example.com"
 const OUTSIDE = "github.example.com"
 /** Liberado, mas o nome aponta para o banco da plataforma. */
 const INSIDE = "interno.example.com"
+/** Da rede da empresa, e liberado só pelo curinga .interna.example.com. */
+const WILDCARD = "pacotes.interna.example.com"
 /** O prazo que a tela promete, com folga para uma máquina ocupada. */
 const APPLIED = { timeout: 30_000 }
 
@@ -99,9 +101,9 @@ test("a pessoa pede um destino recusado, quem administra aprova e depois encerra
     await signIn(admin, boss)
     await openSettings(admin, "Rede")
     await test.step("quem administra aprova, e vale sem reiniciar", async () => {
-      await admin.getByRole("button", { name: `Aprovar ${OUTSIDE} para ${blueprint.name}` }).click()
+      await admin.getByRole("button", { name: `Aprovar ${OUTSIDE} para o blueprint ${blueprint.name}` }).click()
       await admin.getByRole("button", { name: "Aprovar pedido" }).click()
-      await expect(admin.getByText(`${OUTSIDE} liberado no blueprint ${blueprint.name}.`)).toBeVisible()
+      await expect(admin.getByText(`${OUTSIDE} liberado para o blueprint ${blueprint.name}.`)).toBeVisible()
       await expect.poll(() => proxyAnswer(id, OUTSIDE), APPLIED).toBe(200)
     })
     await test.step("outro blueprint continua sem o destino", async () => {
@@ -109,7 +111,7 @@ test("a pessoa pede um destino recusado, quem administra aprova e depois encerra
       expect(await proxyAnswer(other.id, OUTSIDE)).toBe(403)
     })
     await test.step("quem administra encerra, e o acesso para", async () => {
-      await admin.getByRole("button", { name: `Encerrar ${OUTSIDE} em ${blueprint.name}` }).click()
+      await admin.getByRole("button", { name: `Encerrar ${OUTSIDE} no blueprint ${blueprint.name}` }).click()
       await admin.getByRole("button", { name: "Encerrar", exact: true }).click()
       await expect.poll(() => proxyAnswer(id, OUTSIDE), APPLIED).toBe(403)
     })
@@ -170,4 +172,100 @@ test("trocar de blueprint pelo agente não amplia a rede", async ({ app, person,
     await sandboxAction(app, "Contida", "Destinos recusados")
     await expect(app.getByRole("dialog").getByText(/guarda o alcance que tinha lá/)).toBeVisible()
   })
+})
+
+/** Um time só deste cenário, com a pessoa nele. */
+async function ownTeam(admin: Api, person: Person) {
+  const name = `Rede ${randomUUID().slice(0, 8)}`
+  const { id } = await admin.send<{ id: string }>("POST", "/api/v1/teams", { name })
+  await admin.send("POST", `/api/v1/teams/${id}/members`, { email: person.email, role: "member" })
+  const { id: userId } = await person.api.send<{ id: string }>("GET", "/api/v1/me")
+  return { id, name, userId }
+}
+
+test("o destino de um time vale para as sandboxes dele, não para a pessoal, e acaba quando a pessoa sai", async ({
+  app,
+  person,
+  newPerson,
+  admin,
+  browser,
+}) => {
+  test.setTimeout(180_000)
+  const boss = await newPerson("Caio", "admin")
+  const team = await ownTeam(admin, person)
+  const context = await browser.newContext()
+  try {
+    const [shared, personal] = await Promise.all([
+      person.createSandbox({ title: "Do time", teamId: team.id }),
+      person.createSandbox({ title: "Pessoal" }),
+    ])
+    expect(await proxyAnswer(shared.id, OUTSIDE)).toBe(403)
+
+    await test.step("a pessoa pede pelo time, na tela dele", async () => {
+      await app.reload() // entrou no time depois de abrir a página
+      await openSettings(app, "Times")
+      await app.getByRole("button", { name: new RegExp(`^${team.name}`) }).click()
+      await app.getByRole("button", { name: "Pedir destino" }).click()
+      await app.getByLabel("Destino", { exact: true }).fill(`https://${OUTSIDE}/v2`)
+      await app.getByLabel("Para que serve").fill("Baixar as imagens do time")
+      await app.getByRole("button", { name: "Enviar pedido" }).click()
+      await expect(app.getByRole("button", { name: `Retirar o pedido de ${OUTSIDE}` })).toBeVisible()
+    })
+    await test.step("quem administra aprova, e vale só no time, sem reiniciar", async () => {
+      const page = await context.newPage()
+      await signIn(page, boss)
+      await openSettings(page, "Rede")
+      await page.getByRole("button", { name: `Aprovar ${OUTSIDE} para o time ${team.name}` }).click()
+      await page.getByRole("button", { name: "Aprovar pedido" }).click()
+      await expect(page.getByText(`${OUTSIDE} liberado para o time ${team.name}.`)).toBeVisible()
+      await expect.poll(() => proxyAnswer(shared.id, OUTSIDE), APPLIED).toBe(200)
+      expect(await proxyAnswer(personal.id, OUTSIDE), "a pessoal de quem é do time").toBe(403)
+    })
+    await test.step("a pessoa sai do time, e a conexão aberta cai", async () => {
+      const tunnel = await openTunnel(shared.id, OUTSIDE)
+      await admin.send("DELETE", `/api/v1/teams/${team.id}/members/${team.userId}`)
+      await expect.poll(() => tunnel.closed(), APPLIED).toBe(true)
+      expect(await proxyAnswer(shared.id, OUTSIDE)).toBe(403)
+      expect((await person.api.fetch("GET", `/api/v1/teams/${team.id}/network`)).status()).toBe(404)
+    })
+  } finally {
+    await context.close()
+    await admin.send("DELETE", `/api/v1/teams/${team.id}`) // leva as liberações e os pedidos
+  }
+})
+
+test("um serviço da empresa liberado por curinga é pedido pelo nome completo", async ({ app, person, newPerson, browser }) => {
+  test.setTimeout(180_000)
+  const boss = await newPerson("Caio", "admin")
+  const blueprint = await ownBlueprint(person)
+  const { id } = await person.createSandbox({ title: "Pacotes", blueprint: blueprint.id })
+  expect(await proxyAnswer(id, WILDCARD)).toBe(403)
+  const text = await refusalText(id, WILDCARD)
+  expect(text).toContain("peça o nome completo")
+  expect(text, "o endereço não chega à sandbox").not.toMatch(/\d+\.\d+\.\d+\.\d+/)
+
+  await test.step("a pessoa pede o nome completo, sem ver o endereço", async () => {
+    await expectConnected(app, "Pacotes")
+    await app.getByRole("button", { name: "1 destino recusado em Pacotes" }).click({ timeout: 60_000 })
+    const dialog = app.getByRole("dialog", { name: "Destinos recusados" })
+    await dialog.getByRole("button", { name: `Pedir o nome completo ${WILDCARD}` }).click()
+    await dialog.getByLabel("Para que serve").fill("Baixar os pacotes da empresa")
+    await dialog.getByRole("button", { name: "Enviar pedido" }).click()
+    await expect(dialog.getByRole("button", { name: `Retirar o pedido de ${WILDCARD}` })).toBeVisible()
+    await expect(dialog).not.toContainText(/\d+\.\d+\.\d+\.\d+/)
+  })
+  const context = await browser.newContext()
+  try {
+    const page = await context.newPage()
+    await signIn(page, boss)
+    await openSettings(page, "Rede")
+    const row = page.getByRole("listitem").filter({ hasText: blueprint.name })
+    await expect(row.getByRole("note")).toContainText("Leva à rede interna da empresa")
+    await row.getByRole("button", { name: `Aprovar ${WILDCARD} para o blueprint ${blueprint.name}` }).click()
+    await page.getByRole("button", { name: "Aprovar pedido" }).click()
+    await expect.poll(() => proxyAnswer(id, WILDCARD), APPLIED).toBe(200)
+  } finally {
+    await context.close()
+    await boss.api.fetch("DELETE", `/api/v1/network/grants/${blueprint.id}/${WILDCARD}`)
+  }
 })

@@ -45,7 +45,7 @@ SEMPRE = [
         WHERE ended_at IS NULL"""),
     # E uma oferta de trabalho, que pode ter sido aceita, recusada ou cancelada depois.
     ("handoffs", "summary", "DELETE FROM public.handoffs"),
-    # E um destino de rede liberado a um blueprint, que pode ter sido encerrado; os
+    # E um destino de rede liberado a um blueprint ou a um time, que pode ter sido encerrado; os
     # pedidos já podem ter resposta. As listas e o limite de cada sandbox ficam: só fecham.
     ("network_grants", "host", "DELETE FROM public.network_grants"),
     ("network_requests", "host", "DELETE FROM public.network_requests"),

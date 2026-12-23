@@ -29,9 +29,9 @@ services:
     <<: *app
     volumes: ["${E2E_DIR}/bin/egress:/app:ro"]
     environment:
-      EGRESS_ALLOW: git.example.com,interno.example.com
+      EGRESS_ALLOW: git.example.com,interno.example.com,.interna.example.com
     # O git da empresa, fora das redes do proxy (rede_interna.py).
-    extra_hosts: ["git.example.com:10.99.0.1", "github.example.com:10.99.0.1"]
+    extra_hosts: ["git.example.com:10.99.0.1", "github.example.com:10.99.0.1", "pacotes.interna.example.com:10.99.0.1"]
 
   # O caminho do proxy até o git da empresa.
   rota-git:
