@@ -147,7 +147,7 @@ export function BlueprintsSection() {
 }
 
 const ATTENTION: Record<NonNullable<Blueprint["attention"]>, string> = {
-  test_failed: "Falhou no teste",
+  rejected: "A última versão não vale",
   paused: "Manutenção pausada",
 }
 

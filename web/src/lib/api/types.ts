@@ -327,7 +327,7 @@ export interface Blueprint extends Permitted {
   /** Por que as regras impedem abrir sandboxes dele; só vem na lista. */
   blocked?: string
   /** O que a manutenção espera de quem edita; só vem na lista. */
-  attention?: "test_failed" | "paused"
+  attention?: "rejected" | "paused"
 }
 
 /** Edição de um blueprint. Vale a mais recente que estiver pronta. */
@@ -375,6 +375,8 @@ export interface BlueprintUpkeep {
   onFix: boolean
   /** Há um Dockerfile em vigor; sem ele, não há o que refazer. */
   refreshable: boolean
+  /** Os arquivos que uma atualização roda: quem empresta a conta os lê antes de aceitar. */
+  inForce?: { version: number; devcontainer: string; dockerfile: string; digest: string }
   /** Por que as atualizações pararam; ausente, seguem. */
   paused?: { reason: "person" | "account" | "failures" | "changed"; message: string }
   /** Os comandos do teste, do devcontainer.json em vigor. */
@@ -402,6 +404,8 @@ export interface BlueprintUpkeepRequest {
   connectionId?: string
   /** Põe quem pede como responsável, ou confirma e retoma o que parou. */
   assume?: boolean
+  /** O `inForce.digest` que a pessoa leu; sem ele, ligar, assumir ou retomar é recusado. */
+  filesDigest?: string
 }
 
 /** Uma rodada da manutenção; há no máximo uma em curso por blueprint. */
@@ -427,6 +431,8 @@ export interface UpdateBlueprintRequest {
   devcontainer: string
   dockerfile: string
   baseVersion: number
+  /** O repositório do teste que a pessoa viu; exigido se outra o escolheu. */
+  testRepo?: string
 }
 
 /** Blueprint sugerido pelo agente de uma sandbox, à espera de aprovação. */
@@ -1777,7 +1783,8 @@ export interface PlatformApi {
   /** As últimas rodadas, da mais nova para a mais antiga, sem a saída. */
   listRuns(blueprintId: string): Promise<BlueprintRun[]>
   getRun(blueprintId: string, runId: string): Promise<BlueprintRun>
-  startRun(blueprintId: string, kind: BlueprintRun["kind"]): Promise<BlueprintRun>
+  /** `testRepo` é o repositório do teste que a pessoa viu; exigido se outra o escolheu. */
+  startRun(blueprintId: string, kind: BlueprintRun["kind"], testRepo?: string): Promise<BlueprintRun>
   cancelRun(blueprintId: string, runId: string): Promise<void>
   /** As falhas da imagem de uma versão, das mais graves para as menos. */
   listImageFindings(blueprintId: string, version: number): Promise<ImageFinding[]>

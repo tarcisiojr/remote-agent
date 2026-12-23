@@ -141,7 +141,7 @@ describe("edição de blueprints na demonstração", () => {
 
     const failed = await save("false", 1)
     at += DEMO_TEST_MS
-    expect((await api.listBlueprints()).find((b) => b.id === id)).toMatchObject({ attention: "test_failed" })
+    expect((await api.listBlueprints()).find((b) => b.id === id)).toMatchObject({ attention: "rejected" })
     await expect(api.getBlueprint(id)).resolves.toMatchObject({ version: 1, latestVersion: 2 })
     expect((await api.listRuns(id))[0]).toMatchObject({ id: failed.id, state: "failed", log: undefined })
     await expect(api.getRun(id, failed.id)).resolves.toMatchObject({ log: expect.any(String) })

@@ -119,7 +119,7 @@ it("mostra os comandos na ordem e pede um teste agora", async () => {
   mount()
   expect((await screen.findByText("npm ci")).closest("ol")).toHaveTextContent("npm cinpm test")
   await userEvent.click(screen.getByRole("button", { name: "Testar agora" }))
-  expect(api.startRun).toHaveBeenCalledWith("bp-api", "test")
+  expect(api.startRun).toHaveBeenCalledWith("bp-api", "test", undefined)
   await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Teste pedido", expect.anything()))
 })
 
@@ -341,13 +341,29 @@ it("desligar o teste desliga também a atualização, e desistir do horário o d
 it("diz por que parou, e só segue com um sim de quem empresta a conta", async () => {
   api.getBlueprint.mockResolvedValue(withDocker())
   const changed = { reason: "changed" as const, message: "outra pessoa mudou os arquivos" }
-  api.getUpkeep.mockResolvedValue(refreshing({ paused: changed, nextRunAt: undefined }))
+  // O editor mostra a última versão; quem confirma lê a que vale.
+  const inForce = {
+    version: 6,
+    devcontainer: '{"name":"em vigor"}',
+    dockerfile: "FROM ra/base\nRUN true",
+    digest: "d6",
+  }
+  api.getUpkeep.mockResolvedValue(refreshing({ paused: changed, nextRunAt: undefined, inForce }))
   api.setUpkeep.mockResolvedValue(refreshing())
   const { unmount } = mount()
   expect(await screen.findByText("Pausada: outra pessoa mudou os arquivos.")).toBeTruthy()
   expect(screen.getByText(/eles vão rodar com a sua conta/)).toBeTruthy()
+  expect(screen.getByLabelText("Dockerfile em vigor, versão 6")).toHaveValue(inForce.dockerfile)
+  expect(screen.getByLabelText("devcontainer.json em vigor, versão 6")).toHaveValue(inForce.devcontainer)
+  // Se eles mudaram depois da leitura, o servidor recusa, e a tela mostra os novos.
+  api.setUpkeep.mockRejectedValueOnce(new Error("os arquivos em vigor não são os que você leu"))
+  const newer = { ...inForce, version: 7, dockerfile: "FROM ra/base\nRUN false", digest: "d7" }
+  api.getUpkeep.mockResolvedValue(refreshing({ paused: changed, nextRunAt: undefined, inForce: newer }))
   await userEvent.click(screen.getByRole("button", { name: "Confirmar e retomar" }))
-  await saved({ assume: true })
+  await saved({ assume: true, filesDigest: "d6" })
+  expect(await screen.findByLabelText("Dockerfile em vigor, versão 7")).toHaveValue(newer.dockerfile)
+  await userEvent.click(screen.getByRole("button", { name: "Confirmar e retomar" }))
+  await saved({ assume: true, filesDigest: "d7" })
   await waitFor(() => expect(screen.queryByText(/Pausada/)).toBeNull())
   unmount()
 
@@ -368,14 +384,18 @@ it("diz por que parou, e só segue com um sim de quem empresta a conta", async (
 it("quem assume uma atualização parada lê o que ela usa antes de aceitar", async () => {
   api.getBlueprint.mockResolvedValue(withDocker())
   const paused = { reason: "person" as const, message: "a pessoa não pode mais manter este blueprint" }
-  api.getUpkeep.mockResolvedValue(refreshing({ paused, nextRunAt: undefined, responsible: { name: "Bia", me: false } }))
+  const inForce = { version: 7, devcontainer: "{}", dockerfile: "FROM ra/base", digest: "d7" }
+  api.getUpkeep.mockResolvedValue(
+    refreshing({ paused, nextRunAt: undefined, inForce, responsible: { name: "Bia", me: false } })
+  )
   mount()
   const alert = (await screen.findByText(/^Pausada/)).closest<HTMLElement>("[role=alert]")!
   await userEvent.click(within(alert).getByRole("button", { name: "Assumir com a minha conta" }))
   expect(screen.getByText(/passam a rodar com a sua conta/)).toBeTruthy()
   expect(screen.queryByRole("button", { name: "Assumir com a minha conta" })).toBeNull()
+  expect(screen.getByLabelText("Dockerfile em vigor, versão 7")).toHaveValue("FROM ra/base")
   await userEvent.click(screen.getByRole("button", { name: "Assumir a manutenção" }))
-  await saved({ assume: true })
+  await saved({ assume: true, filesDigest: "d7" })
 })
 
 it("não liga com a conta de outra pessoa", async () => {
@@ -405,7 +425,7 @@ it("a atualização em curso não impede uma edição nem pede para recarregar",
   api.getBlueprint.mockResolvedValue(withDocker({ latestVersion: 8, versions: [refreshed, version({ dockerfile })] }))
   api.listRuns.mockResolvedValue([run({ kind: "image", state: "building", error: undefined, finishedAt: undefined })])
   await userEvent.click(now)
-  expect(api.startRun).toHaveBeenCalledWith("bp-api", "image")
+  expect(api.startRun).toHaveBeenCalledWith("bp-api", "image", undefined)
   const progress = await screen.findByText(/Atualização com os mesmos arquivos/)
   expect(progress).toHaveTextContent("A versão 7 continua valendo. Salvar uma edição a cancela.")
   expect(screen.getByRole("button", { name: "Cancelar a rodada da versão 8" })).toBeTruthy()
@@ -441,4 +461,44 @@ it("relê a manutenção quando outra versão passa a valer", async () => {
   await userEvent.type(screen.getByLabelText("devcontainer.json"), " ")
   await userEvent.click(screen.getByRole("button", { name: "Salvar versão" }))
   await waitFor(() => expect(screen.getByRole("switch", { name: AUTO })).not.toHaveAttribute("aria-disabled", "true"))
+})
+
+it("mostra a quem salva o repositório que outra pessoa escolheu, e diz ao servidor qual viu", async () => {
+  api.getBlueprint.mockResolvedValue(withDocker())
+  api.getUpkeep.mockResolvedValue(upkeep({ repoUrl: REPO, refreshable: true, responsible: { name: "Bia", me: false } }))
+  api.updateBlueprint.mockRejectedValue(new Error("o teste leria outro repositório"))
+  api.startRun.mockRejectedValue(new Error("o teste leria outro repositório"))
+  const { unmount } = mount()
+  expect(await screen.findByText(/Ao salvar, o teste lê/)).toHaveTextContent(
+    "Ao salvar, o teste lê gitlab.com/acme/api com a sua conta de código."
+  )
+  expect(screen.getByText(/Mantido por Bia/)).toHaveTextContent("o lê com a sua conta de código")
+  await userEvent.click(screen.getByRole("button", { name: "Construir de novo" }))
+  expect(api.updateBlueprint).toHaveBeenCalledWith("bp-api", expect.objectContaining({ testRepo: REPO }))
+  const now = screen.getByRole("button", { name: "Atualizar agora" })
+  await waitFor(() => expect(now).toBeEnabled())
+  const reads = api.getUpkeep.mock.calls.length
+  await userEvent.click(now)
+  expect(api.startRun).toHaveBeenCalledWith("bp-api", "image", REPO)
+  await waitFor(() => expect(api.getUpkeep.mock.calls.length).toBeGreaterThan(reads))
+  unmount()
+
+  api.getUpkeep.mockResolvedValue(upkeep({ repoUrl: REPO, responsible: { name: "Ana", me: true } }))
+  mount()
+  await screen.findByLabelText("Repositório do teste (opcional)")
+  expect(screen.queryByText(/Ao salvar, o teste lê/)).toBeNull()
+})
+
+it("ao ligar, mostra os arquivos em vigor se o editor está com outros", async () => {
+  const dockerfile = "FROM ra/base"
+  const inForce = { version: 7, devcontainer: "{}", dockerfile, digest: "d7" }
+  api.getBlueprint.mockResolvedValue(
+    withDocker({ latestVersion: 8, versions: [version({ version: 8, dockerfile, status: "rejected" }), version()] })
+  )
+  api.getUpkeep.mockResolvedValue(upkeep({ refreshable: true, inForce }))
+  mount()
+  expect(await screen.findByText(/O editor mostra a versão 8, que não vale/)).toBeTruthy()
+  expect(screen.getByLabelText("Dockerfile em vigor, versão 7")).toHaveValue(dockerfile)
+  await userEvent.click(screen.getByRole("switch", { name: AUTO }))
+  await saved({ filesDigest: "d7", cron: "0 3 * * 0", timeZone: expect.any(String) })
 })

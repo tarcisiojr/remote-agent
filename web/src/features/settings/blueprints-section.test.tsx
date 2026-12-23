@@ -108,12 +108,12 @@ it("separa os blueprints por origem e apaga um", async () => {
 
 it("marca na lista só o que pede ação", async () => {
   api.listBlueprints.mockResolvedValue([
-    bp({ id: "bp-a", name: "A", source: "snapshot", attention: "test_failed" }),
+    bp({ id: "bp-a", name: "A", source: "snapshot", attention: "rejected" }),
     bp({ id: "bp-b", name: "B", source: "snapshot", attention: "paused" }),
     bp({ id: "bp-c", name: "C", source: "snapshot" }),
   ])
   renderWithQuery(<BlueprintsSection />)
-  expect((await screen.findByText("Falhou no teste")).closest("li")).toHaveTextContent("A")
+  expect((await screen.findByText("A última versão não vale")).closest("li")).toHaveTextContent("A")
   expect(screen.getAllByText("Manutenção pausada")).toHaveLength(1)
 })
 

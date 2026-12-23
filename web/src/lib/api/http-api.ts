@@ -275,7 +275,7 @@ export function createHttpApi(fetcher: typeof fetch = fetch): PlatformApi {
     setUpkeep: (id, req) => mutate(`${blueprint(id)}/upkeep`, "PUT", req, fetcher),
     listRuns: (id) => listAll<BlueprintRun>(`${blueprint(id)}/runs`, fetcher),
     getRun: (id, run) => request(`${blueprint(id)}/runs/${encodeURIComponent(run)}`, undefined, fetcher),
-    startRun: (id, kind) => mutate(`${blueprint(id)}/runs`, "POST", { kind }, fetcher),
+    startRun: (id, kind, testRepo) => mutate(`${blueprint(id)}/runs`, "POST", { kind, testRepo }, fetcher),
     cancelRun: (id, run) => mutate(`${blueprint(id)}/runs/${encodeURIComponent(run)}`, "DELETE", undefined, fetcher),
     listImageFindings: (id, version) =>
       listAll<ImageFinding>(`/v1/blueprints/${encodeURIComponent(id)}/versions/${version}/findings`, fetcher),

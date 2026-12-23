@@ -9,7 +9,7 @@ const DEFAULT_CRON = "0 3 * * 0"
 
 /** O pedido que mantém tudo como está, menos o que se passa. */
 function requestOf(upkeep: BlueprintUpkeep, change: Partial<BlueprintUpkeepRequest>): BlueprintUpkeepRequest {
-  const { test, refresh, onFix, cron, timeZone, repoUrl = "", branch = "", connectionId } = upkeep
+  const { test, refresh, onFix, cron, timeZone, repoUrl = "", branch = "", connectionId, inForce } = upkeep
   return {
     test,
     refresh,
@@ -19,6 +19,7 @@ function requestOf(upkeep: BlueprintUpkeep, change: Partial<BlueprintUpkeepReque
     repoUrl,
     branch,
     connectionId,
+    filesDigest: inForce?.digest, // o que a tela mostrou
     ...change,
   }
 }
@@ -29,6 +30,10 @@ export function useSaveUpkeep(blueprintId: string, upkeep: BlueprintUpkeep) {
   return useMutation({
     mutationFn: (change: Partial<BlueprintUpkeepRequest>) => api.setUpkeep(blueprintId, requestOf(upkeep, change)),
     onSuccess: (saved) => queryClient.setQueryData(queryKeys.upkeep(blueprintId), saved),
-    onError: toastError("Não foi possível mudar a manutenção"),
+    onError: (err) => {
+      toastError("Não foi possível mudar a manutenção")(err)
+      // Os arquivos em vigor podem ser outros: a pessoa os lê antes de tentar de novo.
+      return queryClient.invalidateQueries({ queryKey: queryKeys.upkeep(blueprintId) })
+    },
   })
 }

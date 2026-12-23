@@ -23,7 +23,7 @@ import { Textarea } from "@/components/ui/textarea"
 import { api, type BlueprintDetail, type BlueprintVersion, type ImageCheck } from "@/lib/api"
 import { dockerfileTemplate, toggleBuild } from "@/lib/blueprint-files"
 import { RunOutput, TrialStatus } from "./blueprint-runs"
-import { BlueprintUpkeepBlock } from "./blueprint-upkeep"
+import { BlueprintUpkeepBlock, RepoName } from "./blueprint-upkeep"
 import { CheckLine } from "./images/check-line"
 import { ImageFindings } from "./images/image-findings"
 import { LoadError } from "./load-error"
@@ -116,8 +116,12 @@ function EditorForm({
   }
   const refresh = () => queryClient.invalidateQueries({ queryKey: queryKeys.blueprints })
 
+  // A mesma consulta do bloco Manutenção: o teste de quem salva lê o repositório que outra pessoa escolheu.
+  const upkeep = useQuery({ queryKey: queryKeys.upkeep(detail.id), queryFn: () => api.getUpkeep(detail.id) }).data
+  const testRepo = upkeep?.repoUrl
   const save = useMutation({
-    mutationFn: () => api.updateBlueprint(detail.id, { devcontainer, dockerfile, baseVersion: saved.version }),
+    mutationFn: () =>
+      api.updateBlueprint(detail.id, { devcontainer, dockerfile, baseVersion: saved.version, testRepo }),
     onSuccess: async ({ version, warnings }) => {
       load(version, version.version)
       if (warnings.length > 0) {
@@ -286,6 +290,11 @@ function EditorForm({
             >
               Descartar alterações
             </Button>
+          )}
+          {upkeep?.test && testRepo && !upkeep.responsible?.me && (
+            <p className="max-w-[65ch] text-sm text-muted-foreground">
+              Ao salvar, o teste lê <RepoName url={testRepo} /> com a sua conta de código.
+            </p>
           )}
           {outdated && (
             <p role="alert" className="flex flex-wrap items-center gap-2 text-sm">

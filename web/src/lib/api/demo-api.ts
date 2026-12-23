@@ -1550,7 +1550,7 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
     async listBlueprints() {
       return blueprints.map((b) => {
         settleRun(b.id)
-        return judged(b.id)[0]?.status === "rejected" ? { ...b, attention: "test_failed" } : b
+        return judged(b.id)[0]?.status === "rejected" ? { ...b, attention: "rejected" } : b
       })
     },
     async getProductName() {
@@ -1695,7 +1695,13 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
     },
     async getUpkeep(id) {
       const current = judged(id).find((v) => v.status === "ready")
-      return { ...upkeepOf(id), checks: checksOf(current?.devcontainer), refreshable: !!current?.dockerfile }
+      const { version = 0, devcontainer = "", dockerfile = "" } = current ?? {}
+      return {
+        ...upkeepOf(id),
+        checks: checksOf(devcontainer),
+        refreshable: !!dockerfile,
+        inForce: dockerfile ? { version, devcontainer, dockerfile, digest: `v${version}` } : undefined,
+      }
     },
     async setUpkeep(id, { test, refresh, cron, timeZone, onFix, repoUrl, branch, connectionId, assume }) {
       const before = await this.getUpkeep(id)

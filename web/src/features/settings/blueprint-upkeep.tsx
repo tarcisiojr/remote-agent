@@ -16,7 +16,7 @@ import { queryKeys } from "@/lib/query-keys"
 import { validateRepoUrl } from "@/lib/repo-url"
 import { toastError } from "@/lib/toast-error"
 import { activeRun, RunHistory, useRuns } from "./blueprint-runs"
-import { RefreshOptions } from "./blueprint-refresh"
+import { InForceFiles, RefreshOptions } from "./blueprint-refresh"
 import { LoadError } from "./load-error"
 import { SettingsGroupBlock } from "./settings-section"
 import { PolicySwitch } from "./teams/policy-switch"
@@ -44,11 +44,7 @@ export function BlueprintUpkeepBlock({ detail }: { detail: BlueprintDetail }) {
       action={
         upkeep.data?.editable &&
         upkeep.data.test && (
-          <RunNow
-            blueprintId={detail.id}
-            refreshable={upkeep.data.refreshable}
-            busy={!!activeRun(runs.data) || runs.isPending}
-          />
+          <RunNow blueprintId={detail.id} upkeep={upkeep.data} busy={!!activeRun(runs.data) || runs.isPending} />
         )
       }
     >
@@ -66,18 +62,25 @@ export function BlueprintUpkeepBlock({ detail }: { detail: BlueprintDetail }) {
   )
 }
 
-function RunNow({ blueprintId, refreshable, busy }: { blueprintId: string; refreshable: boolean; busy: boolean }) {
+/** O repositório como as pessoas o escrevem, sem o protocolo. */
+export function RepoName({ url }: { url: string }) {
+  return <code className="break-all">{url.replace(/^https:\/\//, "")}</code>
+}
+
+function RunNow({ blueprintId, upkeep, busy }: { blueprintId: string; upkeep: BlueprintUpkeep; busy: boolean }) {
   const queryClient = useQueryClient()
   const start = useMutation({
-    mutationFn: (kind: BlueprintRun["kind"]) => api.startRun(blueprintId, kind),
+    mutationFn: (kind: BlueprintRun["kind"]) => api.startRun(blueprintId, kind, upkeep.repoUrl),
     onSuccess: (_, kind) => {
       toast.success(kind === "image" ? "Atualização pedida" : "Teste pedido", {
         description: "Usa a sua conta e uma vaga entre as suas sandboxes.",
       })
       return queryClient.invalidateQueries({ queryKey: queryKeys.blueprints })
     },
-    onError: (err, kind) =>
-      toastError(kind === "image" ? "Não foi possível atualizar" : "Não foi possível testar")(err),
+    onError: (err, kind) => {
+      toastError(kind === "image" ? "Não foi possível atualizar" : "Não foi possível testar")(err)
+      return queryClient.invalidateQueries({ queryKey: queryKeys.upkeep(blueprintId) })
+    },
   })
   const button = (kind: BlueprintRun["kind"], label: string) => (
     <Button
@@ -93,7 +96,7 @@ function RunNow({ blueprintId, refreshable, busy }: { blueprintId: string; refre
   return (
     <div className="flex flex-wrap gap-2">
       {button("test", "Testar agora")}
-      {refreshable && button("image", "Atualizar agora")}
+      {upkeep.refreshable && button("image", "Atualizar agora")}
     </div>
   )
 }
@@ -121,13 +124,13 @@ function UpkeepOptions({ detail, upkeep }: { detail: BlueprintDetail; upkeep: Bl
                 Mantido por {responsible.name}.{" "}
                 {repoUrl && (
                   <>
-                    O teste lê <code className="break-all">{repoUrl.replace(/^https:\/\//, "")}</code>
+                    O teste lê <RepoName url={repoUrl} />
                     {branch && (
                       <>
                         , em <code className="break-all">{branch}</code>
                       </>
                     )}
-                    .
+                    . O que você salva ou pede agora o lê com a sua conta de código.
                   </>
                 )}
               </p>
@@ -150,6 +153,7 @@ function UpkeepOptions({ detail, upkeep }: { detail: BlueprintDetail; upkeep: Bl
           )}
           <RefreshOptions
             blueprintId={detail.id}
+            latestVersion={detail.latestVersion}
             upkeep={upkeep}
             onAssume={assuming ? undefined : () => setAssuming(true)}
           />
@@ -287,10 +291,13 @@ function RepoForm({
           </FieldDescription>
         )}
         {assume && upkeep.refresh && (
-          <FieldDescription>
-            As atualizações automáticas passam a rodar com a sua conta e a contar nos seus limites, mesmo quando outra
-            pessoa edita este blueprint.
-          </FieldDescription>
+          <>
+            <FieldDescription>
+              As atualizações automáticas passam a rodar com a sua conta e a contar nos seus limites, mesmo quando outra
+              pessoa edita este blueprint. Elas usam estes arquivos:
+            </FieldDescription>
+            <InForceFiles upkeep={upkeep} />
+          </>
         )}
         {(dirty || assume) && (
           <div className="flex flex-wrap gap-2">
