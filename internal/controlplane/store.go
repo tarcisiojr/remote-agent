@@ -115,6 +115,8 @@ type SandboxStore interface {
 	SetSandboxSize(ctx context.Context, id, size string) error
 	// SetSandboxDocker guarda se o ambiente que se cria para ela tem Docker.
 	SetSandboxDocker(ctx context.Context, id string, docker bool) error
+	// SetSandboxBrowser guarda se o ambiente que se refaz para ela tem o navegador.
+	SetSandboxBrowser(ctx context.Context, id string, browser bool) error
 	// SetSandboxWork guarda o que a sandbox respondeu. Suspender a marca antes
 	// como WorkUnknown: sem resposta, é o que fica.
 	SetSandboxWork(ctx context.Context, id string, work WorkState) error
@@ -433,6 +435,8 @@ type PrintStore interface {
 	Prints(ctx context.Context, sandboxID string, since time.Time) ([]Print, error)
 	PrintImage(ctx context.Context, sandboxID, id string, since time.Time) (Print, []byte, error)
 	DeletePrint(ctx context.Context, sandboxID, id string) error
+	// MovePrints passa os prints de uma sandbox para a que a substitui.
+	MovePrints(ctx context.Context, from, to string) error
 	// PrunePrints apaga os tirados até before nas sandboxes do time; vazio, nas pessoais.
 	PrunePrints(ctx context.Context, teamID string, before time.Time) error
 }

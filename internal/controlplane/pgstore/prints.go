@@ -57,6 +57,12 @@ func (s *Store) DeletePrint(ctx context.Context, sandboxID, id string) error {
 	return err
 }
 
+// MovePrints passa os prints de uma sandbox para a que a substitui.
+func (s *Store) MovePrints(ctx context.Context, from, to string) error {
+	_, err := s.pool.Exec(ctx, "UPDATE sandbox_prints SET sandbox_id = $2 WHERE sandbox_id = $1", from, to)
+	return err
+}
+
 // PrunePrints apaga os prints até before das sandboxes do time; vazio, das pessoais.
 func (s *Store) PrunePrints(ctx context.Context, teamID string, before time.Time) error {
 	_, err := s.pool.Exec(ctx, `DELETE FROM sandbox_prints p USING sandboxes s

@@ -38,7 +38,7 @@ func withBrowser(t *testing.T, h harness, c *http.Client) (cp.Sandbox, *pageStub
 	if err := h.store.CreateBlueprint(ctx, cp.Blueprint{ID: "tela", Name: "Tela", SessionInit: "claude", Browser: true, Source: cp.BlueprintBuiltin}); err != nil {
 		t.Fatal(err)
 	}
-	moved := cp.Sandbox{ID: "sbx-tela", OwnerID: sb.OwnerID, Blueprint: "tela", State: cp.StateRunning, ProviderRef: "ref"}
+	moved := cp.Sandbox{ID: "sbx-tela", OwnerID: sb.OwnerID, Blueprint: "tela", Browser: true, State: cp.StateRunning, ProviderRef: "ref"}
 	if err := h.store.CreateSandbox(ctx, moved, cp.Quota{}); err != nil {
 		t.Fatal(err)
 	}

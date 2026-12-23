@@ -71,7 +71,7 @@ func (s *Service) MoveSandbox(ctx context.Context, user User, id, blueprintID st
 	}
 	moved := Sandbox{
 		ID: ids.New("sbx-"), OwnerID: old.OwnerID, TeamID: old.TeamID, OriginTeam: JoinOrigins(old.OriginTeam, bp.Origin()), AccountTeam: JoinOrigins(old.AccountTeam, bp.AccountTeam), OriginTask: old.OriginTask, Title: old.Title, TitleByUser: old.TitleByUser,
-		Blueprint: bp.ID, RepoURL: old.RepoURL, Branch: old.Branch, SaveWIP: old.SaveWIP, ConnectionID: old.ConnectionID, Pinned: old.Pinned, Size: policy.MovedSize(bp, old.Size), Docker: &bp.Docker, ImageDigest: bp.Proof.Digest, NetworkLimit: limit, State: StateProvisioning,
+		Blueprint: bp.ID, RepoURL: old.RepoURL, Branch: old.Branch, SaveWIP: old.SaveWIP, ConnectionID: old.ConnectionID, Pinned: old.Pinned, Size: policy.MovedSize(bp, old.Size), Docker: &bp.Docker, Browser: bp.Browser, ImageDigest: bp.Proof.Digest, NetworkLimit: limit, State: StateProvisioning,
 	}
 	if policy.keptUntil(old).After(s.now()) {
 		moved.KeepOnSince, moved.KeepOnUntil = old.KeepOnSince, old.KeepOnUntil
@@ -139,7 +139,7 @@ func (s *Service) move(ctx context.Context, user User, old, moved Sandbox, bp Bl
 	if err != nil {
 		return fmt.Errorf("criando a sandbox nova: %w", err)
 	}
-	s.dropMoved(ctx, user, old)
+	s.dropMoved(ctx, user, old, moved)
 	s.rememberBigger(ctx, user, moved)
 	s.notifyMoveLost(old, moved, s.now())
 	return nil
@@ -184,8 +184,13 @@ func (s *Service) stopForMove(ctx context.Context, old Sandbox) error {
 	return nil
 }
 
-// dropMoved apaga a sandbox anterior depois que a nova subiu.
-func (s *Service) dropMoved(ctx context.Context, user User, old Sandbox) {
+// dropMoved apaga a sandbox anterior depois que a nova subiu e recebeu os prints dela.
+func (s *Service) dropMoved(ctx context.Context, user User, old, moved Sandbox) {
+	if err := s.store.MovePrints(ctx, old.ID, moved.ID); err != nil {
+		// Apagá-la agora levaria os prints junto: ela fica suspensa, e a pessoa decide.
+		s.log.ErrorContext(ctx, "os prints não foram para a sandbox nova; a anterior não será apagada", "sandbox", old.ID, "nova", moved.ID, "erro", err)
+		return
+	}
 	if err := s.store.UpdateSandbox(ctx, old.ID, StateSuspended, StateDeleting, "", ""); err != nil {
 		s.log.ErrorContext(ctx, "falha ao marcar a sandbox anterior para apagar", "sandbox", old.ID, "erro", err)
 		return

@@ -1987,7 +1987,7 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
     },
     async getImageSecurity() {
       const base = demoCheck(findingsOf("", ""), true, now())
-      return { signingKey, scanner: true, dbAt: base.dbAt, dbTriedAt: base.scannedAt, base }
+      return { signingKey, scanner: true, dbAt: base.dbAt, dbTriedAt: base.scannedAt, base, browser: base }
     },
     async rotateSigningKey(leaked) {
       signingKey = `SHA256:${btoa(`demo-${now()}`).padEnd(43, "A").slice(0, 43)}`

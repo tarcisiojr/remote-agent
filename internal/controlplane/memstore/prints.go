@@ -63,6 +63,22 @@ func (s *Store) DeletePrint(_ context.Context, sandboxID, id string) error {
 	return nil
 }
 
+// MovePrints passa os prints de uma sandbox para a que a substitui.
+func (s *Store) MovePrints(_ context.Context, from, to string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if _, ok := s.sandboxes[to]; !ok {
+		return cp.ErrNotFound
+	}
+	for _, p := range s.prints[from] {
+		p.SandboxID = to
+		s.prints[to] = append(s.prints[to], p)
+	}
+	slices.SortStableFunc(s.prints[to], func(a, b savedPrint) int { return a.CreatedAt.Compare(b.CreatedAt) })
+	delete(s.prints, from)
+	return nil
+}
+
 // PrunePrints apaga os prints até before das sandboxes do time; vazio, das pessoais.
 func (s *Store) PrunePrints(_ context.Context, teamID string, before time.Time) error {
 	s.mu.Lock()

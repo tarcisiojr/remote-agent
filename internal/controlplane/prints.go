@@ -18,9 +18,11 @@ import (
 
 const (
 	// maxPrints é quantos prints uma sandbox guarda: o mais antigo dá lugar ao novo.
-	maxPrints       = 30
-	maxPrintAddress = 300
-	maxPrintTitle   = 120
+	maxPrints = 30
+	// maxPrintsPerMinute contém o agente em laço, que trocaria os prints úteis por iguais.
+	maxPrintsPerMinute = 10
+	maxPrintAddress    = 300
+	maxPrintTitle      = 120
 	// maxPrintSide recusa uma imagem que só pareceria pequena: ela é aberta na tela do dono.
 	maxPrintSide = 4096
 )
@@ -63,7 +65,8 @@ func (s *Service) browserAllowed(bp Blueprint, allowed SandboxPolicy) bool {
 	return bp.Browser && allowed.Browser.Value && s.cfg.BrowserImage != ""
 }
 
-// AgentHasBrowser diz se o agente da sandbox recebe as ferramentas do navegador.
+// AgentHasBrowser diz se o agente da sandbox recebe as ferramentas do navegador: ela
+// precisa ter nascido com ele, e a regra de agora, deixar.
 func (s *Service) AgentHasBrowser(ctx context.Context, sandboxID string) bool {
 	if s.browser == nil {
 		return false
@@ -72,8 +75,8 @@ func (s *Service) AgentHasBrowser(ctx context.Context, sandboxID string) bool {
 	if err != nil {
 		return false
 	}
-	bp, err := s.blueprints.ByID(ctx, sb.Blueprint)
-	return err == nil && bp.Browser
+	policy, err := s.PolicyFor(ctx, sb.TeamID)
+	return err == nil && sb.Browser && policy.Sandbox.Browser.Value
 }
 
 // AgentBrowse faz a ação que o agente pediu na página da sessão dele. O print que ela
@@ -94,8 +97,13 @@ func (s *Service) AgentBrowse(ctx context.Context, sandboxID, session string, re
 	if rule := policy.Sandbox.Browser; !rule.Value {
 		return reply, false, &BrowserError{Message: rule.Origin.who() + " não deixa usar o navegador nas sandboxes"}
 	}
-	if s.browser == nil {
+	if s.browser == nil || !sb.Browser {
 		return reply, false, ErrNoBrowser
+	}
+	if req.Action == protocol.BrowserScreenshot {
+		if recent, err := s.store.Prints(ctx, sb.ID, s.now().Add(-time.Minute)); err == nil && len(recent) >= maxPrintsPerMinute {
+			return reply, false, &BrowserError{Message: fmt.Sprintf("já foram %d prints no último minuto, o máximo; espere um pouco e tire só os que a pessoa precisa ver", maxPrintsPerMinute)}
+		}
 	}
 	if !protocol.ValidID(session) {
 		session = ""

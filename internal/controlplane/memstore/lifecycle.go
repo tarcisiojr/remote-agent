@@ -143,6 +143,11 @@ func (s *Store) SetSandboxDocker(_ context.Context, id string, docker bool) erro
 	return s.editSandbox(id, func(sb *cp.Sandbox) error { sb.Docker = &docker; return nil })
 }
 
+// SetSandboxBrowser guarda se o ambiente dela tem o navegador.
+func (s *Store) SetSandboxBrowser(_ context.Context, id string, browser bool) error {
+	return s.editSandbox(id, func(sb *cp.Sandbox) error { sb.Browser = browser; return nil })
+}
+
 // SetSandboxWork guarda o que se sabe do trabalho não enviado.
 func (s *Store) SetSandboxWork(_ context.Context, id string, work cp.WorkState) error {
 	return s.editSandbox(id, func(sb *cp.Sandbox) error { sb.Work = work; return nil })

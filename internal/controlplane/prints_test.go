@@ -98,6 +98,120 @@ func TestNavegadorSoOndeOBlueprintLiga(t *testing.T) {
 	}
 }
 
+// O blueprint muda depois; a sandbox continua com o que tem.
+func TestSandboxGuardaSeNasceuComONavegador(t *testing.T) {
+	ctx := context.Background()
+	e, db, stub := browserEnv(t)
+	with, plain := browserSandbox(t, e), cptest.RunningSandbox(t, e)
+	change := func(id string, on bool) {
+		t.Helper()
+		bp := cp.Blueprint{ID: id, Name: id, SessionInit: "claude", Browser: on, Source: cp.BlueprintSnapshot}
+		if err := errors.Join(e.Store.DeleteBlueprint(ctx, id), e.Store.CreateBlueprint(ctx, bp)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	change("tela", false)
+	if !e.Svc.AgentHasBrowser(ctx, with.ID) {
+		t.Error("a sandbox perdeu as ferramentas porque o blueprint mudou")
+	}
+	if err := e.Store.CreateSandbox(ctx, cp.Sandbox{ID: "sbx-antiga", OwnerID: e.Ana.ID, Blueprint: "tela", State: cp.StateRunning}, cp.Quota{}); err != nil {
+		t.Fatal(err)
+	}
+	change("tela", true)
+	if e.Svc.AgentHasBrowser(ctx, "sbx-antiga") {
+		t.Error("ganhou ferramentas de um navegador que não tem")
+	}
+	if _, _, err := e.Svc.AgentBrowse(ctx, plain.ID, "s1", shoot); !errors.Is(err, cp.ErrNoBrowser) || stub.calls != 0 {
+		t.Errorf("sem navegador: %v", err)
+	}
+	allowBrowser(t, e, false)
+	if e.Svc.AgentHasBrowser(ctx, with.ID) {
+		t.Error("a regra o proíbe, e as ferramentas continuam")
+	}
+	allowBrowser(t, e, true)
+
+	// Refeita, ela tem o que o ambiente novo tiver.
+	change("tela", false)
+	remake := func() cp.Sandbox {
+		t.Helper()
+		if _, err := e.Svc.Suspend(ctx, e.Ana, with.ID); err != nil {
+			t.Fatal(err)
+		}
+		sb := cptest.WaitState(t, e, with.ID, cp.StateSuspended)
+		e.Prov.Remove(sb.ProviderRef)
+		if _, err := e.Svc.Resume(ctx, e.Ana, with.ID); err != nil {
+			t.Fatal(err)
+		}
+		e.Svc.Wait()
+		sb, err := e.Store.GetSandbox(ctx, with.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return sb
+	}
+	if sb := remake(); sb.State != cp.StateRunning || sb.Browser {
+		t.Errorf("refeita sem o navegador: %+v", sb)
+	}
+	change("tela", true)
+	db.Fail("SetSandboxBrowser")
+	if sb := remake(); sb.State == cp.StateRunning {
+		t.Errorf("refeita sem se saber o que ela tem: %+v", sb)
+	}
+}
+
+// Trocar de sandbox não perde os prints; se eles não forem, a anterior fica.
+func TestTrocaDeSandboxLevaOsPrints(t *testing.T) {
+	ctx := context.Background()
+	for _, fails := range []bool{false, true} {
+		e, db, _ := browserEnv(t)
+		old := browserSandbox(t, e)
+		if _, saved, err := e.Svc.AgentBrowse(ctx, old.ID, "s1", shoot); err != nil || !saved {
+			t.Fatal(err)
+		}
+		if fails {
+			db.Fail("MovePrints")
+		}
+		moved, err := e.Svc.MoveSandbox(ctx, e.Ana, old.ID, "linux-claude", true, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		e.Svc.Wait()
+		_, oldErr := e.Store.GetSandbox(ctx, old.ID)
+		id := moved.ID
+		if fails {
+			id = old.ID
+		}
+		list, err := e.Svc.Prints(ctx, e.Ana, id)
+		if err != nil || len(list) != 1 || fails == errors.Is(oldErr, cp.ErrNotFound) {
+			t.Errorf("falha=%v: %d prints em %s, anterior %v, %v", fails, len(list), id, oldErr, err)
+		}
+	}
+}
+
+func TestLimiteDePrintsPorMinuto(t *testing.T) {
+	ctx := context.Background()
+	e, _, stub := browserEnv(t)
+	now := time.Now()
+	e.Svc.UseClock(func() time.Time { return now })
+	sb := browserSandbox(t, e)
+	for range 10 {
+		if _, saved, err := e.Svc.AgentBrowse(ctx, sb.ID, "s1", shoot); err != nil || !saved {
+			t.Fatalf("dentro do limite: %v", err)
+		}
+	}
+	var known *cp.BrowserError
+	if _, _, err := e.Svc.AgentBrowse(ctx, sb.ID, "s1", shoot); !errors.As(err, &known) || !strings.Contains(err.Error(), "no último minuto") || stub.calls != 10 {
+		t.Errorf("além do limite: %v, com %d chamadas", err, stub.calls)
+	}
+	if _, _, err := e.Svc.AgentBrowse(ctx, sb.ID, "s1", protocol.BrowserRequest{Action: protocol.BrowserRead}); err != nil {
+		t.Errorf("ler não tem esse limite: %v", err)
+	}
+	now = now.Add(time.Minute + time.Second)
+	if _, saved, err := e.Svc.AgentBrowse(ctx, sb.ID, "s1", shoot); err != nil || !saved {
+		t.Errorf("um minuto depois: %v", err)
+	}
+}
+
 func TestInstalacaoSemNavegador(t *testing.T) {
 	e, _, _ := browserEnv(t)
 	e.Build(cp.Config{AgentKeys: agenttoken.Keys{Current: cptest.Key}, SandboxImage: "img:dev", MaxPerUser: 5}, e.Store, e.Prov, nil, nil)

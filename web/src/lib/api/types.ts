@@ -236,6 +236,8 @@ export interface ImageSecurity {
   dbTriedAt?: string
   dbError?: string
   base: ImageCheck
+  /** A imagem do navegador das sandboxes; ausente se a instalação não o oferece. */
+  browser?: ImageCheck
 }
 
 /** Uma imagem construída aqui que nada usa. */

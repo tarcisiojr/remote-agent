@@ -353,6 +353,12 @@ func (s *Service) remake(ctx context.Context, user, owner User, sb Sandbox, disc
 	if err := s.identify(ctx, spec, discard); err != nil {
 		return outcome{}, failed(err)
 	}
+	// Antes de criar: o agente pergunta pelas ferramentas assim que abre.
+	if has := spec.Browser != ""; has != sb.Browser {
+		if err := s.store.SetSandboxBrowser(ctx, sb.ID, has); err != nil {
+			return outcome{}, failed(fmt.Errorf("guardando se a sandbox tem o navegador: %w", err))
+		}
+	}
 	s.reserveResources(ctx, sb.ID, spec.CPUs, spec.MemoryMB)
 	ref, err := s.recordDocker(ctx, spec, func() (string, error) { return s.prov.Recreate(ctx, spec) })
 	if errors.Is(err, provider.ErrVolumeMissing) { // sumiu depois da conferência

@@ -3246,6 +3246,16 @@
           },
           "base": {
             "$ref": "#/components/schemas/ImageView"
+          },
+          "browser": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ImageView"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -18582,6 +18592,11 @@
         "responses": {
           "200": {
             "content": {
+              "image/jpeg": {
+                "schema": {
+                  "type": "string"
+                }
+              },
               "image/png": {
                 "schema": {
                   "type": "string"

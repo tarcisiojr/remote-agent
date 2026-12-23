@@ -189,7 +189,7 @@ func TestPerderAFixacaoAvisa(t *testing.T) {
 	if d.gone() {
 		t.Fatal("fixada deveria ficar")
 	}
-	old := cp.Limits{IdleSuspend: 3600, DoneSuspend: 300, DoneKeep: 7 * 86400, SandboxesPerUser: 5, NotesPerHour: 30, EventsPerHour: 10, AgentTokenTTL: 3600}
+	old := cp.Limits{IdleSuspend: 3600, DoneSuspend: 300, DoneKeep: 7 * 86400, SandboxesPerUser: 5, NotesPerHour: 30, EventsPerHour: 10, AgentTokenTTL: 3600, PrintKeep: 86400}
 	if err := d.Svc.SetLimits(ctx, cp.User{ID: "x", Role: cp.RoleAdmin}, &old); err != nil {
 		t.Fatal(err)
 	}

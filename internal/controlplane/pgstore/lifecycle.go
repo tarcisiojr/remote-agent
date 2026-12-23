@@ -153,6 +153,11 @@ func (s *Store) SetSandboxDocker(ctx context.Context, id string, docker bool) er
 	return s.changeOne(ctx, "UPDATE sandboxes SET docker = $2 WHERE id = $1", id, docker)
 }
 
+// SetSandboxBrowser guarda se o ambiente dela tem o navegador.
+func (s *Store) SetSandboxBrowser(ctx context.Context, id string, browser bool) error {
+	return s.changeOne(ctx, "UPDATE sandboxes SET browser = $2 WHERE id = $1", id, browser)
+}
+
 func (s *Store) SetSandboxWork(ctx context.Context, id string, work cp.WorkState) error {
 	return s.changeOne(ctx, "UPDATE sandboxes SET work = $2 WHERE id = $1", id, string(work))
 }

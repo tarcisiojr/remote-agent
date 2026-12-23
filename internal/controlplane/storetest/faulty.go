@@ -241,6 +241,10 @@ func (f *Faulty) SetSandboxDocker(ctx context.Context, id string, docker bool) e
 	return run(f, "SetSandboxDocker", func() error { return f.Store.SetSandboxDocker(ctx, id, docker) })
 }
 
+func (f *Faulty) SetSandboxBrowser(ctx context.Context, id string, browser bool) error {
+	return run(f, "SetSandboxBrowser", func() error { return f.Store.SetSandboxBrowser(ctx, id, browser) })
+}
+
 func (f *Faulty) DeleteSandbox(ctx context.Context, id string) error {
 	return run(f, "DeleteSandbox", func() error { return f.Store.DeleteSandbox(ctx, id) })
 }
@@ -873,6 +877,10 @@ func (f *Faulty) AddPrint(ctx context.Context, p cp.Print, image []byte, keep in
 
 func (f *Faulty) Prints(ctx context.Context, sandboxID string, since time.Time) ([]cp.Print, error) {
 	return query(f, "Prints", func() ([]cp.Print, error) { return f.Store.Prints(ctx, sandboxID, since) })
+}
+
+func (f *Faulty) MovePrints(ctx context.Context, from, to string) error {
+	return run(f, "MovePrints", func() error { return f.Store.MovePrints(ctx, from, to) })
 }
 
 func (f *Faulty) PrunePrints(ctx context.Context, teamID string, before time.Time) error {

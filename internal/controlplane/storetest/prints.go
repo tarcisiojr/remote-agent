@@ -24,7 +24,10 @@ func testPrints(t *testing.T, s cp.Store) {
 	must(err)
 	must(s.CreateTeam(ctx, cp.Team{ID: "loja", Name: "Loja"}))
 	must(s.AddMember(ctx, "loja", ana.ID, cp.TeamMember))
-	must(s.CreateSandbox(ctx, cp.Sandbox{ID: "sbx-1", OwnerID: ana.ID, Blueprint: "linux", State: cp.StateRunning}, cp.Quota{}))
+	must(s.CreateSandbox(ctx, cp.Sandbox{ID: "sbx-1", OwnerID: ana.ID, Blueprint: "linux", Browser: true, State: cp.StateRunning}, cp.Quota{}))
+	if sb, err := s.GetSandbox(ctx, "sbx-1"); err != nil || !sb.Browser {
+		t.Errorf("a sandbox não guardou que nasceu com o navegador: %+v %v", sb, err)
+	}
 	must(s.CreateSandbox(ctx, cp.Sandbox{ID: "sbx-2", OwnerID: ana.ID, TeamID: "loja", Blueprint: "linux", State: cp.StateRunning}, cp.Quota{}))
 	add := func(sandbox string, n int) error {
 		id := fmt.Sprintf("%s-p%d", sandbox, n)
@@ -78,6 +81,21 @@ func testPrints(t *testing.T, s cp.Store) {
 	expect("os pessoais ficam", "sbx-1", time.Time{}, "p3 p2")
 	must(s.PrunePrints(ctx, "", at.Add(2*time.Minute)))
 	expect("pessoais, vencidos", "sbx-1", time.Time{}, "p3")
+
+	// Quem troca de sandbox leva os prints, com a data deles.
+	must(add("sbx-2", 2))
+	must(s.MovePrints(ctx, "sbx-1", "sbx-2"))
+	expect("ficaram na anterior", "sbx-1", time.Time{}, "")
+	if list, err := s.Prints(ctx, "sbx-2", time.Time{}); err != nil || len(list) != 2 || list[0].ID != "sbx-1-p3" || list[0].SandboxID != "sbx-2" || list[1].ID != "sbx-2-p2" {
+		t.Errorf("levados: %+v %v", list, err)
+	}
+	must(s.MovePrints(ctx, "sbx-2", "sbx-1"))
+	if err := s.MovePrints(ctx, "sbx-1", "sbx-nada"); err == nil {
+		t.Error("levou os prints para uma sandbox que não existe")
+	}
+	if list, _ := s.Prints(ctx, "sbx-1", time.Time{}); len(list) != 2 {
+		t.Errorf("a troca que falhou perdeu prints: %+v", list)
+	}
 
 	must(s.DeleteSandbox(ctx, "sbx-1"))
 	expect("somem com a sandbox", "sbx-1", time.Time{}, "")

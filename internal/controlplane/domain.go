@@ -256,6 +256,8 @@ type Sandbox struct {
 	// Docker diz se o ambiente dela tem Docker: o blueprint pode mudar depois. nil
 	// é o das sandboxes de antes de isso ser guardado.
 	Docker *bool `json:"-"`
+	// Browser diz se o ambiente dela tem o navegador, que também não muda com o blueprint.
+	Browser bool `json:"-"`
 	// CPUs e MemoryMB são o que ela reservou da última vez que ligou, para medir o
 	// uso; 0 é "ainda não se sabe".
 	CPUs     int `json:"-"`

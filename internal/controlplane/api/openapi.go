@@ -423,7 +423,11 @@ func partial(l *listSpec) *jsonschema.Schema {
 func (s *schemas) answer(rt route) (object, error) {
 	out := object{"description": http.StatusText(rt.success())}
 	if rt.media != "" {
-		out["content"] = content(rt.media, object{"type": "string"})
+		types := object{}
+		for _, media := range strings.Split(rt.media, ", ") {
+			types[media] = object{"schema": object{"type": "string"}}
+		}
+		out["content"] = types
 		return out, nil
 	}
 	schema, err := s.output(rt)

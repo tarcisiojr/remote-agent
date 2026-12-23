@@ -70,7 +70,7 @@ func (s *Service) StartTrial(ctx context.Context, t Trial) (Sandbox, error) {
 	quota.Reserve = true
 	sb := Sandbox{
 		ID: ids.New("sbx-"), OwnerID: t.User.ID, TeamID: teamID, ConnectionID: conn.ID, OriginTeam: bp.Origin(), AccountTeam: bp.AccountTeam,
-		Blueprint: bp.ID, RepoURL: t.RepoURL, Branch: t.Branch, Pool: trialPool + t.RunID, Docker: &bp.Docker, ImageDigest: bp.Proof.Digest, State: StateProvisioning,
+		Blueprint: bp.ID, RepoURL: t.RepoURL, Branch: t.Branch, Pool: trialPool + t.RunID, Docker: &bp.Docker, Browser: bp.Browser, ImageDigest: bp.Proof.Digest, State: StateProvisioning,
 	}
 	if err := s.store.CreateSandbox(ctx, sb, quota); err != nil {
 		return Sandbox{}, err

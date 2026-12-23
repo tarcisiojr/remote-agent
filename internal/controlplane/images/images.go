@@ -545,6 +545,8 @@ type Security struct {
 	DBError   string     `json:"dbError,omitempty"`
 	// Base é a imagem de que os blueprints partem.
 	Base cp.ImageView `json:"base"`
+	// Browser é a do navegador das sandboxes; ausente se a instalação não o oferece.
+	Browser *cp.ImageView `json:"browser,omitempty"`
 }
 
 // Security devolve a situação da verificação e da assinatura.
@@ -568,9 +570,16 @@ func (s *Service) Security(ctx context.Context, user cp.User) (Security, error) 
 	if !db.tried.IsZero() {
 		out.DBTriedAt, out.DBError = &db.tried, db.err
 	}
-	views, err := s.Views(ctx, []cp.ImageUse{{Kind: imagesign.KindBlueprint, Platform: true}})
+	uses := []cp.ImageUse{{Kind: imagesign.KindBlueprint, Platform: true}}
+	if image := s.AgentImages[cp.BrowserImageID]; image != "" {
+		uses = append(uses, cp.BrowserImageUse(image))
+	}
+	views, err := s.Views(ctx, uses)
 	if err == nil {
 		out.Base = views[0]
+	}
+	if err == nil && len(views) > 1 {
+		out.Browser = &views[1]
 	}
 	return out, err
 }

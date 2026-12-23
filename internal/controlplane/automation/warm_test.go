@@ -365,6 +365,11 @@ func TestReservaDeImagemAnteriorNaoServe(t *testing.T) {
 	if got := pooled(t, a, tr.ID); len(got) != 1 || got[0].ID == born.ID || got[0].ImageDigest != "" {
 		t.Errorf("a reserva não foi trocada: %+v", got)
 	}
+	browser := pooled(t, a, tr.ID)[0]
+	browser.Browser = true
+	if err := a.Svc.CheckReserve(ctx, browser); !errors.Is(err, cp.ErrInvalidInput) {
+		t.Errorf("a reserva tem o navegador, e o blueprint não o liga mais: %v", err)
+	}
 	old.Blueprint = "sumiu"
 	if err := a.Svc.CheckReserve(ctx, old); !errors.Is(err, cp.ErrInvalidInput) {
 		t.Errorf("blueprint apagado: %v", err)

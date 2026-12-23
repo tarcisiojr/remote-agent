@@ -604,6 +604,36 @@ func TestBaseDeFalhas(t *testing.T) {
 	}
 }
 
+// A imagem do navegador vem da instalação: as falhas dela aparecem e não a impedem.
+func TestFalhasDoNavegadorAparecem(t *testing.T) {
+	e, _ := scanned(t)
+	security := func() images.Security {
+		t.Helper()
+		s, err := e.Images.Security(t.Context(), e.Admin)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return s
+	}
+	if s := security(); s.Browser != nil {
+		t.Fatalf("sem o navegador, não há o que mostrar: %+v", s.Browser)
+	}
+	digest := cptest.DigestOf("navegador")
+	e.prov.Push("remote-agents/browser:1", digest)
+	e.Images.AgentImages = cp.Config{BrowserImage: "remote-agents/browser:1"}.PlatformImages()
+	if s := security(); s.Browser == nil || s.Browser.Status != cp.ScanPending {
+		t.Fatalf("antes de verificar: %+v", s.Browser)
+	}
+	e.routines(t)
+	s := security()
+	if s.Browser == nil || s.Browser.Digest != digest || s.Browser.Status != cp.ScanDone || s.Browser.Base.Critical == 0 || s.Browser.BlockedReason != "" {
+		t.Fatalf("depois: %+v", s.Browser)
+	}
+	if image, err := e.Images.Resolve(t.Context(), cp.BrowserImageUse("remote-agents/browser:1"), cp.Rules{}); err != nil || image != "remote-agents/browser:1" {
+		t.Errorf("as falhas não impedem o navegador: %q %v", image, err)
+	}
+}
+
 // No Kubernetes, a imagem de que os blueprints partem só é verificável pela cópia que
 // o build deixa no registry.
 func TestBasePelaCopiaDoBuild(t *testing.T) {

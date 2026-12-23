@@ -17,7 +17,7 @@ import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
 import { Field, FieldContent, FieldDescription, FieldLabel } from "@/components/ui/field"
 import { Skeleton } from "@/components/ui/skeleton"
-import { api, type ImageSecurity } from "@/lib/api"
+import { api, type ImageCheck, type ImageSecurity } from "@/lib/api"
 import { countsText, day } from "@/lib/image-check"
 import { queryKeys } from "@/lib/query-keys"
 import { toastError } from "@/lib/toast-error"
@@ -39,12 +39,18 @@ export function ImageStatus() {
             <Database {...security.data} />
           </Item>
           <Item term="Imagem da plataforma">
-            {countsText(security.data.base.base) ||
-              (security.data.base.status === "scanned"
-                ? "Nenhuma falha conhecida"
-                : `Não verificada: ${security.data.base.reason ?? "sem resultado"}`)}
+            {flaws(security.data.base)}
             <Note>De onde partem os blueprints. Atualizar a plataforma é o que corrige estas falhas.</Note>
           </Item>
+          {security.data.browser && (
+            <Item term="Navegador das sandboxes">
+              {flaws(security.data.browser)}
+              <Note>
+                Abre páginas de fora: mantenha-o em dia. As falhas aparecem aqui, mas não o impedem. Construir a imagem
+                de novo é o que as corrige.
+              </Note>
+            </Item>
+          )}
           <Item term="Chave de assinatura">
             {security.data.signingKey ? (
               <>
@@ -63,6 +69,11 @@ export function ImageStatus() {
     </SettingsGroupBlock>
   )
 }
+
+/** O que se sabe de uma imagem da instalação, cujas falhas vêm todas em `base`. */
+const flaws = ({ base, status, reason }: ImageCheck) =>
+  countsText(base) ||
+  (status === "scanned" ? "Nenhuma falha conhecida" : `Não verificada: ${reason ?? "sem resultado"}`)
 
 function Item({ term, children }: { term: string; children: ReactNode }) {
   return (

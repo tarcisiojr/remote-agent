@@ -286,6 +286,18 @@ it("mostra a situação do verificador e avisa quando a base está velha", async
   expect(screen.getByText("3 altas", { exact: false })).toBeTruthy()
 })
 
+it("mostra as falhas do navegador das sandboxes, só onde ele é oferecido", async () => {
+  const { unmount } = renderWithQuery(<ImageStatus />, admin)
+  expect(await screen.findByText("Imagem da plataforma")).toBeTruthy()
+  expect(screen.queryByText("Navegador das sandboxes")).toBeNull()
+  unmount()
+  api.getImageSecurity.mockResolvedValue(security({ browser: check({ base: { ...none, critical: 2 } }) }))
+  renderWithQuery(<ImageStatus />, admin)
+  const row = (await screen.findByText("Navegador das sandboxes")).parentElement!
+  expect(within(row).getByText("2 críticas", { exact: false })).toBeTruthy()
+  expect(within(row).getByText(/Construir a imagem\s+de novo/)).toBeTruthy()
+})
+
 it("sem verificador e sem cofre, diz o que falta", async () => {
   api.getImageSecurity.mockResolvedValue(
     security({ scanner: false, signingKey: undefined, base: check({ status: "unverified", reason: "desligado" }) })

@@ -84,12 +84,18 @@ func (c Config) PlatformImages() map[string]string {
 	return images
 }
 
-// resolveBrowser confere a imagem do navegador com as regras da organização.
+// BrowserImageUse é a imagem do navegador. Ela vem da instalação: é verificada, e as
+// falhas aparecem para quem administra, mas não é assinada nem impedida pelas regras.
+func BrowserImageUse(image string) ImageUse {
+	return ImageUse{Kind: imagesign.KindAgent, ID: BrowserImageID, Image: image, Platform: true}
+}
+
+// resolveBrowser diz qual imagem do navegador montar, ou que a instalação não o oferece.
 func (s *Service) resolveBrowser(ctx context.Context, rules Rules) (string, error) {
 	if s.cfg.BrowserImage == "" {
 		return "", fmt.Errorf("%w: esta instalação não oferece o navegador que o blueprint liga; tire-o do blueprint ou peça a quem a opera que o configure (CP_BROWSER_IMAGE)", ErrInvalidInput)
 	}
-	return s.images.Resolve(ctx, ImageUse{Kind: imagesign.KindAgent, ID: BrowserImageID, Image: s.cfg.BrowserImage, Platform: true}, rules)
+	return s.images.Resolve(ctx, BrowserImageUse(s.cfg.BrowserImage), rules)
 }
 
 // ImageSource resume os arquivos de que a imagem saiu.

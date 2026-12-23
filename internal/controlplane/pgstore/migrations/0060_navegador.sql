@@ -1,5 +1,8 @@
 -- O navegador da sandbox: quais blueprints o ligam e os prints que o agente tira.
 ALTER TABLE blueprints ADD COLUMN browser boolean NOT NULL DEFAULT false;
+-- Se o ambiente da sandbox tem o navegador: o blueprint pode mudar depois. Nenhuma das que
+-- já existem tem.
+ALTER TABLE sandboxes ADD COLUMN browser boolean NOT NULL DEFAULT false;
 
 -- Dado do dono da sandbox, que some com ela. O prazo é uma regra (limits.printKeep), e
 -- não uma coluna: encurtá-lo vale também para os que já existem.

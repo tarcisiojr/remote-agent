@@ -15,7 +15,7 @@ func (s *Server) printRoutes(mux *http.ServeMux) {
 			note: "Só o dono os vê. Somem no prazo de `printKeep`, ou com a sandbox.", list: &printList, out: cp.Print{},
 		},
 		route{
-			pattern: "GET /api/v1/sandboxes/{id}/prints/{print}", summary: "Mostra um print", handler: s.handlePrint, media: "image/png",
+			pattern: "GET /api/v1/sandboxes/{id}/prints/{print}", summary: "Mostra um print", handler: s.handlePrint, media: "image/png, image/jpeg",
 		},
 		route{pattern: "DELETE /api/v1/sandboxes/{id}/prints/{print}", summary: "Apaga um print", handler: s.handleDeletePrint},
 	)

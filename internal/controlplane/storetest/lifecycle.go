@@ -121,6 +121,10 @@ func testLifecycle(t *testing.T, s cp.Store) {
 		if sb := get("sbx-l1"); sb.Docker == nil || *sb.Docker != on {
 			t.Errorf("Docker: %+v", sb)
 		}
+		must(s.SetSandboxBrowser(ctx, "sbx-l1", on))
+		if sb := get("sbx-l1"); sb.Browser != on {
+			t.Errorf("navegador: %+v", sb)
+		}
 	}
 	must(s.SetSandboxRetention(ctx, "sbx-l1", r))
 	must(s.ExpireSandbox(ctx, "sbx-l1", seen("sbx-l1")))
@@ -170,7 +174,7 @@ func testLifecycle(t *testing.T, s cp.Store) {
 	for what, err := range map[string]error{
 		"retomar": s.ResumeSandbox(ctx, "nao", cp.StateSuspended, 0), "retomar com limite": s.ResumeSandbox(ctx, "nao", cp.StateSuspended, 1),
 		"fixar": s.PinSandbox(ctx, "nao", true, 1), "soltar": s.PinSandbox(ctx, "nao", false, 1), "manter": s.SetSandboxKeepOn(ctx, "nao", since, nil),
-		"tamanho": s.SetSandboxSize(ctx, "nao", ""), "trabalho": s.SetSandboxWork(ctx, "nao", ""), "docker": s.SetSandboxDocker(ctx, "nao", true),
+		"tamanho": s.SetSandboxSize(ctx, "nao", ""), "trabalho": s.SetSandboxWork(ctx, "nao", ""), "docker": s.SetSandboxDocker(ctx, "nao", true), "navegador": s.SetSandboxBrowser(ctx, "nao", true),
 		"exclusão": s.SetSandboxRetention(ctx, "nao", r), "apagar": s.ExpireSandbox(ctx, "nao", first), "prazo": s.SetSandboxAgreedKeep(ctx, "nao", 0, 1),
 		"ceder": s.YieldReserve(ctx, "nao", "p", cp.StateRunning, cp.StateDeleting),
 	} {

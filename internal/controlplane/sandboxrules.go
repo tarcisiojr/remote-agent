@@ -84,7 +84,7 @@ func (s *Service) checkBlueprint(ctx context.Context, teamID string, bp Blueprin
 }
 
 // CheckReserve diz se a reserva ainda pode ser entregue a uma tarefa: o blueprint
-// pode ter deixado o Docker, e ela não, ou ter agora outra imagem.
+// pode ter deixado o Docker, e ela não, ter agora outra imagem ou ter mudado o navegador.
 func (s *Service) CheckReserve(ctx context.Context, sb Sandbox) error {
 	bp, err := s.blueprints.ByID(ctx, sb.Blueprint)
 	if err != nil {
@@ -92,6 +92,9 @@ func (s *Service) CheckReserve(ctx context.Context, sb Sandbox) error {
 	}
 	if bp.Proof.Digest != sb.ImageDigest {
 		return fmt.Errorf("%w: a reserva é de uma imagem anterior do blueprint", ErrInvalidInput)
+	}
+	if bp.Browser != sb.Browser {
+		return fmt.Errorf("%w: a reserva é de antes de o blueprint ligar ou desligar o navegador", ErrInvalidInput)
 	}
 	bp.Docker = sb.Docker != nil && *sb.Docker
 	return s.checkBlueprint(ctx, sb.TeamID, bp, "")
