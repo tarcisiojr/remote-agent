@@ -5,7 +5,10 @@ import { Field, FieldDescription, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { SettingsGroupBlock, SettingsSection } from "../settings-section"
 import { NetworkBlocks } from "./network-blocks"
+import { NetworkGrants } from "./network-grants"
 import { NetworkHosts } from "./network-hosts"
+import { NetworkIdentityAlert } from "./network-identity"
+import { NetworkRequests } from "./network-requests"
 import { useAllowHost } from "./use-network"
 
 /** Destinos da internet que as sandboxes alcançam pelo proxy de saída. */
@@ -16,9 +19,12 @@ export function NetworkSection() {
       title="Rede"
       description="Destinos da internet que as sandboxes podem acessar. O proxy de saída recusa todo o resto. Mudanças valem para todas as sandboxes em até 15 segundos."
     >
+      <NetworkIdentityAlert />
+      <NetworkRequests />
       <AllowHostForm />
       <NetworkBlocks />
       <NetworkHosts />
+      <NetworkGrants />
     </SettingsSection>
   )
 }

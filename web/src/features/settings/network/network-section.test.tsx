@@ -11,6 +11,12 @@ const { api, toast } = vi.hoisted(() => ({
     listNetworkBlocks: vi.fn(),
     allowNetworkHost: vi.fn(),
     removeNetworkHost: vi.fn(),
+    getNetworkIdentity: vi.fn(),
+    listNetworkRequests: vi.fn(),
+    approveNetworkRequest: vi.fn(),
+    rejectNetworkRequest: vi.fn(),
+    listNetworkGrants: vi.fn(),
+    revokeNetworkGrant: vi.fn(),
   },
   toast: { success: vi.fn(), error: vi.fn() },
 }))
@@ -32,7 +38,15 @@ const opencode = { host: "opencode.ai", allowed: false, source: "agent", accepts
 beforeEach(() => {
   vi.clearAllMocks()
   api.listNetworkHosts.mockResolvedValue([pypi, maven, opencode])
-  api.listNetworkBlocks.mockResolvedValue([{ host: "evil.example", count: 3, lastAt: new Date().toISOString() }])
+  api.listNetworkBlocks.mockResolvedValue([
+    { host: "evil.example", count: 3, lastAt: new Date().toISOString(), blueprints: ["API", "Web"] },
+  ])
+  api.getNetworkIdentity.mockResolvedValue({ state: "ok" })
+  api.listNetworkRequests.mockResolvedValue([])
+  api.listNetworkGrants.mockResolvedValue([])
+  api.approveNetworkRequest.mockResolvedValue({})
+  api.rejectNetworkRequest.mockResolvedValue({})
+  api.revokeNetworkGrant.mockResolvedValue(undefined)
   api.allowNetworkHost.mockImplementation(async (host: string) => ({
     ...maven,
     host,
@@ -48,6 +62,7 @@ it("mostra destinos, origem e o aviso de envio", async () => {
   expect(within(row).getByText("aceita envio")).toBeTruthy()
   expect(screen.getByText(/Liberado por Ana/)).toBeTruthy()
   expect(screen.getByText(/3 tentativas/)).toBeTruthy()
+  expect(screen.getByText("Nos blueprints API, Web")).toBeTruthy()
 })
 
 it("libera um domínio digitado e avisa quando ele aceita envio", async () => {
@@ -108,4 +123,87 @@ it("mostra os destinos dos agentes, que o administrador pode desligar", async ()
   expect(within(row).getByText("De um agente homologado, desligado")).toBeTruthy()
   await userEvent.click(within(row).getByRole("switch", { name: "Permitir opencode.ai" }))
   await waitFor(() => expect(api.allowNetworkHost).toHaveBeenCalledWith("opencode.ai"))
+})
+
+const request = {
+  id: "nrq-1",
+  blueprintId: "bp-api",
+  blueprint: "API",
+  host: ".repo.example.com",
+  reason: "Bibliotecas internas",
+  requestedBy: "Bia",
+  mine: false,
+  status: "pending",
+  acceptsUploads: true,
+  outsideList: true,
+  createdAt: new Date().toISOString(),
+  expiresAt: new Date().toISOString(),
+}
+
+it("sem pedidos, liberações nem falha, nada disso aparece", async () => {
+  renderWithQuery(<NetworkSection />)
+  await screen.findByText("pypi.org")
+  for (const title of ["Pedidos", "Liberados por blueprint"]) {
+    expect(screen.queryByRole("heading", { name: title })).toBeNull()
+  }
+  expect(screen.queryByText(/não reconhece/)).toBeNull()
+})
+
+it("avisa quando o proxy não reconhece as sandboxes", async () => {
+  api.getNetworkIdentity.mockResolvedValue({ state: "failing" })
+  renderWithQuery(<NetworkSection />)
+  expect(await screen.findByText("O proxy não reconhece as sandboxes pela rede")).toBeTruthy()
+})
+
+it("aprova por 90 dias, depois de dizer a quem vale e que o destino recebe arquivos", async () => {
+  const user = userEvent.setup()
+  api.listNetworkRequests.mockResolvedValue([request, { ...request, id: "nrq-2", status: "rejected", host: "b.com" }])
+  renderWithQuery(<NetworkSection />)
+  const list = within(await screen.findByRole("list", { name: "Pedidos à espera" }))
+  expect(list.getAllByRole("listitem")).toHaveLength(1)
+  expect(list.getByText(/^Bia, para o blueprint API/)).toBeTruthy()
+  expect(list.getByText(/A lista deste blueprint não inclui/)).toBeTruthy()
+  await user.click(list.getByRole("button", { name: "Aprovar .repo.example.com para API" }))
+  const form = within(screen.getByRole("form", { name: "Aprovar .repo.example.com" }))
+  expect(form.getByText(/Todas as pessoas que usam o blueprint API/)).toHaveTextContent("todos os subdomínios")
+  expect(form.getByText(/recebe arquivos de qualquer pessoa/)).toBeTruthy()
+  api.listNetworkRequests.mockResolvedValue([])
+  await user.click(form.getByRole("button", { name: "Aprovar pedido" }))
+  await waitFor(() => expect(api.approveNetworkRequest).toHaveBeenCalledWith("nrq-1", { days: 90, note: "" }))
+  await waitFor(() => expect(screen.getByText(".repo.example.com liberado no blueprint API.")).toHaveFocus())
+})
+
+it("sem prazo é uma escolha, e recusar leva um recado", async () => {
+  const user = userEvent.setup()
+  api.listNetworkRequests.mockResolvedValue([{ ...request, mine: true }])
+  renderWithQuery(<NetworkSection />)
+  await user.click(await screen.findByRole("button", { name: /^Aprovar / }))
+  await user.click(screen.getByRole("combobox", { name: "Por quanto tempo" }))
+  await user.click(await screen.findByRole("option", { name: "Sem prazo" }))
+  api.approveNetworkRequest.mockRejectedValue(new Error("já respondido"))
+  await user.click(screen.getByRole("button", { name: "Aprovar pedido" }))
+  await waitFor(() => expect(api.approveNetworkRequest).toHaveBeenCalledWith("nrq-1", { forever: true, note: "" }))
+  await waitFor(() => expect(toast.error).toHaveBeenCalled())
+
+  await user.click(screen.getByRole("button", { name: "Cancelar" }))
+  await user.click(screen.getByRole("button", { name: /^Recusar / }))
+  await user.keyboard("use o pypi.org{Enter}")
+  await waitFor(() => expect(api.rejectNetworkRequest).toHaveBeenCalledWith("nrq-1", "use o pypi.org"))
+})
+
+it("mostra o prazo das liberações e encerra com confirmação", async () => {
+  const user = userEvent.setup()
+  const grant = { ...request, createdBy: "Caio", expiresAt: "2027-03-23T12:00:00Z" }
+  api.listNetworkGrants.mockResolvedValue([
+    grant,
+    { ...grant, host: "b.com", expiresAt: undefined, outsideList: false },
+  ])
+  renderWithQuery(<NetworkSection />)
+  const list = within(await screen.findByRole("list", { name: "Liberados por blueprint" }))
+  expect(list.getByText(/Blueprint API, até 23\/03.*por Caio/)).toBeTruthy()
+  expect(list.getByText("Blueprint API, sem prazo, por Caio")).toBeTruthy()
+  expect(list.getAllByText(/ainda não vale/)).toHaveLength(1)
+  await user.click(list.getByRole("button", { name: "Encerrar b.com em API" }))
+  await user.click(await screen.findByRole("button", { name: "Encerrar" }))
+  await waitFor(() => expect(api.revokeNetworkGrant).toHaveBeenCalledWith("bp-api", "b.com"))
 })

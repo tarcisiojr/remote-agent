@@ -22,6 +22,7 @@ import {
 } from "@/components/ui/dropdown-menu"
 import { canChooseAccount, useSandboxAccounts } from "@/features/connections/use-connections"
 import { HandoffDialog } from "@/features/handoff/handoff-dialog"
+import { BlockedHostsDialog, BlockedHostsItem } from "@/features/network/blocked-hosts"
 import { useHandoff } from "@/features/handoff/use-handoffs"
 import { useOrigin } from "@/features/teams/use-teams"
 import { api } from "@/lib/api"
@@ -44,6 +45,7 @@ import { toastError } from "@/lib/toast-error"
 export function SandboxMenu({ sandbox, trigger }: { sandbox: SandboxView; trigger: ReactElement }) {
   const [saving, setSaving] = useState(false)
   const [renaming, setRenaming] = useState(false)
+  const [seeingBlocked, setSeeingBlocked] = useState(false)
   const [handingOff, setHandingOff] = useState(false)
   const [choosingAccount, setChoosingAccount] = useState(false)
   const { possible, actions, suspend, resume, askDelete, dialogs } = useSandboxActions(sandbox)
@@ -123,6 +125,9 @@ export function SandboxMenu({ sandbox, trigger }: { sandbox: SandboxView; trigge
             {allows(sandbox, "sandbox:handoff") && sandbox.repoUrl && (
               <HandoffItem sandbox={sandbox} onSelect={() => setHandingOff(true)} />
             )}
+            {allows(sandbox, "sandbox:network") && (
+              <BlockedHostsItem sandbox={sandbox} onSelect={() => setSeeingBlocked(true)} />
+            )}
             {actions.includes("delete") && (
               <DropdownMenuItem variant="destructive" onClick={askDelete}>
                 <Trash2Icon />
@@ -158,6 +163,7 @@ export function SandboxMenu({ sandbox, trigger }: { sandbox: SandboxView; trigge
 
       <AccountDialog sandbox={sandbox} open={choosingAccount} onOpenChange={setChoosingAccount} />
       <RenameDialog sandbox={sandbox} open={renaming} onOpenChange={setRenaming} />
+      <BlockedHostsDialog sandbox={sandbox} open={seeingBlocked} onOpenChange={setSeeingBlocked} />
       <HandoffDialog sandbox={sandbox} open={handingOff} onOpenChange={setHandingOff} />
       <SaveBlueprintDialog
         sandboxId={sandbox.id}

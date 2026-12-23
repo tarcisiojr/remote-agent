@@ -16,7 +16,9 @@ import {
   type Memory,
   type BlueprintNetwork,
   type NetworkBlock,
+  type NetworkGrant,
   type NetworkHost,
+  type NetworkRequest,
   type OrgTheme,
   type RepoImpact,
   type RepoRule,
@@ -117,7 +119,7 @@ interface DemoSandbox extends DemoKeeping {
 const verbs = (kind: string, list: string) => list.split(" ").map((v) => `${kind}:${v}`)
 const SANDBOX_CAN = verbs(
   "sandbox",
-  "account activity cost delete handoff keep open preview rename resume share suspend view"
+  "account activity cost delete handoff keep network open preview rename resume share suspend view"
 )
 /** Os quadros de qualquer repositório na demonstração. */
 const demoBoards = (repoUrl: string): BoardChoice[] => {
@@ -948,17 +950,79 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
       createdAt: minutesAgo(60 * 26),
     },
   ]
+  let networkGrants: NetworkGrant[] = [
+    {
+      blueprintId: "linux-claude",
+      blueprint: "",
+      host: "repo.example.com",
+      reason: "Bibliotecas internas do projeto de pagamentos.",
+      createdBy: "Dev Demonstração",
+      createdAt: minutesAgo(60 * 48),
+      expiresAt: new Date(Date.now() + 40 * 86_400_000).toISOString(),
+    },
+  ]
+  let networkRequests: NetworkRequest[] = [
+    {
+      id: "nrq-demo1",
+      blueprintId: "linux-claude",
+      blueprint: "",
+      host: "uploads.example.net",
+      reason: "Enviar os relatórios de cobertura para o painel do time.",
+      requestedBy: "Bia Souza",
+      mine: false,
+      status: "pending",
+      acceptsUploads: true,
+      createdAt: minutesAgo(130),
+      expiresAt: new Date(Date.now() + 29 * 86_400_000).toISOString(),
+    },
+    {
+      id: "nrq-demo2",
+      blueprintId: "linux-claude",
+      blueprint: "",
+      host: "paste.example.org",
+      reason: "Compartilhar trechos de log.",
+      requestedBy: "Dev Demonstração",
+      mine: true,
+      status: "rejected",
+      note: "Use a prévia de portas.",
+      decidedBy: "Dev Demonstração",
+      decidedAt: minutesAgo(60 * 20),
+      createdAt: minutesAgo(60 * 30),
+      expiresAt: new Date(Date.now() + 29 * 86_400_000).toISOString(),
+    },
+  ]
+  const named = <T extends { blueprintId: string }>(item: T): T => ({
+    ...item,
+    blueprint: findBlueprint(item.blueprintId).name,
+  })
+  const answer = (id: string, change: Partial<NetworkRequest>): NetworkRequest => {
+    const found = networkRequests.find((r) => r.id === id && r.status === "pending")
+    if (!found) throw new ApiError(409, "network_request_answered", "Este pedido já foi respondido ou venceu.")
+    Object.assign(found, change, { decidedBy: "Dev Demonstração", decidedAt: new Date().toISOString() })
+    return named(found)
+  }
+  /** O que o agente das sandboxes da demonstração tentou. */
+  const refusedHosts = ["download.oracle.com", "uploads.example.net", "registry.yarnpkg.com"]
   const networkLists = new Map<string, { hosts: string[]; revision: number }>()
   const networkOf = (id: string): BlueprintNetwork => {
     const list = networkLists.get(id)
-    const available = networkHosts.filter((h) => h.allowed).map((h) => h.host)
+    const organization = networkHosts.filter((h) => h.allowed).map((h) => h.host)
+    const granted = networkGrants.filter((g) => g.blueprintId === id)
+    const available = [...organization, ...granted.map((g) => g.host)]
+    const asked = networkRequests.filter((r) => r.blueprintId === id && r.status === "pending").map((r) => r.host)
     return {
       restricted: !!list,
-      hosts: (list?.hosts ?? []).map((host) => ({
-        host,
-        status: reaches(available, host) ? "active" : "outside",
-        acceptsUploads: acceptsUploads(host),
-      })),
+      hosts: (list?.hosts ?? []).map((host) => {
+        const grant = reaches(organization, host) ? undefined : granted.find((g) => reaches([g.host], host))
+        return {
+          host,
+          status: reaches(available, host) ? "active" : asked.includes(host) ? "pending" : "outside",
+          acceptsUploads: acceptsUploads(host),
+          granted: !!grant,
+          expiresAt: grant?.expiresAt,
+        }
+      }),
+      granted: granted.map(({ host, expiresAt }) => ({ host, expiresAt })),
       revision: list?.revision ?? 0,
       warnings:
         list && !reaches(list.hosts, "github.com")
@@ -979,8 +1043,8 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
     }
   }
   let networkBlocks: NetworkBlock[] = [
-    { host: "download.oracle.com", count: 4, lastAt: minutesAgo(12) },
-    { host: "api.openweathermap.org", count: 1, lastAt: minutesAgo(60 * 5) },
+    { host: "download.oracle.com", count: 4, lastAt: minutesAgo(12), blueprints: [] },
+    { host: "api.openweathermap.org", count: 1, lastAt: minutesAgo(60 * 5), blueprints: [] },
   ]
   let memoryEnabled = true
   let memories: Memory[] = [
@@ -1394,7 +1458,83 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
       else networkHosts = networkHosts.filter((h) => h !== found)
     },
     async listNetworkBlocks() {
-      return structuredClone(networkBlocks)
+      return networkBlocks.map((b) => ({ ...b, blueprints: [findBlueprint("linux-claude").name] }))
+    },
+    async getNetworkIdentity() {
+      return { state: "ok" }
+    },
+    async listNetworkRequests() {
+      return networkRequests.map(named)
+    },
+    async requestNetworkHost({ blueprintId, host: raw, reason }) {
+      const host = demoHost(raw)
+      const again = networkRequests.find(
+        (r) => r.blueprintId === blueprintId && r.host === host && r.status === "pending"
+      )
+      if (again) return named(again)
+      const added: NetworkRequest = {
+        id: `nrq-${Date.now()}`,
+        blueprintId,
+        blueprint: "",
+        host,
+        reason,
+        requestedBy: "Dev Demonstração",
+        mine: true,
+        status: "pending",
+        acceptsUploads: acceptsUploads(host),
+        createdAt: new Date().toISOString(),
+        expiresAt: new Date(Date.now() + 30 * 86_400_000).toISOString(),
+      }
+      networkRequests = [added, ...networkRequests]
+      return named(added)
+    },
+    async withdrawNetworkRequest(id) {
+      networkRequests = networkRequests.filter((r) => r.id !== id)
+    },
+    async approveNetworkRequest(id, { days = 90, forever, note }) {
+      const request = answer(id, { status: "approved", note })
+      networkGrants.push({
+        blueprintId: request.blueprintId,
+        blueprint: "",
+        host: request.host,
+        reason: request.reason ?? "",
+        createdBy: "Dev Demonstração",
+        createdAt: new Date().toISOString(),
+        expiresAt: forever ? undefined : new Date(Date.now() + days * 86_400_000).toISOString(),
+      })
+      return request
+    },
+    async rejectNetworkRequest(id, note) {
+      return answer(id, { status: "rejected", note })
+    },
+    async listNetworkGrants() {
+      return networkGrants.map(named)
+    },
+    async revokeNetworkGrant(blueprintId, host) {
+      networkGrants = networkGrants.filter((g) => g.blueprintId !== blueprintId || g.host !== host)
+    },
+    async getSandboxNetwork(id) {
+      const blueprintId = find(id).blueprint
+      const view = networkOf(blueprintId)
+      const listed = view.hosts.map((h) => h.host)
+      const pending = networkRequests.filter((r) => r.blueprintId === blueprintId && r.status === "pending")
+      return {
+        blueprintId,
+        blueprint: findBlueprint(blueprintId).name,
+        blocks: refusedHosts
+          .filter((h) => !reaches(view.available ?? [], h) || (view.restricted && !reaches(listed, h)))
+          .map((host, i) => {
+            const open = reaches(view.available ?? [], host)
+            const next = open ? "include" : pending.some((r) => r.host === host) ? "pending" : "request"
+            return {
+              host,
+              cause: open ? "blueprint" : "organization",
+              next,
+              count: i * 2 + 1,
+              lastAt: minutesAgo(9 + i * 40),
+            }
+          }),
+      }
     },
     async getAccess() {
       return structuredClone(access)

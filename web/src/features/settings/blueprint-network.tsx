@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
-import { CircleAlertIcon, CircleCheckIcon, CircleDashedIcon, TriangleAlertIcon, XIcon } from "lucide-react"
+import { CircleAlertIcon, CircleCheckIcon, CircleDashedIcon, ClockIcon, TriangleAlertIcon, XIcon } from "lucide-react"
 import { toast } from "sonner"
 
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
@@ -10,10 +10,12 @@ import { Input } from "@/components/ui/input"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Spinner } from "@/components/ui/spinner"
 import { api, ApiError, type BlueprintNetwork as Network } from "@/lib/api"
+import { day } from "@/lib/image-check"
 import { MAX_LISTED_HOSTS, reaches, typedHost } from "@/lib/network-hosts"
 import { queryKeys } from "@/lib/query-keys"
 import { ConfirmDialog } from "./confirm-delete-button"
 import { LoadError } from "./load-error"
+import { RequestHost } from "@/features/network/request-host"
 import { SettingsGroupBlock } from "./settings-section"
 
 /** O que a pessoa mudou e ainda não salvou, com a revisão que ela viu. */
@@ -24,7 +26,15 @@ interface Draft {
 }
 
 /** Destinos da internet de um blueprint: os da organização, ou só alguns deles. */
-export function BlueprintNetwork({ id, onDirty }: { id: string; onDirty: (dirty: boolean) => void }) {
+export function BlueprintNetwork({
+  id,
+  name,
+  onDirty,
+}: {
+  id: string
+  name: string
+  onDirty: (dirty: boolean) => void
+}) {
   const network = useQuery({ queryKey: queryKeys.blueprintNetwork(id), queryFn: () => api.getBlueprintNetwork(id) })
   return (
     <SettingsGroupBlock title="Rede">
@@ -38,7 +48,7 @@ export function BlueprintNetwork({ id, onDirty }: { id: string; onDirty: (dirty:
       )}
       {network.data &&
         (network.data.editable ? (
-          <NetworkForm id={id} network={network.data} onDirty={onDirty} />
+          <NetworkForm id={id} blueprint={name} network={network.data} onDirty={onDirty} />
         ) : (
           <NetworkSummary network={network.data} />
         ))}
@@ -48,17 +58,33 @@ export function BlueprintNetwork({ id, onDirty }: { id: string; onDirty: (dirty:
 
 function NetworkSummary({ network }: { network: Network }) {
   if (!network.restricted) {
-    return <p className="text-sm">Usa os destinos da organização.</p>
+    return (
+      <>
+        <p className="text-sm">Usa os destinos da organização.</p>
+        <GrantedHosts network={network} hosts={[]} />
+      </>
+    )
   }
   return (
     <>
       <p className="text-sm">Só estes destinos:</p>
       <HostList network={network} hosts={network.hosts.map((h) => h.host)} />
+      <GrantedHosts network={network} hosts={network.hosts.map((h) => h.host)} />
     </>
   )
 }
 
-function NetworkForm({ id, network, onDirty }: { id: string; network: Network; onDirty: (dirty: boolean) => void }) {
+function NetworkForm({
+  id,
+  blueprint,
+  network,
+  onDirty,
+}: {
+  id: string
+  blueprint: string
+  network: Network
+  onDirty: (dirty: boolean) => void
+}) {
   const queryClient = useQueryClient()
   const name = useId()
   const [draft, setDraft] = useState<Draft>()
@@ -135,11 +161,13 @@ function NetworkForm({ id, network, onDirty }: { id: string; network: Network; o
       {now.restricted && (
         <HostEditor
           network={network}
+          blueprint={{ id, name: blueprint }}
           hosts={now.hosts}
           disabled={save.isPending}
           onChange={(hosts) => change({ hosts })}
         />
       )}
+      <GrantedHosts network={network} hosts={now.restricted ? now.hosts : []} />
       {!dirty && network.warnings.length > 0 && (
         <Alert>
           <TriangleAlertIcon aria-hidden />
@@ -209,11 +237,13 @@ function NetworkForm({ id, network, onDirty }: { id: string; network: Network; o
 /** A lista, com o campo que inclui destinos: os da organização são sugeridos. */
 function HostEditor({
   network,
+  blueprint,
   hosts,
   disabled,
   onChange,
 }: {
   network: Network
+  blueprint: { id: string; name: string }
   hosts: string[]
   disabled: boolean
   onChange: (hosts: string[]) => void
@@ -275,8 +305,8 @@ function HostEditor({
         </div>
         {error && <FieldError>{error}</FieldError>}
         <FieldDescription id={`${ids}-help`}>
-          O campo sugere os destinos da organização. Um de fora dela fica guardado, mas só funciona quando ela o
-          liberar.
+          O campo sugere os destinos que este blueprint alcança. Um de fora fica guardado, e só funciona depois de
+          liberado.
         </FieldDescription>
       </Field>
       {hosts.length === 0 && left.length > 0 && left.length <= MAX_LISTED_HOSTS && (
@@ -292,6 +322,7 @@ function HostEditor({
       )}
       <HostList
         network={network}
+        blueprint={blueprint}
         hosts={hosts}
         disabled={disabled}
         onRemove={(host) => {
@@ -305,15 +336,20 @@ function HostEditor({
 
 function HostList({
   network,
+  blueprint,
   hosts,
   disabled,
   onRemove,
 }: {
   network: Network
+  /** Com ele, dá para pedir o que a organização não libera. */
+  blueprint?: { id: string; name: string }
   hosts: string[]
   disabled?: boolean
   onRemove?: (host: string) => void
 }) {
+  const list = useRef<HTMLUListElement>(null)
+  const [asking, setAsking] = useState("")
   if (hosts.length === 0) {
     return (
       <p className="text-sm text-muted-foreground">
@@ -322,12 +358,40 @@ function HostList({
     )
   }
   return (
-    <ul aria-label="Destinos da lista" className="flex max-w-xl flex-col divide-y divide-border border-y border-border">
+    <ul
+      ref={list}
+      tabIndex={-1}
+      aria-label="Destinos da lista"
+      className="flex max-w-xl flex-col divide-y divide-border border-y border-border outline-none"
+    >
       {hosts.map((host) => (
         <li key={host} className="flex min-h-8 items-center gap-3 py-1.5 text-sm">
-          <div className="flex min-w-0 flex-col gap-0.5">
+          <div className="flex min-w-0 flex-1 flex-col gap-0.5">
             <span className="font-mono break-all">{host}</span>
             <HostStatus network={network} host={host} />
+            {/* Só do que já foi salvo: o pedido é sobre a lista que vale. */}
+            {blueprint && asking !== host && network.hosts.some((h) => h.host === host && h.status === "outside") && (
+              <Button
+                variant="outline"
+                size="sm"
+                className="mt-1 self-start pointer-coarse:h-11"
+                aria-label={`Pedir liberação de ${host}`}
+                onClick={() => setAsking(host)}
+              >
+                Pedir liberação
+              </Button>
+            )}
+            {blueprint && asking === host && (
+              <RequestHost
+                blueprintId={blueprint.id}
+                blueprint={blueprint.name}
+                host={host}
+                onClose={() => {
+                  setAsking("")
+                  list.current?.focus() // o botão que abriu pode não voltar
+                }}
+              />
+            )}
           </div>
           {onRemove && (
             <Button
@@ -352,11 +416,41 @@ function HostStatus({ network, host }: { network: Network; host: string }) {
   const known = network.hosts.find((h) => h.host === host)
   // O que acabou de entrar ainda não passou pelo servidor.
   const active = known ? known.status === "active" : reaches(network.available ?? [], host)
-  const Icon = active ? CircleCheckIcon : known ? CircleAlertIcon : CircleDashedIcon
+  const pending = known?.status === "pending"
+  const Icon = active ? CircleCheckIcon : pending ? ClockIcon : known ? CircleAlertIcon : CircleDashedIcon
+  const grant = known ? known.granted && known : network.granted.find((g) => reaches([g.host], host))
+  const text = grant
+    ? `Liberado só aqui, ${untilText(grant.expiresAt)}`
+    : active
+      ? "Liberado pela organização"
+      : pending
+        ? "Aguardando quem administra"
+        : "A organização não libera este destino"
   return (
     <span className="flex items-center gap-1 text-xs text-muted-foreground">
       <Icon aria-hidden className="size-3.5 shrink-0" />
-      {active ? "Liberado pela organização" : "A organização não libera este destino"}
+      {text}
     </span>
+  )
+}
+
+const untilText = (at?: string) => (at ? `até ${day(at)}` : "sem prazo")
+
+/** O que foi liberado só a este blueprint e não aparece na lista. */
+function GrantedHosts({ network, hosts }: { network: Network; hosts: string[] }) {
+  const extra = network.granted.filter((g) => !reaches(hosts, g.host))
+  if (extra.length === 0) return null
+  return (
+    <div className="flex max-w-xl flex-col gap-1.5 text-sm">
+      <p>{hosts.length || network.restricted ? "Liberados a este blueprint, mas fora da lista:" : "E, só aqui:"}</p>
+      <ul aria-label="Liberados só a este blueprint" className="flex flex-col gap-1">
+        {extra.map((g) => (
+          <li key={g.host} className="flex flex-wrap gap-x-2">
+            <span className="font-mono break-all">{g.host}</span>
+            <span className="text-muted-foreground">{untilText(g.expiresAt)}</span>
+          </li>
+        ))}
+      </ul>
+    </div>
   )
 }

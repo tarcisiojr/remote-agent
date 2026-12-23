@@ -14,8 +14,10 @@ import {
   type LoginProvider,
   type Memory,
   type NetworkBlock,
+  type NetworkGrant,
   type Agent,
   type NetworkHost,
+  type NetworkRequest,
   type OrgTheme,
   type Page,
   type Person,
@@ -162,6 +164,24 @@ export function createHttpApi(fetcher: typeof fetch = fetch): PlatformApi {
     allowNetworkHost: (host) => mutate("/v1/network/hosts", "POST", { host }, fetcher),
     removeNetworkHost: (host) => mutate(`/v1/network/hosts/${encodeURIComponent(host)}`, "DELETE", undefined, fetcher),
     listNetworkBlocks: () => listAll<NetworkBlock>("/v1/network/blocks", fetcher),
+    getNetworkIdentity: () => request("/v1/network/identity", undefined, fetcher),
+    listNetworkRequests: () => listAll<NetworkRequest>("/v1/network/requests", fetcher),
+    requestNetworkHost: (req) => mutate("/v1/network/requests", "POST", req, fetcher),
+    withdrawNetworkRequest: (id) =>
+      mutate(`/v1/network/requests/${encodeURIComponent(id)}`, "DELETE", undefined, fetcher),
+    approveNetworkRequest: (id, approval) =>
+      mutate(`/v1/network/requests/${encodeURIComponent(id)}/approve`, "POST", approval, fetcher),
+    rejectNetworkRequest: (id, note) =>
+      mutate(`/v1/network/requests/${encodeURIComponent(id)}/reject`, "POST", { note }, fetcher),
+    listNetworkGrants: () => listAll<NetworkGrant>("/v1/network/grants", fetcher),
+    revokeNetworkGrant: (blueprintId, host) =>
+      mutate(
+        `/v1/network/grants/${encodeURIComponent(blueprintId)}/${encodeURIComponent(host)}`,
+        "DELETE",
+        undefined,
+        fetcher
+      ),
+    getSandboxNetwork: (id) => request(`/v1/sandboxes/${encodeURIComponent(id)}/network`, undefined, fetcher),
     previewLimits: (limits) => mutate("/v1/limits/preview", "POST", limits, fetcher),
     getPolicy: (teamId) =>
       request(`/v1/policy${teamId ? `?${new URLSearchParams({ teamId })}` : ""}`, undefined, fetcher),

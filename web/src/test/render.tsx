@@ -49,6 +49,7 @@ export const OWNER_CAN = {
     "delete",
     "handoff",
     "keep",
+    "network",
     "open",
     "preview",
     "read",

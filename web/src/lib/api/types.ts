@@ -1339,14 +1339,80 @@ export interface NetworkBlock {
   host: string
   count: number
   lastAt: string
+  /** Nomes dos blueprints em que foi recusado; nunca de quem. */
+  blueprints: string[]
+}
+
+/** Pedido de um destino para um blueprint. */
+export interface NetworkRequest {
+  id: string
+  blueprintId: string
+  blueprint: string
+  host: string
+  /** Faltam se o pedido é de outra pessoa e quem lê não administra. */
+  reason?: string
+  requestedBy?: string
+  mine: boolean
+  status: "pending" | "approved" | "rejected" | "expired"
+  acceptsUploads?: boolean
+  /** A lista do blueprint não tem o destino: liberar não basta. */
+  outsideList?: boolean
+  note?: string
+  decidedBy?: string
+  decidedAt?: string
+  createdAt: string
+  expiresAt: string
+}
+
+/** Destino de fora da organização, liberado só a um blueprint. */
+export interface NetworkGrant {
+  blueprintId: string
+  blueprint: string
+  host: string
+  reason: string
+  acceptsUploads?: boolean
+  outsideList?: boolean
+  createdBy: string
+  createdAt: string
+  /** Falta se não tem prazo. */
+  expiresAt?: string
+}
+
+/** Prazo de uma aprovação: sem `days`, 90 dias; `forever` é sem prazo. */
+export interface NetworkApproval {
+  days?: number
+  forever?: boolean
+  note?: string
+}
+
+/** Destino recusado a uma sandbox. */
+export interface SandboxBlock {
+  host: string
+  /** "limit": a sandbox guarda o alcance de antes de trocar de blueprint. */
+  cause: "organization" | "blueprint" | "limit"
+  /** O que a pessoa pode fazer. */
+  next: "request" | "pending" | "include" | "ask" | "none"
+  count: number
+  lastAt: string
+  acceptsUploads?: boolean
+}
+
+/** O que a rede recusou a uma sandbox; só o dono vê. */
+export interface SandboxNetwork {
+  blueprintId: string
+  blueprint: string
+  blocks: SandboxBlock[]
 }
 
 /** Destino da lista de um blueprint. */
 export interface ListedHost {
   host: string
-  /** "outside": a organização não o libera; fica guardado, sem efeito. */
-  status: "active" | "outside"
+  /** "outside": a organização não o libera; fica guardado, sem efeito. "pending": já foi pedido. */
+  status: "active" | "pending" | "outside"
   acceptsUploads?: boolean
+  /** Liberado só a este blueprint; sem `expiresAt`, sem prazo. */
+  granted?: boolean
+  expiresAt?: string
 }
 
 /** Destinos da internet das sandboxes de um blueprint. */
@@ -1361,7 +1427,9 @@ export interface BlueprintNetwork {
   /** O que pode deixar de funcionar com esta lista. */
   warnings: string[]
   editable: boolean
-  /** Os destinos da organização, só para quem edita. */
+  /** Liberados só a este blueprint, estejam ou não na lista. */
+  granted: { host: string; expiresAt?: string }[]
+  /** Os destinos que a lista pode ter, só para quem edita. */
   available?: string[]
 }
 
@@ -1742,6 +1810,18 @@ export interface PlatformApi {
   /** Remove o liberado na tela ou desliga um da instalação. */
   removeNetworkHost(host: string): Promise<void>
   listNetworkBlocks(): Promise<NetworkBlock[]>
+  /** "failing": o proxy não reconhece as sandboxes, e não há listas por blueprint. */
+  getNetworkIdentity(): Promise<{ state: "unknown" | "ok" | "failing"; checkedAt?: string }>
+  /** Todos, para quem administra; os próprios, para as outras pessoas. */
+  listNetworkRequests(): Promise<NetworkRequest[]>
+  /** Se o destino já foi pedido, devolve o pedido que existe. */
+  requestNetworkHost(req: { blueprintId: string; host: string; reason: string }): Promise<NetworkRequest>
+  withdrawNetworkRequest(id: string): Promise<void>
+  approveNetworkRequest(id: string, approval: NetworkApproval): Promise<NetworkRequest>
+  rejectNetworkRequest(id: string, note: string): Promise<NetworkRequest>
+  listNetworkGrants(): Promise<NetworkGrant[]>
+  revokeNetworkGrant(blueprintId: string, host: string): Promise<void>
+  getSandboxNetwork(sandboxId: string): Promise<SandboxNetwork>
   getAccess(): Promise<Access>
   setLocalLogin(enabled: boolean): Promise<void>
   /** Sem ID, cria o provedor. */

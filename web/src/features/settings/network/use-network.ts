@@ -34,8 +34,6 @@ export function useRemoveHost() {
 }
 
 function refreshNetwork(queryClient: ReturnType<typeof useQueryClient>) {
-  return Promise.all([
-    queryClient.invalidateQueries({ queryKey: queryKeys.networkHosts }),
-    queryClient.invalidateQueries({ queryKey: queryKeys.networkBlocks }),
-  ])
+  // Liberar para todos responde aos pedidos; fechar encerra as liberações por blueprint.
+  return queryClient.invalidateQueries({ queryKey: queryKeys.network })
 }

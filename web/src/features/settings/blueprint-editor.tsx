@@ -310,7 +310,7 @@ function EditorForm({
         </div>
       )}
 
-      <BlueprintNetwork id={detail.id} onDirty={setNetworkDirty} />
+      <BlueprintNetwork id={detail.id} name={detail.name} onDirty={setNetworkDirty} />
 
       {detail.versions.length > 0 && (
         <SettingsGroupBlock

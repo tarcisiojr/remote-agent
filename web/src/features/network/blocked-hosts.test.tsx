@@ -1,0 +1,154 @@
+import { screen, waitFor, within } from "@testing-library/react"
+import userEvent from "@testing-library/user-event"
+import { beforeEach, expect, it, vi } from "vitest"
+
+import type { SandboxBlock } from "@/lib/api"
+import type { SandboxView } from "@/features/sessions/model"
+import { renderWithQuery } from "@/test/render"
+import { BlockedHostsNotice } from "./blocked-hosts"
+
+const { api, toast } = vi.hoisted(() => ({
+  api: {
+    getSandboxNetwork: vi.fn(),
+    listNetworkRequests: vi.fn(),
+    requestNetworkHost: vi.fn(),
+    withdrawNetworkRequest: vi.fn(),
+    getBlueprintNetwork: vi.fn(),
+    setBlueprintNetwork: vi.fn(),
+  },
+  toast: { success: vi.fn(), error: vi.fn() },
+}))
+vi.mock("@/lib/api", () => ({ api }))
+vi.mock("sonner", () => ({ toast }))
+
+const block = (host: string, next: SandboxBlock["next"], cause: SandboxBlock["cause"] = "organization") => ({
+  host,
+  next,
+  cause,
+  count: 1,
+  lastAt: new Date().toISOString(),
+})
+const seen = (...blocks: ReturnType<typeof block>[]) =>
+  api.getSandboxNetwork.mockResolvedValue({ blueprintId: "bp-api", blueprint: "API", blocks })
+const mine = { id: "nrq-1", blueprintId: "bp-api", blueprint: "API", host: "a.example.com", mine: true }
+
+const sandbox = { id: "sbx-1", label: "Login", can: ["sandbox:network"] } as unknown as SandboxView
+const open = async () => {
+  const user = userEvent.setup()
+  renderWithQuery(<BlockedHostsNotice sandbox={sandbox} />)
+  await user.click(await screen.findByRole("button", { name: /recusados? em Login$/ }))
+  return { user, dialog: within(await screen.findByRole("dialog")) }
+}
+
+beforeEach(() => {
+  vi.clearAllMocks()
+  seen(block("repo.example.com", "request"))
+  api.listNetworkRequests.mockResolvedValue([])
+  api.requestNetworkHost.mockResolvedValue({ ...mine, status: "pending" })
+  api.withdrawNetworkRequest.mockResolvedValue(undefined)
+})
+
+it("sem nada recusado, não ocupa espaço", async () => {
+  seen()
+  const { container } = renderWithQuery(<BlockedHostsNotice sandbox={sandbox} />)
+  await waitFor(() => expect(api.getSandboxNetwork).toHaveBeenCalled())
+  expect(container.textContent).toBe("")
+})
+
+it("quem não é dono não pergunta", () => {
+  renderWithQuery(<BlockedHostsNotice sandbox={{ ...sandbox, can: ["sandbox:view"] } as SandboxView} />)
+  expect(api.getSandboxNetwork).not.toHaveBeenCalled()
+})
+
+it("diz o próximo passo de cada destino", async () => {
+  seen(
+    block("a.example.com", "ask", "blueprint"),
+    block("b.example.com", "pending"),
+    block("c.example.com", "none", "limit"),
+    block("d.example.com", "none")
+  )
+  const { dialog } = await open()
+  expect(await dialog.findByText(/Fale com quem cuida dele/)).toBeTruthy()
+  expect(dialog.getByText(/Aguardando quem administra/)).toBeTruthy()
+  expect(dialog.getByText(/crie uma sandbox nova/)).toBeTruthy()
+  expect(dialog.getByText(/não usa mais o blueprint/)).toBeTruthy()
+  expect(dialog.queryByRole("button", { name: /Pedir|Incluir/ })).toBeNull()
+})
+
+it("pede a liberação com o motivo, só pelo teclado", async () => {
+  const { user, dialog } = await open()
+  const ask = await dialog.findByRole("button", { name: "Pedir liberação de repo.example.com" })
+  ask.focus()
+  await user.keyboard("{Enter}")
+  const reason = dialog.getByLabelText("Para que serve")
+  expect(reason).toHaveFocus()
+  await user.keyboard("curto")
+  expect(dialog.getByRole("button", { name: "Enviar pedido" })).toBeDisabled()
+  await user.keyboard(" demais para valer")
+  await user.tab()
+  await user.keyboard("{Enter}")
+  await waitFor(() =>
+    expect(api.requestNetworkHost).toHaveBeenCalledWith({
+      blueprintId: "bp-api",
+      host: "repo.example.com",
+      reason: "curto demais para valer",
+    })
+  )
+  // O foco não se perde com o botão que sumiu.
+  await waitFor(() => expect(dialog.getByRole("heading", { name: "Destinos recusados" })).toHaveFocus())
+})
+
+it("Esc fecha o pedido, e não o diálogo; o erro mantém o que foi escrito", async () => {
+  const { user, dialog } = await open()
+  await user.click(await dialog.findByRole("button", { name: /^Pedir liberação/ }))
+  api.requestNetworkHost.mockRejectedValue(new Error("Você já tem 20 pedidos à espera."))
+  await user.type(dialog.getByLabelText("Para que serve"), "bibliotecas internas")
+  await user.click(dialog.getByRole("button", { name: "Enviar pedido" }))
+  expect(await dialog.findByText("Você já tem 20 pedidos à espera.")).toBeTruthy()
+  expect(dialog.getByLabelText("Para que serve")).toHaveValue("bibliotecas internas")
+  await user.click(dialog.getByLabelText("Para que serve"))
+  await user.keyboard("{Escape}")
+  expect(dialog.queryByLabelText("Para que serve")).toBeNull()
+  expect(screen.getByRole("dialog")).toBeTruthy()
+})
+
+it("inclui na lista o que a organização já libera, sobre a revisão atual", async () => {
+  seen(block("ghcr.io", "include", "blueprint"))
+  api.getBlueprintNetwork.mockResolvedValue({ hosts: [{ host: "pypi.org", status: "active" }], revision: 4 })
+  api.setBlueprintNetwork.mockResolvedValue({})
+  const { user, dialog } = await open()
+  await user.click(await dialog.findByRole("button", { name: "Incluir ghcr.io na lista" }))
+  await waitFor(() =>
+    expect(api.setBlueprintNetwork).toHaveBeenCalledWith("bp-api", { hosts: ["pypi.org", "ghcr.io"], revision: 4 })
+  )
+  expect(toast.success).toHaveBeenCalled()
+  api.setBlueprintNetwork.mockRejectedValue(new Error("mudou"))
+  await user.click(await dialog.findByRole("button", { name: "Incluir ghcr.io na lista" }))
+  await waitFor(() => expect(toast.error).toHaveBeenCalled())
+})
+
+it("mostra a resposta dos pedidos da pessoa e deixa retirar o que espera", async () => {
+  api.listNetworkRequests.mockResolvedValue([
+    { ...mine, status: "pending" },
+    { ...mine, id: "nrq-2", host: "b.example.com", status: "rejected", note: "use o pypi.org" },
+    { ...mine, id: "nrq-3", host: "c.example.com", status: "approved", outsideList: true },
+    { ...mine, id: "nrq-4", host: "d.example.com", status: "expired" },
+    { ...mine, id: "nrq-5", host: "alheio.example.com", mine: false, status: "pending" },
+    { ...mine, id: "nrq-6", host: "outro.example.com", blueprintId: "bp-web", status: "pending" },
+  ])
+  const { user, dialog } = await open()
+  const list = within(await dialog.findByRole("list", { name: "Seus pedidos" }))
+  expect(list.getByText("Recusado: use o pypi.org")).toBeTruthy()
+  expect(list.getByText("Aprovado, mas fora da lista deste blueprint")).toBeTruthy()
+  expect(list.getByText("Venceu sem resposta")).toBeTruthy()
+  expect(list.queryByText(/alheio|outro/)).toBeNull()
+  await user.click(list.getByRole("button", { name: "Retirar o pedido de a.example.com" }))
+  await waitFor(() => expect(api.withdrawNetworkRequest).toHaveBeenCalledWith("nrq-1"))
+})
+
+it("sem saber o que foi recusado, não inventa um aviso", async () => {
+  api.getSandboxNetwork.mockRejectedValue(new Error("fora"))
+  renderWithQuery(<BlockedHostsNotice sandbox={sandbox} />)
+  await waitFor(() => expect(api.getSandboxNetwork).toHaveBeenCalled())
+  expect(screen.queryByRole("button")).toBeNull()
+})

@@ -39,6 +39,11 @@ export function NetworkBlocks() {
                   {b.count === 1 ? "1 tentativa" : `${b.count} tentativas`}, a última{" "}
                   {formatRelative(new Date(b.lastAt), now)}
                 </span>
+                {b.blueprints.length > 0 && (
+                  <span className="text-xs break-words text-muted-foreground">
+                    {b.blueprints.length === 1 ? "No blueprint" : "Nos blueprints"} {b.blueprints.join(", ")}
+                  </span>
+                )}
               </div>
               <Button
                 variant="outline"

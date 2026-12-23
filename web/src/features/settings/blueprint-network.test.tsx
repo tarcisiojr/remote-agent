@@ -8,7 +8,12 @@ import { renderWithQuery } from "@/test/render"
 import { BlueprintNetwork } from "./blueprint-network"
 
 const { api, toast } = vi.hoisted(() => ({
-  api: { getBlueprintNetwork: vi.fn(), setBlueprintNetwork: vi.fn(), clearBlueprintNetwork: vi.fn() },
+  api: {
+    getBlueprintNetwork: vi.fn(),
+    setBlueprintNetwork: vi.fn(),
+    clearBlueprintNetwork: vi.fn(),
+    requestNetworkHost: vi.fn(),
+  },
   toast: { success: vi.fn(), error: vi.fn() },
 }))
 vi.mock("@/lib/api", async () => ({ api, ApiError: (await import("@/lib/api/types")).ApiError }))
@@ -17,6 +22,7 @@ vi.mock("sonner", () => ({ toast }))
 const open: Network = {
   restricted: false,
   hosts: [],
+  granted: [],
   revision: 0,
   warnings: [],
   editable: true,
@@ -34,7 +40,7 @@ const listed: Network = {
 
 const show = () => {
   const onDirty = vi.fn()
-  renderWithQuery(<BlueprintNetwork id="bp-1" onDirty={onDirty} />)
+  renderWithQuery(<BlueprintNetwork id="bp-1" name="API" onDirty={onDirty} />)
   return { user: userEvent.setup(), onDirty }
 }
 const save = () => screen.getByRole("button", { name: "Salvar rede" })
@@ -143,4 +149,45 @@ it("deixa tentar de novo quando a rede não carrega", async () => {
   const { user } = show()
   await user.click(await screen.findByRole("button", { name: /Tentar/ }))
   expect(await screen.findByText("Usa os destinos da organização.")).toBeTruthy()
+})
+
+it("pede o que a organização não libera e mostra o que já foi pedido ou liberado", async () => {
+  const until = "2027-03-23T12:00:00Z"
+  api.getBlueprintNetwork.mockResolvedValue({
+    ...listed,
+    granted: [{ host: "so-aqui.example.com", expiresAt: until }, { host: "esquecido.example.com" }],
+    hosts: [
+      ...listed.hosts,
+      { host: "pedido.example.com", status: "pending" },
+      { host: "so-aqui.example.com", status: "active", granted: true, expiresAt: until },
+    ],
+  })
+  api.requestNetworkHost.mockResolvedValue({ mine: true })
+  const { user, onDirty } = show()
+  expect(await screen.findByText("Aguardando quem administra")).toBeTruthy()
+  expect(screen.getByText(/Liberado só aqui, até 23\/03/)).toBeTruthy()
+  const extra = within(screen.getByRole("list", { name: "Liberados só a este blueprint" }))
+  expect(extra.getAllByRole("listitem").map((i) => i.textContent)).toEqual(["esquecido.example.comsem prazo"])
+
+  const ask = screen.getAllByRole("button", { name: /^Pedir liberação/ })
+  expect(ask.map((b) => b.getAttribute("aria-label"))).toEqual(["Pedir liberação de repo.example.com"])
+  await user.click(ask[0])
+  await user.keyboard("bibliotecas internas")
+  await user.click(screen.getByRole("button", { name: "Enviar pedido" }))
+  await waitFor(() =>
+    expect(api.requestNetworkHost).toHaveBeenCalledWith({
+      blueprintId: "bp-1",
+      host: "repo.example.com",
+      reason: "bibliotecas internas",
+    })
+  )
+  expect(api.setBlueprintNetwork).not.toHaveBeenCalled() // pedir não salva a lista
+  expect(onDirty).not.toHaveBeenCalledWith(true)
+})
+
+it("quem só usa vê o que foi liberado, sem poder pedir por aqui", async () => {
+  api.getBlueprintNetwork.mockResolvedValue({ ...open, editable: false, granted: [{ host: "a.example.com" }] })
+  show()
+  expect(await screen.findByText("a.example.com")).toBeTruthy()
+  expect(screen.queryByRole("button")).toBeNull()
 })

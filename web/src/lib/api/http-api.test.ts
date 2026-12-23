@@ -521,6 +521,15 @@ it("chama as rotas de acesso e de login", async () => {
   await api.allowNetworkHost("pypi.org")
   await api.removeNetworkHost(".exemplo.com")
   await api.listNetworkBlocks()
+  await api.getNetworkIdentity()
+  await api.listNetworkRequests()
+  await api.requestNetworkHost({ blueprintId: "bp-1", host: "a.example.com", reason: "para que serve" })
+  await api.withdrawNetworkRequest("nrq/1")
+  await api.approveNetworkRequest("nrq-1", { days: 30 })
+  await api.rejectNetworkRequest("nrq-1", "não")
+  await api.listNetworkGrants()
+  await api.revokeNetworkGrant("bp/1", ".example.com")
+  await api.getSandboxNetwork("sbx/1")
   await api.getAccess()
   await api.setLocalLogin(true)
   await api.saveLoginProvider(null, provider)
@@ -556,6 +565,15 @@ it("chama as rotas de acesso e de login", async () => {
     "POST /api/v1/network/hosts",
     "DELETE /api/v1/network/hosts/.exemplo.com",
     "GET /api/v1/network/blocks?_limit=200",
+    "GET /api/v1/network/identity",
+    "GET /api/v1/network/requests?_limit=200",
+    "POST /api/v1/network/requests",
+    "DELETE /api/v1/network/requests/nrq%2F1",
+    "POST /api/v1/network/requests/nrq-1/approve",
+    "POST /api/v1/network/requests/nrq-1/reject",
+    "GET /api/v1/network/grants?_limit=200",
+    "DELETE /api/v1/network/grants/bp%2F1/.example.com",
+    "GET /api/v1/sandboxes/sbx%2F1/network",
     "GET /api/v1/access",
     "GET /api/v1/access/providers?_limit=200",
     "GET /api/v1/access/people?_limit=200",

@@ -87,6 +87,7 @@ beforeEach(() => {
   api.getBlueprint.mockResolvedValue(detail())
   api.getBlueprintNetwork.mockResolvedValue({
     restricted: false,
+    granted: [],
     hosts: [],
     revision: 0,
     warnings: [],

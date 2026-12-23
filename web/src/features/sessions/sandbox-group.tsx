@@ -23,6 +23,7 @@ import {
 } from "@/components/ui/sidebar"
 import { Spinner } from "@/components/ui/spinner"
 import { AlertIcon } from "@/features/alerts/alert-icon"
+import { BlockedHostsNotice } from "@/features/network/blocked-hosts"
 import { LossNotice } from "@/features/sandboxes/loss-notice"
 import { SandboxMenu } from "@/features/sandboxes/sandbox-menu"
 import { lifecycleText } from "@/lib/lifecycle"
@@ -164,6 +165,7 @@ export function SandboxGroup({
               {sandbox.state === "failed" && !sandbox.loss && sandbox.lastError && (
                 <p className="px-2 py-1 text-xs break-words text-destructive">{sandbox.lastError}</p>
               )}
+              {accepts && allows(sandbox, "sandbox:network") && <BlockedHostsNotice sandbox={sandbox} />}
               {!opens && (
                 <p className="px-2 py-1 text-xs text-pretty text-muted-foreground">
                   Só {owner} abre as sessões desta sandbox.

@@ -741,3 +741,31 @@ it("restringe a rede de um blueprint e recusa a revisão velha", async () => {
   await api.clearBlueprintNetwork(id, 1)
   expect((await api.getBlueprintNetwork(id)).restricted).toBe(false)
 })
+
+it("pede, aprova e encerra um destino só para um blueprint", async () => {
+  const api = createDemoApi({ activityRate: 0 })
+  const [sandbox] = await api.listSandboxes()
+  const before = await api.getSandboxNetwork(sandbox.id)
+  expect(before.blocks.map((b) => b.next)).toEqual(["request", "pending", "request"])
+  const { blueprintId } = before
+  const host = before.blocks[0].host
+  const request = await api.requestNetworkHost({ blueprintId, host, reason: "baixar o JDK" })
+  expect(request).toMatchObject({ mine: true, status: "pending" })
+  expect((await api.requestNetworkHost({ blueprintId, host, reason: "de novo" })).id).toBe(request.id)
+  await api.setBlueprintNetwork(blueprintId, { hosts: ["github.com", host], revision: 0 })
+  expect((await api.getBlueprintNetwork(blueprintId)).hosts[0].status).toBe("pending")
+
+  await api.approveNetworkRequest(request.id, { days: 7 })
+  await expect(api.rejectNetworkRequest(request.id, "")).rejects.toMatchObject({ code: "network_request_answered" })
+  expect((await api.getBlueprintNetwork(blueprintId)).hosts[0]).toMatchObject({ status: "active", granted: true })
+  expect((await api.getSandboxNetwork(sandbox.id)).blocks.map((b) => b.host)).not.toContain(host)
+  expect((await api.listNetworkGrants()).map((g) => g.host)).toContain(host)
+  await api.revokeNetworkGrant(blueprintId, host)
+  expect((await api.listNetworkGrants()).map((g) => g.host)).not.toContain(host)
+
+  const other = await api.requestNetworkHost({ blueprintId, host: "x.example.com", reason: "outro destino" })
+  await api.withdrawNetworkRequest(other.id)
+  expect((await api.listNetworkRequests()).map((r) => r.id)).not.toContain(other.id)
+  expect((await api.getNetworkIdentity()).state).toBe("ok")
+  expect((await api.listNetworkBlocks())[0].blueprints).toHaveLength(1)
+})
