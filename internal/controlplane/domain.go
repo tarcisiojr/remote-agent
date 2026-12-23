@@ -402,6 +402,8 @@ type Trigger struct {
 	Flow *Flow `json:"flow"`
 	// FlowError diz o que impede o fluxo de andar e o que fazer.
 	FlowError string `json:"flowError"`
+	// Review liga o revisor de MRs e PRs; nil, desligado.
+	Review *TriggerReview `json:"review"`
 	// Cron, TimeZone e NextRunAt são das tarefas agendadas. Sem NextRunAt, a
 	// tarefa está pausada.
 	Cron      string     `json:"-"`

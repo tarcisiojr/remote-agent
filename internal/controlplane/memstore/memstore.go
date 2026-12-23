@@ -4,6 +4,7 @@ package memstore
 import (
 	"context"
 	"fmt"
+	"maps"
 	"slices"
 	"sort"
 	"sync"
@@ -80,6 +81,7 @@ type Store struct {
 	briefs         map[string]cp.SandboxBrief
 	prints         map[string][]savedPrint // por sandbox, do mais antigo para o mais novo
 	flowCards      map[cardKey]cp.FlowCard
+	reviews        map[string]cp.Review
 
 	// PublicURL é o endereço da interface, para os links dos eventos.
 	PublicURL string
@@ -96,6 +98,7 @@ func New() *Store {
 		upkeep:       map[string]cp.Upkeep{},
 		prints:       map[string][]savedPrint{},
 		flowCards:    map[cardKey]cp.FlowCard{},
+		reviews:      map[string]cp.Review{},
 		sessions:     map[string]webSession{},
 		sandboxes:    map[string]cp.Sandbox{},
 		blueprints:   map[string]cp.Blueprint{},
@@ -696,6 +699,7 @@ func (s *Store) DeleteTrigger(_ context.Context, id string) error {
 			delete(s.waiting, task.ID)
 		}
 	}
+	maps.DeleteFunc(s.reviews, func(_ string, r cp.Review) bool { return r.TriggerID == id })
 	for key := range s.flowCards {
 		if key.trigger == id {
 			delete(s.flowCards, key)

@@ -121,6 +121,8 @@ type PolicyChange struct {
 	Sandbox *cp.SandboxRules `json:"sandbox,omitempty"`
 	// Blueprints ausente fica como está; vazio, volta a herdar tudo.
 	Blueprints *cp.BlueprintRules `json:"blueprints,omitempty"`
+	// Review ausente fica como está; vazio, volta a herdar tudo.
+	Review *cp.ReviewRules `json:"review,omitempty"`
 }
 
 func (c PolicyChange) apply(p cp.TeamPolicy) (cp.TeamPolicy, error) {
@@ -166,6 +168,12 @@ func (c PolicyChange) apply(p cp.TeamPolicy) (cp.TeamPolicy, error) {
 			return cp.TeamPolicy{}, err
 		}
 		p.Blueprints = *c.Blueprints
+	}
+	if c.Review != nil {
+		if err := c.Review.Check(); err != nil {
+			return cp.TeamPolicy{}, err
+		}
+		p.Review = *c.Review
 	}
 	return p, nil
 }

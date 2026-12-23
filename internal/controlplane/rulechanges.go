@@ -165,6 +165,29 @@ var ruleLoosens = map[string]loosens{
 	},
 	"blueprints.unfixed":    switchesOn(func(p TeamPolicy) bool { return !EffectiveBlueprints(p.Blueprints, nil).Unfixed.Value }),
 	"blueprints.unverified": switchesOn(func(p TeamPolicy) bool { return !EffectiveBlueprints(p.Blueprints, nil).Unverified.Value }),
+	"review.enabled":        switchesOn(func(p TeamPolicy) bool { return EffectiveReview(p.Review, nil).Enabled.Value }),
+	"review.forkLogin": func(from, to TeamPolicy, team bool) bool {
+		allows := func(p TeamPolicy) bool {
+			return p.Review.ForkLogin == nil && team || p.Review.ForkLogin != nil && *p.Review.ForkLogin
+		}
+		return allows(to) && !allows(from)
+	},
+	"review.maxDiffKB":   reviewGrows(func(r ReviewRules) *int64 { return r.MaxDiffKB }, func(p ReviewPolicy) Setting { return p.MaxDiffKB }),
+	"review.maxMinutes":  reviewGrows(func(r ReviewRules) *int64 { return r.MaxMinutes }, func(p ReviewPolicy) Setting { return p.MaxMinutes }),
+	"review.maxComments": reviewGrows(func(r ReviewRules) *int64 { return r.MaxComments }, func(p ReviewPolicy) Setting { return p.MaxComments }),
+}
+
+// reviewGrows é o limite do revisor que abre ao crescer. No time, não escolher é o maior.
+func reviewGrows(chosen func(ReviewRules) *int64, effective func(ReviewPolicy) Setting) loosens {
+	return func(from, to TeamPolicy, team bool) bool {
+		size := func(p TeamPolicy) int64 {
+			if team && chosen(p.Review) == nil {
+				return math.MaxInt64
+			}
+			return effective(EffectiveReview(p.Review, nil)).Value
+		}
+		return size(to) > size(from)
+	}
 }
 
 func contains(all, some []string) bool {

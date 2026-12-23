@@ -477,6 +477,7 @@ type Store interface {
 	TriggerStore
 	TaskStore
 	FlowStore
+	ReviewStore
 	WebhookStore
 	UsageStore
 	BudgetStore

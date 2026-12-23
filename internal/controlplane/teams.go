@@ -57,6 +57,8 @@ type TeamPolicy struct {
 	Sandbox SandboxRules `json:"sandbox,omitzero"`
 	// Blueprints é o que impede uma imagem (ver EffectiveBlueprints).
 	Blueprints BlueprintRules `json:"blueprints,omitzero"`
+	// Review é o que o revisor de código pode fazer (ver EffectiveReview).
+	Review ReviewRules `json:"review,omitzero"`
 }
 
 // ErrPolicyChanged recusa uma mudança feita sobre um nome ou regras que não são
