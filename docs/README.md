@@ -47,6 +47,7 @@ Plataforma para provisionar ambientes remotos (VMs e pods) e operar **clients de
 | [Auditoria e retenção](operations/auditoria.md) | Exportar a auditoria, entregá-la a um SIEM, o formato dos registros e por quanto tempo cada um fica guardado |
 | [Preço e orçamento](operations/orcamento.md) | Dar preço ao recurso reservado, a verba mensal de cada time e os avisos |
 | [Segurança dos blueprints](operations/seguranca-blueprints.md) | Falhas das imagens, exceções, base de falhas com e sem internet, assinatura e digest exigido no cluster |
+| [Assinatura no cluster](operations/assinatura-no-cluster.md) | O cluster recusar imagens sem a assinatura esperada: ligar com o Kyverno, espelho interno, sem internet e o que acontece se ele cair |
 | [Manutenção dos blueprints](operations/manutencao-dos-blueprints.md) | Testar cada versão antes de ela valer e refazer a imagem sozinha: comandos, conta usada e o que fazer quando falha ou para |
 | [Limpeza das imagens](operations/limpeza-de-imagens.md) | Relatar e apagar as imagens que ninguém usa e recuperar o disco do registry |
 | [Backup e restauração](operations/backup.md) | O que copiar, o que guardar à parte, agendar, restaurar no Compose e no Kubernetes |
@@ -113,6 +114,7 @@ Plataforma para provisionar ambientes remotos (VMs e pods) e operar **clients de
 | [0050](adr/0050-preview-no-convite.md) | Preview numa sessão compartilhada: um endereço por pessoa e porta, com corte na hora, e cookies que um vizinho não planta | Aceito |
 | [0051](adr/0051-servidores-mcp-pela-plataforma.md) | Servidores MCP do cadastro, atendidos pela plataforma: a credencial fora da sandbox e tudo conferido a cada pedido | Aceito |
 | [0052](adr/0052-robo-por-github-app.md) | O GitHub App instalado como robô do time: um token por repositório e operação, e a prova de quem administra | Aceito |
+| [0054](adr/0054-assinatura-conferida-no-cluster.md) | O cluster confere a assinatura das imagens com o Kyverno que ele já tem, recusa o que não conhece e não prende o que já roda | Aceito |
 | [0056](adr/0056-aproveitar-a-aprovacao-do-ci.md) | A versão aproveita o CI que já aprovou o mesmo commit | Aceito |
 
 Modelo de ADR: [adr/template.md](adr/template.md).

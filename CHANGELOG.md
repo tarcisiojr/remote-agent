@@ -7,6 +7,11 @@ O que muda para quem instala e usa o Remote Agents. O formato segue o [Keep a Ch
 ### Corrigido
 
 - O terminal aberto não some mais quando a sandbox reconecta ou o Relay demora a responder. A tela trocava para "Sessão encerrada" por alguns segundos e perdia, sem aviso, o que a pessoa digitava.
+- O guia de versões copiava as imagens para o registry do cluster sem a assinatura. O `oras cp` agora leva `-r`.
+
+### Adicionado
+
+- **O cluster pode recusar imagens sem a assinatura esperada**, com `imageSignatures.enabled` no chart e o Kyverno 1.20 ou mais novo, que você instala. As da plataforma precisam da assinatura do workflow que as publicou ou da sua chave; as outras conhecidas, do digest; e o resto é recusado. Vem desligado, e `auditOnly` só relata: [como ligar, com espelho interno e sem internet](docs/operations/assinatura-no-cluster.md).
 
 ## [0.7.0] - 2026-12-23
 

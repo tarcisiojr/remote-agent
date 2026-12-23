@@ -32,7 +32,7 @@ brew install go
 # pnpm via corepack (vem com o Node)
 corepack enable pnpm
 
-# Só para testar a instalação no Kubernetes (make kube-check, ~6 GB livres no disco do Docker, ou kube-upgrade-check, que guarda duas versões das imagens e pede mais)
+# Só para testar a instalação no Kubernetes (make kube-check, ~6 GB livres no disco do Docker, kube-upgrade-check, que guarda duas versões das imagens e pede mais, ou kube-signatures-check, que não constrói nada)
 brew install kind kubectl helm
 ```
 

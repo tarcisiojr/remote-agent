@@ -115,6 +115,8 @@ O backup leva a chave junto com os outros segredos do cofre. Restaurar o banco s
   `oras resolve --plain-http localhost:5000/remote-agents/agent-claude:$VERSION` mostra o digest.
 - **Instalação que já existia:** as sandboxes criadas antes usam a etiqueta e **deixariam de retomar**. Ligue só depois de recriá-las.
 
+Para o cluster recusar também as imagens de fora e conferir a assinatura das da plataforma, veja [Conferir a assinatura no cluster](assinatura-no-cluster.md).
+
 ## O que isto não faz
 
 - **Não detecta um Dockerfile mal-intencionado.** O verificador lê o que a imagem declara ter; quem quiser esconder um pacote consegue.

@@ -36,7 +36,7 @@ cosign verify ghcr.io/tarcisiojr/charts/remote-agents:$VERSION \
 
 A 0.1.0 foi assinada quando o repositório se chamava `remote-agent`: para ela, tire o `s` final do nome na identidade.
 
-Troque o endereço para conferir uma imagem, como `ghcr.io/tarcisiojr/remote-agents/sandbox:$VERSION`. Se o comando falhar, não instale. Para o cluster recusar sozinho o que não estiver assinado, use a mesma identidade numa política do Kyverno ou do Sigstore Policy Controller.
+Troque o endereço para conferir uma imagem, como `ghcr.io/tarcisiojr/remote-agents/sandbox:$VERSION`. Se o comando falhar, não instale. Para o cluster recusar sozinho o que não estiver assinado, ligue a [conferência no cluster](assinatura-no-cluster.md).
 
 A lista de componentes (SBOM) e a proveniência acompanham cada imagem, cobertas pela mesma assinatura:
 
@@ -86,9 +86,11 @@ Com `sandboxes.docker`, a política de admissão só aceita agentes vindos do re
 
 ```bash
 kubectl -n ra-control port-forward svc/registry 5000:5000 &
-oras cp --to-plain-http ghcr.io/tarcisiojr/remote-agents/sandbox:$VERSION localhost:5000/remote-agents/sandbox:$VERSION
-oras cp --to-plain-http registry.example.com/remote-agents/agent-claude:$VERSION localhost:5000/remote-agents/agent-claude:$VERSION
+oras cp -r --to-plain-http ghcr.io/tarcisiojr/remote-agents/sandbox:$VERSION localhost:5000/remote-agents/sandbox:$VERSION
+oras cp -r --to-plain-http registry.example.com/remote-agents/agent-claude:$VERSION localhost:5000/remote-agents/agent-claude:$VERSION
 ```
+
+O `-r` leva também a assinatura.
 
 Nos valores, use o endereço do registry dentro do cluster (`registry.clusterIP` e `registry.port`):
 
@@ -126,6 +128,7 @@ Na primeira instalação o registry ainda não existe: instale, copie as imagens
    ```
 
    Tire a entrada quando nenhuma sandbox a usar mais.
+   Com a [assinatura conferida no cluster](assinatura-no-cluster.md), o endereço de uma imagem que as sandboxes ainda usam precisa continuar nos valores.
 4. **Atualize** com o comando de [instalar](#instalar) e a versão nova. Não use `--reuse-values`: ele manteria as imagens da versão antiga. As imagens dos agentes e as copiadas para o registry do cluster também precisam da versão nova.
 5. **Confira** a interface e uma sandbox nova.
 

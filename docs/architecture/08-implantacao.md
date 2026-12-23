@@ -48,7 +48,7 @@ flowchart TB
 | Identidade | Keycloak ou o IdP corporativo existente (OIDC), ou só contas da plataforma (`auth.mode=local`, com `auth.adminEmail` e `ADMIN_PASSWORD` no Secret, de 12 caracteres ou mais). O administrador soma outros provedores pela interface |
 | Entrega | GitOps com Argo CD + Helm charts |
 | Observabilidade | Prometheus e Grafana ([implementado](../operations/observabilidade.md)); registros em JSON para o coletor que houver (Loki ou outro); exportação de auditoria para o SIEM |
-| Admissão | `sandboxes.requireDigest`: só aceita por digest as imagens construídas na instalação. Conferir também a assinatura no cluster (Kyverno ou similar) é planejado |
+| Admissão | `sandboxes.requireDigest`: só aceita por digest as imagens construídas na instalação. `imageSignatures`: com o Kyverno, só aceita as imagens da plataforma com a assinatura esperada, e as outras conhecidas, por digest ([guia](../operations/assinatura-no-cluster.md)). As duas vêm desligadas |
 
 ### Rastreamento sem OpenTelemetry
 

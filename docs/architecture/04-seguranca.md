@@ -130,6 +130,7 @@ A sandbox é operada **pelo agente**, não por um terminal livre:
 Detalhes no [ADR 0026](../adr/0026-verificacao-e-assinatura-das-imagens.md) e no [guia](../operations/seguranca-blueprints.md).
 
 - **O conteúdo é o que foi construído.** A sandbox usa a imagem pelo digest, e a assinatura da instalação, conferida antes de criá-la, o liga ao blueprint, à versão e aos arquivos de que ela saiu. Trocar a etiqueta no registry ou a linha no banco faz a sandbox ser recusada.
+- **O cluster pode conferir por conta própria**, com o Kyverno: as imagens da plataforma pela assinatura, as outras conhecidas pelo digest, e o resto é recusado, mesmo para quem cria um pod sem passar pelo control plane. Vem desligado ([guia](../operations/assinatura-no-cluster.md), [ADR 0054](../adr/0054-assinatura-conferida-no-cluster.md)).
 - **Falhas conhecidas impedem a versão nova**, conforme a regra da organização, que o time só aperta. O que vem da imagem da plataforma aparece separado. Uma exceção tem motivo, autor e prazo.
 - **"Não verificada" nunca aparece como "sem falhas"**, e a organização pode impedir também essas.
 - **O verificador trata a imagem como hostil:** roda sem rede (no Kubernetes, só com o registry do cluster), sem credencial, com memória e tempo limitados, e monta a imagem só para leitura. Quem baixa a base de falhas é outro contêiner, que não vê imagem nenhuma e sai por uma porta do proxy que as sandboxes não alcançam.
