@@ -250,6 +250,7 @@ func TestOQueFechaATelaAberta(t *testing.T) {
 			viewer, _ := s.open(s.invite())
 			c.do(s)
 			s.closed(viewer, c.code, string(c.why))
+			s.svc.Wait() // a tela fecha antes de o fim ir para a auditoria
 			audit := s.call(s.ops, http.MethodGet, "/audit", "", http.StatusOK)
 			if end := strings.Contains(audit, "session.share_end") || strings.Contains(audit, "session.unshare"); end != (c.why != sharing.SignedOut) {
 				t.Errorf("fim do convite na auditoria: %v", end)
@@ -257,7 +258,6 @@ func TestOQueFechaATelaAberta(t *testing.T) {
 			if left, err := s.store.SessionShares(context.Background(), cp.ShareFilter{}); err != nil || (len(left) > 0) != (c.why == sharing.SignedOut) {
 				t.Errorf("convites que ficaram: %+v %v", left, err)
 			}
-			s.svc.Wait()
 		})
 	}
 }
