@@ -32,9 +32,42 @@ spec:
         runAsGroup: 1000
         fsGroup: 1000
         seccompProfile: { type: RuntimeDefault }
+      {{- if .Values.registry.compact.enabled }}
+      initContainers:
+        # A coleta apagaria o que outro pod estivesse gravando: o cadeado no volume garante
+        # que não há outro. Sem --delete-untagged, que apagaria as imagens usadas só pelo
+        # digest. Se ela falha, o registry sobe do mesmo jeito.
+        - name: compact
+          image: {{ .Values.registry.image }}
+          imagePullPolicy: {{ .Values.images.pullPolicy }}
+          command: [sh, -c]
+          args:
+            - |
+              cd /var/lib/registry
+              [ -d docker/registry/v2/repositories ] || exit 0
+              exec 9> .remote-agents.lock
+              flock -n 9 || { echo "o volume está em uso por outro registry: a coleta fica para depois"; exit 0; }
+              registry garbage-collect /etc/docker/registry/config.yml > /tmp/gc.log 2>&1 && echo "coleta concluída" && exit 0
+              echo "a coleta falhou; o registry sobe com o que já tinha"
+              tail -n 20 /tmp/gc.log
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL] }
+          resources:
+            requests: { cpu: 50m, memory: 64Mi }
+            limits: { cpu: "1", memory: 512Mi }
+          volumeMounts:
+            - { name: data, mountPath: /var/lib/registry }
+            - { name: tmp, mountPath: /tmp }
+      {{- end }}
       containers:
         - name: registry
           image: {{ .Values.registry.image }}
+          {{- if .Values.registry.compact.enabled }}
+          command: [sh, -c]
+          args: ["exec 9> /var/lib/registry/.remote-agents.lock; flock -s 9; exec registry serve /etc/docker/registry/config.yml"]
+          {{- end }}
           imagePullPolicy: {{ .Values.images.pullPolicy }}
           env:
             # Apagar só remove a referência; o espaço volta com garbage-collect.
@@ -55,6 +88,22 @@ spec:
       volumes:
         - { name: data, persistentVolumeClaim: { claimName: registry } }
         - { name: tmp, emptyDir: { sizeLimit: 1Gi } }
+{{- if .Values.registry.compact.enabled }}
+---
+# Só as réplicas deste Deployment: nada de imagens, comandos ou outros recursos daqui.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata: { name: registry-scaler }
+rules:
+  - { apiGroups: [apps], resources: [deployments/scale], resourceNames: [registry], verbs: [get, patch] }
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: { name: controlplane-registry-scaler }
+roleRef: { apiGroup: rbac.authorization.k8s.io, kind: Role, name: registry-scaler }
+subjects:
+  - { kind: ServiceAccount, name: controlplane, namespace: {{ .Release.Namespace }} }
+{{- end }}
 ---
 apiVersion: v1
 kind: Service

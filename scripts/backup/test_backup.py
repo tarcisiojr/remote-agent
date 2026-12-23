@@ -311,7 +311,9 @@ class EstadoAntigo(Caso):
             INSERT INTO webhook_deliveries (id, webhook_id, event_id, type, body, owner_id, team_id, sandbox_id, trigger_id, status, next_attempt_at, last_attempt_at, created_at) VALUES
               ('nova', 'whk-1', 'e1', 'task.failed', 'corpo', '{ANA}', '', '', '', 'pending', {VELHO}, NULL, {VELHO}),
               ('tentada', 'whk-1', 'e2', 'task.failed', 'corpo', '{ANA}', '', '', '', 'pending', {VELHO}, {VELHO}, {VELHO}),
-              ('entregue', 'whk-1', 'e3', 'task.failed', 'corpo', '{ANA}', '', '', '', 'delivered', {VELHO}, {VELHO}, {VELHO})""")
+              ('entregue', 'whk-1', 'e3', 'task.failed', 'corpo', '{ANA}', '', '', '', 'delivered', {VELHO}, {VELHO}, {VELHO});
+            UPDATE image_cleanup SET mode = 'delete', last_run_at = {VELHO}, compact_at = {VELHO}, compact_hour = 3, time_zone = 'UTC';
+            INSERT INTO image_leftovers (ref, digest, first_seen, last_seen) VALUES ('remote-agents/blueprint-linux:1', 'sha256:a', {VELHO}, {VELHO})""")
 
     def test_nada_que_o_control_plane_apagaria_ou_reaproveitaria(self):
         self.restaurar(self.criar())
@@ -338,6 +340,9 @@ class EstadoAntigo(Caso):
         # Nenhum evento velho sai de novo; os webhooks continuam ligados.
         self.assertEqual(sql("destino", "SELECT id, status, body FROM webhook_deliveries ORDER BY id"), ["entregue|delivered|corpo", "nova|discarded|", "tentada|discarded|corpo"])
         self.assertEqual(sql("destino", "SELECT enabled, state FROM webhook_policy, webhooks"), ["t|active"])
+        # A limpeza não apaga imagens com base num banco que não conhece as mais novas.
+        self.assertEqual(sql("destino", "SELECT mode, last_run_at IS NULL, compact_at IS NULL, compact_hour FROM image_cleanup"), ["off|t|t|3"])
+        self.assertEqual([sql(b, "SELECT count(*) FROM image_leftovers") for b in ("origem", "destino")], [["1"], ["0"]])
         # Sem a opção, a automação continua como estava.
         self.assertEqual(sql("destino", "SELECT id, warm, next_run_at IS NULL FROM triggers ORDER BY id"), ["trg-agenda|0|f", "trg-issue|1|t"])
 

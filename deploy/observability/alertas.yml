@@ -53,6 +53,14 @@ groups:
         annotations:
           summary: "A rotina {{ $labels.routine }} não termina bem há {{ $value | humanizeDuration }}"
           description: "Se remote_agents_routine_failures_total cresce, o motivo está nos registros de {{ $labels.component }}. Se não cresce, a rotina travou: reinicie o serviço. network_policy parada deixa valendo a última lista de rede."
+      - alert: RemoteAgentsRegistryParado
+        expr: >-
+          remote_agents_registry_stopped == 1
+        for: 15m
+        labels: { severity: critical }
+        annotations:
+          summary: "O registry das imagens está parado há mais de 15 minutos"
+          description: "Ele parou para recuperar o disco e não voltou: sandboxes novas e builds falham. O control plane tenta religá-lo a cada minuto; veja nos registros dele o motivo e, no cluster, o pod do Deployment registry. Para ligar à mão: kubectl scale deployment/registry --replicas=1."
       - alert: RemoteAgentsAgendadorAtrasado
         expr: >-
           remote_agents_scheduler_lag_seconds > 600

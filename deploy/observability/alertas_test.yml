@@ -24,6 +24,7 @@ tests:
       - { series: 'remote_agents_scm_requests_total{component="controlplane",provider="gitlab",result="error"}', values: "0+1x200" }
       - { series: 'remote_agents_db_pool_connections{component="controlplane",state="in_use"}', values: "2x200" }
       - { series: 'remote_agents_db_pool_max_connections{component="controlplane"}', values: "10x200" }
+      - { series: 'remote_agents_registry_stopped{component="controlplane"}', values: "0x50 1x9 0x140" }
     promql_expr_test:
       - expr: count(ALERTS) or vector(0)
         eval_time: 180m
@@ -54,11 +55,12 @@ tests:
       - { series: 'remote_agents_image_scan_db_timestamp_seconds{component="controlplane"}', values: "-691200x200" }
       - { series: 'remote_agents_image_signature_refused_total{component="controlplane"}', values: "0+1x200" }
       - { series: 'remote_agents_db_pool_max_connections{component="controlplane"}', values: "10x200" }
+      - { series: 'remote_agents_registry_stopped{component="controlplane"}', values: "1x200" }
     promql_expr_test:
-      # Todas as dezesseis, uma vez cada.
+      # Todas as dezessete, uma vez cada.
       - expr: count(count by (alertname) (ALERTS{alertstate="firing"}))
         eval_time: 180m
-        exp_samples: [{ value: 16 }]
+        exp_samples: [{ value: 17 }]
       - expr: count by (component) (ALERTS{alertname="RemoteAgentsForaDoAr",alertstate="firing"})
         eval_time: 180m
         exp_samples: [{ labels: '{component="relay"}', value: 1 }]

@@ -123,6 +123,13 @@ registry:
   port: 5000
   size: 20Gi
   storageClass: ""
+  # Apagar uma imagem só tira a referência: o espaço volta com a coleta de lixo do
+  # registry, que exige pará-lo. Ligado, a plataforma pode levá-lo a zero e de volta a
+  # um, a pedido de quem administra ou na hora escolhida na tela, e cada partida dele
+  # começa pela coleta. Builds esperam; sandboxes ligadas continuam
+  # (docs/operations/limpeza-de-imagens.md).
+  compact:
+    enabled: false
   # Faixas dos nós, além daquele em que o registry roda (ex.: [10.0.0.0/24]).
   nodeCIDRs: []
 

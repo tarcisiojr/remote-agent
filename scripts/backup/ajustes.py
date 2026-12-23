@@ -38,6 +38,12 @@ SEMPRE = [
     ("session_shares", "session", "DELETE FROM public.session_shares"),
     # E uma oferta de trabalho, que pode ter sido aceita, recusada ou cancelada depois.
     ("handoffs", "summary", "DELETE FROM public.handoffs"),
+    # O banco não sabe das imagens construídas depois da cópia, nem de quem as usa.
+    # Alguém liga a limpeza de novo, depois de conferir. stopped_at fica: se o
+    # registry estava parado, o control plane o religa.
+    ("image_cleanup", "mode", """UPDATE public.image_cleanup SET mode = 'off', last_run_at = NULL, last_error = '',
+        compact_at = NULL"""),
+    ("image_leftovers", "ref", "DELETE FROM public.image_leftovers"),
     # O que esperava na fila já saiu depois da cópia, ou conta o que não vale mais.
     ("webhook_deliveries", "status", """UPDATE public.webhook_deliveries SET status = 'discarded', lease_until = NULL,
         body = CASE WHEN last_attempt_at IS NULL THEN '' ELSE body END WHERE status = 'pending'"""),

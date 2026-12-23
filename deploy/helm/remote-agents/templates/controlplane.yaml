@@ -98,6 +98,9 @@ spec:
             {{- if .Values.registry.enabled }}
             - { name: CP_KUBE_REGISTRY, value: "{{ .Values.registry.clusterIP }}:{{ .Values.registry.port }}" }
             - { name: CP_KUBE_REGISTRY_IP, value: {{ .Values.registry.clusterIP | quote }} }
+            {{- if .Values.registry.compact.enabled }}
+            - { name: CP_KUBE_REGISTRY_NAMESPACE, value: {{ .Release.Namespace | quote }} }
+            {{- end }}
             {{- end }}
             {{- if include "ra.scan" . }}
             - { name: CP_SCAN_IMAGE, value: {{ .Values.images.scanner | quote }} }
