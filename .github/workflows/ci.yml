@@ -142,6 +142,9 @@ jobs:
           cache-dependency-path: |
             web/pnpm-lock.yaml
             e2e/pnpm-lock.yaml
+      # O Chrome cancela o que está conectando quando a máquina ganha um endereço, e
+      # cada contêiner que nasce traz um IPv6 (ERR_NETWORK_CHANGED).
+      - run: sudo sysctl -w net.ipv6.conf.default.disable_ipv6=1
       - run: make e2e
       - run: make backup-check
       # Traces, prints e logs da plataforma descartável, que já não existe.

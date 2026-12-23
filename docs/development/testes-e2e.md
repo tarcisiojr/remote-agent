@@ -21,6 +21,8 @@ pnpm --dir e2e exec playwright show-trace <caminho do trace.zip>
 
 Um teste não é repetido quando falha: uma falha intermitente é um defeito, do teste ou da plataforma.
 
+**`ERR_NETWORK_CHANGED`, ou um clique que não faz nada, no Linux:** o Chrome cancela o que está conectando quando a máquina ganha um endereço, e cada contêiner novo traz um IPv6. O CI o desliga nas interfaces novas; na sua máquina, `sudo sysctl -w net.ipv6.conf.default.disable_ipv6=1` faz o mesmo até reiniciar. No Mac não acontece: o Docker roda numa VM.
+
 ## O que é simulado
 
 | Peça | No lugar de | Onde |
