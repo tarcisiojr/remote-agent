@@ -249,6 +249,28 @@ func TestSessaoDeAgenteQueNaoEstaNaSandbox(t *testing.T) {
 	}
 }
 
+func TestSessaoConfereAsVariaveisAntesDeAbrir(t *testing.T) {
+	var line string
+	missing, fail := false, error(nil)
+	tmux := &TmuxSessions{
+		Socket: "x", InitCommand: "claude", Env: &EnvFile{Path: "/tmp/env"},
+		Variables: func(context.Context) (bool, error) { return missing, fail },
+		Run:       func(_ context.Context, args ...string) ([]byte, error) { line = args[len(args)-1]; return nil, nil },
+	}
+	ctx := context.Background()
+	if _, err := tmux.Create(ctx, "a", "", nil); err != nil || strings.Contains(line, "sem as variáveis") {
+		t.Fatalf("%q %v", line, err)
+	}
+	missing = true
+	if _, err := tmux.Create(ctx, "a", "", nil); err != nil || strings.Index(line, "sem as variáveis do time") > strings.Index(line, "/tmp/env") || !strings.Contains(line, "sem as variáveis do time") {
+		t.Fatalf("o aviso vem antes de o agente abrir: %q %v", line, err)
+	}
+	line, fail = "", errors.New("disco cheio")
+	if _, err := tmux.Create(ctx, "a", "", nil); err == nil || strings.Contains(line, "claude") {
+		t.Fatalf("abriu sem saber: %q %v", line, err)
+	}
+}
+
 func TestSessaoQueMorreMostraOMotivo(t *testing.T) {
 	tmux := realTmux(t)
 	ctx := context.Background()

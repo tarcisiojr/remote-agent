@@ -174,13 +174,13 @@ func run(log *slog.Logger) error {
 		log.Warn("arquivo de variáveis da execução anterior", "erro", err)
 	}
 	sessions.Env = env
+	if tools.CAFile() != "" {
+		env.Keep = []string{"NODE_EXTRA_CA_CERTS"} // a do Relay já soma a da pessoa
+	}
 	variables := &agentd.Variables{
 		RelayURL: identity.RelayURL, RelayCA: identity.RelayCA, Identity: identity, File: env, Log: log,
 		Initial: strings.FieldsFunc(os.Getenv("AGENTD_USER_ENV"), func(r rune) bool { return r == ',' }),
 		Backoff: agentd.Backoff{Min: time.Second, Max: 5 * time.Minute},
-	}
-	if tools.CAFile() != "" {
-		variables.Keep = []string{"NODE_EXTRA_CA_CERTS"} // a do Relay já soma a da pessoa
 	}
 	instructions := &agentd.ContextFile{Text: os.Getenv("AGENTD_CONTEXT"), Org: os.Getenv("AGENTD_CONTEXT_ORG")}
 	profiles := &agentd.Profiles{
@@ -222,6 +222,7 @@ func run(log *slog.Logger) error {
 	if trial == nil { // o teste não leva nada de pessoal
 		config.RefreshEnv = variables.Refresh
 		variables.Start(ctx)
+		sessions.Variables = variables.BeforeSession
 	}
 	if web.Installed() {
 		config.Browser = web.Answer

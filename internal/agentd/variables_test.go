@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -22,6 +23,7 @@ import (
 type varsPlatform struct {
 	mu     sync.Mutex
 	values map[string]string
+	team   []string
 	status int
 	raw    string
 	gets   int
@@ -39,7 +41,7 @@ func (p *varsPlatform) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case p.raw != "":
 		_, _ = w.Write([]byte(p.raw))
 	default:
-		_ = json.NewEncoder(w).Encode(protocol.Variables{Values: p.values})
+		_ = json.NewEncoder(w).Encode(protocol.Variables{Values: p.values, Team: p.team})
 	}
 }
 
@@ -47,6 +49,171 @@ func (p *varsPlatform) set(status int, values map[string]string) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.status, p.values = status, values
+}
+
+// opens é o que uma sessão nova vê, num tmux que nasceu com o ambiente env.
+func opens(t *testing.T, v *Variables, env []string, script string) string {
+	t.Helper()
+	cmd := exec.Command("sh", "-c", v.File.Load(script))
+	cmd.Env = env
+	out, err := cmd.Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(out)
+}
+
+// O aviso de que alguém saiu do time se perdeu: a sessão seguinte confere sozinha.
+func TestSessaoNovaConfereAsVariaveis(t *testing.T) {
+	unset(t, "RA_T_TIME", "RA_T_MINHA")
+	const show = `printf '%s|%s' "${RA_T_TIME-ausente}" "${RA_T_MINHA-ausente}"`
+	v, p, _ := newVariables(t, map[string]string{"RA_T_TIME": "segredo", "RA_T_MINHA": "1"})
+	p.team = []string{"RA_T_TIME"}
+	v.Start(t.Context())
+	env := os.Environ()
+	p.set(0, map[string]string{"RA_T_MINHA": "1"})
+	if missing, err := v.BeforeSession(t.Context()); missing || err != nil {
+		t.Fatal(missing, err)
+	}
+	if got := opens(t, v, env, show); got != "ausente|1" {
+		t.Errorf("%q", got)
+	}
+}
+
+// Sem resposta, a sessão abre logo, sem as do time e com as da pessoa.
+func TestSessaoAbreSemAsDoTimeQuandoNaoDaParaConferir(t *testing.T) {
+	unset(t, "RA_T_TIME", "RA_T_MINHA")
+	const show = `printf '%s|%s' "${RA_T_TIME-ausente}" "${RA_T_MINHA-ausente}"`
+	v, p, _ := newVariables(t, map[string]string{"RA_T_TIME": "segredo", "RA_T_MINHA": "1"})
+	p.team = []string{"RA_T_TIME"}
+	v.Backoff = Backoff{Min: 300 * time.Millisecond, Max: 300 * time.Millisecond}
+	v.Start(t.Context())
+	env := os.Environ()
+	p.set(http.StatusBadGateway, map[string]string{"RA_T_TIME": "segredo", "RA_T_MINHA": "1"})
+	for range 2 { // a segunda nem pergunta
+		if missing, err := v.BeforeSession(t.Context()); !missing || err != nil {
+			t.Fatal(missing, err)
+		}
+	}
+	if p.count() != 2 {
+		t.Errorf("%d pedidos", p.count())
+	}
+	if got := opens(t, v, env, show); got != "ausente|1" {
+		t.Errorf("%q", got)
+	}
+	p.set(0, map[string]string{"RA_T_TIME": "segredo", "RA_T_MINHA": "1"})
+	eventually(t, "a do time não voltou", func() bool { return opens(t, v, env, show) == "segredo|1" })
+	if missing, err := v.BeforeSession(t.Context()); missing || err != nil {
+		t.Error(missing, err)
+	}
+}
+
+func TestSessaoNaoEsperaUmaBuscaPresa(t *testing.T) {
+	unset(t, "RA_T_TIME")
+	release := make(chan struct{})
+	var hang atomic.Bool
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if hang.Load() {
+			select {
+			case <-release:
+			case <-r.Context().Done():
+			}
+		}
+		_ = json.NewEncoder(w).Encode(protocol.Variables{Values: map[string]string{"RA_T_TIME": "segredo"}, Team: []string{"RA_T_TIME"}})
+	}))
+	defer ts.Close()
+	defer close(release)
+	v, _, _ := newVariables(t, nil)
+	v.RelayURL = "ws" + strings.TrimPrefix(ts.URL, "http")
+	v.Start(t.Context())
+	hang.Store(true)
+	go func() { _, _ = v.Refresh(t.Context()) }()
+	began := time.Now()
+	if missing, err := v.BeforeSession(t.Context()); !missing || err != nil || time.Since(began) > 2*time.Second {
+		t.Errorf("%v %v em %s", missing, err, time.Since(began))
+	}
+	if _, ok := os.LookupEnv("RA_T_TIME"); ok {
+		t.Error("a do time ficou")
+	}
+}
+
+// Uma resposta de antes da falha não traz de volta o que a sessão deixou de fora.
+func TestRespostaAtrasadaNaoVale(t *testing.T) {
+	unset(t, "RA_T_TIME")
+	v, _, _ := newVariables(t, map[string]string{})
+	v.asked = 2
+	if err := v.withhold(); err != nil {
+		t.Fatal(err)
+	}
+	if done, _ := v.accept(1, protocol.Variables{Values: map[string]string{"RA_T_TIME": "velho"}}); done || os.Getenv("RA_T_TIME") != "" {
+		t.Error("a resposta velha valeu")
+	}
+}
+
+func TestSessaoNaoAbreSeNaoTiraAsDoTime(t *testing.T) {
+	unset(t, "RA_T_TIME")
+	v, p, _ := newVariables(t, map[string]string{"RA_T_TIME": "segredo"})
+	p.team = []string{"RA_T_TIME"}
+	v.Start(t.Context())
+	p.set(http.StatusBadGateway, nil)
+	blocked := filepath.Join(t.TempDir(), "arquivo")
+	if err := os.WriteFile(blocked, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	v.File.Path = filepath.Join(blocked, "env")
+	if _, err := v.BeforeSession(t.Context()); err == nil {
+		t.Error("abriria com o segredo que talvez não valha")
+	}
+}
+
+// Uma variável com o nome de outra da imagem a devolve ao sair, no processo e no arquivo.
+func TestVariavelQueSaiDevolveADaImagem(t *testing.T) {
+	t.Setenv("RA_T_JAVA", "/imagem")
+	unset(t, "RA_T_OUTRA")
+	const show = `printf '%s|%s' "${RA_T_JAVA-ausente}" "${RA_T_OUTRA-ausente}"`
+	v, p, _ := newVariables(t, map[string]string{"RA_T_JAVA": "/time", "RA_T_OUTRA": "1"})
+	v.Start(t.Context())
+	env := os.Environ()
+	for range 2 { // e de novo
+		p.set(0, map[string]string{})
+		if changed, err := v.Refresh(t.Context()); err != nil || len(changed) != 0 {
+			t.Fatal(changed, err)
+		}
+		if got := opens(t, v, env, show); got != "/imagem|ausente" || os.Getenv("RA_T_JAVA") != "/imagem" {
+			t.Errorf("%q, e o processo tem %q", got, os.Getenv("RA_T_JAVA"))
+		}
+		p.set(0, map[string]string{"RA_T_JAVA": "/time"})
+		if _, err := v.Refresh(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		if got := opens(t, v, env, show); got != "/time|ausente" {
+			t.Errorf("de volta: %q", got)
+		}
+	}
+}
+
+// A que chegou na conferência de uma sessão ainda é contada a quem a pediu.
+func TestVariavelVistaPelaSessaoAindaEAvisada(t *testing.T) {
+	unset(t, "RA_T_A")
+	v, p, _ := newVariables(t, map[string]string{})
+	v.Start(t.Context())
+	p.set(0, map[string]string{"RA_T_A": "1"})
+	if _, err := v.BeforeSession(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if changed, err := v.Refresh(t.Context()); err != nil || !slices.Equal(changed, []string{"RA_T_A"}) {
+		t.Errorf("%v %v", changed, err)
+	}
+}
+
+func TestNomeDaPlataformaNaoEntraNoArquivo(t *testing.T) {
+	f := &EnvFile{Path: filepath.Join(t.TempDir(), "env"), Keep: []string{"NODE_EXTRA_CA_CERTS"}}
+	if err := f.Set("NODE_EXTRA_CA_CERTS", "/minha.pem", false); err == nil || !strings.Contains(err.Error(), "NODE_EXTRA_CA_CERTS") {
+		t.Errorf("%v", err)
+	}
+	if _, err := os.Stat(f.Path); !os.IsNotExist(err) {
+		t.Error("gravou mesmo assim")
+	}
 }
 
 func (p *varsPlatform) count() int {
@@ -83,7 +250,7 @@ func TestVariaveisDeAgoraNaPartida(t *testing.T) {
 	t.Setenv("RA_T_TROCADA", "antes")
 	t.Setenv("RA_T_CA", "do agentd")
 	v, _, _ := newVariables(t, map[string]string{"RA_T_TIME": "1", "RA_T_TROCADA": "agora", "RA_T_CA": "de alguém"})
-	v.Initial, v.Keep = []string{"RA_T_VELHA", "RA_T_TROCADA", "RA_T_CA"}, []string{"RA_T_CA"}
+	v.Initial, v.File.Keep = []string{"RA_T_VELHA", "RA_T_TROCADA", "RA_T_CA"}, []string{"RA_T_CA"}
 	v.Start(t.Context())
 	if _, ok := os.LookupEnv("RA_T_VELHA"); ok || os.Getenv("RA_T_TIME") != "1" || os.Getenv("RA_T_TROCADA") != "agora" || os.Getenv("RA_T_CA") != "do agentd" {
 		t.Errorf("ambiente: %q", slices.DeleteFunc(os.Environ(), func(e string) bool { return !strings.HasPrefix(e, "RA_T_") }))

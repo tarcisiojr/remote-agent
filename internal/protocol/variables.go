@@ -15,6 +15,9 @@ const (
 // Variables são as variáveis de uma sandbox, já resolvidas, por nome.
 type Variables struct {
 	Values map[string]string `json:"values"`
+	// Team são os nomes das que vêm do time: a sandbox as tira se não consegue conferir se
+	// ainda valem.
+	Team []string `json:"team"`
 }
 
 // Check confere os nomes, que vão para um arquivo lido pelo shell, e os tamanhos. O erro

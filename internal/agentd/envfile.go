@@ -2,6 +2,7 @@ package agentd
 
 import (
 	"errors"
+	"fmt"
 	"maps"
 	"os"
 	"path/filepath"
@@ -10,11 +11,14 @@ import (
 	"sync"
 )
 
-// EnvFile guarda as variáveis que mudaram depois de a sandbox ligar, num arquivo que o shell carrega ("set -a; . arquivo; set +a"). As que já
-// existiam na criação estão no ambiente das sessões. Só este processo escreve
-// nele; o conteúdo vem da memória, então começa vazio a cada início.
+// EnvFile guarda as variáveis que mudaram depois de a sandbox ligar, num arquivo que o
+// shell carrega ("set -a; . arquivo; set +a"). As que já existiam na criação estão no
+// ambiente das sessões. Só este processo escreve nele; o conteúdo vem da memória, então
+// começa vazio a cada início.
 type EnvFile struct {
 	Path string
+	// Keep são variáveis que o agentd definiu e que nenhuma outra troca.
+	Keep []string
 
 	mu   sync.Mutex
 	vars map[string]string
@@ -32,8 +36,13 @@ func (f *EnvFile) Reset() error {
 	return nil
 }
 
+func (f *EnvFile) keeps(name string) bool { return slices.Contains(f.Keep, name) }
+
 // Set grava a variável; unset a apaga.
 func (f *EnvFile) Set(name, value string, unset bool) error {
+	if f.keeps(name) {
+		return fmt.Errorf("a plataforma já define %s nesta sandbox, e o valor da pessoa não vale", name)
+	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.vars == nil {

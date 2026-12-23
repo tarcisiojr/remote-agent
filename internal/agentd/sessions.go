@@ -77,6 +77,9 @@ type TmuxSessions struct {
 	// Prepare roda antes de cada sessão abrir e devolve variáveis a mais para ela
 	// (GitMarks.Prepare); nil, nenhuma.
 	Prepare func(ctx context.Context, session string) []string
+	// Variables confere as variáveis antes de cada sessão abrir (Variables.BeforeSession);
+	// nil, nada. missing abre a sessão com um aviso.
+	Variables func(ctx context.Context) (missing bool, err error)
 	// Env, com as variáveis que mudaram depois da partida, é carregado por cada sessão
 	// nova; nil, nada.
 	Env *EnvFile
@@ -218,6 +221,12 @@ func (t *TmuxSessions) Create(ctx context.Context, name, command string, agent *
 			return "", fmt.Errorf("%w: %s", ErrSessionExists, name)
 		}
 	}
+	missing := false
+	if t.Variables != nil {
+		if missing, err = t.Variables(ctx); err != nil {
+			return "", err
+		}
+	}
 	// A sessão se identifica nas chamadas ao Platform MCP (SessionEnv vai no
 	// cabeçalho), para os pedidos do agente virarem alerta dela.
 	args := []string{"new-session", "-d", "-P", "-F", paneFormat, "-s", name, "-x", "200", "-y", "50",
@@ -246,6 +255,9 @@ func (t *TmuxSessions) Create(ctx context.Context, name, command string, agent *
 	if t.Env != nil {
 		line = t.Env.Load(line)
 	}
+	if missing {
+		line = missingVariables + line
+	}
 	args = append(args, line)
 	pane, err := t.run(ctx, args...)
 	if err != nil {
@@ -262,6 +274,11 @@ func (t *TmuxSessions) Create(ctx context.Context, name, command string, agent *
 	t.created[name] = strings.TrimSpace(string(pane))
 	return name, nil
 }
+
+// missingVariables avisa no terminal, antes de o agente tomar a tela. SECONDS volta a zero
+// para keepFailure não contar a espera.
+const missingVariables = `printf '%s\n' 'A plataforma não respondeu: esta sessão abre sem as variáveis do time.' ` +
+	`'Se precisar delas, abra outra em instantes.'; sleep 4; SECONDS=0; `
 
 // Um agente que sai com erro, ou logo ao abrir, deixa a mensagem dele na tela
 // por failureHold; antes, a sessão fechava e o motivo se perdia.
