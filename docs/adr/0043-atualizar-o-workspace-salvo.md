@@ -21,14 +21,18 @@ O [ADR 0030](0030-manutencao-dos-blueprints.md) já testa cada versão e refaz a
   |---|---|
   | Arquivo novo, ignorado ou mudado | Fica, e a saída da rodada o lista, menos os ignorados |
   | Os mesmos arquivos mudados no remoto | A rodada falha e diz quais. Nada é mesclado |
-  | Commit que nunca foi enviado | A rodada falha e diz quais |
+  | Commit que nunca foi enviado, também num submódulo | A rodada falha e diz quais |
+  | Token no endereço da remota | A rodada falha: limpá-lo calado esconderia que ele precisa ser trocado |
   | Outro branch | Passa para o branch da manutenção, e a saída diz |
   | Repositório diferente do da manutenção | A rodada falha |
 
+- **A sandbox nova e o teste comum seguem a mesma regra.** Eles mantêm as mudanças e só param num conflito. Antes recusavam qualquer arquivo do git mudado: bastaria a preparação mexer num lockfile para nenhuma sandbox do blueprint receber mais o código.
+- **A plataforma não move os submódulos.** Ela confere, sem rodar nada da configuração deles nem falar com a rede, se algum tem commits não enviados. Quem os atualiza é a preparação, que sabe quais o projeto usa.
 - **Só vale o último workspace.** As versões guardam os arquivos do blueprint, e não uma cópia do disco cada uma. Restaurar os arquivos originais mantém o workspace atual.
 - **O que sai espera uma hora.** O volume trocado, e o de uma cópia que não valeu, ficam anotados no banco antes de existir. Um reinício no meio não os perde, e só se apaga o que está anotado, nunca o que se acha pelo nome.
 - **É uma escolha à parte.** Num blueprint com Dockerfile, refazer a imagem e atualizar o workspace são opções separadas. A correção de uma falha de segurança refaz só a imagem.
-- **O disco aparece antes.** A tela mostra o tamanho do workspace e diz se a cópia divide o disco com o original. No Docker, a cópia é recusada se deixaria menos de 1 GB livre.
+- **O disco aparece antes.** A tela mostra o tamanho do workspace e diz se a cópia divide o disco com o original. No Docker, onde o disco é o mesmo do banco, a sandbox de teste só nasce se couberem as duas cópias, a dela e a do resultado, com 1 GB de sobra.
+- **O que falha sempre tem fim.** Se o resultado não é gravado, a cópia recomeça no máximo três vezes, e a rodada falha.
 
 ## Alternativas consideradas
 
@@ -41,7 +45,7 @@ O [ADR 0030](0030-manutencao-dos-blueprints.md) já testa cada versão e refaz a
 
 ## Consequências
 
-- Sem cópia instantânea, cada atualização precisa do dobro do espaço por cerca de uma hora.
-- Uma preparação que muda um arquivo do git, como um lockfile, deixa a mudança no workspace. Quando o remoto mudar o mesmo arquivo, a rodada falha. O guia recomenda comandos que não o mudam, como `npm ci`.
+- Sem cópia instantânea, cada atualização precisa de espaço livre para duas cópias do workspace: a do teste, até ele acabar, e a do resultado, até o anterior sair, uma hora depois.
+- Uma preparação que muda um arquivo do git, como um lockfile, deixa a mudança no workspace. Quando o remoto mudar o mesmo arquivo, a rodada falha, e as sandboxes novas ficam no commit do workspace. O guia recomenda comandos que não o mudam, como `npm ci`.
 - Um workspace atualizado depois de um backup não volta com ele: o banco restaurado aponta para o volume anterior, que já foi apagado. Salve o blueprint de novo. A restauração desliga a opção.
 - A verificação de credenciais reconhece formatos conhecidos. Um segredo escrito pela preparação noutro arquivo vai para o blueprint, como quando se salva pela tela.

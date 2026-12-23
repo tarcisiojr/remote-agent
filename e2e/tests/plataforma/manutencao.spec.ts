@@ -180,6 +180,7 @@ test("um blueprint salvo recebe o código novo, e o que não passa deixa o works
   })
   // Um branch só deste cenário: os outros leem o mesmo repositório.
   const branch = `salvo-${crypto.randomUUID().slice(0, 8)}`
+  await pushFile("acme/api", branch, "lock.txt", "original")
   await pushFile("acme/api", branch, "versao.txt", "um")
   const { results } = await admin.send<{ results: { id: string; source: string }[] }>("GET", "/api/v1/blueprints?_limit=200")
   const builtin = results.find((b) => b.source === "builtin")!
@@ -193,6 +194,13 @@ test("um blueprint salvo recebe o código novo, e o que não passa deixa o works
   const saved = async () =>
     (await docker("volume", "ls", "-q", "--filter", `name=ra-tpl-${blueprint.id}`)).split("\n").filter(Boolean).sort()
   const [first] = await saved()
+  // Uma preparação que muda um arquivo do git, como um npm install com o lockfile.
+  const { devcontainer } = await owner.api.send<{ devcontainer: string }>("GET", `/api/v1/blueprints/${blueprint.id}`)
+  await owner.api.send("PUT", `/api/v1/blueprints/${blueprint.id}`, {
+    devcontainer: JSON.stringify({ ...JSON.parse(devcontainer), postStartCommand: "echo preparado > lock.txt" }, null, 2),
+    dockerfile: "",
+    baseVersion: 0,
+  })
   await openEditor(page, owner, name)
 
   await test.step("a pessoa vê o espaço e o que o workspace leva antes de ligar", async () => {
@@ -213,7 +221,7 @@ test("um blueprint salvo recebe o código novo, e o que não passa deixa o works
     const commit = await pushFile("acme/api", branch, "versao.txt", "dois")
     await page.getByRole("button", { name: "Atualizar agora" }).click()
     await expect(page.getByText(`Workspace atualizado no commit ${commit.slice(0, 8)}`)).toBeVisible({ timeout: TRIAL_MS })
-    await expect(page.getByText("Versão 1 em vigor.")).toBeVisible()
+    await expect(page.getByText("Versão 2 em vigor.")).toBeVisible()
     const next = await openWorkspace(owner, { title: "Com o código novo", blueprint: blueprint.id })
     expect(await next.run("cat versao.txt local.txt")).toBe("dois\ngerado\n")
     expect(await next.run("git config --get remote.origin.url")).toBe(`${REPO_URL}\n`)
@@ -223,14 +231,21 @@ test("um blueprint salvo recebe o código novo, e o que não passa deixa o works
   expect(kept).toHaveLength(2) // o anterior espera quem ainda o copia
   expect(kept).toContain(first)
 
+  await test.step("a sandbox seguinte recebe o código mais novo, com o que a preparação mudou", async () => {
+    await pushFile("acme/api", branch, "versao.txt", "três")
+    const next = await openWorkspace(owner, { title: "Com o repositório", blueprint: blueprint.id, repoUrl: REPO_URL, branch })
+    await expect.poll(() => next.run("cat versao.txt lock.txt local.txt")).toBe("três\npreparado\ngerado\n")
+    await next.remove()
+  })
+
   await test.step("um conflito com o remoto falha, diz por quê e não deixa outra cópia", async () => {
     await pushFile("acme/api", branch, "local.txt", "do remoto")
     await page.getByRole("button", { name: "Atualizar agora" }).click()
     const alert = page.getByRole("alert").filter({ hasText: "não passou no teste" })
     await expect(alert).toContainText("o workspace salvo não recebeu o código novo", { timeout: TRIAL_MS })
-    await expect(alert).toContainText("A versão 1 continua valendo.")
+    await expect(alert).toContainText("A versão 2 continua valendo.")
     await alert.getByRole("button", { name: /^Ver a saída/ }).click()
-    await expect(page.getByLabel("Saída do teste da versão 2", { exact: true })).toContainText("local.txt")
+    await expect(page.getByLabel("Saída do teste da versão 3", { exact: true })).toContainText("local.txt")
     const next = await openWorkspace(owner, { title: "Depois do conflito", blueprint: blueprint.id })
     expect(await next.run("cat versao.txt local.txt")).toBe("dois\ngerado\n")
     await next.remove()

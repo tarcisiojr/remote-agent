@@ -4,6 +4,20 @@ O que muda para quem instala e usa o Remote Agents. O formato segue o [Keep a Ch
 
 ## [Não lançado]
 
+### Adicionado
+
+- **Atualizar o workspace de um blueprint salvo**: a manutenção abre a sandbox de teste com o workspace salvo, busca o código novo, roda a preparação e os `checks` e, se tudo passar, o salva de novo. Até lá o anterior continua valendo, também se faltar espaço ou a plataforma cair no meio. Arquivos que só existiam nele ficam; um conflito com o repositório ou um commit não enviado, também num submódulo, faz a rodada falhar, com o motivo. A tela mostra antes o espaço que cada atualização usa. Usa a conta e uma vaga de quem ligou, e vem desligado: [como usar](docs/operations/manutencao-dos-blueprints.md#atualizar-o-workspace-salvo).
+
+### Corrigido
+
+- **Versões automáticas de blueprint não se acumulam mais.** Uma atualização diária deixava uma versão com o log da construção por dia, para sempre. Ficam as 20 mais novas de cada blueprint, as que a tela mostra. As versões que uma pessoa salvou nunca saem.
+- **Uma sandbox de um blueprint salvo recebe o código novo mesmo com mudanças locais no workspace.** Bastava um arquivo do git mudado, como um lockfile, para ela ficar no commit antigo, com o aviso de repositório incompleto. Agora as mudanças ficam, e só um conflito no mesmo arquivo a mantém onde estava. Um arquivo ignorado também não é mais sobrescrito.
+- **Salvar um blueprint sem espaço no disco** agora é recusado antes de a cópia começar, com o motivo. No Docker, 1 GB fica sempre livre.
+
+### Segurança
+
+- **Um token na configuração do git não vai mais para um blueprint.** Salvar uma sandbox já recusava chaves e arquivos com credenciais, mas não olhava `.git/config`: quem tinha posto um token no endereço de uma remota o entregava a todos que usam o blueprint. Agora ela é recusada, também nos submódulos. Confira os blueprints já salvos de um workspace assim, apague-os e troque o token.
+
 ## [0.4.0] - 2026-12-23
 
 O agente corrige sozinho o CI que falhou no MR ou PR dele; variáveis passam a valer por time e por repositório; e quem administra ganha perfis prontos de segurança, auditoria exportável e prazos de guarda. Numa sessão compartilhada, o dono pode mostrar também as mudanças e os anexos.

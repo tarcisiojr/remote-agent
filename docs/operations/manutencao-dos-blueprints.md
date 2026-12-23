@@ -81,16 +81,21 @@ Em cada rodada, a sandbox de teste parte do workspace salvo, busca o código nov
 |---|---|
 | Arquivos novos, ignorados pelo git ou mudados sem commit | Continuam. **Ver a saída** lista os que o git não ignora |
 | Uma mudança num arquivo que também mudou no repositório | A rodada falha e diz qual. Nada é mesclado |
-| Commits que nunca foram enviados | A rodada falha e diz quais |
+| Commits que nunca foram enviados, também dentro de um submódulo | A rodada falha e diz quais |
+| Um token no endereço da remota do git | A rodada falha. Troque o token, que quem usou o blueprint pode ter lido, e salve outro blueprint sem ele |
 | Outro branch | O workspace passa para o branch escolhido, e a saída diz |
 
 Nos casos em que falha, abra uma sandbox do blueprint, resolva e salve outro.
 
 **O que vai para quem usa o blueprint:** o workspace inteiro, com o que a preparação criou nele. Variáveis de ambiente, logins e histórico do terminal ficam de fora, porque a sandbox de teste não os recebe, e a remota do git fica sem token. A cópia é recusada se tiver credenciais de um formato conhecido, como ao salvar pela tela.
 
-**O espaço:** a tela mostra o tamanho do workspace. Sem cópia instantânea, cada atualização precisa desse espaço livre outra vez, e o anterior é apagado cerca de uma hora depois. Só o último workspace é guardado: restaurar os arquivos originais não traz o antigo de volta. Para ter um ponto fixo, duplique o blueprint.
+**Uma sandbox nova segue a mesma regra** quando é aberta com o repositório: recebe o código de agora e mantém o que o workspace tem a mais. Se os dois mudaram o mesmo arquivo, ela fica no commit do workspace, e o agente é avisado do arquivo.
 
-**Use na preparação comandos que não mudem arquivos do git.** `npm install` pode mudar o `package-lock.json`; a mudança fica no workspace, e a rodada falha quando o repositório mudar o mesmo arquivo. `npm ci` não muda.
+**Submódulos e Git LFS:** a plataforma troca só o repositório de fora. Os submódulos ficam no commit em que estavam, e quem os atualiza é a preparação, com `git submodule update --init --recursive`. Ela também não busca arquivos do LFS: sem o filtro no workspace, vêm os ponteiros. Com o filtro ligado e sem acesso ao servidor do LFS, a troca de código falha, e a saída diz.
+
+**O espaço:** a tela mostra o tamanho do workspace. Sem cópia instantânea, cada atualização precisa do dobro disso livre: uma cópia para a sandbox de teste e outra para o resultado. A do teste sai no fim, e o workspace anterior, cerca de uma hora depois. No Docker, o disco é o mesmo da plataforma: o teste não abre se as duas cópias não deixarem 1 GB livre. No Kubernetes, cada cópia é um volume próprio. Só o último workspace é guardado: restaurar os arquivos originais não traz o antigo de volta. Para ter um ponto fixo, duplique o blueprint.
+
+**Use na preparação comandos que não mudem arquivos do git.** `npm install` pode mudar o `package-lock.json`; a mudança fica no workspace, **Ver a saída** a lista, e, quando o repositório mudar o mesmo arquivo, a rodada falha e as sandboxes novas ficam no commit do workspace. `npm ci` não muda.
 
 A atualização por uma falha de segurança refaz só a imagem.
 
@@ -104,6 +109,7 @@ O bloco **Manutenção** diz por quê, e a lista de blueprints marca **Manutenç
 | A conta de código foi removida | Escolha outra conta no mesmo formulário |
 | Quem emprestava a conta saiu ou não edita mais o blueprint | Outra pessoa que edita usa **Assumir com a minha conta** |
 | Três atualizações seguidas falharam | Veja a saída em **Últimas rodadas**, corrija e retome. Se outra pessoa mudou os arquivos nesse meio-tempo, o aviso passa a pedir a leitura deles |
+| Sem Dockerfile, falta confirmar o workspace | A atualização foi ligada só para a imagem, e a versão em vigor não tem mais Dockerfile. **Confirmar e retomar** passa a atualizar o workspace salvo. Acontece também depois de restaurar um backup |
 
 ## Quando o teste falha
 
@@ -118,7 +124,7 @@ Quem fez o blueprint e quem empresta a conta recebem um aviso, uma vez por rodad
 | "a sandbox de teste caiu antes de responder" | Foi tentado duas vezes. Costuma ser falta de memória: veja `hostRequirements` |
 | "o workspace salvo não recebeu o código novo" | A saída diz por quê: um conflito, um commit não enviado ou outro repositório. Veja [o que acontece com o que só existia no workspace](#atualizar-o-workspace-salvo) |
 | "o workspace ficou com credenciais depois da preparação" | A preparação escreveu um segredo em disco. Mude-a para não deixar o arquivo |
-| "não há espaço em disco para guardar outra cópia do workspace" | Libere espaço no servidor, ou diminua o workspace |
+| "não há espaço em disco para o teste e a cópia nova", ou "para guardar outra cópia" | Libere espaço no servidor, ou diminua o workspace |
 | "a imagem da sandbox desta instalação é anterior a este recurso" | Num blueprint com Dockerfile, use **Construir de novo**. Nos outros, atualize a imagem da plataforma |
 
 **Testar agora** confere a versão em vigor, sem mudar nada. Serve para saber se ela ainda funciona com o repositório de hoje.

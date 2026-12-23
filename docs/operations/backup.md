@@ -208,6 +208,7 @@ O banco volta ao instante da cópia, e os containers e workspaces não. Ao ligar
 | [Revisão de MR ou PR](revisor-de-codigo.md) em curso, e a sandbox dela | A revisão não termina, e a sandbox sai do banco; comente no MR ou PR para pedir outra | A plataforma comentaria de novo o que já comentou |
 | Revisor ligado num gatilho | Desligado. Ligue-o de novo em **Configurações > Automação** | Voltaria a comentar, mesmo desligado depois da cópia |
 | [Correção do CI](correcao-do-ci.md) ligada num gatilho, e a que estava em curso | Desligada; a em curso para, com as tentativas já contadas. Ligue-a de novo no gatilho | Voltaria a acordar o agente, mesmo desligada ou resolvida depois da cópia |
+| Atualização do [workspace salvo](manutencao-dos-blueprints.md#atualizar-o-workspace-salvo) de um blueprint | Desligada. Quem edita a confirma de novo, depois de salvar o blueprint | Falharia até parar: o volume que a cópia aponta pode já ter sido trocado |
 | Bases de repositório (volumes `ra-base-…`) | Esquecidas; são refeitas | A primeira sandbox de cada repositório poderia falhar |
 
 **Isso não substitui a sua conferência.** A sandbox de uma tarefa que a cópia dá como concluída continua com prazo: suspensa, é apagada depois do tempo de **Configurações > Tempos e limites** (7 dias por padrão), com um aviso ao dono pelo menos 7 dias antes, mesmo que alguém a tenha usado depois da cópia. Com a plataforma ainda desligada, compare as duas listas e [copie os workspaces](#copiar-o-workspace-de-uma-sandbox) que importam:
@@ -232,6 +233,18 @@ comm -13 no-banco.txt existem.txt    # só no cluster
 **Confirme que o Docker ou o Kubernetes responde antes de ligar.** Se ele estiver fora do ar, o control plane anota as sandboxes ligadas como suspensas e não confere de novo.
 
 No Kubernetes, os volumes `ra-base-…` que existirem neste momento ficaram sem dono. São só cache, e podem ser apagados antes de ligar.
+
+**Os workspaces de blueprint trocados ou criados depois da cópia também ficam sem dono**, no Docker e no Kubernetes: a plataforma só apaga os que o banco conhece. Compare os que existem com os que o banco usa, com a plataforma ainda desligada:
+
+```bash
+docker volume ls -q --filter name=ra-tpl- | sort > existem.txt
+# No Kubernetes: kubectl -n ra-exec get pvc -o name | sed 's#.*/##' | grep '^ra-tpl-' | sort > existem.txt
+psql "$CP_DATABASE_URL" -Atc "SELECT template_volume FROM blueprints WHERE template_volume <> ''" | sort > no-banco.txt
+comm -23 existem.txt no-banco.txt    # sem dono
+comm -13 existem.txt no-banco.txt    # blueprints que precisam ser salvos de novo
+```
+
+Um volume sem dono pode ser o workspace mais novo de um blueprint da segunda lista: `ra-tpl-<blueprint>-…`. Para aproveitá-lo, copie-o para o nome que o banco espera antes de apagá-lo.
 
 **Os agendamentos vencidos rodam uma vez, logo ao ligar**, mesmo os que já tinham rodado depois da cópia. Para decidir um por um, restaure com `--sem-automacao` (`ARGS="--substituir --sem-automacao"`):
 
