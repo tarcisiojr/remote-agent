@@ -46,11 +46,11 @@ func (s *Store) SaveUpkeep(_ context.Context, u cp.Upkeep) error {
 	return nil
 }
 
-func (s *Store) AdvanceUpkeep(_ context.Context, blueprintID string, from, next time.Time) (bool, error) {
+func (s *Store) AdvanceUpkeep(_ context.Context, blueprintID string, from *time.Time, next time.Time) (bool, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	u := s.upkeep[blueprintID]
-	if !u.Refresh || u.PausedReason != "" || u.NextRunAt == nil || !u.NextRunAt.Equal(from) {
+	if !u.Refresh || u.PausedReason != "" || (u.NextRunAt == nil) != (from == nil) || from != nil && !u.NextRunAt.Equal(*from) {
 		return false, nil
 	}
 	u.NextRunAt = &next
@@ -119,6 +119,10 @@ func (s *Store) FinishRun(_ context.Context, r cp.BlueprintRun, end cp.RunEnd) (
 	if v := s.version(r.BlueprintID, r.Version); v != nil && end.Version != "" &&
 		(v.Status == cp.VersionBuilding || v.Status == cp.VersionScanning || v.Status == cp.VersionTesting) {
 		v.Status, v.Log = end.Version, v.Log+end.Note
+	}
+	if u, ok := s.upkeep[r.BlueprintID]; ok && end.Approved != "" && u.ResponsibleID == r.ResponsibleID {
+		u.Approved = end.Approved
+		s.upkeep[r.BlueprintID] = u
 	}
 	kept := 0
 	for i := len(s.runs) - 1; i >= 0; i-- { // na ordem de criação

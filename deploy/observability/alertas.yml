@@ -125,6 +125,14 @@ groups:
         annotations:
           summary: "Uma imagem foi recusada porque a assinatura não confere"
           description: "A auditoria (image.signature_failed) diz qual. Depois de restaurar só o banco ou de trocar uma chave que vazou, é esperado: construa a versão de novo. Fora disso, alguém pode ter mudado o banco ou o registry."
+      - alert: RemoteAgentsManutencaoParada
+        expr: >-
+          min_over_time(remote_agents_blueprint_upkeep_paused[7d]) > 0 and remote_agents_blueprint_upkeep_paused offset 7d > 0
+        for: 0m
+        labels: { severity: warning }
+        annotations:
+          summary: "Há blueprints sem atualização automática há mais de 7 dias"
+          description: "A auditoria (blueprint.upkeep_paused) diz quais e por quê. Quem edita o blueprint retoma em Configurações, Blueprints, Manutenção."
       - alert: RemoteAgentsServidorDeCodigoFalha
         expr: >-
           sum by (provider) (rate(remote_agents_scm_requests_total{result="error"}[15m])) / sum by (provider) (rate(remote_agents_scm_requests_total[15m])) > 0.5 and sum by (provider) (increase(remote_agents_scm_requests_total{result="error"}[15m])) > 10

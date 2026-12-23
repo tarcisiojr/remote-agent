@@ -88,8 +88,10 @@ type Telemetry struct {
 	stopped   atomic.Bool // o registry está parado para recuperar o disco
 	runs      *metrics.Counter
 	runsTook  *metrics.Durations
-	scanDB    atomic.Int64         // de quando é a base de falhas, em segundos; 0 sem ela
-	renewed   atomic.Pointer[bool] // a última renovação do token do cofre; nil antes da primeira
+	scanDB    atomic.Int64 // de quando é a base de falhas, em segundos; 0 sem ela
+	// O que Watch dos blueprints contou na última passada.
+	runsWaiting, upkeepPaused atomic.Int64
+	renewed                   atomic.Pointer[bool] // a última renovação do token do cofre; nil antes da primeira
 }
 
 var _ cp.Meter = (*Telemetry)(nil)
@@ -139,6 +141,15 @@ func New(reg *metrics.Registry) *Telemetry {
 		{Name: "image_leftovers", Help: "Imagens sem uso na última lista; 0 com a limpeza desligada."},
 		{Name: "image_leftover_bytes", Help: "Quanto as imagens sem uso ocupam, em bytes; 0 com a limpeza desligada."},
 	}, t.readCleanup)
+	reg.Read([]metrics.Family{
+		{Name: "blueprint_runs_waiting", Help: "Rodadas da manutenção dos blueprints que esperam uma vaga."},
+		{Name: "blueprint_upkeep_paused", Help: "Blueprints cuja atualização automática parou."},
+	}, func() []metrics.Sample {
+		return []metrics.Sample{
+			{Name: "blueprint_runs_waiting", Value: float64(t.runsWaiting.Load())},
+			{Name: "blueprint_upkeep_paused", Value: float64(t.upkeepPaused.Load())},
+		}
+	})
 	reg.Read([]metrics.Family{
 		{Name: "vault_token_renewed", Help: "1 se a última renovação do token do cofre deu certo, 0 se falhou; ausente antes da primeira."},
 	}, func() []metrics.Sample {
@@ -192,6 +203,12 @@ func (t *Telemetry) ImageScanned(result string, took time.Duration) {
 func (t *Telemetry) BlueprintRun(kind, reason, result string, took time.Duration) {
 	t.runs.Inc(kind, reason, result)
 	t.runsTook.Observe(took, kind)
+}
+
+// BlueprintUpkeep implementa blueprints.Meter.
+func (t *Telemetry) BlueprintUpkeep(waiting, paused int) {
+	t.runsWaiting.Store(int64(waiting))
+	t.upkeepPaused.Store(int64(paused))
 }
 
 // ScanDB implementa images.Meter.

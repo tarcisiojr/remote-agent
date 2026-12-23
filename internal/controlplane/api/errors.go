@@ -90,6 +90,8 @@ func writeDomainError(w http.ResponseWriter, err error) {
 		writeJSON(w, http.StatusConflict, errorBody{Error: errorDetail{
 			Code: "trial_running", Message: err.Error(), Version: trial.Version, RequestID: w.Header().Get(requestIDHeader),
 		}})
+	case errors.Is(err, blueprints.ErrNoRefresh):
+		writeError(w, http.StatusUnprocessableEntity, "upkeep_not_supported", err.Error())
 	case errors.As(err, &full):
 		writeJSON(w, http.StatusConflict, errorBody{Error: errorDetail{
 			Code: "running_limit", Message: err.Error(), Sandboxes: full.Sandboxes, RequestID: w.Header().Get(requestIDHeader),

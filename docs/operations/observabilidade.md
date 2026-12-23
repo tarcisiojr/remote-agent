@@ -92,6 +92,8 @@ Todas têm o rótulo `component`. Nenhuma leva e-mail, id, título, repositório
 | `remote_agents_registry_stopped` | 1 enquanto o registry do cluster está parado para recuperar o disco |
 | `remote_agents_blueprint_runs_total` | Rodadas da [manutenção dos blueprints](manutencao-dos-blueprints.md), por `kind` (`test`, `image`), `reason` (`edit`, `schedule`, `fix`, `manual`) e `result` (`done`, `failed`, `canceled`, `skipped`) |
 | `remote_agents_blueprint_run_duration_seconds` | Duração das rodadas, por `kind`, com a espera por uma vaga |
+| `remote_agents_blueprint_runs_waiting` | Rodadas que esperam uma vaga agora |
+| `remote_agents_blueprint_upkeep_paused` | Blueprints cuja atualização automática parou e espera uma pessoa |
 | `remote_agents_provider_requests_total` | Chamadas ao Docker ou ao Kubernetes, por `operation` e `result` |
 | `remote_agents_scm_requests_total` | Chamadas à API do GitLab e do GitHub, por `provider` e `result` |
 | `remote_agents_db_pool_connections` | Conexões com o banco, por `state` (`in_use`, `idle`) |
@@ -108,7 +110,7 @@ Em `result`, `refused` é a recusa esperada (o token da pessoa não pode, a issu
 | `idle_suspend`, `repo_bases`, `agent_images` | Suspende as ociosas e apaga bases de repositório e imagens que sobraram |
 | `images`, `image_scans` | Assina as imagens, encerra as exceções vencidas e decide as versões que esperam; baixa a base de falhas e verifica as imagens |
 | `image_cleanup` | Religa o registry que ficou parado, lista as imagens sem uso uma vez por dia, apaga as que passaram do prazo e recupera o disco |
-| `blueprint_upkeep` | Leva adiante as [rodadas da manutenção](manutencao-dos-blueprints.md) e apaga as sandboxes de teste que terminaram. Falhando, as versões novas que precisam de teste ficam à espera, e as atuais continuam valendo |
+| `blueprint_upkeep` | Leva adiante as [rodadas da manutenção](manutencao-dos-blueprints.md), começa as atualizações na hora marcada e apaga as sandboxes de teste que terminaram. Falhando, as versões novas que precisam de teste ficam à espera, e as atuais continuam valendo |
 | `lost_containers` | Confere se o container das sandboxes sem conexão ainda existe. Falha sem marcar nenhuma se todas sumiram com os volumes: [confira a qual Docker ou cluster a plataforma está ligada](backup.md#recuperar-uma-sandbox-removida-por-fora) |
 | `usage` | Registra, a cada minuto, que a plataforma está no ar e apaga o uso com mais de 400 dias. Falhando, [o painel de uso](uso.md) pode perder o fim de quem cair junto com a plataforma |
 | `budgets` | Confere, a cada 5 minutos, o gasto dos times que têm [orçamento](orcamento.md) e avisa em 80% e 100%. Falhando, os avisos atrasam; a tela continua certa |

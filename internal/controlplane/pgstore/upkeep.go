@@ -47,8 +47,8 @@ func (s *Store) SaveUpkeep(ctx context.Context, u cp.Upkeep) error {
 	return mapErr(err)
 }
 
-func (s *Store) AdvanceUpkeep(ctx context.Context, blueprintID string, from, next time.Time) (bool, error) {
-	tag, err := s.pool.Exec(ctx, "UPDATE blueprint_upkeep SET next_run_at = $3 WHERE blueprint_id = $1 AND next_run_at = $2 AND refresh AND paused_reason = ''",
+func (s *Store) AdvanceUpkeep(ctx context.Context, blueprintID string, from *time.Time, next time.Time) (bool, error) {
+	tag, err := s.pool.Exec(ctx, "UPDATE blueprint_upkeep SET next_run_at = $3 WHERE blueprint_id = $1 AND next_run_at IS NOT DISTINCT FROM $2::timestamptz AND refresh AND paused_reason = ''",
 		blueprintID, from, next)
 	return err == nil && tag.RowsAffected() > 0, err
 }
@@ -90,6 +90,12 @@ func (s *Store) FinishRun(ctx context.Context, r cp.BlueprintRun, end cp.RunEnd)
 			if _, err := tx.Exec(ctx, `UPDATE blueprint_versions SET status = $3, log = log || $4
 				WHERE blueprint_id = $1 AND version = $2 AND status IN ($5, $6, $7)`,
 				r.BlueprintID, r.Version, end.Version, end.Note, cp.VersionBuilding, cp.VersionScanning, cp.VersionTesting); err != nil {
+				return err
+			}
+		}
+		if end.Approved != "" {
+			if _, err := tx.Exec(ctx, "UPDATE blueprint_upkeep SET approved_source = $3 WHERE blueprint_id = $1 AND responsible_id::text = $2",
+				r.BlueprintID, r.ResponsibleID, end.Approved); err != nil {
 				return err
 			}
 		}

@@ -106,8 +106,11 @@ type RunEnd struct {
 	// Version é a situação nova da versão que ainda não terminou; vazio, ela fica como está.
 	Version string
 	// Note vai para o fim da saída da construção.
-	Note  string
-	Facts []Fact
+	Note string
+	// Approved é o resumo dos arquivos que a rodada pôs para valer, se foi a responsável
+	// pela manutenção que os salvou: ela já aceita rodá-los.
+	Approved string
+	Facts    []Fact
 }
 
 // UpkeepStore guarda a manutenção dos blueprints e as rodadas dela.
@@ -117,7 +120,8 @@ type UpkeepStore interface {
 	ListUpkeep(ctx context.Context) ([]Upkeep, error)
 	SaveUpkeep(ctx context.Context, u Upkeep) error
 	// AdvanceUpkeep troca a próxima data, se ela ainda é from e nada a pausou, e diz se trocou.
-	AdvanceUpkeep(ctx context.Context, blueprintID string, from, next time.Time) (bool, error)
+	// from nil é a que não tinha data.
+	AdvanceUpkeep(ctx context.Context, blueprintID string, from *time.Time, next time.Time) (bool, error)
 	// PauseUpkeep para as atualizações e diz se elas ainda não estavam paradas.
 	PauseUpkeep(ctx context.Context, blueprintID, reason string) (bool, error)
 

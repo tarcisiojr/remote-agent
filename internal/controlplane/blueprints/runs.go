@@ -32,12 +32,15 @@ type Meter interface {
 	Routine(name string, err error)
 	// BlueprintRun conta cada rodada terminada, com quanto levou.
 	BlueprintRun(kind, reason, result string, took time.Duration)
+	// BlueprintUpkeep diz quantas rodadas esperam uma vaga e quantas manutenções pararam.
+	BlueprintUpkeep(waiting, paused int)
 }
 
 type noMeter struct{}
 
 func (noMeter) Routine(string, error)                              {}
 func (noMeter) BlueprintRun(string, string, string, time.Duration) {}
+func (noMeter) BlueprintUpkeep(int, int)                           {}
 
 // UseMeter liga as medidas. Chame antes de começar a atender.
 func (s *Service) UseMeter(m Meter) { s.meter = m }
@@ -148,6 +151,7 @@ func (s *Service) Round(ctx context.Context) (int, error) {
 			errs = append(errs, fmt.Errorf("blueprint %s: %w", run.BlueprintID, err))
 		}
 	}
+	errs = append(errs, s.refreshDue(ctx, runs))
 	// Uma rodada que acabou, aqui ou por um cancelamento, não deixa a sandbox dela.
 	active, err := s.store.ActiveRuns(ctx)
 	if err != nil {
@@ -158,7 +162,27 @@ func (s *Service) Round(ctx context.Context) (int, error) {
 			errs = append(errs, s.sandboxes.DropTrial(ctx, sb))
 		}
 	}
-	return len(active), errors.Join(errs...)
+	return len(active), errors.Join(append(errs, s.measure(ctx, active))...)
+}
+
+func (s *Service) measure(ctx context.Context, active []cp.BlueprintRun) error {
+	list, err := s.store.ListUpkeep(ctx)
+	if err != nil {
+		return err
+	}
+	waiting, paused := 0, 0
+	for _, r := range active {
+		if r.State == cp.RunWaiting {
+			waiting++
+		}
+	}
+	for _, u := range list {
+		if u.PausedReason != "" {
+			paused++
+		}
+	}
+	s.meter.BlueprintUpkeep(waiting, paused)
+	return nil
 }
 
 // testUntested abre uma rodada para a versão que precisa de um teste e não tem nenhuma,
@@ -181,7 +205,7 @@ func (s *Service) testUntested(ctx context.Context) error {
 			continue
 		}
 		again := cp.BlueprintRun{
-			ID: ids.New("run-"), BlueprintID: v.BlueprintID, Kind: run.Kind, Reason: run.Reason, State: cp.RunWaiting, Version: v.Version,
+			ID: ids.New("run-"), BlueprintID: v.BlueprintID, Kind: run.Kind, Reason: run.Reason, FixDigest: run.FixDigest, State: cp.RunWaiting, Version: v.Version,
 			ResponsibleID: run.ResponsibleID, CreatedAt: s.now().UTC(),
 		}
 		if err := s.store.StartRun(ctx, again, nil); !errors.Is(err, cp.ErrConflict) {
@@ -409,6 +433,9 @@ func (s *Service) finish(ctx context.Context, run cp.BlueprintRun, about subject
 	if done.version == "" && about.version.Status == cp.VersionTesting {
 		if end.Version = cp.VersionRejected; done.state == cp.RunDone {
 			end.Version = cp.VersionReady
+			if run.Reason == cp.RunByEdit {
+				end.Approved = sourceOf(about.version)
+			}
 		}
 	}
 	run.State, run.FinishedAt, run.Commit, run.Error, run.Log = done.state, &now, done.commit, done.reason, done.log
@@ -422,12 +449,29 @@ func (s *Service) finish(ctx context.Context, run cp.BlueprintRun, about subject
 	switch run.State {
 	case cp.RunFailed:
 		s.tellFailure(ctx, run, about, done, owner)
+		if automatic(run) {
+			s.pauseIfFailing(ctx, about.blueprint)
+		}
 	case cp.RunDone:
 		if end.Version == cp.VersionReady {
 			s.published(ctx, run)
 		}
 	}
 	return nil
+}
+
+// pauseIfFailing para as atualizações que só falham. Se não der agora, a próxima confere.
+func (s *Service) pauseIfFailing(ctx context.Context, b cp.Blueprint) {
+	u, err := s.store.Upkeep(ctx, b.ID)
+	if err == nil {
+		var failing bool
+		if failing, err = s.failing(ctx, u); failing {
+			err = s.pause(ctx, u, b, PausedFailures)
+		}
+	}
+	if err != nil {
+		s.log.WarnContext(ctx, "não foi possível parar a manutenção que só falha", "blueprint", b.ID, "erro", err)
+	}
 }
 
 // published cuida do que muda quando uma versão testada passa a valer.
@@ -540,6 +584,9 @@ func (s *Service) cancel(ctx context.Context, run cp.BlueprintRun, reason string
 	done := outcome{state: cp.RunCanceled, reason: reason}
 	if found && (about.version.Status == cp.VersionBuilding || about.version.Status == cp.VersionScanning) {
 		done.version, done.note = cp.VersionFailed, canceledNote
+	}
+	if found && about.version.Automatic && about.version.Status == cp.VersionTesting {
+		done.version, done.note = cp.VersionFailed, canceledNote // ninguém tem o que corrigir nela
 	}
 	if err := s.finish(ctx, run, about, done); err != nil {
 		return err

@@ -179,6 +179,7 @@ pode mudar. `details` aparece quando se sabe qual campo foi recusado.
 | 409 | `agent_busy`, `agent_waiting`, `agent_unknown`, `draft` | A sugestão não foi digitada e continua esperando: o agente trabalha, pede uma resposta, não se sabe o que ele faz, ou o dono digitou algo na linha |
 | 409 | `suggestion_changed`, `suggestion_answered`, `suggestion_expired`, `suggestion_repeated`, `session_unconfirmed` | A sugestão não é a que se leu, já foi respondida, venceu ou é igual a uma que espera; ou a sandbox não responde |
 | 409 | `trial_running` | Uma versão do blueprint ainda está sendo testada; `version` diz qual. Espere o resultado ou cancele a rodada |
+| 422 | `upkeep_not_supported` | O blueprint usa uma imagem pronta: não há o que atualizar |
 | 409 | `running_limit` | A pessoa já tem o máximo de sandboxes ligadas; `sandboxes` traz o `id` e o `title` delas, para suspender uma |
 | 409 | `connection_ambiguous`, `identity_change`, `personal_account` | Falta a pessoa escolher a conta de código, ou confirmar que ela passa a ser outra ou que é a pessoal de alguém |
 | 412 | `gitlab_not_connected`, `github_not_connected`, `scm_not_connected` | Falta conectar uma conta |
@@ -265,11 +266,11 @@ Endereços relativos a `/api/v1`.
 | `DELETE /blueprints/{id}/versions` | Volta ao original |
 | `GET /blueprints/{id}/versions/{n}/findings` | Falhas da imagem de uma versão, das mais graves para as menos. `group` diz de onde vêm: `own` (da versão), `base` (da imagem da plataforma) ou `excepted` (com exceção em vigor) |
 | `POST /blueprints/{id}/versions/{n}/scan` | Pede para verificar a imagem de novo; no máximo uma vez a cada 10 minutos |
-| `GET /blueprints/{id}/upkeep` | [Manutenção](../operations/manutencao-dos-blueprints.md): se cada versão é testada antes de valer, com que repositório e quem empresta a conta. O repositório só aparece para quem edita, e `connectionId`, só para quem a empresta |
-| `PUT /blueprints/{id}/upkeep` | Muda a manutenção. Quem escolhe o repositório empresta a própria conta de código; `assume` a põe no lugar da de outra pessoa (quem edita; sem token) |
+| `GET /blueprints/{id}/upkeep` | [Manutenção](../operations/manutencao-dos-blueprints.md): se cada versão é testada antes de valer, com que repositório e quem empresta a conta; se a imagem é refeita sozinha (`refresh`), quando (`cron`, `timeZone`, `nextRunAt`) e por que parou (`paused`). `refreshable` diz se há o que refazer. O repositório só aparece para quem edita, e `connectionId`, só para quem a empresta |
+| `PUT /blueprints/{id}/upkeep` | Muda a manutenção. Quem escolhe o repositório empresta a própria conta de código; `assume` a põe no lugar da de outra pessoa, e também confirma e retoma o que parou. `refresh` exige `test`, no máximo uma vez por dia, e só quem empresta a conta o liga; 422 `upkeep_not_supported` sem um Dockerfile em vigor (quem edita; sem token) |
 | `GET /blueprints/{id}/runs` | As 20 últimas rodadas da manutenção, sem a saída |
 | `GET /blueprints/{id}/runs/{run}` | Uma rodada; a saída (`log`) só vem para quem edita |
-| `POST /blueprints/{id}/runs` | Testa agora a versão em vigor, com `{"kind":"test"}` (202; quem edita; sem token). 409 `trial_running` se já há uma em curso |
+| `POST /blueprints/{id}/runs` | Testa agora a versão em vigor, com `{"kind":"test"}`, ou refaz a imagem dela e a publica se passar no teste, com `{"kind":"image"}` (202; quem edita; sem token). 409 `trial_running` se já há uma em curso |
 | `DELETE /blueprints/{id}/runs/{run}` | Cancela a rodada em curso; a versão dela não passa a valer (quem edita; sem token) |
 | `GET /image-exceptions` | Exceções de segurança que alcançam o que a pessoa vê, com as vencidas e as revogadas |
 | `POST /image-exceptions` | Aceita uma falha (`vulnId` e `package`) ou uma imagem não verificada, com motivo e de 1 a 90 `days` (administrador; sem token) |

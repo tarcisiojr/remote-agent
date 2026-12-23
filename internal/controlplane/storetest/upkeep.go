@@ -36,7 +36,7 @@ func testUpkeep(t *testing.T, s cp.Store) {
 		t.Fatalf("a mais atrasada vem antes, e a sem data, no fim: %+v %v", list, err)
 	}
 
-	advance := func(from time.Time) bool {
+	advance := func(from *time.Time) bool {
 		t.Helper()
 		ok, err := s.AdvanceUpkeep(ctx, "bp-2", from, later)
 		if err != nil {
@@ -44,8 +44,16 @@ func testUpkeep(t *testing.T, s cp.Store) {
 		}
 		return ok
 	}
-	if !advance(at) || advance(at) {
+	if advance(nil) || !advance(&at) || advance(&at) {
 		t.Fatal("só um pega a mesma data")
+	}
+	undated := early
+	undated.NextRunAt = nil // como depois de restaurar um backup
+	if err := s.SaveUpkeep(ctx, undated); err != nil {
+		t.Fatal(err)
+	}
+	if advance(&at) || !advance(nil) || advance(nil) {
+		t.Fatal("a sem data ganha uma, uma vez")
 	}
 	pause := func(id string) bool {
 		t.Helper()
@@ -58,7 +66,7 @@ func testUpkeep(t *testing.T, s cp.Store) {
 	if !pause("bp-2") || pause("bp-2") || pause("bp-0") || pause("bp-9") {
 		t.Fatal("só se pausa uma vez, e só o que atualiza")
 	}
-	if u, _ := s.Upkeep(ctx, "bp-2"); u.PausedReason != "a conta saiu" || advance(later) {
+	if u, _ := s.Upkeep(ctx, "bp-2"); u.PausedReason != "a conta saiu" || advance(&later) {
 		t.Fatalf("pausada, a data não anda: %+v", u)
 	}
 }
@@ -141,6 +149,25 @@ func testRuns(t *testing.T, s cp.Store) {
 	}
 	if list, _ := s.ListBlueprintVersions(ctx, "bp-1"); list[0].Status != cp.VersionFailed {
 		t.Fatalf("a que falhou não passa a valer: %+v", list[0])
+	}
+
+	// O que a responsável salvou e passou a valer já está aceito; o de outra pessoa, não.
+	bia, _ := s.UpsertUser(ctx, cp.User{Subject: "kc|r2", Email: "r2@x.com", Name: "Bia", Role: cp.RoleDev})
+	for responsible, want := range map[string]string{ana.ID: "novo", bia.ID: "antigo"} {
+		if err := s.SaveUpkeep(ctx, cp.Upkeep{BlueprintID: "bp-1", Test: true, ResponsibleID: responsible, Approved: "antigo"}); err != nil {
+			t.Fatal(err)
+		}
+		edit := run("run-"+want, 1)
+		if err := s.StartRun(ctx, edit, nil); err != nil {
+			t.Fatal(err)
+		}
+		edit.State, edit.FinishedAt = cp.RunDone, &end
+		if ok, err := s.FinishRun(ctx, edit, cp.RunEnd{Approved: "novo"}); err != nil || !ok {
+			t.Fatal(ok, err)
+		}
+		if u, _ := s.Upkeep(ctx, "bp-1"); u.Approved != want {
+			t.Fatalf("aceito: %q, e não %q", u.Approved, want)
+		}
 	}
 
 	// A que espera um teste sem rodada, como a liberada por uma exceção.

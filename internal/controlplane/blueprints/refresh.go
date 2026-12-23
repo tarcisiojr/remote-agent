@@ -1,0 +1,272 @@
+package blueprints
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"slices"
+	"strconv"
+	"time"
+
+	cp "remote-agents/internal/controlplane"
+	"remote-agents/internal/controlplane/devcontainer"
+	"remote-agents/internal/controlplane/recurrence"
+	"remote-agents/internal/ids"
+)
+
+// Este arquivo refaz a imagem de um blueprint com os mesmos arquivos, na data escolhida ou
+// quando surge a correção de uma falha dela. A versão nova passa pelo mesmo caminho de uma
+// edição: construção, verificação e teste.
+
+const (
+	// maxFailures é quantas atualizações seguidas falham antes de a manutenção parar.
+	maxFailures = 3
+	// fixEvery é de quanto em quanto tempo, no máximo, uma correção refaz a imagem.
+	fixEvery = 7 * 24 * time.Hour
+)
+
+// Por que as atualizações de um blueprint pararam.
+const (
+	PausedPerson   = "person"
+	PausedAccount  = "account"
+	PausedFailures = "failures"
+	PausedChanged  = "changed"
+)
+
+var pausedText = map[string]string{
+	PausedPerson:   "a pessoa que emprestava a conta não pode mais manter este blueprint",
+	PausedAccount:  "a conta de código do teste foi removida",
+	PausedFailures: strconv.Itoa(maxFailures) + " atualizações seguidas falharam",
+	PausedChanged:  "outra pessoa mudou os arquivos, e quem empresta a conta precisa confirmar",
+}
+
+// ErrNoRefresh é a recusa de atualizar um blueprint que não tem uma imagem a refazer.
+var ErrNoRefresh = errors.New("este blueprint usa uma imagem pronta: não há o que refazer")
+
+// inForce é a edição que vale; false, vale o original.
+func inForce(versions []cp.BlueprintVersion) (cp.BlueprintVersion, bool) {
+	i := slices.IndexFunc(versions, func(v cp.BlueprintVersion) bool { return v.Status == cp.VersionReady })
+	if i < 0 {
+		return cp.BlueprintVersion{}, false
+	}
+	return versions[i], true
+}
+
+// editedAfter diz se uma pessoa salvou algo depois da versão. As automáticas têm os mesmos
+// arquivos da que valia, e não contam.
+func editedAfter(versions []cp.BlueprintVersion, version int) bool {
+	return slices.ContainsFunc(versions, func(v cp.BlueprintVersion) bool { return !v.Automatic && v.Version > version })
+}
+
+// refreshable é a versão que uma atualização refaria; ErrNoRefresh, se não há uma.
+func (s *Service) refreshable(ctx context.Context, id string) (cp.BlueprintVersion, []cp.BlueprintVersion, error) {
+	versions, err := s.store.ListBlueprintVersions(ctx, id)
+	if err != nil {
+		return cp.BlueprintVersion{}, nil, err
+	}
+	v, ok := inForce(versions)
+	if !ok || v.Dockerfile == "" {
+		return cp.BlueprintVersion{}, versions, ErrNoRefresh
+	}
+	return v, versions, nil
+}
+
+func sourceOf(v cp.BlueprintVersion) string { return cp.ImageSource(v.Devcontainer, v.Dockerfile) }
+
+// refreshDue começa a atualização mais atrasada, se nenhuma outra está em curso na
+// instalação: elas constroem sem cache, e uma por vez não disputa a máquina.
+func (s *Service) refreshDue(ctx context.Context, active []cp.BlueprintRun) error {
+	if slices.ContainsFunc(active, func(r cp.BlueprintRun) bool { return r.Kind == cp.RunImage }) {
+		return nil
+	}
+	list, err := s.store.ListUpkeep(ctx) // a mais atrasada vem antes
+	if err != nil {
+		return err
+	}
+	var errs []error
+	for _, u := range list {
+		if !u.Refresh || u.PausedReason != "" || slices.ContainsFunc(active, func(r cp.BlueprintRun) bool { return r.BlueprintID == u.BlueprintID }) {
+			continue
+		}
+		started, err := s.refreshIfDue(ctx, u)
+		if err != nil {
+			errs = append(errs, fmt.Errorf("blueprint %s: %w", u.BlueprintID, err))
+		}
+		if started {
+			break
+		}
+	}
+	return errors.Join(errs...)
+}
+
+// refreshIfDue atualiza o blueprint se a hora dele chegou ou se surgiu uma correção, e diz
+// se começou uma atualização.
+func (s *Service) refreshIfDue(ctx context.Context, u cp.Upkeep) (started bool, err error) {
+	now := s.now()
+	due := u.NextRunAt != nil && !u.NextRunAt.After(now)
+	if due || u.NextRunAt == nil { // sem data, o banco voltou de um backup
+		schedule, err := recurrence.Parse(u.Cron, u.TimeZone, now, recurrence.Daily)
+		if err != nil {
+			return false, err
+		}
+		next := schedule.Next(now).UTC() // as horas perdidas não se acumulam
+		won, err := s.store.AdvanceUpkeep(ctx, u.BlueprintID, u.NextRunAt, next)
+		if err != nil || !won || !due {
+			return false, err
+		}
+		started, err := s.refresh(ctx, u, cp.RunBySchedule, "")
+		if err != nil { // a data volta, para tentar de novo
+			_, undo := s.store.AdvanceUpkeep(context.WithoutCancel(ctx), u.BlueprintID, &next, *u.NextRunAt)
+			err = errors.Join(err, undo)
+		}
+		return started, err
+	}
+	if !u.OnFix {
+		return false, nil
+	}
+	digest, err := s.fixToApply(ctx, u)
+	if err != nil || digest == "" {
+		return false, err
+	}
+	return s.refresh(ctx, u, cp.RunByFix, digest)
+}
+
+// refresh faz a atualização que ninguém pediu agora, com a conta da pessoa responsável.
+func (s *Service) refresh(ctx context.Context, u cp.Upkeep, reason, digest string) (bool, error) {
+	b, err := s.ByID(ctx, u.BlueprintID)
+	if errors.Is(err, cp.ErrInvalidInput) { // saiu do catálogo
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	current, versions, err := s.refreshable(ctx, b.ID)
+	if errors.Is(err, ErrNoRefresh) { // a tela diz
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	user, why, err := s.lender(ctx, u, b, sourceOf(current))
+	if err != nil {
+		return false, err
+	}
+	if why != "" {
+		return false, s.pause(ctx, u, b, why)
+	}
+	if editedAfter(versions, current.Version) {
+		return false, s.skip(ctx, u, b, reason, digest, "há uma versão que ainda não vale")
+	}
+	run, err := s.rebuild(ctx, b, current, edition{by: user, reason: reason, fixDigest: digest})
+	switch {
+	case errors.Is(err, cp.ErrConflict): // alguém salvou neste instante
+		return false, s.skip(ctx, u, b, reason, digest, "há uma versão que ainda não vale")
+	case errors.Is(err, cp.ErrInvalidInput):
+		return false, s.skip(ctx, u, b, reason, digest, err.Error())
+	case err != nil:
+		return false, err
+	}
+	s.sandboxes.Audit(ctx, platform, "blueprint.refresh", b.ID, "versão "+strconv.Itoa(run.Version)+s.lentBy(ctx, user.ID))
+	return true, nil
+}
+
+// rebuild refaz a imagem de current, sem cache, como uma versão automática.
+func (s *Service) rebuild(ctx context.Context, b cp.Blueprint, current cp.BlueprintVersion, e edition) (cp.BlueprintRun, error) {
+	f, _, err := devcontainer.Parse([]byte(current.Devcontainer))
+	if err != nil {
+		return cp.BlueprintRun{}, fmt.Errorf("%w: %w", cp.ErrInvalidInput, err)
+	}
+	e.kind, e.automatic, e.test = cp.RunImage, true, true
+	e.devcontainer, e.dockerfile = current.Devcontainer, current.Dockerfile
+	_, run, _, err := s.publish(ctx, b, f, e)
+	return run, err
+}
+
+// lender é a pessoa que empresta a conta e a vaga. Se ela não pode mais, ou se o que
+// rodaria não é o que ela aceitou, diz por quê.
+func (s *Service) lender(ctx context.Context, u cp.Upkeep, b cp.Blueprint, source string) (user cp.User, paused string, err error) {
+	if u.ResponsibleID == "" {
+		return user, PausedPerson, nil
+	}
+	user, err = s.store.GetUser(ctx, u.ResponsibleID)
+	if errors.Is(err, cp.ErrNotFound) {
+		return user, PausedPerson, nil
+	}
+	if err != nil {
+		return user, "", err
+	}
+	if !b.UsableBy(user) || cp.CheckOperator(user) != nil || cp.Authorize(user, cp.LendBlueprint, b.Resource()) != nil {
+		return user, PausedPerson, nil
+	}
+	if u.ConnectionID != "" {
+		var missing *cp.AccountMissingError
+		_, err := s.sandboxes.TrialConnection(ctx, user, b.TeamID, u.RepoURL, u.RepoBranch, u.ConnectionID)
+		if errors.As(err, &missing) {
+			return user, PausedAccount, nil
+		}
+		// As regras que não deixam ler o repositório falham no teste, que diz qual foi.
+		if err != nil && !refused(err) {
+			return user, "", err
+		}
+	}
+	if u.Approved != source {
+		return user, PausedChanged, nil
+	}
+	failing, err := s.failing(ctx, u)
+	if failing {
+		return user, PausedFailures, err
+	}
+	return user, "", err
+}
+
+// failing diz se as últimas atualizações automáticas falharam. As canceladas e as adiadas
+// não contam, e mexer na manutenção recomeça a conta.
+func (s *Service) failing(ctx context.Context, u cp.Upkeep) (bool, error) {
+	runs, err := s.store.ListRuns(ctx, u.BlueprintID)
+	if err != nil {
+		return false, err
+	}
+	failures := 0
+	for _, r := range runs {
+		if r.FinishedAt == nil || !r.FinishedAt.After(u.UpdatedAt) || r.State == cp.RunDone {
+			break
+		}
+		if r.State == cp.RunFailed && automatic(r) {
+			failures++
+		}
+	}
+	return failures >= maxFailures, nil
+}
+
+// automatic diz se ninguém pediu a rodada.
+func automatic(r cp.BlueprintRun) bool {
+	return r.Reason == cp.RunBySchedule || r.Reason == cp.RunByFix
+}
+
+// pause para as atualizações e avisa, uma vez.
+func (s *Service) pause(ctx context.Context, u cp.Upkeep, b cp.Blueprint, reason string) error {
+	paused, err := s.store.PauseUpkeep(ctx, u.BlueprintID, reason)
+	if err != nil || !paused {
+		return err
+	}
+	s.sandboxes.Audit(ctx, platform, "blueprint.upkeep_paused", u.BlueprintID, pausedText[reason]+s.lentBy(ctx, u.ResponsibleID))
+	owner := s.ownerOf(ctx, cp.BlueprintRun{ResponsibleID: u.ResponsibleID}, b)
+	s.tell(owner, u.ResponsibleID, b.Name, "as atualizações automáticas pararam: "+pausedText[reason]+". Abra o blueprint para retomá-las.")
+	return nil
+}
+
+// skip deixa no histórico a atualização que não aconteceu.
+func (s *Service) skip(ctx context.Context, u cp.Upkeep, b cp.Blueprint, reason, digest, why string) error {
+	run := cp.BlueprintRun{
+		ID: ids.New("run-"), BlueprintID: u.BlueprintID, Kind: cp.RunImage, Reason: reason, FixDigest: digest, State: cp.RunQueued, Version: b.Version,
+		ResponsibleID: u.ResponsibleID, CreatedAt: s.now().UTC(),
+	}
+	err := s.store.StartRun(ctx, run, nil)
+	if errors.Is(err, cp.ErrConflict) { // a rodada de quem salvou neste instante
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	return s.finish(ctx, run, subject{blueprint: b, current: b.Version}, outcome{state: cp.RunSkipped, reason: why})
+}

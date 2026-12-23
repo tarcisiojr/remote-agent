@@ -6,8 +6,10 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+	"time"
 
 	cp "remote-agents/internal/controlplane"
+	"remote-agents/internal/controlplane/recurrence"
 	"remote-agents/internal/ids"
 )
 
@@ -18,6 +20,17 @@ import (
 type Upkeep struct {
 	// Test abre uma sandbox de teste com cada versão nova: ela só vale se passar.
 	Test bool `json:"test"`
+	// Refresh refaz a imagem em cada hora de Cron, no fuso TimeZone; NextRunAt é a próxima.
+	Refresh   bool       `json:"refresh"`
+	Cron      string     `json:"cron,omitempty"`
+	TimeZone  string     `json:"timeZone,omitempty"`
+	NextRunAt *time.Time `json:"nextRunAt,omitempty"`
+	// OnFix também a refaz quando surge a correção de uma falha dela.
+	OnFix bool `json:"onFix"`
+	// Refreshable diz se há o que refazer: uma edição em vigor com Dockerfile.
+	Refreshable bool `json:"refreshable"`
+	// Paused diz por que as atualizações pararam; nil, não pararam.
+	Paused *Paused `json:"paused,omitempty"`
 	// Checks são os comandos do teste, do devcontainer.json em vigor.
 	Checks []string `json:"checks"`
 	// RepoURL e Branch são o que o teste clona; vazio, o workspace começa vazio ou com a cópia salva.
@@ -36,6 +49,12 @@ type Responsible struct {
 	Name string `json:"name"`
 	// Me diz que é quem pergunta.
 	Me bool `json:"me"`
+}
+
+// Paused é por que as atualizações pararam: Reason é o código, e Message, o texto.
+type Paused struct {
+	Reason  string `json:"reason"`
+	Message string `json:"message"`
 }
 
 // Por que um blueprint pede a atenção de quem o edita.
@@ -75,12 +94,18 @@ func (s *Service) Attention(ctx context.Context, user cp.User, list []cp.Bluepri
 
 // UpkeepRequest muda a manutenção de um blueprint.
 type UpkeepRequest struct {
-	Test    bool   `json:"test"`
-	RepoURL string `json:"repoUrl"`
-	Branch  string `json:"branch"`
+	Test bool `json:"test"`
+	// Refresh exige Test e a conta de quem pede: ligar é aceitar que as atualizações a usem.
+	Refresh  bool   `json:"refresh"`
+	Cron     string `json:"cron"`
+	TimeZone string `json:"timeZone"`
+	OnFix    bool   `json:"onFix"`
+	RepoURL  string `json:"repoUrl"`
+	Branch   string `json:"branch"`
 	// ConnectionID é uma conta de código de quem pede; vazio, a plataforma escolhe entre as dela.
 	ConnectionID string `json:"connectionId"`
-	// Assume põe quem pede como responsável, no lugar de outra pessoa.
+	// Assume põe quem pede como responsável, no lugar de outra pessoa. É também como a
+	// própria responsável confirma os arquivos que outra pessoa mudou e retoma o que parou.
 	Assume bool `json:"assume"`
 }
 
@@ -98,9 +123,16 @@ func (s *Service) Upkeep(ctx context.Context, user cp.User, id string) (Upkeep, 
 }
 
 func (s *Service) viewUpkeep(ctx context.Context, user cp.User, b cp.Blueprint, u cp.Upkeep) (Upkeep, error) {
-	out := Upkeep{Test: u.Test, Checks: append([]string{}, b.Checks...), Editable: editable(b, user)}
+	_, _, err := s.refreshable(ctx, b.ID)
+	if err != nil && !errors.Is(err, ErrNoRefresh) {
+		return Upkeep{}, err
+	}
+	out := Upkeep{Test: u.Test, Refresh: u.Refresh, Cron: u.Cron, TimeZone: u.TimeZone, NextRunAt: u.NextRunAt, OnFix: u.OnFix, Refreshable: err == nil, Checks: append([]string{}, b.Checks...), Editable: editable(b, user)}
 	if out.Editable { // o endereço pode ser de um repositório que os outros não veem
 		out.RepoURL, out.Branch = u.RepoURL, u.RepoBranch
+	}
+	if u.PausedReason != "" {
+		out.Paused, out.NextRunAt = &Paused{Reason: u.PausedReason, Message: pausedText[u.PausedReason]}, nil
 	}
 	if u.ResponsibleID == "" {
 		return out, nil
@@ -140,12 +172,17 @@ func (s *Service) SetUpkeep(ctx context.Context, user cp.User, id string, req Up
 	mine := u.ResponsibleID == user.ID
 	switch {
 	// Sem mudar o que é lido, a conta não é conferida: quem a perdeu ainda desliga o teste.
-	case req.Assume, mine && (moved || req.ConnectionID != u.ConnectionID), u.ResponsibleID == "" && moved:
+	case req.Assume, req.Refresh && !u.Refresh && (mine || u.ResponsibleID == ""), mine && (moved || req.ConnectionID != u.ConnectionID), u.ResponsibleID == "" && moved:
 		if err := s.lend(ctx, user, b, req, &u); err != nil {
 			return Upkeep{}, err
 		}
+	case req.Refresh && !u.Refresh:
+		return Upkeep{}, fmt.Errorf("%w: as atualizações usariam a conta de outra pessoa; assuma a manutenção para ligá-las", cp.ErrConflict)
 	case moved, !mine && req.ConnectionID != "":
 		return Upkeep{}, fmt.Errorf("%w: o repositório é lido com a conta de outra pessoa; assuma a manutenção para trocá-lo", cp.ErrConflict)
+	}
+	if err := s.setRefresh(ctx, req, before, &u); err != nil {
+		return Upkeep{}, err
 	}
 	u.UpdatedAt = s.now().UTC()
 	if err := s.store.SaveUpkeep(ctx, u); err != nil {
@@ -155,6 +192,40 @@ func (s *Service) SetUpkeep(ctx context.Context, user cp.User, id string, req Up
 		s.sandboxes.Audit(ctx, user, "blueprint.upkeep", id, changed)
 	}
 	return s.viewUpkeep(ctx, user, b, u)
+}
+
+// setRefresh muda quando a imagem é refeita. Ligar, ou assumir, é aceitar rodar os arquivos
+// que valem agora com a própria conta.
+func (s *Service) setRefresh(ctx context.Context, req UpkeepRequest, before cp.Upkeep, u *cp.Upkeep) error {
+	u.Refresh, u.OnFix = req.Refresh, req.Refresh && req.OnFix
+	if !u.Refresh { // o horário fica, para quando ligarem de novo
+		u.NextRunAt, u.PausedReason, u.Approved = nil, "", ""
+		return nil
+	}
+	if !req.Test {
+		return fmt.Errorf("%w: a atualização automática só publica o que passou no teste; ligue o teste", cp.ErrInvalidInput)
+	}
+	now := s.now()
+	schedule, err := recurrence.Parse(req.Cron, req.TimeZone, now, recurrence.Daily)
+	if err != nil {
+		return err
+	}
+	u.Cron, u.TimeZone = recurrence.Clean(req.Cron), req.TimeZone
+	if req.Assume || !before.Refresh {
+		current, _, err := s.refreshable(ctx, u.BlueprintID)
+		if err != nil {
+			return err
+		}
+		u.Approved, u.PausedReason = sourceOf(current), ""
+	}
+	if u.PausedReason == PausedAccount && u.ConnectionID != before.ConnectionID {
+		u.PausedReason = "" // outra conta, já conferida
+	}
+	if u.NextRunAt == nil || u.Cron != before.Cron || u.TimeZone != before.TimeZone || before.PausedReason != u.PausedReason {
+		next := schedule.Next(now).UTC()
+		u.NextRunAt = &next
+	}
+	return nil
 }
 
 // lend põe a conta de quem pede na manutenção, depois de conferir que ela alcança o
@@ -187,6 +258,14 @@ func describeUpkeep(before, after cp.Upkeep) string {
 		}
 	}
 	onOff("teste", before.Test, after.Test)
+	onOff("atualização", before.Refresh, after.Refresh)
+	onOff("atualização por correção", before.OnFix, after.OnFix)
+	if after.Refresh && (before.Cron != after.Cron || before.TimeZone != after.TimeZone) {
+		parts = append(parts, "horário="+after.Cron+" "+after.TimeZone)
+	}
+	if before.PausedReason != "" && after.PausedReason == "" && after.Refresh {
+		parts = append(parts, "retomada")
+	}
 	if before.RepoURL != after.RepoURL || before.RepoBranch != after.RepoBranch {
 		parts = append(parts, "repositório="+after.RepoURL)
 	}
@@ -224,7 +303,8 @@ func (s *Service) Run(ctx context.Context, user cp.User, id, runID string) (cp.B
 
 // RunRequest pede uma rodada agora.
 type RunRequest struct {
-	// Kind é "test", que confere a versão em vigor.
+	// Kind é "test", que confere a versão em vigor, ou "image", que refaz a imagem dela e
+	// a publica se passar no teste.
 	Kind string `json:"kind"`
 }
 
@@ -237,8 +317,11 @@ func (s *Service) StartRun(ctx context.Context, user cp.User, id string, req Run
 	if err := errors.Join(cp.Authorize(user, cp.EditBlueprint, b.Resource()), cp.CheckOperator(user)); err != nil {
 		return cp.BlueprintRun{}, err
 	}
+	if req.Kind == cp.RunImage {
+		return s.refreshNow(ctx, user, b)
+	}
 	if req.Kind != cp.RunTest {
-		return cp.BlueprintRun{}, fmt.Errorf("%w: o tipo de rodada é test", cp.ErrInvalidInput)
+		return cp.BlueprintRun{}, fmt.Errorf("%w: o tipo de rodada é test ou image", cp.ErrInvalidInput)
 	}
 	if _, err := s.latestVersion(ctx, id); err != nil {
 		return cp.BlueprintRun{}, err
@@ -251,6 +334,26 @@ func (s *Service) StartRun(ctx context.Context, user cp.User, id string, req Run
 		return cp.BlueprintRun{}, err
 	}
 	s.sandboxes.Audit(ctx, user, "blueprint.test", id, "versão "+strconv.Itoa(b.Version))
+	return run, nil
+}
+
+// refreshNow refaz a imagem em vigor porque a pessoa pediu, com a conta e a vaga dela.
+func (s *Service) refreshNow(ctx context.Context, user cp.User, b cp.Blueprint) (cp.BlueprintRun, error) {
+	current, versions, err := s.refreshable(ctx, b.ID)
+	if err != nil {
+		return cp.BlueprintRun{}, err
+	}
+	if _, err := s.latestVersion(ctx, b.ID); err != nil { // o que falta terminar vem antes
+		return cp.BlueprintRun{}, err
+	}
+	if editedAfter(versions, current.Version) {
+		return cp.BlueprintRun{}, fmt.Errorf("%w: há uma versão mais nova que não vale; corrija-a, ou salve de novo os arquivos da versão %d", cp.ErrConflict, current.Version)
+	}
+	run, err := s.rebuild(ctx, b, current, edition{by: user, reason: cp.RunByHand})
+	if err != nil {
+		return cp.BlueprintRun{}, err
+	}
+	s.sandboxes.Audit(ctx, user, "blueprint.refresh", b.ID, "versão "+strconv.Itoa(run.Version))
 	return run, nil
 }
 

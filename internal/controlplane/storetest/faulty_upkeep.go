@@ -19,7 +19,7 @@ func (f *Faulty) SaveUpkeep(ctx context.Context, u cp.Upkeep) error {
 	return run(f, "SaveUpkeep", func() error { return f.Store.SaveUpkeep(ctx, u) })
 }
 
-func (f *Faulty) AdvanceUpkeep(ctx context.Context, id string, from, next time.Time) (bool, error) {
+func (f *Faulty) AdvanceUpkeep(ctx context.Context, id string, from *time.Time, next time.Time) (bool, error) {
 	return query(f, "AdvanceUpkeep", func() (bool, error) { return f.Store.AdvanceUpkeep(ctx, id, from, next) })
 }
 

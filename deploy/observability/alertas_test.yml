@@ -30,6 +30,18 @@ tests:
         eval_time: 180m
         exp_samples: [{ value: 0 }]
 
+  - name: manutenção parada por mais de uma semana
+    interval: 1h
+    input_series:
+      - { series: 'remote_agents_blueprint_upkeep_paused{component="controlplane"}', values: "0x10 2x200" }
+    promql_expr_test:
+      - expr: count(ALERTS{alertname="RemoteAgentsManutencaoParada"}) or vector(0)
+        eval_time: 170h
+        exp_samples: [{ value: 0 }]
+      - expr: count(ALERTS{alertname="RemoteAgentsManutencaoParada",alertstate="firing"})
+        eval_time: 190h
+        exp_samples: [{ value: 1 }]
+
   - name: tudo quebrado
     interval: 1m
     input_series:
@@ -57,7 +69,7 @@ tests:
       - { series: 'remote_agents_db_pool_max_connections{component="controlplane"}', values: "10x200" }
       - { series: 'remote_agents_registry_stopped{component="controlplane"}', values: "1x200" }
     promql_expr_test:
-      # Todas as dezessete, uma vez cada.
+      # As dezessete que disparam em três horas, uma vez cada.
       - expr: count(count by (alertname) (ALERTS{alertstate="firing"}))
         eval_time: 180m
         exp_samples: [{ value: 17 }]

@@ -298,57 +298,93 @@ func (s *Service) Update(ctx context.Context, user cp.User, id string, req Updat
 	if err != nil {
 		return cp.BlueprintVersion{}, nil, err
 	}
-	latest, err := s.latestVersion(ctx, id)
+	versions, err := s.store.ListBlueprintVersions(ctx, id)
 	if err != nil {
 		return cp.BlueprintVersion{}, nil, err
+	}
+	if len(versions) > 0 && versions[0].Version < req.BaseVersion || len(versions) == 0 && req.BaseVersion != 0 || editedAfter(versions, req.BaseVersion) {
+		return cp.BlueprintVersion{}, nil, fmt.Errorf("%w: o blueprint mudou desde que você abriu; recarregue antes de salvar", cp.ErrConflict)
 	}
 	upkeep, err := s.store.Upkeep(ctx, id)
 	if err != nil {
 		return cp.BlueprintVersion{}, nil, err
 	}
-	if latest != req.BaseVersion {
-		return cp.BlueprintVersion{}, nil, fmt.Errorf("%w: o blueprint mudou desde que você abriu; recarregue antes de salvar", cp.ErrConflict)
-	}
 	if err := s.makeWay(ctx, id); err != nil {
 		return cp.BlueprintVersion{}, nil, err
 	}
-	v := cp.BlueprintVersion{
-		BlueprintID: id, Version: latest + 1, Devcontainer: req.Devcontainer, Image: f.Image,
-		Status: published(upkeep.Test), Author: user.Name, NeedsTest: upkeep.Test, CreatedAt: s.now().UTC(),
-	}
-	if !f.Build {
-		if v.Proof, err = s.sealChoice(ctx, v, b.TeamID); err != nil {
-			return cp.BlueprintVersion{}, nil, err
-		}
-		blocked, err := s.blocked(ctx, v, b.TeamID)
-		if err != nil {
-			return cp.BlueprintVersion{}, nil, err
-		}
-		if blocked != "" {
-			v.Status, warnings = cp.VersionBlocked, append(warnings, blocked)
-		}
-		if err := s.publishChoice(ctx, user, v, b.TeamID); err != nil {
-			return cp.BlueprintVersion{}, nil, err
-		}
-		s.sandboxes.Audit(ctx, user, "blueprint.update", id, "versão "+strconv.Itoa(v.Version))
-		return v, warnings, nil
-	}
-	builder, ok := s.prov.(provider.ImageBuilder)
-	if !ok || !builder.CanBuild() {
-		return cp.BlueprintVersion{}, nil, fmt.Errorf("%w: esta instalação ainda não constrói imagens; use \"image\"", cp.ErrInvalidInput)
-	}
-	v.Dockerfile, v.Status = req.Dockerfile, cp.VersionBuilding
-	fresh, err := s.rebuilds(ctx, b, v)
+	v, _, blocked, err := s.publish(ctx, b, f, edition{
+		by: user, kind: cp.RunTest, reason: cp.RunByEdit, devcontainer: req.Devcontainer, dockerfile: req.Dockerfile, test: upkeep.Test,
+	})
 	if err != nil {
 		return cp.BlueprintVersion{}, nil, err
 	}
-	v.Image = builder.ImageName(cp.BlueprintImageName(id, v.Version, ids.Hex(4)))
-	if err := s.createVersion(ctx, user, v); err != nil {
-		return cp.BlueprintVersion{}, nil, err
+	detail := "versão " + strconv.Itoa(v.Version)
+	if v.Dockerfile != "" {
+		detail += ", com Dockerfile"
 	}
-	s.sandboxes.Audit(ctx, user, "blueprint.update", id, "versão "+strconv.Itoa(v.Version)+", com Dockerfile")
-	s.goBuild(ctx, builder, v, b.TeamID, fresh)
+	s.sandboxes.Audit(ctx, user, "blueprint.update", id, detail)
+	if blocked != "" {
+		warnings = append(warnings, blocked)
+	}
 	return v, warnings, nil
+}
+
+// edition é uma versão a publicar: a que uma pessoa salvou ou a que a manutenção refaz.
+type edition struct {
+	by                       cp.User // empresta a conta e a vaga do teste
+	kind, reason             string  // da rodada
+	fixDigest                string
+	devcontainer, dockerfile string
+	test                     bool
+	automatic                bool // com os mesmos arquivos da que vale
+}
+
+// publish grava a versão seguinte e a leva a valer: sem Dockerfile, na hora ou depois do
+// teste; com um, depois de construída também. Quem chama já conferiu quem pode. blocked é
+// por que as regras impedem a imagem escolhida.
+func (s *Service) publish(ctx context.Context, b cp.Blueprint, f devcontainer.File, e edition) (v cp.BlueprintVersion, run cp.BlueprintRun, blocked string, err error) {
+	latest, err := s.latestVersion(ctx, b.ID)
+	if err != nil {
+		return v, run, "", err
+	}
+	author := e.by.Name
+	if e.automatic {
+		author = platform.Name
+	}
+	next := cp.BlueprintVersion{
+		BlueprintID: b.ID, Version: latest + 1, Devcontainer: e.devcontainer, Image: f.Image,
+		Status: published(e.test), Author: author, NeedsTest: e.test, Automatic: e.automatic, CreatedAt: s.now().UTC(),
+	}
+	if !f.Build {
+		if next.Proof, err = s.sealChoice(ctx, next, b.TeamID); err != nil {
+			return v, run, "", err
+		}
+		if blocked, err = s.blocked(ctx, next, b.TeamID); err != nil {
+			return v, run, "", err
+		}
+		if blocked != "" {
+			next.Status = cp.VersionBlocked
+		}
+		run, err = s.publishChoice(ctx, e, next, b.TeamID)
+		return next, run, blocked, err
+	}
+	builder, ok := s.prov.(provider.ImageBuilder)
+	if !ok || !builder.CanBuild() {
+		return v, run, "", fmt.Errorf("%w: esta instalação ainda não constrói imagens; use \"image\"", cp.ErrInvalidInput)
+	}
+	next.Dockerfile, next.Status = e.dockerfile, cp.VersionBuilding
+	fresh := e.automatic
+	if !fresh {
+		if fresh, err = s.rebuilds(ctx, b, next); err != nil {
+			return v, run, "", err
+		}
+	}
+	next.Image = builder.ImageName(cp.BlueprintImageName(b.ID, next.Version, ids.Hex(4)))
+	if run, err = s.createVersion(ctx, e, next); err != nil {
+		return v, run, "", err
+	}
+	s.goBuild(ctx, builder, next, b.TeamID, fresh)
+	return next, run, "", nil
 }
 
 // published é a situação da versão a que não falta mais nada: valer ou, com o teste
@@ -360,16 +396,16 @@ func published(needsTest bool) string {
 	return cp.VersionReady
 }
 
-// createVersion grava a edição e, se ela precisa de um teste, a rodada dele.
-func (s *Service) createVersion(ctx context.Context, user cp.User, v cp.BlueprintVersion) error {
+// createVersion grava a versão e, se ela precisa de um teste, a rodada dele.
+func (s *Service) createVersion(ctx context.Context, e edition, v cp.BlueprintVersion) (cp.BlueprintRun, error) {
 	if !v.NeedsTest {
-		return s.store.CreateBlueprintVersion(ctx, v)
+		return cp.BlueprintRun{}, s.store.CreateBlueprintVersion(ctx, v)
 	}
 	run := cp.BlueprintRun{
-		ID: ids.New("run-"), BlueprintID: v.BlueprintID, Kind: cp.RunTest, Reason: cp.RunByEdit, State: cp.RunQueued, Version: v.Version,
-		ResponsibleID: user.ID, CreatedAt: v.CreatedAt,
+		ID: ids.New("run-"), BlueprintID: v.BlueprintID, Kind: e.kind, Reason: e.reason, FixDigest: e.fixDigest, State: cp.RunQueued, Version: v.Version,
+		ResponsibleID: e.by.ID, CreatedAt: v.CreatedAt,
 	}
-	return s.startRun(ctx, run, &v)
+	return run, s.startRun(ctx, run, &v)
 }
 
 // goBuild constrói a imagem em segundo plano; builds.stop a encerra antes do fim.
@@ -424,14 +460,15 @@ func (s *Service) sealChoice(ctx context.Context, v cp.BlueprintVersion, teamID 
 // publishChoice grava a versão que usa uma imagem pronta. A construída aqui pode estar
 // sendo apagada, porque o blueprint de onde ela vem trocou de versão: a escolha só vale
 // depois de conferida, e até lá a versão anterior continua em vigor.
-func (s *Service) publishChoice(ctx context.Context, user cp.User, v cp.BlueprintVersion, teamID string) error {
+func (s *Service) publishChoice(ctx context.Context, e edition, v cp.BlueprintVersion, teamID string) (cp.BlueprintRun, error) {
 	if !cp.BuiltImage(v.Image) {
-		return s.createVersion(ctx, user, v)
+		return s.createVersion(ctx, e, v)
 	}
 	status := v.Status
 	v.Status = cp.VersionBuilding // já segura a imagem
-	if err := s.createVersion(ctx, user, v); err != nil {
-		return err
+	run, err := s.createVersion(ctx, e, v)
+	if err != nil {
+		return run, err
 	}
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Minute)
 	defer cancel()
@@ -444,7 +481,7 @@ func (s *Service) publishChoice(ctx context.Context, user cp.User, v cp.Blueprin
 		err = fmt.Errorf("%w: o blueprint mudou enquanto a imagem era conferida; tente de novo", cp.ErrConflict)
 	}
 	s.wake() // o teste dela esperava a conferência
-	return errors.Join(refused, err)
+	return run, errors.Join(refused, err)
 }
 
 // confirm diz se a imagem que acabou de ser reaproveitada ainda existe.

@@ -42,6 +42,14 @@ func TestManutencaoPelaAPI(t *testing.T) {
 			t.Errorf("%s %s: %d %s", r[0], r[1], status, body)
 		}
 	}
+	for _, r := range [][3]string{
+		{http.MethodPost, bp + "/runs", `{"kind":"image"}`},
+		{http.MethodPut, bp + "/upkeep", `{"test":true,"refresh":true,"cron":"0 3 * * 0","timeZone":"UTC"}`},
+	} {
+		if status, body := do(t, c, r[0], r[1], r[2], csrf); status != http.StatusUnprocessableEntity || !strings.Contains(body, `"upkeep_not_supported"`) {
+			t.Errorf("sem Dockerfile, %s %s: %d %s", r[0], r[1], status, body)
+		}
+	}
 	_ = h.store.CreateBlueprintVersion(t.Context(), cp.BlueprintVersion{BlueprintID: "linux-claude", Version: 1, Devcontainer: "{}", Status: cp.VersionRejected})
 	if status, body := do(t, c, http.MethodGet, h.ts.URL+"/api/v1/blueprints", "", nil); status != http.StatusOK || !strings.Contains(body, `"attention":"test_failed"`) {
 		t.Fatalf("a lista marca o que falhou: %d %s", status, body)

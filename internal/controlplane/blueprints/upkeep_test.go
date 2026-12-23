@@ -59,7 +59,12 @@ func (e *upkeepEnv) Notify(_ context.Context, userID, text string) error {
 	return nil
 }
 
-type runMeter struct{ runs, routines []string }
+type runMeter struct {
+	runs, routines  []string
+	waiting, paused int
+}
+
+func (m *runMeter) BlueprintUpkeep(waiting, paused int) { m.waiting, m.paused = waiting, paused }
 
 func (m *runMeter) Routine(name string, err error) {
 	if err != nil {
@@ -424,7 +429,7 @@ func TestOTesteEsperaUmaVaga(t *testing.T) {
 	}
 	e.save(t, e.Ana, 0, onlyFiles, "")
 	e.pass(t, 3)
-	if run := e.last(t); run.State != cp.RunWaiting || len(e.trials(t)) != 0 {
+	if run := e.last(t); run.State != cp.RunWaiting || len(e.trials(t)) != 0 || e.meter.waiting != 1 {
 		t.Fatalf("sem vaga, espera: %+v", run)
 	}
 	e.clock = 25 * time.Hour
