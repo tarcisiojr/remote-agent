@@ -240,6 +240,10 @@ export function createHttpApi(fetcher: typeof fetch = fetch): PlatformApi {
     setOrganization: (organization) => mutate("/v1/organization", "PUT", organization, fetcher),
     listTeams: () => listAll<Team>("/v1/teams", fetcher),
     createTeam: (name) => mutate("/v1/teams", "POST", { name }, fetcher),
+    exportPolicy: () => request("/v1/organization/policy-file", undefined, fetcher),
+    comparePolicy: (source) => mutate("/v1/organization/policy-file/compare", "POST", source, fetcher),
+    applyPolicy: (source, revision) =>
+      mutate("/v1/organization/policy-file/apply", "POST", { ...source, revision }, fetcher),
     getOrganizationRepos: () => request("/v1/organization/repositories", undefined, fetcher),
     setOrganizationRepos: (change) => mutate("/v1/organization/repositories", "PUT", change, fetcher),
     getOrganizationReposImpact: (rule) => mutate("/v1/organization/repositories/impact", "POST", rule, fetcher),

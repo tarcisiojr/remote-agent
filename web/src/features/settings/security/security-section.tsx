@@ -21,6 +21,7 @@ import type { SettingsSectionId } from "../sections"
 import { SettingsGroupBlock, SettingsSection } from "../settings-section"
 import { EditableRules } from "./editable-rules"
 import { FixedProtections } from "./fixed-protections"
+import { PolicyFileBlock } from "./policy-file-block"
 import { RuleList, RuleRow } from "./rule-row"
 
 const ORGANIZATION = "organization"
@@ -92,6 +93,7 @@ export function SecuritySection({ onOpen }: { onOpen: (section: SettingsSectionI
           {!policy && <Skeleton className="h-64 w-full" />}
           {policy && (
             <>
+              {manages && scope === ORGANIZATION && <PolicyFileBlock />}
               <EditableRules
                 key={scope}
                 organization={organization.data}

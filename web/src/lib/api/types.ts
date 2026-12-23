@@ -728,6 +728,38 @@ export interface Organization {
   revision?: string
 }
 
+/** De onde vêm as regras a comparar: um perfil pronto ou o texto de um arquivo. */
+export type PolicySource = { profile: PolicyProfile } | { file: string }
+export type PolicyProfile = "standard" | "restricted"
+
+/** Uma regra de segurança que muda, pelo nome dela na API: "git.protected". */
+export interface PolicyChange {
+  rule: string
+  from: unknown
+  to: unknown
+  /** "changed" é a que não abre nem fecha nada. Quem decide é o control plane. */
+  direction: "loosened" | "tightened" | "changed"
+}
+
+/** O que muda se um arquivo ou perfil for aplicado. */
+export interface PolicyComparison {
+  /** Aplicar exige a da comparação: se as regras mudaram desde então, 409. */
+  revision: string
+  changes: PolicyChange[]
+  /** As que o arquivo não traz: ficam como estão. */
+  kept: { rule: string; value: unknown }[]
+  /** Quantas já têm o valor do arquivo. */
+  same: number
+}
+
+/** As regras de segurança da organização num arquivo. */
+export interface PolicyDocument {
+  format: string
+  version: number
+  scope: string
+  rules: Record<string, unknown>
+}
+
 export interface Team extends Permitted {
   id: string
   name: string
@@ -2032,6 +2064,10 @@ export interface PlatformApi {
   setWebhookPolicy(policy: WebhookPolicy): Promise<void>
   getOrganization(): Promise<Organization>
   setOrganization(organization: Organization): Promise<Organization>
+  /** As regras de segurança da organização, para guardar ou levar a outra instalação. */
+  exportPolicy(): Promise<PolicyDocument>
+  comparePolicy(source: PolicySource): Promise<PolicyComparison>
+  applyPolicy(source: PolicySource, revision: string): Promise<PolicyComparison>
   /** Repositórios que a organização libera; só o administrador. */
   getOrganizationRepos(): Promise<RepoRule>
   setOrganizationRepos(change: RepoRuleChange): Promise<RepoRule>

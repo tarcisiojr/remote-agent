@@ -14,6 +14,7 @@ const ACTIONS: Record<string, string> = {
   "token.revoke": "revogou o token de API",
   "token.policy": "mudou as regras dos tokens de API",
   "organization.update": "mudou a organização",
+  "organization.policy_apply": "aplicou regras de segurança de um perfil ou arquivo",
   "organization.repositories": "mudou os repositórios da organização",
   "team.repositories": "mudou os repositórios do time",
   "team.create": "criou o time",

@@ -12,6 +12,7 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog"
 import { api, type BlockFrom, type Level, type Organization, type Policy, type Team, type TeamPolicy } from "@/lib/api"
+import { BLOCK_NAMES, LEVEL_NAMES } from "@/lib/policy-rules"
 import { queryKeys } from "@/lib/query-keys"
 import { BLOCK_FROM, blocksMore, FACTORY, isStricter, LEVELS } from "@/lib/security"
 import { toastError } from "@/lib/toast-error"
@@ -21,11 +22,6 @@ import { BranchesRule } from "./branches-rule"
 import { ChoiceRule } from "./choice-rule"
 import { RuleList } from "./rule-row"
 
-const LEVEL_NAMES: Record<Level, string> = {
-  off: "Desligado",
-  tasks: "Só nas tarefas",
-  all: "Em todas as sandboxes",
-}
 const levelName = (level: Level) => LEVEL_NAMES[level]
 const allowedName = (on: boolean) => (on ? "Permitido" : "Proibido")
 
@@ -48,12 +44,6 @@ const SANDBOX_RISK = {
   preview: "Quem é dono de uma sandbox poderá abrir no navegador o que o agente publicar numa porta dela.",
 }
 
-const BLOCK_NAMES: Record<BlockFrom, string> = {
-  never: "Só avisar",
-  critical: "Críticas",
-  high: "Altas ou críticas",
-  medium: "Médias ou mais graves",
-}
 const blockName = (from: BlockFrom) => BLOCK_NAMES[from]
 const blockRisk = (to: BlockFrom) =>
   to === "never"

@@ -21,6 +21,7 @@ import {
   type NetworkRequest,
   type SandboxBlock,
   type OrgTheme,
+  type ProfilePolicy,
   type RepoImpact,
   type RepoRule,
   type RepoRuleChange,
@@ -67,6 +68,7 @@ import {
 import { reaches } from "../network-hosts"
 import { demoCheck, demoFindings } from "./demo-images"
 import { demoReviews } from "./demo-reviews"
+import { demoPolicyFile } from "./demo-policy-file"
 import { demoProfiles } from "./demo-profiles"
 import { commandersOf } from "../commanders"
 import { demoPrints, demoPrintUrl } from "./demo-prints"
@@ -1393,10 +1395,21 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
     return block && month && amount && spent >= amount ? { month, returnsOn: nextMonth(month) } : undefined
   }
 
+  const profiles = demoProfiles(now)
+  const policyFile = demoPolicyFile(
+    async () => ({ ...organization.policy, apiTokens: tokenPolicy, profiles: await profiles.getProfilePolicy() }),
+    async ({ apiTokens: tokens, profiles: skills, ...policy }) => {
+      organization = { ...organization, policy: policy as unknown as Organization["policy"] }
+      tokenPolicy = tokens as ApiTokenPolicy
+      await profiles.setProfilePolicy(skills as ProfilePolicy)
+    }
+  )
+
   const api: PlatformApi = {
-    ...demoProfiles(now),
+    ...profiles,
     ...budgets,
     ...demoRetention(),
+    ...policyFile,
     async me() {
       return {
         id: "demo",
