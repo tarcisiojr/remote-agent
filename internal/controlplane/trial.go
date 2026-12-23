@@ -232,6 +232,9 @@ func trialEnv(env map[string]string, sb Sandbox, bp Blueprint) {
 func trialSpec(spec *provider.Spec, sb Sandbox, bp Blueprint) {
 	trialEnv(spec.Env, sb, bp)
 	spec.LoginVolume = ""
+	if sb.TrialSaves() {
+		spec.TemplateRoom = 2 // a deste teste e a que vai para o blueprint
+	}
 }
 
 // errTrial recusa ao agente de uma sandbox de teste o que ele alcança nas outras.

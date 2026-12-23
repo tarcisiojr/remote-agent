@@ -534,6 +534,16 @@ func TestKubernetesCopiaInstantanea(t *testing.T) {
 	if err := k.CopyVolume(ctx, "img", "ws", "reserva-2"); err != nil {
 		t.Fatalf("snapshot que não fica pronto: %v", err)
 	}
+	// O que uma queda no meio deixou sai com o volume, mesmo que ele não tenha nascido.
+	fake.failCall = ""
+	fake.objects["volumesnapshots/ra-copy-caiu"] = map[string]any{}
+	if err := k.DeleteVolume(ctx, "caiu"); !errors.Is(err, ErrNotFound) || fake.has("volumesnapshots/ra-copy-caiu") {
+		t.Fatalf("sobra de uma queda: %v", err)
+	}
+	fake.failCall = "DELETE volumesnapshots"
+	if err := k.DeleteVolume(ctx, "caiu"); err == nil || errors.Is(err, ErrNotFound) {
+		t.Fatalf("o snapshot que não sai fica para a próxima vez: %v", err)
+	}
 	fake.failCall = "DELETE persistentvolumeclaims"
 	fake.objects["persistentvolumeclaims/preso"] = map[string]any{}
 	fake.noSnapshot = true

@@ -93,12 +93,16 @@ func (s *Store) SetNetworkIdentity(ctx context.Context, i cp.NetworkIdentity) er
 // lista como limite: sem isso, passariam aos destinos da organização.
 func (s *Store) DeleteBlueprint(ctx context.Context, id string) error {
 	return s.inTx(ctx, func(tx pgx.Tx) error {
-		tag, err := tx.Exec(ctx, "DELETE FROM blueprints WHERE id = $1", id)
+		var workspace string // o de agora: uma atualização pode tê-lo trocado neste instante
+		err := tx.QueryRow(ctx, "DELETE FROM blueprints WHERE id = $1 RETURNING template_volume", id).Scan(&workspace)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return cp.ErrNotFound
+		}
 		if err != nil {
 			return err
 		}
-		if tag.RowsAffected() == 0 {
-			return cp.ErrNotFound
+		if err := addOldWorkspace(ctx, tx, workspace, time.Now().UTC()); err != nil {
+			return err
 		}
 		if err := dropUpkeep(ctx, tx, id); err != nil {
 			return err

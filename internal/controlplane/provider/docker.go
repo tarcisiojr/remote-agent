@@ -148,7 +148,11 @@ func (d *Docker) Create(ctx context.Context, spec Spec) (string, error) {
 		return "", err
 	}
 	if spec.TemplateVolume != "" {
-		if err := d.CopyVolume(ctx, spec.HelperImage, spec.TemplateVolume, spec.WorkspaceVolume); err != nil {
+		check := ""
+		if spec.TemplateRoom > 0 {
+			check = spaceScript(spec.TemplateRoom, dockerSpareKB)
+		}
+		if err := d.copyVolume(ctx, spec.HelperImage, spec.TemplateVolume, spec.WorkspaceVolume, check); err != nil {
 			return "", fmt.Errorf("copiando o workspace do blueprint: %w", err)
 		}
 	}
@@ -442,12 +446,12 @@ git=$(find . \( -name node_modules -o $tools \) -prune -o -type f \( -path '*/.g
 // noSpaceExit é o código de saída do script quando a cópia não cabe.
 const noSpaceExit = 4
 
-// spaceScript confere se /from cabe em /to, deixando livres os KiB de margin. Um disco
-// que não informa o espaço não impede a cópia.
-func spaceScript(margin int) string {
+// spaceScript confere se copies cópias de /from cabem em /to, deixando livres os KiB de
+// margin. Um disco que não informa o espaço não impede a cópia.
+func spaceScript(copies, margin int) string {
 	return `need=$(du -sk /from 2>/dev/null | cut -f1)
 free=$(df -Pk /to 2>/dev/null | tail -n 1 | tr -s ' ' | cut -d ' ' -f 4)
-case "$need:$free" in :*|*:|*[!0-9:]*) ;; *) [ "$((need + ` + strconv.Itoa(margin) + `))" -le "$free" ] || exit 4 ;; esac
+case "$need:$free" in :*|*:|*[!0-9:]*) ;; *) [ "$((need * ` + strconv.Itoa(copies) + ` + ` + strconv.Itoa(margin) + `))" -le "$free" ] || exit 4 ;; esac
 `
 }
 
@@ -460,20 +464,22 @@ func (d *Docker) InstantCopy() bool { return false }
 
 // CopyVolume copia from → to preservando donos e permissões.
 func (d *Docker) CopyVolume(ctx context.Context, image, from, to string) error {
+	return d.copyVolume(ctx, image, from, to, "")
+}
+
+// copyVolume é CopyVolume depois que check aprova.
+func (d *Docker) copyVolume(ctx context.Context, image, from, to, check string) error {
 	if err := requireVolume(ctx, d, from); err != nil {
 		return err
 	}
 	if err := d.createVolume(ctx, to, nil); err != nil {
 		return err
 	}
-	code, err := d.runHelper(ctx, image, from, to, copyScript)
+	code, err := d.runHelper(ctx, image, from, to, check+copyScript)
 	if err != nil {
 		return err
 	}
-	if code != 0 {
-		return fmt.Errorf("cópia do volume terminou com código %d", code)
-	}
-	return nil
+	return copyResult(code)
 }
 
 // SnapshotVolume verifica credenciais e copia from → to. Em caso de falha, o
@@ -485,7 +491,7 @@ func (d *Docker) SnapshotVolume(ctx context.Context, image, from, to string) err
 	if err := d.createVolume(ctx, to, map[string]string{labelPrefix + "template": "true"}); err != nil {
 		return err
 	}
-	code, err := d.runHelper(ctx, image, from, to, scanScript+spaceScript(dockerSpareKB)+copyScript)
+	code, err := d.runHelper(ctx, image, from, to, scanScript+spaceScript(1, dockerSpareKB)+copyScript)
 	if err == nil {
 		err = copyResult(code)
 	}

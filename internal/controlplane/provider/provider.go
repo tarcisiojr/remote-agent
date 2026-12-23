@@ -79,6 +79,9 @@ type Spec struct {
 	// TemplateVolume, se definido, é copiado para o workspace na criação
 	// (blueprint configurado).
 	TemplateVolume string
+	// TemplateRoom é quantas cópias do TemplateVolume precisam caber no disco para a
+	// sandbox nascer, onde ele é um só para tudo; zero não confere.
+	TemplateRoom int
 	// Agents são os agentes cadastrados instalados, cada um montado só para
 	// leitura em protocol.AgentsDir/<ID>, sem que o blueprint mude.
 	Agents []AgentImage

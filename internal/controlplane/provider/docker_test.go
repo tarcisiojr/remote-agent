@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -281,6 +282,14 @@ func TestCreateComTemplateCopiaOWorkspace(t *testing.T) {
 	if !fake.has("POST /containers/c1/wait") || !fake.has("DELETE /containers/c1") {
 		t.Fatalf("a cópia deveria rodar e remover o container auxiliar: %v", fake.calls)
 	}
+	// A que será salva de novo só nasce se couberem as duas cópias.
+	fake.exitCode, s.TemplateRoom = noSpaceExit, 2
+	if _, err := d.Create(context.Background(), s); !errors.Is(err, ErrNoSpace) {
+		t.Fatalf("sem espaço: %v", err)
+	}
+	if cmd := fmt.Sprint(fake.bodies["POST /containers/create"]["Cmd"]); !strings.Contains(cmd, "need * 2 + ") {
+		t.Fatalf("confere antes de copiar: %s", cmd)
+	}
 }
 
 func TestCopyVolumeFalha(t *testing.T) {
@@ -431,10 +440,12 @@ func TestSpaceScript(t *testing.T) {
 	for _, c := range []struct {
 		need, free   string
 		margin, want int
+		copies       int
 	}{
-		{"100", "200", 0, 0}, {"200", "200", 0, 0}, {"201", "200", 0, noSpaceExit}, {"150", "200", 60, noSpaceExit}, {"150", "", 0, 0}, {"", "200", 0, 0}, {"150", "-", 0, 0},
+		{"100", "200", 0, 0, 0}, {"200", "200", 0, 0, 0}, {"201", "200", 0, noSpaceExit, 0}, {"150", "200", 60, noSpaceExit, 0}, {"150", "", 0, 0, 0}, {"", "200", 0, 0, 0}, {"150", "-", 0, 0, 0},
+		{"100", "200", 0, 0, 2}, {"100", "200", 1, noSpaceExit, 2}, {"101", "200", 0, noSpaceExit, 2},
 	} {
-		cmd := exec.Command("sh", "-c", spaceScript(c.margin))
+		cmd := exec.Command("sh", "-c", spaceScript(max(c.copies, 1), c.margin))
 		cmd.Env = []string{"PATH=" + bin + ":" + os.Getenv("PATH"), "NEED=" + c.need, "FREE=" + c.free}
 		out, _ := cmd.CombinedOutput()
 		if code := cmd.ProcessState.ExitCode(); code != c.want {

@@ -29,17 +29,19 @@ const (
 
 // Por que as atualizações de um blueprint pararam.
 const (
-	PausedPerson   = "person"
-	PausedAccount  = "account"
-	PausedFailures = "failures"
-	PausedChanged  = "changed"
+	PausedPerson    = "person"
+	PausedAccount   = "account"
+	PausedFailures  = "failures"
+	PausedChanged   = "changed"
+	PausedWorkspace = "workspace"
 )
 
 var pausedText = map[string]string{
-	PausedPerson:   "a pessoa que emprestava a conta não pode mais manter este blueprint",
-	PausedAccount:  "a conta de código do teste foi removida",
-	PausedFailures: strconv.Itoa(maxFailures) + " atualizações seguidas falharam",
-	PausedChanged:  "outra pessoa mudou os arquivos, e quem empresta a conta precisa confirmar",
+	PausedPerson:    "a pessoa que emprestava a conta não pode mais manter este blueprint",
+	PausedAccount:   "a conta de código do teste foi removida",
+	PausedFailures:  strconv.Itoa(maxFailures) + " atualizações seguidas falharam",
+	PausedChanged:   "outra pessoa mudou os arquivos, e quem empresta a conta precisa confirmar",
+	PausedWorkspace: "sem Dockerfile, só há o workspace salvo para atualizar, e falta confirmar isso",
 }
 
 // ErrNoRefresh é a recusa de atualizar um blueprint que não tem nem uma imagem a refazer nem
@@ -97,6 +99,12 @@ func checkKind(kind string, b cp.Blueprint, v cp.BlueprintVersion, repoURL strin
 		return fmt.Errorf("%w: escolha o repositório de onde vem o código do workspace salvo", cp.ErrInvalidInput)
 	}
 	return nil
+}
+
+// unconfirmed diz se a atualização foi ligada só para a imagem, e a versão em vigor não tem
+// mais o que refazer: levar o código novo ao workspace é outra escolha, que falta fazer.
+func unconfirmed(u cp.Upkeep, b cp.Blueprint, v cp.BlueprintVersion) bool {
+	return u.Refresh && !u.Workspace && v.Dockerfile == "" && b.TemplateVolume != ""
 }
 
 // latestOf é o número da versão mais nova; 0, se ninguém editou.
@@ -179,7 +187,13 @@ func (s *Service) refresh(ctx context.Context, u cp.Upkeep, reason, digest strin
 	}
 	current, versions, err := s.refreshable(ctx, b)
 	kind := kindOf(u, reason)
-	if errors.Is(err, ErrNoRefresh) || err == nil && checkKind(kind, b, current, u.RepoURL) != nil { // a tela diz
+	if errors.Is(err, ErrNoRefresh) { // a tela diz
+		return false, nil
+	}
+	if err == nil && checkKind(kind, b, current, u.RepoURL) != nil {
+		if unconfirmed(u, b, current) {
+			return false, s.pause(ctx, u, b, PausedWorkspace)
+		}
 		return false, nil
 	}
 	if err != nil {

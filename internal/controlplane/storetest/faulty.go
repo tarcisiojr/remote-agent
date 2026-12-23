@@ -16,9 +16,11 @@ var ErrInjected = errors.New("falha simulada no banco")
 // que acontece quando o banco cai no meio de uma operação.
 type Faulty struct {
 	cp.Store
-	mu    sync.Mutex
-	fail  map[string]bool
-	after map[string]int
+	// Before roda antes de cada método, para mudar algo nesse instante; nil, nada.
+	Before func(method string)
+	mu     sync.Mutex
+	fail   map[string]bool
+	after  map[string]int
 }
 
 // NewFaulty envolve s sem nenhuma falha ativa.
@@ -52,6 +54,9 @@ func (f *Faulty) failing(method string) bool {
 }
 
 func run(f *Faulty, method string, op func() error) error {
+	if f.Before != nil {
+		f.Before(method)
+	}
 	if f.failing(method) {
 		return ErrInjected
 	}

@@ -326,4 +326,7 @@ func testSavedWorkspace(t *testing.T, s cp.Store) {
 	if finish(run, "tarde") {
 		t.Fatal("sem o blueprint, nada termina")
 	}
+	if got := old(time.Now().Add(time.Hour)); !slices.Contains(got, "novo") {
+		t.Fatalf("o workspace que valia ao apagar fica anotado, para sair: %v", got)
+	}
 }

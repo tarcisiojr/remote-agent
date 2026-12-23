@@ -17,6 +17,8 @@ import (
 
 const (
 	saveTimeout = 30 * time.Minute
+	// maxCopies é quantas vezes uma rodada copia, se o que falha é gravar o resultado.
+	maxCopies = 3
 	// oldWorkspaceKept é por quanto tempo fica um workspace trocado, ou uma cópia que não
 	// valeu: quem criava uma sandbox com ele termina, e a cópia em curso não é apagada.
 	oldWorkspaceKept = time.Hour
@@ -30,9 +32,17 @@ func (s *Service) save(ctx context.Context, run cp.BlueprintRun, about subject, 
 	}
 	switch trial.State {
 	case cp.StateSuspended:
-		if !s.builds.has(run.ID) {
-			s.goSave(ctx, run, about, trial)
+		if s.builds.has(run.ID) {
+			return nil
 		}
+		if !s.builds.try(run.ID) {
+			err := fail("a plataforma copiou o workspace e não conseguiu gravar o resultado", "")
+			if err == nil {
+				s.builds.forget(run.ID)
+			}
+			return err
+		}
+		s.goSave(ctx, run, about, trial)
 		return nil
 	case cp.StateDeleting: // cedeu a vaga antes de parar
 		return s.move(ctx, run, cp.RunWaiting, "")
@@ -52,14 +62,16 @@ func (s *Service) save(ctx context.Context, run cp.BlueprintRun, about subject, 
 func (s *Service) goSave(ctx context.Context, run cp.BlueprintRun, about subject, trial cp.Sandbox) {
 	held, done := s.builds.start(context.Background(), run.ID) // antes da próxima passada
 	s.sandboxes.GoFrom(ctx, saveTimeout, func(ctx context.Context) {
-		defer s.wake()
 		defer done()
 		ctx, cancel := context.WithCancel(ctx)
 		defer cancel()
 		defer context.AfterFunc(held, cancel)()
 		if err := s.saveWorkspace(ctx, run, about, trial); err != nil && !errors.Is(ctx.Err(), context.Canceled) {
 			s.log.WarnContext(ctx, "workspace do blueprint não salvo; tentando de novo", "blueprint", run.BlueprintID, "erro", err)
+			return // na próxima passada, e não já: o banco pode estar fora do ar
 		}
+		s.builds.forget(run.ID)
+		s.wake()
 	})
 }
 

@@ -112,8 +112,12 @@ func (s *Store) SetNetworkIdentity(_ context.Context, i cp.NetworkIdentity) erro
 func (s *Store) DeleteBlueprint(_ context.Context, id string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if _, ok := s.blueprints[id]; !ok {
+	b, ok := s.blueprints[id]
+	if !ok {
 		return cp.ErrNotFound
+	}
+	if b.TemplateVolume != "" {
+		s.oldWorkspaces[b.TemplateVolume] = time.Now()
 	}
 	delete(s.blueprints, id)
 	delete(s.upkeep, id)

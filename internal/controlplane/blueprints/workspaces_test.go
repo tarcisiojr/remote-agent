@@ -3,6 +3,7 @@ package blueprints_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -127,7 +128,7 @@ func TestAtualizarOWorkspaceSalvo(t *testing.T) {
 		time.Sleep(8 * 24 * time.Hour)
 		e.pass(t, 2)
 		trial := e.Prov.Specs[len(e.Prov.Specs)-1]
-		if trial.TemplateVolume != first || trial.Env["AGENTD_TRIAL_SAVED"] != "true" || trial.LoginVolume != "" || trial.Env["AGENTD_REPO_URL"] != upkeepRepo {
+		if trial.TemplateVolume != first || trial.TemplateRoom != 2 || trial.Env["AGENTD_TRIAL_SAVED"] != "true" || trial.LoginVolume != "" || trial.Env["AGENTD_REPO_URL"] != upkeepRepo {
 			t.Fatalf("a sandbox de teste: %+v", trial)
 		}
 		e.pass(t, 6)
@@ -163,7 +164,7 @@ func TestAtualizarOWorkspaceSalvo(t *testing.T) {
 			t.Fatal(err)
 		}
 		e.Svc.Wait()
-		if spec := e.Prov.Specs[len(e.Prov.Specs)-1]; spec.TemplateVolume != second || spec.Env["AGENTD_TRIAL_SAVED"] != "" {
+		if spec := e.Prov.Specs[len(e.Prov.Specs)-1]; spec.TemplateVolume != second || spec.TemplateRoom != 0 || spec.Env["AGENTD_TRIAL_SAVED"] != "" {
 			t.Fatalf("a sandbox nova: %+v", spec)
 		}
 		if err := e.Blueprints.Restore(t.Context(), e.Ana, e.id); err != nil {
@@ -496,5 +497,110 @@ func TestOPrazoDaCopiaEDela(t *testing.T) {
 			t.Fatalf("%+v", run)
 		}
 		e.leftNothing(t, first)
+	})
+}
+
+// Quem apaga leu o workspace antigo, e a troca aconteceu antes de apagar: o novo também sai.
+func TestApagarOBlueprintNoInstanteDaTroca(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		e := savedSetup(t)
+		first := e.volume(t)
+		e.refreshNow(t)
+		e.db.Before = func(method string) {
+			if method == "DeleteBlueprint" {
+				e.db.Before = nil
+				e.pass(t, 8)
+			}
+		}
+		if err := e.Blueprints.Delete(t.Context(), e.Ana, e.id); err != nil {
+			t.Fatal(err)
+		}
+		time.Sleep(2 * time.Hour)
+		e.pass(t, 1)
+		gone, copies := e.calls("delvol"), e.copies()
+		if len(copies) != 1 || !slices.Contains(gone, copies[0]) || !slices.Contains(gone, first) {
+			t.Fatalf("cópias %v, apagados %v", copies, gone)
+		}
+	})
+}
+
+// O banco que falha sempre depois da cópia não faz a plataforma copiar para sempre.
+func TestACopiaTemUmLimiteDeTentativas(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		e := savedSetup(t)
+		first := e.volume(t)
+		e.refreshNow(t)
+		for e.last(t).State != cp.RunSaving {
+			e.pass(t, 1)
+		}
+		e.pass(t, 1)
+		e.db.Fail("FinishRun")
+		for range 8 {
+			_, _ = e.Blueprints.Round(t.Context())
+			e.Svc.Wait()
+		}
+		if n := len(e.copies()); n != 3 {
+			t.Fatalf("copiou %d vezes", n)
+		}
+		e.db.Fail()
+		e.pass(t, 1)
+		if run := e.last(t); run.State != cp.RunFailed || !strings.Contains(run.Error, "não conseguiu gravar") {
+			t.Fatalf("%+v", run)
+		}
+		e.leftNothing(t, first)
+	})
+}
+
+// O disco precisa caber duas vezes, e isso se confere antes de copiar a primeira.
+func TestSemEspacoOTesteNemAbre(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		e := savedSetup(t)
+		first := e.volume(t)
+		e.Prov.Fail["create"] = fmt.Errorf("copiando o workspace do blueprint: %w", provider.ErrNoSpace)
+		e.refreshNow(t)
+		e.pass(t, 6)
+		run := e.last(t)
+		if run.State != cp.RunFailed || !strings.Contains(run.Error, "não há espaço em disco para o teste e a cópia nova") || run.Attempts != 0 {
+			t.Fatalf("%+v", run)
+		}
+		e.leftNothing(t, first)
+	})
+}
+
+// Ligada para a imagem, a atualização de um salvo que perdeu o Dockerfile não tem o que
+// fazer até a pessoa confirmar o workspace.
+func TestSemDockerfileAAtualizacaoPedeConfirmacao(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		e := savedSetup(t)
+		e.save(t, e.Ana, 0, withDockerfile, "FROM img:dev")
+		e.pass(t, 5)
+		e.set(t, e.Ana, weekly)
+		e.save(t, e.Ana, 1, onlyFiles, "")
+		e.pass(t, 5)
+		view := func() *blueprints.Paused {
+			u, err := e.Blueprints.Upkeep(t.Context(), e.Ana, e.id)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return u.Paused
+		}
+		if p := view(); p == nil || p.Reason != blueprints.PausedWorkspace {
+			t.Fatalf("a tela diz na hora: %+v", p)
+		}
+		last := e.last(t).ID
+		time.Sleep(8 * 24 * time.Hour)
+		e.pass(t, 2)
+		if e.last(t).ID != last || len(e.told) != 1 || !strings.Contains(e.told[0], "falta confirmar") {
+			t.Fatalf("para e avisa uma vez: %v", e.told)
+		}
+		confirm := withWorkspace(weekly)
+		confirm.Assume = true
+		if u := e.set(t, e.Ana, confirm); u.Paused != nil || u.NextRunAt == nil || !u.Workspace {
+			t.Fatalf("confirmada: %+v", u)
+		}
+		time.Sleep(8 * 24 * time.Hour)
+		if e.pass(t, 8); e.last(t).Kind != cp.RunWorkspace || e.last(t).State != cp.RunDone {
+			t.Fatalf("%+v", e.last(t))
+		}
 	})
 }

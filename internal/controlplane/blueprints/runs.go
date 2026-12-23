@@ -12,6 +12,7 @@ import (
 	"time"
 
 	cp "remote-agents/internal/controlplane"
+	"remote-agents/internal/controlplane/provider"
 	"remote-agents/internal/ids"
 	"remote-agents/internal/protocol"
 )
@@ -55,6 +56,28 @@ func (s *Service) UseClock(now func() time.Time) { s.now = now }
 type builds struct {
 	mu      sync.Mutex
 	cancels map[string]context.CancelFunc // por imagem, ou pelo id da rodada que salva
+	tries   map[string]int                // cópias do workspace começadas, por rodada
+}
+
+// try conta mais uma cópia da rodada, e diz se ainda pode começar.
+func (b *builds) try(run string) bool {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.tries == nil {
+		b.tries = map[string]int{}
+	}
+	if b.tries[run] >= maxCopies {
+		return false
+	}
+	b.tries[run]++
+	return true
+}
+
+// forget esquece as cópias de uma rodada que terminou.
+func (b *builds) forget(run string) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	delete(b.tries, run)
 }
 
 func (b *builds) start(ctx context.Context, image string) (context.Context, func()) {
@@ -386,6 +409,9 @@ func (s *Service) try(ctx context.Context, run cp.BlueprintRun, about subject, t
 func (s *Service) again(ctx context.Context, run cp.BlueprintRun, trial cp.Sandbox, fail func(reason, log string) error) error {
 	if err := s.sandboxes.DropLocked(ctx, trial); err != nil {
 		return err
+	}
+	if run.Kind == cp.RunWorkspace && strings.Contains(trial.LastError, provider.ErrNoSpace.Error()) { // tentar de novo não o abre
+		return fail("não há espaço em disco para o teste e a cópia nova do workspace", "")
 	}
 	if run.Attempts++; run.Attempts >= maxAttempts {
 		return fail("a sandbox de teste caiu antes de responder", trial.LastError)

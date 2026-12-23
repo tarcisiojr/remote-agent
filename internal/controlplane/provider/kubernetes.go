@@ -27,8 +27,8 @@ import (
 
 const (
 	serviceAccountDir = "/var/run/secrets/kubernetes.io/serviceaccount"
-	sandboxUID        = 1000 // usuário "dev" da imagem
-	helperTimeoutSec  = 600
+	sandboxUID        = 1000  // usuário "dev" da imagem
+	helperTimeoutSec  = 1800  // o prazo da maior cópia, a de um workspace salvo
 	loginSize         = "1Gi" // só um arquivo pequeno; é o mínimo usual dos discos
 	// O que se grava fora dos volumes (/tmp, registros) também ocupa o disco do
 	// host: acima disso o cluster reinicia a sandbox.
@@ -677,8 +677,20 @@ func (k *Kubernetes) Delete(ctx context.Context, ref string) error {
 }
 
 func (k *Kubernetes) DeleteVolume(ctx context.Context, name string) error {
-	return k.do(ctx, http.MethodDelete, k.core("persistentvolumeclaims", name), nil, nil)
+	err := k.do(ctx, http.MethodDelete, k.core("persistentvolumeclaims", name), nil, nil)
+	if k.cfg.SnapshotClass == "" {
+		return err
+	}
+	// O snapshot de uma cópia que uma queda interrompeu: sem isto, ninguém o apagaria.
+	left := k.do(ctx, http.MethodDelete, k.snapshots(copySnapshot(name)), nil, nil)
+	if left != nil && !errors.Is(left, ErrNotFound) {
+		return fmt.Errorf("apagando o snapshot da cópia: %w", left)
+	}
+	return err
 }
+
+// copySnapshot é o snapshot de onde nasce a cópia instantânea chamada volume.
+func copySnapshot(volume string) string { return "ra-copy-" + volume }
 
 // VolumeExists informa se o PVC existe.
 func (k *Kubernetes) VolumeExists(ctx context.Context, name string) (bool, error) {
@@ -778,7 +790,7 @@ func (k *Kubernetes) copyVolume(ctx context.Context, image, from, to, size strin
 		return err
 	}
 	if check != "" {
-		check += spaceScript(0) // o destino é um disco só dele
+		check += spaceScript(1, 0) // o destino é um disco só dele
 	}
 	code, err := k.runHelper(ctx, image, check+kubeCopyScript, from, to)
 	if err != nil {
@@ -804,7 +816,7 @@ func copyResult(code int) error {
 func (k *Kubernetes) cloneVolume(ctx context.Context, image, from, to, size string, labels map[string]string, check string) (int, error) {
 	ctx, cancel := context.WithTimeout(ctx, cloneTimeout)
 	defer cancel()
-	snapshot := "ra-copy-" + to
+	snapshot := copySnapshot(to)
 	err := k.do(ctx, http.MethodPost, k.snapshots(""), object{
 		"apiVersion": "snapshot.storage.k8s.io/v1", "kind": "VolumeSnapshot", "metadata": object{"name": snapshot},
 		"spec": object{"volumeSnapshotClassName": k.cfg.SnapshotClass, "source": object{"persistentVolumeClaimName": from}},

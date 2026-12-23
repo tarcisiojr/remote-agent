@@ -160,7 +160,11 @@ func (s *Service) viewUpkeep(ctx context.Context, user cp.User, b cp.Blueprint, 
 	if out.Refreshable {
 		out.InForce = &InForce{Version: current.Version, Devcontainer: current.Devcontainer, Dockerfile: current.Dockerfile, Digest: sourceOf(current)}
 	}
-	if reason := u.PausedReason; reason != "" {
+	reason := u.PausedReason
+	if reason == "" && out.Refreshable && unconfirmed(u, b, current) {
+		reason = PausedWorkspace // antes da data em que ela pararia
+	}
+	if reason != "" {
 		// Parada por outro motivo, os arquivos podem ter mudado: é isso que falta aceitar.
 		// Sem a conta, a pessoa escolhe outra antes.
 		if reason != PausedAccount && out.Refreshable && u.Approved != sourceOf(current) {

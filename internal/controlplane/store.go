@@ -209,6 +209,7 @@ type RepoBaseStore interface {
 type BlueprintStore interface {
 	CreateBlueprint(ctx context.Context, b Blueprint) error
 	ListBlueprints(ctx context.Context) ([]Blueprint, error)
+	// DeleteBlueprint anota o workspace dele em OldWorkspaces, para ser apagado.
 	DeleteBlueprint(ctx context.Context, id string) error
 	// RepoBlueprint é o que o modo automático usa no repositório da pessoa;
 	// ErrNotFound se nada foi definido.
