@@ -62,6 +62,6 @@ Com um preço definido, o arquivo termina com as colunas `custo` e `moeda`.
 | Todas as sandboxes sumiram de uma vez, com os volumes | Elas seguem contando: a plataforma supõe que está ligada a outro Docker ou cluster e não dá nenhuma como perdida |
 | Depois de restaurar um [backup](backup.md) | O uso volta como estava na cópia. O tempo entre ela e a restauração não conta |
 
-O uso fica guardado por 400 dias, para comparar um mês com o mesmo mês do ano anterior; depois é apagado sozinho. A rotina `usage` cuida disso e aparece nas [métricas](observabilidade.md#o-que-cada-uma-diz).
+O uso fica guardado por 400 dias, para comparar um mês com o mesmo mês do ano anterior; depois é apagado sozinho. O administrador muda esse prazo em [Retenção de dados](auditoria.md#por-quanto-tempo-guardar). A rotina `retention` cuida disso e aparece nas [métricas](observabilidade.md#o-que-cada-uma-diz).
 
 O porquê do desenho está no [ADR 0024](../adr/0024-medir-o-uso.md).

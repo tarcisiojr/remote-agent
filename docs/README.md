@@ -36,6 +36,7 @@ Plataforma para provisionar ambientes remotos (VMs e pods) e operar **clients de
 | [Identificação do agente no git](operations/autoria-no-git.md) | O que aparece em commits, MRs e comentários, como ligar e desligar, e até onde confiar |
 | [Painel de uso](operations/uso.md) | Pessoas, sessões, tarefas, tempo e recursos por período: quem vê o quê, o que cada número conta e como exportar |
 | [Compartilhar uma sessão](operations/compartilhar-sessao.md) | Deixar alguém ver uma sessão ao vivo, sugerir textos ao agente, digitar por alguns minutos ou continuar o trabalho numa sandbox própria: convidar, aceitar, parar, o que a pessoa vê e as regras |
+| [Auditoria e retenção](operations/auditoria.md) | Exportar a auditoria, entregá-la a um SIEM, o formato dos registros e por quanto tempo cada um fica guardado |
 | [Preço e orçamento](operations/orcamento.md) | Dar preço ao recurso reservado, a verba mensal de cada time e os avisos |
 | [Segurança dos blueprints](operations/seguranca-blueprints.md) | Falhas das imagens, exceções, base de falhas com e sem internet, assinatura e digest exigido no cluster |
 | [Manutenção dos blueprints](operations/manutencao-dos-blueprints.md) | Testar cada versão antes de ela valer e refazer a imagem sozinha: comandos, conta usada e o que fazer quando falha ou para |
@@ -90,5 +91,6 @@ Plataforma para provisionar ambientes remotos (VMs e pods) e operar **clients de
 | [0035](adr/0035-revisor-de-codigo.md) | O revisor de código lê numa sandbox sem poder publicar, e a plataforma comenta por ele | Aceito |
 | [0036](adr/0036-navegador-da-sandbox.md) | Navegador sem tela na sandbox, conduzido pelo agente: opcional, só pelo proxy, com prints só do dono | Aceito |
 | [0037](adr/0037-rede-por-time.md) | Rede por time: o destino segue a sandbox, e o nome completo se pede pela recusa | Aceito |
+| [0038](adr/0038-auditoria-para-fora.md) | A auditoria sai por arquivo e pelos webhooks, no mesmo formato, e os registros ganham prazo; sem encadeamento por hash | Aceito |
 
 Modelo de ADR: [adr/template.md](adr/template.md).

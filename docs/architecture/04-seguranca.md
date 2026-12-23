@@ -185,7 +185,7 @@ O [painel de uso](../operations/uso.md) guarda quem usou, quando e por quanto te
 - **Exportar o que não é só seu vai para a auditoria** (`usage.export`), e um token precisa do escopo `usage:read`, que `audit:read` não inclui.
 - **O custo segue as mesmas regras.** É o reservado vezes um preço da organização ([ADR 0028](../adr/0028-custo-do-recurso-reservado.md)), só em totais. O de uma sandbox é o uso de uma pessoa: só o dono o vê, nem a administração. O preço não é segredo, porque o próprio custo o revela por divisão.
 - **Só a administração muda o preço e o [orçamento de um time](../operations/orcamento.md)**, com o valor de antes e o de depois na auditoria (`budget.price`, `budget.team`). Um token só os lê. Os avisos do orçamento levam o total do time, nunca quem gastou.
-- **O registro é apagado depois de 400 dias.** Até lá, sobrevive à exclusão da sandbox e do time.
+- **O registro é apagado depois de 400 dias**, ou do prazo que a organização definir. Até lá, sobrevive à exclusão da sandbox e do time.
 
 ### Tokens de API
 

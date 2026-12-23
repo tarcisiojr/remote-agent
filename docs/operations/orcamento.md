@@ -110,6 +110,6 @@ Os valores são inteiros em **milionésimos da moeda**: `1500000` é 1,50. As ro
 | O gasto do primeiro mês parece baixo | Só conta o que foi medido desde a [instalação do painel de uso](uso.md#quando-os-números-surpreendem) |
 | "O custo real é maior" ou "O gasto real é maior" | De parte do tempo não se sabe quanto foi reservado, e ela conta como zero |
 | O time recebeu o mesmo aviso duas vezes no mês | O preço, a moeda ou o valor do orçamento mudou, ou o time passou a impedir novas sandboxes |
-| O custo de uma sandbox é "nos últimos 400 dias" | O uso mais antigo que isso é apagado |
+| O custo de uma sandbox é "nos últimos 400 dias" | O uso mais antigo que isso é apagado, ou antes, se a organização [guarda por menos tempo](auditoria.md#por-quanto-tempo-guardar) |
 
 O porquê do desenho está nos ADRs [0028](../adr/0028-custo-do-recurso-reservado.md) e [0033](../adr/0033-quota-e-bloqueio-por-time.md).

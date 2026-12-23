@@ -33,19 +33,13 @@ A plataforma completa roda no ambiente local com Docker Compose e, pelo chart He
 | Perfis e skills | ✅ Instruções e skills da organização, do time e da pessoa, com versões, importação e regras, entregues a qualquer agente ([uso](../operations/perfis-e-skills.md)); leitura conferida com o Claude Code 2.1.352 e o OpenCode 2.6.6 | Catálogo de MCPs; importar de um repositório, com aprovação |
 | Alertas | ✅ A sessão avisa quando pede permissão, pergunta, falha ou termina; testado com o Claude Code 2.1.352 e um modelo simulado. Com a plataforma fechada, o aviso vai para o espaço do Google Chat da pessoa (pedido do agente com link da sessão, MR ou PR aberto, tarefa autônoma que falhou) | Responder pelo chat (Fase 4) |
 | Temas | ✅ Cores, cantos e nome do produto | Logo, favicon e fontes no pacote; tema por time |
-| Auditoria | 🟡 Registro e consulta na interface | Exportação para o SIEM, gravação de sessões |
+| Auditoria | 🟡 Registro e consulta na interface; exportação em CSV e JSON Lines, entrega contínua pelos webhooks da organização e prazo para auditoria, tarefas e registros de execução ([guia](../operations/auditoria.md), [ADR 0038](../adr/0038-auditoria-para-fora.md)) | Gravação de sessões |
 | Painel de uso | ✅ Pessoas ativas, sessões, tarefas, tempo ligada e recursos reservados, por pessoa, time e organização, em totais que não dizem de quem é o uso, com CSV e API ([guia](../operations/uso.md), ADR 0024). Com um preço da organização, o custo estimado do que foi reservado, também por sandbox ([guia](../operations/orcamento.md), ADR 0028) | Conferir os números com o piloto |
 | Quotas | 🟡 Limite de sandboxes por usuário (`CP_MAX_SANDBOXES_PER_USER`, padrão 5) e CPU, memória e disco por blueprint ou por tamanho do catálogo; limite de ligadas ao mesmo tempo por pessoa; limite de ligadas por time e orçamento mensal, que avisa em 80% e 100% e, se a organização quiser, impede novas sandboxes sem desligar nada ([guia](../operations/orcamento.md), [ADR 0033](../adr/0033-quota-e-bloqueio-por-time.md)) | Disco no Docker local |
 
 ## Próximas entregas
 
 Na ordem prevista, que pode mudar. O que já entrou está na tabela acima e no [CHANGELOG](../../CHANGELOG.md); quem entrega um item o tira daqui.
-
-**Primeiro**
-
-1. Auditoria exportável, para o sistema da empresa, e retenção de dados.
-
-**Depois**
 
 - Numa sessão compartilhada, ver as mudanças, os anexos e o preview, cada um com permissão própria.
 - Perfis prontos de políticas de segurança, do mais aberto ao mais fechado.
@@ -55,7 +49,7 @@ Na ordem prevista, que pode mudar. O que já entrou está na tabela acima e no [
 - GitHub App e OAuth do GitLab no lugar do token pessoal.
 - Mais de uma réplica do control plane e do Relay.
 - Segundo fator, SCIM e grupos do SSO ligados a times.
-- Gravação de sessões.
+- Gravação de sessões, com as regras de privacidade definidas antes.
 - Conversar com a sessão pelo chat.
 - Roteiros reutilizáveis de tarefa, catálogo de servidores MCP e segredos por repositório e por time.
 - Editor no navegador, conexão pelo editor local e tarefas divididas entre agentes paralelos.

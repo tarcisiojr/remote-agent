@@ -118,7 +118,8 @@ Em `result`, `refused` é a recusa esperada (o token da pessoa não pode, a issu
 | `image_cleanup` | Religa o registry que ficou parado, lista as imagens sem uso uma vez por dia, apaga as que passaram do prazo e recupera o disco |
 | `blueprint_upkeep` | Leva adiante as [rodadas da manutenção](manutencao-dos-blueprints.md), começa as atualizações na hora marcada e apaga as sandboxes de teste que terminaram. Falhando, as versões novas que precisam de teste ficam à espera, e as atuais continuam valendo |
 | `lost_containers` | Confere se o container das sandboxes sem conexão ainda existe. Falha sem marcar nenhuma se todas sumiram com os volumes: [confira a qual Docker ou cluster a plataforma está ligada](backup.md#recuperar-uma-sandbox-removida-por-fora) |
-| `usage` | Registra, a cada minuto, que a plataforma está no ar e apaga o uso com mais de 400 dias. Falhando, [o painel de uso](uso.md) pode perder o fim de quem cair junto com a plataforma |
+| `usage` | Registra, a cada minuto, que a plataforma está no ar. Falhando, [o painel de uso](uso.md) pode perder o fim de quem cair junto com a plataforma |
+| `retention` | Apaga, em lotes, os registros que passaram do [prazo](auditoria.md#por-quanto-tempo-guardar). Falhando, eles ficam guardados por mais tempo |
 | `budgets` | Confere, a cada 5 minutos, o gasto dos times que têm [orçamento](orcamento.md) e avisa em 80% e 100%. Falhando, os avisos atrasam; a tela continua certa |
 | `prints` | Apaga os [prints do navegador](navegador.md) que passaram do prazo |
 | `alerts` | Avisa a pessoa, e os webhooks, de que uma sessão precisa dela |

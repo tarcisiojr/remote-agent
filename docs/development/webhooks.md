@@ -62,6 +62,7 @@ Há programas prontos em Go, Node, Python e shell em [`examples/webhooks`](../..
 | `change.opened` | A plataforma abriu um merge request ou pull request |
 | `blueprint.updated` | Uma versão de um blueprint passou no [teste](../operations/manutencao-dos-blueprints.md) e vale. `reason` é `edit`, `schedule`, `fix` ou `manual` |
 | `blueprint.update_failed` | Uma versão não passou, e a anterior continua valendo. `blueprint.step` diz onde parou: `build`, `scan` ou `test` |
+| `audit.recorded` | Uma ação entrou na [auditoria](../operations/auditoria.md#entregar-a-um-sistema). Só no webhook **Da organização** |
 | `ping` | O teste pedido na tela |
 
 ```json
@@ -90,11 +91,11 @@ O formato de cada um está na seção `webhooks` de [`docs/api/openapi.json`](..
 
 ## Quando o destino falha
 
-- Qualquer resposta fora de 2xx, também um redirecionamento, é uma falha. A plataforma tenta de novo com intervalos crescentes, de segundos a horas, **por até 24 horas**.
+- Qualquer resposta fora de 2xx, também um redirecionamento, é uma falha. A plataforma tenta de novo com intervalos crescentes, de segundos a horas, **por até 24 horas**; as de `audit.recorded`, por até 72.
 - **410** desliga o webhook na hora: é o jeito de o destino dizer que não quer mais eventos.
-- Um destino que só falha, há três dias ou mais, é desligado, e quem o criou recebe um aviso. Depois de corrigi-lo, ligue de novo na mesma tela; os eventos desse intervalo não são reenviados.
+- Um destino que só falha, há três dias ou mais, é desligado, e quem o criou recebe um aviso. Se ele leva a auditoria, são dois dias, e toda a administração é avisada. Depois de corrigi-lo, ligue de novo na mesma tela; os eventos desse intervalo não são reenviados.
 - O histórico guarda 7 dias, com horário, status, o corpo enviado e, se o destino respondeu, a duração. **Reenviar** repete o evento com o mesmo `id`. A resposta do destino não é guardada.
-- O que passa 24 horas sem nenhuma tentativa, como um evento que coincidiu com a pausa do webhook, é descartado.
+- O que passa 24 horas (72, na auditoria) sem nenhuma tentativa, como um evento que coincidiu com a pausa do webhook, é descartado.
 - Cada destino recebe no máximo 4 entregas ao mesmo tempo, e as de uma pessoa, 8. A fila se reveza entre as pessoas.
 
 O motivo da falha é sempre um destes:
