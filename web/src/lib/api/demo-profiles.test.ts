@@ -50,8 +50,12 @@ describe("perfis na demonstração", () => {
     expect(await states()).toContain("team revisar-migracao dismissed")
     await api.dismissSkill(team.id, false)
     await api.setSkillState(team.id, { enabled: false, required: false })
-    await expect(api.getTeamProfilePolicy(TEAM)).resolves.toEqual({ personalSkills: true, commands: true })
-    await api.setTeamProfilePolicy(TEAM, { personalSkills: false, commands: true })
+    await expect(api.getTeamProfilePolicy(TEAM)).resolves.toEqual({
+      personalSkills: true,
+      commands: true,
+      personalPlaybooks: true,
+    })
+    await api.setTeamProfilePolicy(TEAM, { personalSkills: false, commands: true, personalPlaybooks: true })
     expect(await states()).toEqual([
       "organization abrir-mr active",
       "team revisar-migracao disabled",
@@ -68,5 +72,45 @@ describe("perfis na demonstração", () => {
     await expect(api.getSandboxProfile("sbx-api")).resolves.toMatchObject({ applied: true, outdated: true })
     await expect(api.applySandboxProfile("sbx-api")).resolves.toMatchObject({ outdated: false })
     await expect(api.getSandboxProfile("sbx-web")).resolves.toMatchObject({ applied: false, outdated: false })
+  })
+})
+
+describe("playbooks na demonstração", () => {
+  const playbook = {
+    name: "Meu",
+    description: "",
+    text: "Faça {{a}}",
+    fields: [{ key: "a", label: "A", type: "text" as const, required: true }],
+  }
+
+  it("cria, edita, volta uma versão e monta o pedido", async () => {
+    const api = make()
+    const made = await api.createPlaybook("me", playbook)
+    await expect(api.createPlaybook("me", playbook)).rejects.toMatchObject({ status: 409 })
+    await expect(
+      api.createPlaybook("me", { ...playbook, name: "X", text: "glpat-" + "0123456789abcdefghij" })
+    ).rejects.toMatchObject({ status: 422 })
+    await api.updatePlaybook(made.id, { ...playbook, text: "Refaça {{a}}" }, 1)
+    await expect(api.updatePlaybook(made.id, playbook, 1)).rejects.toMatchObject({ status: 409 })
+    const render = (version: number, values = {}) => api.renderPlaybook(made.id, { version, values, teamId: "" })
+    await expect(render(1, { a: "isto" })).resolves.toBe("Faça isto")
+    await expect(render(2, { a: "isto" })).resolves.toBe("Refaça isto")
+    await expect(render(2)).rejects.toMatchObject({ status: 422 })
+    await expect(render(9)).rejects.toMatchObject({ status: 404 })
+    await api.restoreProfileItem(made.id, 1)
+    api.countPlaybook(made.id)
+    api.countPlaybook()
+    expect((await api.getProfile("me")).playbooks).toMatchObject([{ name: "Meu", version: 3, uses: 1 }])
+    expect((await api.getProfileItem(made.id)).playbook?.text).toBe("Faça {{a}}")
+  })
+
+  it("com os pessoais desligados, eles somem da escolha e não se cria outro", async () => {
+    const api = make()
+    await api.createPlaybook("me", (await api.listPlaybookExamples())[0])
+    const levels = async () => (await api.listPlaybooks()).map((p) => p.level)
+    expect(await levels()).toEqual(["person", "team", "organization"])
+    await api.setProfilePolicy({ ...(await api.getProfilePolicy()), personalPlaybooks: false })
+    expect(await levels()).toEqual(["team", "organization"])
+    await expect(api.createPlaybook("me", playbook)).rejects.toMatchObject({ status: 422 })
   })
 })

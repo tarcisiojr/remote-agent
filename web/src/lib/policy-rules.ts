@@ -362,6 +362,18 @@ export const POLICY_RULES: Record<string, PolicyRule> = {
     closing: NEXT_SAVE,
     opening: "Cada perfil poderá levar mais skills às sandboxes.",
   },
+  "profiles.personalPlaybooks": {
+    label: "Playbooks pessoais",
+    value: allowed,
+    closing: "Ninguém poderá usar os seus em trabalho novo; o que já roda sozinho continua.",
+    opening: "Cada pessoa poderá guardar pedidos prontos só dela.",
+  },
+  "profiles.maxPlaybooks": {
+    label: "Playbooks por perfil",
+    value: count,
+    closing: NEXT_SAVE,
+    opening: "Cada perfil poderá guardar mais playbooks.",
+  },
   "profiles.maxLevelKb": {
     label: "Tamanho de cada perfil",
     value: kb,

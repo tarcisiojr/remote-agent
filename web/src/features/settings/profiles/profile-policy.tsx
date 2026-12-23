@@ -60,6 +60,13 @@ function PolicyForm({ policy }: { policy: ProfilePolicy }) {
           checked={draft.commands}
           onChange={(commands) => set({ commands })}
         />
+        <HelpSwitch
+          id="policy-playbooks"
+          label="Playbooks pessoais"
+          help="Cada pessoa guarda pedidos prontos só dela. Desligar não apaga os que existem nem para o que já roda com eles."
+          checked={draft.personalPlaybooks}
+          onChange={(personalPlaybooks) => set({ personalPlaybooks })}
+        />
         <CountField
           id="policy-skills"
           label="Skills por perfil"
@@ -68,6 +75,15 @@ function PolicyForm({ policy }: { policy: ProfilePolicy }) {
           onChange={(maxSkills) => set({ maxSkills })}
         >
           O nome e a descrição de cada uma ocupam o contexto de toda sessão.
+        </CountField>
+        <CountField
+          id="policy-max-playbooks"
+          label="Playbooks por perfil"
+          max={200}
+          value={draft.maxPlaybooks}
+          onChange={(maxPlaybooks) => set({ maxPlaybooks })}
+        >
+          Não vão para as sandboxes, e por isso não contam no tamanho do perfil.
         </CountField>
         <CountField
           id="policy-files"
@@ -168,6 +184,11 @@ export function TeamProfilePolicy({ teamId }: { teamId: string }) {
             "commands",
             "Skills com scripts e comandos",
             "Desligado, as que rodam código não chegam às sandboxes deste time, nem as da organização."
+          )}
+          {rule(
+            "personalPlaybooks",
+            "Playbooks pessoais",
+            "Desligado, no que é deste time só se usam os playbooks do time e os da organização."
           )}
         </FieldGroup>
       )}

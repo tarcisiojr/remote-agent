@@ -940,6 +940,12 @@ export interface Access {
 export interface SessionOptions {
   /** Começa com o resumo de quem passou o trabalho; o texto vem do servidor. */
   withBrief?: boolean
+  /** Começa com o pedido escolhido ao criar a sandbox, que só serve uma vez. */
+  withPrompt?: boolean
+  /** A primeira mensagem do agente, que a pessoa leu. */
+  prompt?: string
+  /** Playbook de onde `prompt` saiu; só conta o uso. */
+  playbookId?: string
 }
 
 /** Pedido de criação de sandbox. */
@@ -955,6 +961,10 @@ export interface CreateSandboxRequest {
   teamId?: string
   /** Tamanho do catálogo; ausente, o do blueprint. */
   size?: string
+  /** Com que a primeira sessão começa. */
+  prompt?: string
+  /** Playbook de onde `prompt` saiu; só conta o uso. */
+  playbookId?: string
 }
 
 /** O que o dono decide sobre a vida da sandbox. */
@@ -1315,6 +1325,8 @@ export interface Trigger extends Owned, Permitted {
   allowedUsers: string[]
   /** O que o agente deve fazer ao receber um evento; vazio usa os passos padrão. */
   instructions: string
+  /** O playbook de onde as instruções saíram, na versão em uso; nulo, são soltas. */
+  playbook?: TriggerPlaybook | null
   listen: TriggerListen
   /** Marca dos comentários, só com "mention". */
   mention: string
@@ -1457,6 +1469,8 @@ export interface CreateTriggerRequest {
   permissionMode?: string
   allowedUsers?: string[]
   instructions?: string
+  /** No lugar de `instructions`. */
+  playbook?: PlaybookChoice
   listen?: TriggerListen
   mention?: string
   /** Conta de código com que ele age; ausente, a que o repositório usaria. */
@@ -1506,6 +1520,8 @@ export interface ScheduleInput {
   agent: string
   permissionMode: string
   instructions: string
+  /** No lugar de `instructions`; ausente, com as mesmas instruções, nada muda. */
+  playbook?: PlaybookChoice
   /** Minuto, hora, dia, mês e dia da semana, no fuso `timeZone`. */
   cron: string
   timeZone: string
@@ -1518,6 +1534,8 @@ export interface ScheduleInput {
 
 export interface Schedule extends Omit<ScheduleInput, "teamId">, Owned, Permitted {
   id: string
+  /** O playbook na versão em uso. */
+  playbookContent?: Playbook
   /** Nulo quando está pausada. */
   nextRunAt: string | null
   /** Por que está parada: uma lista ou a conta que sumiu. Vazio, trabalha. */
@@ -2202,12 +2220,60 @@ export interface UploadResult {
 /** De quem é um perfil; na ordem em que valem. */
 export type ProfileLevel = "organization" | "team" | "person"
 
-/** Instruções ou skill de um perfil, na versão em vigor. */
+/** Um campo a preencher, citado no texto como {{key}}. */
+export interface PlaybookField {
+  key: string
+  label: string
+  type: "text" | "choice"
+  options?: string[]
+  required: boolean
+  initial?: string
+}
+
+/** Um pedido pronto, que alguém escolhe fazer. As sugestões não dão permissão a nada. */
+export interface Playbook {
+  name: string
+  description: string
+  text: string
+  fields: PlaybookField[]
+  repoUrl?: string
+  blueprint?: string
+  agent?: string
+}
+
+/** A parte do evento que um campo recebe. */
+export type EventSource = "title" | "body" | "url"
+
+/** Um playbook preso a uma versão, com o que entra em cada campo. */
+export interface PlaybookChoice {
+  id: string
+  version: number
+  values: Record<string, string>
+  event: Record<string, EventSource>
+}
+
+export interface TriggerPlaybook extends PlaybookChoice {
+  content: Playbook
+}
+
+/** Um playbook que a pessoa pode escolher. */
+export interface UsablePlaybook extends Omit<ProfileItem, "authorName" | "files" | "playbook"> {
+  playbook: Playbook
+}
+
+/** O que roda sozinho com um playbook. */
+export interface PlaybookUses {
+  uses: { id: string; name: string; repoUrl: string; schedule: boolean; version: number }[]
+  /** Quantos mais, que a pessoa não pode ver. */
+  others: number
+}
+
+/** Instruções, skill ou playbook de um perfil, na versão em vigor. */
 export interface ProfileItem {
   id: string
   level: ProfileLevel
   teamId?: string
-  kind: "instructions" | "skill"
+  kind: "instructions" | "skill" | "playbook"
   name: string
   description: string
   enabled: boolean
@@ -2223,6 +2289,10 @@ export interface ProfileItem {
   savedAt: string
   /** Conteúdo por caminho; as listas de skills não o trazem. */
   files?: Record<string, string>
+  /** O conteúdo de um playbook, que vem no lugar de `files`. */
+  playbook?: Playbook
+  /** Quantas vezes um playbook foi usado; de quem, não se guarda. */
+  uses?: number
 }
 
 export type ProfileVersion = Pick<
@@ -2234,6 +2304,7 @@ export type ProfileVersion = Pick<
 export interface TeamProfilePolicy {
   personalSkills: boolean
   commands: boolean
+  personalPlaybooks: boolean
 }
 
 /** Regras da organização para os perfis. */
@@ -2241,6 +2312,7 @@ export interface ProfilePolicy extends TeamProfilePolicy {
   maxFileKb: number
   maxFiles: number
   maxSkills: number
+  maxPlaybooks: number
   maxLevelKb: number
 }
 
@@ -2250,6 +2322,7 @@ export interface Profile {
   canEdit: boolean
   instructions: ProfileItem | null
   skills: ProfileItem[]
+  playbooks: ProfileItem[]
   /** Skills deste perfil que a pessoa dispensou. */
   dismissed: string[]
   /** Regras que valem aqui, já com a escolha do time. */
@@ -2304,6 +2377,7 @@ export interface Page<T> {
 export type TriggerPatch = Partial<
   Pick<Trigger, "allowedUsers" | "instructions" | "listen" | "mention" | "agent" | "warm" | "connectionId" | "waitDays">
 > & {
+  playbook?: PlaybookChoice
   review?: TriggerReview
   /** Desliga o revisor. */
   reviewOff?: true
@@ -2568,6 +2642,14 @@ export interface PlatformApi {
   /** Lê um .zip ou .tar.gz e devolve os arquivos, sem gravar. */
   importSkill(level: string, file: File): Promise<Record<string, string>>
   getProfileItem(id: string, version?: number): Promise<ProfileItem>
+  /** Os playbooks que a pessoa pode usar: os dela, os dos times e os da organização. */
+  listPlaybooks(): Promise<UsablePlaybook[]>
+  listPlaybookExamples(): Promise<Playbook[]>
+  createPlaybook(level: string, playbook: Playbook): Promise<ProfileItem>
+  updatePlaybook(id: string, playbook: Playbook, version: number): Promise<ProfileItem>
+  /** O pedido pronto, sem enviar nada. */
+  renderPlaybook(id: string, req: { version: number; values: Record<string, string>; teamId: string }): Promise<string>
+  getPlaybookUses(id: string): Promise<PlaybookUses>
   updateSkill(id: string, files: Record<string, string>, version: number): Promise<ProfileItem>
   setSkillState(id: string, state: { enabled: boolean; required: boolean }): Promise<ProfileItem>
   deleteProfileItem(id: string): Promise<void>
@@ -2680,6 +2762,8 @@ export interface PlatformApi {
   refuseHandoff(id: string): Promise<void>
   /** null se a sandbox não veio de outra pessoa. */
   getSandboxBrief(sandboxId: string): Promise<SandboxBrief | null>
+  /** O pedido que a primeira sessão ainda não usou; nulo, não há. */
+  getSandboxPrompt(sandboxId: string): Promise<string | null>
   /** Escreve uma sugestão numa sessão de outra pessoa. */
   suggest(shareId: string, text: string): Promise<Suggestion>
   /** As sugestões de quem pede, com as respostas das últimas 24 horas. */

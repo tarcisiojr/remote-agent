@@ -9,10 +9,14 @@ import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectVa
 import { Spinner } from "@/components/ui/spinner"
 import { BriefField } from "@/features/handoff/brief-field"
 import { useSandboxBrief } from "@/features/handoff/use-handoffs"
+import { PlaybookPromptField } from "@/features/playbooks/playbook-prompt-field"
+import { SavedPromptField } from "@/features/playbooks/saved-prompt-field"
+import { usePlaybookPrompt, useSandboxPrompt } from "@/features/playbooks/use-playbooks"
 import { api, type Agent } from "@/lib/api"
 import { agentLabel } from "@/lib/agent-label"
 import { queryKeys } from "@/lib/query-keys"
 import { toastError } from "@/lib/toast-error"
+import { cn } from "@/lib/utils"
 
 /** Sem escolha: o agente do blueprint, se homologado, ou o padrão da empresa. */
 const ENVIRONMENT_AGENT = "ambiente"
@@ -34,11 +38,14 @@ export function validateSessionName(name: string): string | null {
  */
 export function NewSessionPopover({
   sandboxId,
+  teamId = "",
   first = false,
   trigger,
   onCreated,
 }: {
   sandboxId: string
+  /** O time da sandbox: diz quais playbooks valem nela. */
+  teamId?: string
   /** A sandbox ainda não tem sessão. */
   first?: boolean
   trigger: ReactElement
@@ -51,23 +58,35 @@ export function NewSessionPopover({
   const agents = useQuery({ queryKey: queryKeys.agents, queryFn: () => api.listAgents(), enabled: open })
   const choices = (agents.data ?? []).filter((a) => a.enabled)
   const brief = useSandboxBrief(sandboxId, open).data
-  // Vazio, a pessoa não escolheu: só a primeira sessão começa com o resumo.
-  const [withBrief, setWithBrief] = useState<boolean | null>(null)
+  const saved = useSandboxPrompt(sandboxId, open).data
+  const playbook = usePlaybookPrompt(teamId, open)
+  // Vazio, a pessoa não escolheu: só a primeira sessão começa com o que já está pronto.
+  const [start, setStart] = useState<"brief" | "saved" | "nothing" | null>(null)
   const acceptsBrief = choices.find((a) => a.id === agent)?.prompt !== "none"
-  const usesBrief = !!brief && acceptsBrief && (withBrief ?? first)
+  // Uma sessão começa com uma mensagem só; o playbook escolhido agora vale mais.
+  const ready = first ? (brief ? "brief" : "saved") : "nothing"
+  const startsWith = acceptsBrief && !playbook.chosen ? (start ?? ready) : "nothing"
+  const usesBrief = !!brief && startsWith === "brief"
+  const usesSaved = !!saved && startsWith === "saved"
   const validation = validateSessionName(name)
 
   const create = useMutation({
     mutationFn: () =>
       api.createSession(sandboxId, name || undefined, agent === ENVIRONMENT_AGENT ? undefined : agent, {
-        withBrief: usesBrief,
+        ...(usesBrief && { withBrief: true }),
+        ...(usesSaved && { withPrompt: true }),
+        ...(acceptsBrief && playbook.request),
       }),
     onSuccess: async (result) => {
-      await queryClient.invalidateQueries({ queryKey: queryKeys.sandboxes })
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: queryKeys.sandboxes }),
+        queryClient.invalidateQueries({ queryKey: queryKeys.sandboxPrompt(sandboxId) }),
+      ])
       setOpen(false)
       setName("")
       setAgent(ENVIRONMENT_AGENT)
-      setWithBrief(null)
+      setStart(null)
+      playbook.reset()
       onCreated(sandboxId, result.name)
     },
     onError: toastError("Não foi possível criar a sessão"),
@@ -75,7 +94,7 @@ export function NewSessionPopover({
 
   const submit = (event: { preventDefault(): void }) => {
     event.preventDefault()
-    if (!validation) {
+    if (!validation && (playbook.ready || !acceptsBrief)) {
       create.mutate()
     }
   }
@@ -84,7 +103,11 @@ export function NewSessionPopover({
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger render={trigger} />
-      <PopoverContent aria-label="Nova sessão" align="start" className="w-72">
+      <PopoverContent
+        aria-label="Nova sessão"
+        align="start"
+        className={cn("max-w-[calc(100vw-1rem)]", playbook.chosen ? "w-[28rem]" : "w-72")}
+      >
         <form onSubmit={submit}>
           <FieldGroup>
             <Field data-invalid={validation ? true : undefined}>
@@ -107,8 +130,42 @@ export function NewSessionPopover({
             {choices.length > 1 && (
               <AgentField id={`${inputId}-agent`} agents={choices} value={agent} onChange={setAgent} />
             )}
-            {brief && <BriefField brief={brief} accepts={acceptsBrief} checked={usesBrief} onChange={setWithBrief} />}
-            <Button type="submit" size="sm" className="pointer-coarse:h-11" disabled={!!validation || create.isPending}>
+            {brief && !playbook.chosen && (
+              <BriefField
+                brief={brief}
+                accepts={acceptsBrief}
+                checked={usesBrief}
+                onChange={(on) => setStart(on ? "brief" : "nothing")}
+              />
+            )}
+            {saved && !playbook.chosen && (
+              <SavedPromptField
+                text={saved}
+                accepts={acceptsBrief}
+                checked={usesSaved}
+                onChange={(on) => setStart(on ? "saved" : "nothing")}
+              />
+            )}
+            {acceptsBrief ? (
+              <PlaybookPromptField
+                prompt={playbook}
+                onChosen={(p) => {
+                  if (agent === ENVIRONMENT_AGENT && choices.some((a) => a.id === p.agent)) setAgent(p.agent!)
+                }}
+              />
+            ) : (
+              playbook.list.length > 0 && (
+                <FieldDescription>
+                  Este agente não recebe uma mensagem ao abrir, e por isso não usa playbooks.
+                </FieldDescription>
+              )
+            )}
+            <Button
+              type="submit"
+              size="sm"
+              className="pointer-coarse:h-11"
+              disabled={!!validation || (acceptsBrief && !playbook.ready) || create.isPending}
+            >
               {create.isPending && <Spinner data-icon="inline-start" />}
               Criar sessão
             </Button>

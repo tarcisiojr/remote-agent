@@ -8,6 +8,7 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/component
 import { Skeleton } from "@/components/ui/skeleton"
 import { Spinner } from "@/components/ui/spinner"
 import { api, type ProfileItem } from "@/lib/api"
+import { playbookText } from "@/lib/playbooks"
 import { formatSize, savedBy } from "@/lib/profiles"
 import { queryKeys } from "@/lib/query-keys"
 import { toastError } from "@/lib/toast-error"
@@ -84,7 +85,7 @@ function VersionRow({
           {content.isError && (
             <LoadError what="a versão" error={content.error} onRetry={() => void content.refetch()} />
           )}
-          {content.data && <FileViewer files={content.data.files ?? {}} />}
+          {content.data && <FileViewer files={filesOf(content.data)} />}
           <p className="font-mono text-xs break-all text-muted-foreground">sha256 {version.hash}</p>
           {canEdit && !current && (
             <Button
@@ -103,6 +104,10 @@ function VersionRow({
     </li>
   )
 }
+
+/** Um playbook vem inteiro, em vez de em arquivos. */
+const filesOf = (item: ProfileItem): Record<string, string> =>
+  item.playbook ? { [item.playbook.name]: playbookText(item.playbook) } : (item.files ?? {})
 
 function Trigger({ children }: { children: React.ReactNode }) {
   return (

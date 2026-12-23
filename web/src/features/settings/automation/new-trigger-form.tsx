@@ -9,8 +9,10 @@ import { AUTO_BLUEPRINT, blueprintItems, describeBlueprint } from "@/lib/bluepri
 import { AccountField, RepoBlocked } from "@/features/connections/account-field"
 import { RepoUrlInput } from "@/features/connections/repo-search"
 import { useAccountChoice, useConnections } from "@/features/connections/use-connections"
+import { useWork, WorkField } from "@/features/playbooks/work-field"
 import { TeamField } from "@/features/teams/team-field"
-import { api, type Trigger, type TriggerListen } from "@/lib/api"
+import { api, type Trigger, type TriggerListen, type TriggerPlaybook } from "@/lib/api"
+import { incomplete, workRequest, type Work } from "@/lib/playbooks"
 import { parseUsernames, repoProvider } from "@/lib/scm"
 import { sourceName, type ToolSource } from "@/lib/trigger-source"
 import { validateRepoUrl } from "@/lib/repo-url"
@@ -44,7 +46,7 @@ export function NewTriggerForm({
   onCancel,
   onCreated,
 }: {
-  copy?: { from: string; draft: TriggerDraft; teamAccount?: string }
+  copy?: { from: string; draft: TriggerDraft; teamAccount?: string; playbook?: TriggerPlaybook | null }
   onCancel: () => void
   onCreated: (trigger: Trigger) => void
 }) {
@@ -66,7 +68,9 @@ export function NewTriggerForm({
   const [agent, setAgent] = useState(from?.agent ?? "")
   const agents = useTaskAgents()
   const [users, setUsers] = useState(from?.allowedUsers.join(", ") ?? "")
-  const [instructions, setInstructions] = useState(from?.instructions ?? "")
+  const [work, setWork] = useState<Work>({ instructions: from?.instructions ?? "", playbook: from?.playbook })
+  const pinned = copy?.playbook ? { choice: copy.playbook, content: copy.playbook.content } : undefined
+  const { content } = useWork(work, pinned)
   const [listen, setListen] = useState<TriggerListen>(from?.listen || "task")
   const [mention, setMention] = useState(from?.mention || DEFAULT_MENTION)
   const [review, setReview] = useState(reviewChoice(from?.review))
@@ -101,7 +105,8 @@ export function NewTriggerForm({
     !repoError &&
     !account.undecided &&
     !account.blocked &&
-    (tool ? !!name.trim() && (tool !== "custom" || !!instructions.trim()) : !!repoUrl)
+    !incomplete(work, content, tool === "custom") &&
+    (tool ? !!name.trim() : !!repoUrl)
 
   const create = useMutation({
     mutationFn: () =>
@@ -121,7 +126,7 @@ export function NewTriggerForm({
         blueprint,
         agent,
         permissionMode: mode,
-        instructions,
+        ...workRequest(work),
         waitDays: from?.waitDays,
         connectionId,
         teamId: teamId || undefined,
@@ -263,13 +268,16 @@ export function NewTriggerForm({
               audience={audience}
             />
           )}
-          <InstructionsField
-            id="trigger-instructions"
-            className="sm:col-span-2"
-            tool={tool ?? undefined}
-            value={instructions}
-            onChange={setInstructions}
-          />
+          <div className="flex flex-col gap-5 sm:col-span-2">
+            <WorkField id="trigger-work" work={work} onChange={setWork} pinned={pinned} teamId={teamId} lends fromEvent>
+              <InstructionsField
+                id="trigger-instructions"
+                tool={tool ?? undefined}
+                value={work.instructions}
+                onChange={(instructions) => setWork({ ...work, instructions })}
+              />
+            </WorkField>
+          </div>
           {!tool && (
             <AllowedUsersField
               id="trigger-users"

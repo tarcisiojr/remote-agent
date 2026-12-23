@@ -29,6 +29,7 @@ import {
   type RepoRule,
   type RepoRuleChange,
   type PlatformApi,
+  type PlaybookChoice,
   type Policy,
   type SandboxInfo,
   type HandoffOffer,
@@ -54,6 +55,7 @@ import {
   type TeamMember,
   type TokenReport,
   type Trigger,
+  type TriggerPlaybook,
   type Webhook,
   type WebhookDelivery,
   type WebhookPolicy,
@@ -73,6 +75,7 @@ import { demoCheck, demoFindings } from "./demo-images"
 import { demoQueue } from "./demo-queue"
 import { demoReviews } from "./demo-reviews"
 import { demoPolicyFile } from "./demo-policy-file"
+import { fillPlaybook } from "../playbooks"
 import { demoProfiles } from "./demo-profiles"
 import { demoVariables } from "./demo-variables"
 import { commandersOf } from "../commanders"
@@ -1437,7 +1440,15 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
     return block && month && amount && spent >= amount ? { month, returnsOn: nextMonth(month) } : undefined
   }
 
-  const profiles = demoProfiles(now)
+  const { countPlaybook, ...profiles } = demoProfiles(now)
+  /** O pedido que a primeira sessão de cada sandbox ainda não usou. */
+  const prompts = new Map<string, string>()
+  /** O playbook escolhido, com o conteúdo da versão, e as instruções que saem dele. */
+  const pinPlaybook = async (choice: PlaybookChoice): Promise<{ playbook: TriggerPlaybook; instructions: string }> => {
+    const { playbook: content } = await profiles.getProfileItem(choice.id, choice.version)
+    if (!content) throw new ApiError(404, "not_found", "Esse playbook não existe.")
+    return { playbook: { ...choice, content }, instructions: fillPlaybook(content, choice.values, choice.event) }
+  }
   const policyFile = demoPolicyFile(
     async () => ({ ...organization.policy, apiTokens: tokenPolicy, profiles: await profiles.getProfilePolicy() }),
     async ({ apiTokens: tokens, profiles: skills, ...policy }) => {
@@ -2270,6 +2281,8 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
         teamId: req.teamId,
         size: req.size,
       })
+      if (req.prompt) prompts.set(id, req.prompt)
+      countPlaybook(req.playbookId)
       return info(find(id))
     },
     async suspendSandbox(id) {
@@ -2289,17 +2302,20 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
       find(id)
       sandboxes.delete(id)
     },
-    async createSession(sandboxId, name, agent) {
+    async createSession(sandboxId, name, agent, { withPrompt, prompt, playbookId } = {}) {
       const sbx = find(sandboxId)
       const finalName = name || `s${sbx.sessions.length + 1}`
       if (sbx.sessions.some((s) => s.name === finalName)) {
         throw new ApiError(409, "session_exists", `Já existe uma sessão "${finalName}".`)
       }
+      const first = withPrompt ? prompts.get(sandboxId) : prompt
+      if (withPrompt) prompts.delete(sandboxId)
+      countPlaybook(playbookId)
       const t = now()
       sbx.sessions.push({
         ...demoSession(finalName, t, 0, 0),
         preview: [`$ ${agent ?? "claude"}`],
-        script: [`$ ${agent ?? "claude"}`, agent === "opencode" ? "OpenCode" : "Claude Code", "> "],
+        script: [`$ ${agent ?? "claude"}`, agent === "opencode" ? "OpenCode" : "Claude Code", `> ${first ?? ""}`],
       })
       return { name: finalName }
     },
@@ -2533,6 +2549,9 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
       checkRepo(req.repoUrl, req.teamId, req.connectionId)
       counter += 1
       const old = schedules.find((s) => s.id === id)
+      const pinned = req.playbook && (await pinPlaybook(req.playbook))
+      // Sem dizer nada do playbook e com as mesmas instruções, ele fica.
+      const kept = !pinned && old?.playbook && old.instructions === req.instructions ? old : undefined
       const saved: Schedule = {
         ...(old ?? {
           id: `trg-demo${counter}`,
@@ -2543,6 +2562,9 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
           can: TRIGGER_CAN,
         }),
         ...req,
+        instructions: pinned?.instructions ?? req.instructions,
+        playbook: pinned?.playbook ?? kept?.playbook,
+        playbookContent: pinned?.playbook.content ?? kept?.playbookContent,
         connectionId:
           req.connectionId ||
           (old?.repoUrl === req.repoUrl
@@ -2572,6 +2594,7 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
       checkRepo(req.repoUrl, req.teamId, req.connectionId)
       const connectionId = bindConnection(req.connectionId, req.repoUrl, req.teamId, { unattended: true })
       if (!req.source) checkCommanders({ ...req, connectionId, allowedUsers: req.allowedUsers ?? [] })
+      const pinned = req.playbook && (await pinPlaybook(req.playbook))
       counter += 1
       const provider = req.source ?? repoProvider(req.repoUrl, connections)
       const trigger: Trigger = {
@@ -2586,7 +2609,8 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
         warm: 0,
         permissionMode: req.permissionMode || "bypassPermissions",
         allowedUsers: req.allowedUsers ?? [],
-        instructions: req.instructions ?? "",
+        instructions: pinned?.instructions ?? req.instructions ?? "",
+        playbook: pinned?.playbook ?? null,
         listen: req.listen ?? "task",
         mention: req.listen === "mention" ? req.mention || "/agent" : "",
         ownerId: "demo",
@@ -2615,12 +2639,14 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
       const { repoUrl, review } = findTrigger(id)
       return review ? demoReviews(repoUrl, now()) : []
     },
-    async updateTrigger(id, { reviewOff, fixOff, printsOff, ...patch }) {
+    async updateTrigger(id, { reviewOff, fixOff, printsOff, playbook, ...patch }) {
       const trigger = findTrigger(id)
+      const pinned = playbook ? await pinPlaybook(playbook) : patch.instructions !== undefined && { playbook: null }
       if (!isTool(trigger.provider)) checkCommanders({ ...trigger, ...patch })
       Object.assign(
         trigger,
         patch,
+        pinned,
         reviewOff && { review: null },
         fixOff && { fix: null },
         printsOff && { prints: null }
@@ -3041,6 +3067,22 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
     async refuseHandoff(id) {
       takeOffer(id)
       offered = offered.filter((h) => h.id !== id)
+    },
+    async getSandboxPrompt(sandboxId) {
+      return prompts.get(sandboxId) ?? null
+    },
+    async getPlaybookUses(id) {
+      const of = [...triggers, ...schedules].filter((t) => t.playbook?.id === id)
+      return {
+        uses: of.map((t) => ({
+          id: t.id,
+          name: t.name,
+          repoUrl: t.repoUrl,
+          schedule: "cron" in t,
+          version: t.playbook!.version,
+        })),
+        others: 0,
+      }
     },
     async getSandboxBrief(sandboxId) {
       return structuredClone(briefs.get(sandboxId) ?? null)

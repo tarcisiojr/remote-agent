@@ -141,7 +141,7 @@ it("cria uma sessão pelo +", async () => {
   await userEvent.clear(name)
   await userEvent.type(name, "Testes{Enter}")
   await waitFor(() => expect(onCreated).toHaveBeenCalledWith("sbx-1", "testes"))
-  expect(api.createSession).toHaveBeenCalledWith("sbx-1", "testes", undefined, { withBrief: false })
+  expect(api.createSession).toHaveBeenCalledWith("sbx-1", "testes", undefined, {})
   expect(screen.queryByLabelText("Agente")).toBeNull()
 })
 
@@ -173,9 +173,7 @@ it("escolhe o agente da sessão quando há mais de um homologado", async () => {
   expect(screen.queryByRole("option", { name: "Codex" })).toBeNull()
   await userEvent.click(await screen.findByRole("option", { name: "OpenCode" }))
   await userEvent.click(screen.getByRole("button", { name: "Criar sessão" }))
-  await waitFor(() =>
-    expect(api.createSession).toHaveBeenCalledWith("sbx-1", undefined, "opencode", { withBrief: false })
-  )
+  await waitFor(() => expect(api.createSession).toHaveBeenCalledWith("sbx-1", undefined, "opencode", {}))
 })
 
 it("mostra o carregamento, a lista vazia, troca o tema e sai", async () => {

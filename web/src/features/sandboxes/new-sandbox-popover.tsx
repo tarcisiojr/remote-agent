@@ -1,5 +1,5 @@
 import { useState } from "react"
-import { useMutation, useQueryClient } from "@tanstack/react-query"
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { PlusIcon } from "lucide-react"
 import { toast } from "sonner"
 
@@ -12,6 +12,8 @@ import { Spinner } from "@/components/ui/spinner"
 import { AccountField, RepoBlocked } from "@/features/connections/account-field"
 import { RepoUrlInput } from "@/features/connections/repo-search"
 import { useAccountChoice, useMyTeamAccounts } from "@/features/connections/use-connections"
+import { PlaybookPromptField } from "@/features/playbooks/playbook-prompt-field"
+import { usePlaybookPrompt } from "@/features/playbooks/use-playbooks"
 import { TeamField } from "@/features/teams/team-field"
 import { api } from "@/lib/api"
 import { AUTO_BLUEPRINT } from "@/lib/blueprint-choice"
@@ -20,6 +22,7 @@ import { BLUEPRINT_SIZE } from "@/lib/lifecycle"
 import { queryKeys } from "@/lib/query-keys"
 import { runningLimit } from "@/lib/running-limit"
 import { toastError } from "@/lib/toast-error"
+import { cn } from "@/lib/utils"
 import { BlueprintField, SizeField, TeamBudgetNote, useSizeChoice } from "./creation-fields"
 import { RunningLimitNote } from "./running-limit"
 
@@ -37,6 +40,8 @@ export function NewSandboxPopover({ onCreated }: { onCreated?: (id: string) => v
   const [saveWip, setSaveWip] = useState(false)
   const [teamId, setTeamId] = useState("")
   const queryClient = useQueryClient()
+  const playbook = usePlaybookPrompt(teamId, open)
+  const blueprints = useQuery({ queryKey: queryKeys.blueprints, queryFn: () => api.listBlueprints(), enabled: open })
   const size = useSizeChoice(teamId, open)
   const repoError = validateRepoUrl(repoUrl.trim())
   const account = useAccountChoice(repoUrl.trim(), "", teamId)
@@ -55,6 +60,7 @@ export function NewSandboxPopover({ onCreated }: { onCreated?: (id: string) => v
         connectionId: account.picked,
         teamId: teamId || undefined,
         size: size.requested,
+        ...playbook.request,
       }),
     onSuccess: async (sbx) => {
       await queryClient.invalidateQueries({ queryKey: queryKeys.sandboxes })
@@ -66,6 +72,7 @@ export function NewSandboxPopover({ onCreated }: { onCreated?: (id: string) => v
       setBranch("")
       setSaveWip(false)
       size.setSize(BLUEPRINT_SIZE)
+      playbook.reset()
       onCreated?.(sbx.id)
     },
     onError: (err: Error) => {
@@ -92,11 +99,15 @@ export function NewSandboxPopover({ onCreated }: { onCreated?: (id: string) => v
           </Button>
         }
       />
-      <PopoverContent aria-label="Nova sandbox" align="start" className="w-80">
+      <PopoverContent
+        aria-label="Nova sandbox"
+        align="start"
+        className={cn("max-w-[calc(100vw-1rem)]", playbook.chosen ? "w-[28rem]" : "w-80")}
+      >
         <form
           onSubmit={(e) => {
             e.preventDefault()
-            if (!repoError && !account.undecided && !account.blocked) {
+            if (playbook.ready && !repoError && !account.undecided && !account.blocked) {
               create.mutate()
             }
           }}
@@ -115,6 +126,17 @@ export function NewSandboxPopover({ onCreated }: { onCreated?: (id: string) => v
                 Opcional. Em branco, o agente dá um título quando entender o trabalho.
               </FieldDescription>
             </Field>
+            <PlaybookPromptField
+              prompt={playbook}
+              note="Fica guardado até a primeira sessão, que começa com ele."
+              onChosen={(p) => {
+                // O que a pessoa já escolheu vale mais que a sugestão.
+                if (p.repoUrl && !repoUrl.trim()) setRepoUrl(p.repoUrl)
+                if (blueprint === AUTO_BLUEPRINT && blueprints.data?.some((b) => b.id === p.blueprint && !b.blocked)) {
+                  setBlueprint(p.blueprint!)
+                }
+              }}
+            />
             <BlueprintField id="new-sandbox-blueprint" value={blueprint} onChange={setBlueprint} />
             <Field data-invalid={shownRepoError ? true : undefined}>
               <FieldLabel htmlFor="new-sandbox-repo">Repositório</FieldLabel>
@@ -184,7 +206,7 @@ export function NewSandboxPopover({ onCreated }: { onCreated?: (id: string) => v
               type="submit"
               size="sm"
               className="pointer-coarse:h-11"
-              disabled={!!repoError || account.undecided || !!account.blocked || create.isPending}
+              disabled={!playbook.ready || !!repoError || account.undecided || !!account.blocked || create.isPending}
             >
               {create.isPending && <Spinner data-icon="inline-start" />}
               Criar sandbox

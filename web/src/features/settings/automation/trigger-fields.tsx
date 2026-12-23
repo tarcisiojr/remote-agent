@@ -8,8 +8,10 @@ import { Input } from "@/components/ui/input"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 import { Textarea } from "@/components/ui/textarea"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
+import { usePinnedSummary, useWork, WorkField } from "@/features/playbooks/work-field"
 import { api, type Trigger } from "@/lib/api"
 import { allows } from "@/lib/permissions"
+import { incomplete, workOf, workRequest, type Work } from "@/lib/playbooks"
 import { parseUsernames, SCM, type ScmProvider } from "@/lib/scm"
 import { isTool, type ToolSource } from "@/lib/trigger-source"
 import { PERMISSION_MODES } from "../permission-modes"
@@ -62,9 +64,12 @@ export function InstructionsField({
 export function InstructionsEditor({ trigger }: { trigger: Trigger }) {
   const queryClient = useQueryClient()
   const [open, setOpen] = useState(false)
-  const [text, setText] = useState("")
+  const [work, setWork] = useState<Work>({ instructions: "" })
+  const pinned = trigger.playbook ? { choice: trigger.playbook, content: trigger.playbook.content } : undefined
+  const { content } = useWork(work, pinned)
+  const summary = usePinnedSummary(trigger.playbook, trigger.playbook?.content) || trigger.instructions
   const save = useMutation({
-    mutationFn: () => api.updateTrigger(trigger.id, { instructions: text }),
+    mutationFn: () => api.updateTrigger(trigger.id, workRequest(work)),
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: queryKeys.triggers })
       setOpen(false)
@@ -72,9 +77,9 @@ export function InstructionsEditor({ trigger }: { trigger: Trigger }) {
     onError: toastError("Não foi possível salvar as instruções"),
   })
   if (!allows(trigger, "trigger:edit")) {
-    return trigger.instructions ? (
+    return summary ? (
       <p className="truncate text-xs text-muted-foreground" title={trigger.instructions}>
-        {trigger.instructions}
+        {summary}
       </p>
     ) : null
   }
@@ -82,7 +87,7 @@ export function InstructionsEditor({ trigger }: { trigger: Trigger }) {
     <Popover
       open={open}
       onOpenChange={(next) => {
-        if (next) setText(trigger.instructions)
+        if (next) setWork(workOf(trigger))
         setOpen(next)
       }}
     >
@@ -95,7 +100,7 @@ export function InstructionsEditor({ trigger }: { trigger: Trigger }) {
             aria-label={`Instruções do gatilho de ${triggerTitle(trigger)}`}
           >
             <PencilIcon data-icon="inline-start" />
-            <span className="truncate">{trigger.instructions || "Adicionar instruções"}</span>
+            <span className="truncate">{summary || "Adicionar instruções"}</span>
           </Button>
         }
       />
@@ -107,13 +112,28 @@ export function InstructionsEditor({ trigger }: { trigger: Trigger }) {
             save.mutate()
           }}
         >
-          <InstructionsField
-            id={`instructions-${trigger.id}`}
-            tool={isTool(trigger.provider) ? trigger.provider : undefined}
-            value={text}
-            onChange={setText}
-          />
-          <Button type="submit" size="sm" className="self-start pointer-coarse:h-11" disabled={save.isPending}>
+          <WorkField
+            id={`work-${trigger.id}`}
+            work={work}
+            onChange={setWork}
+            pinned={pinned}
+            teamId={trigger.teamId ?? ""}
+            lends={allows(trigger, "trigger:lend")}
+            fromEvent
+          >
+            <InstructionsField
+              id={`instructions-${trigger.id}`}
+              tool={isTool(trigger.provider) ? trigger.provider : undefined}
+              value={work.instructions}
+              onChange={(instructions) => setWork({ ...work, instructions })}
+            />
+          </WorkField>
+          <Button
+            type="submit"
+            size="sm"
+            className="self-start pointer-coarse:h-11"
+            disabled={save.isPending || incomplete(work, content, trigger.provider === "custom")}
+          >
             Salvar
           </Button>
         </form>

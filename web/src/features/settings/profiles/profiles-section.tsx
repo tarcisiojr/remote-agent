@@ -10,10 +10,12 @@ import { allows } from "@/lib/permissions"
 import { queryKeys } from "@/lib/query-keys"
 import { LoadError } from "../load-error"
 import { SettingsSection } from "../settings-section"
-import { skillCopy } from "../duplicate/drafts"
+import { playbookCopy, skillCopy } from "../duplicate/drafts"
 import { useDuplicate } from "../duplicate/use-duplicate"
 import { InstructionsBlock } from "./instructions-block"
 import { OrganizationProfilePolicy, TeamProfilePolicy } from "./profile-policy"
+import { PlaybookEditor, type PlaybookDraft } from "./playbook-editor"
+import { PlaybooksBlock } from "./playbooks-block"
 import { PreviewBlock } from "./preview-block"
 import { SkillEditor, type SkillDraft } from "./skill-editor"
 import { SkillsBlock } from "./skills-block"
@@ -34,6 +36,8 @@ export function ProfilesSection() {
   const [level, setLevel] = useState(uses ? MINE : ORGANIZATION)
   const [draft, setDraft] = useState<SkillDraft | null>(null)
   const copy = useDuplicate<SkillDraft>()
+  const [playbook, setPlaybook] = useState<PlaybookDraft | null>(null)
+  const playbookCopying = useDuplicate<PlaybookDraft>()
   const [returned, setReturned] = useState(false)
   const teams = useQuery({ queryKey: queryKeys.teams, queryFn: () => api.listTeams() })
   const readable = (teams.data ?? []).filter((t) => allows(t, "team:profile"))
@@ -49,6 +53,19 @@ export function ProfilesSection() {
         policy={profile.data.policy}
         onClose={() => {
           setDraft(null)
+          setReturned(true)
+        }}
+      />
+    )
+  }
+  if (playbook && profile.data) {
+    return (
+      <PlaybookEditor
+        level={level}
+        draft={playbook}
+        playbooks={profile.data.playbooks}
+        onClose={() => {
+          setPlaybook(null)
           setReturned(true)
         }}
       />
@@ -70,7 +87,15 @@ export function ProfilesSection() {
           onClose={copy.close}
         />
       )}
-      <div hidden={!!copy.copying}>
+      {playbookCopying.copying && profile.data && (
+        <PlaybookEditor
+          level={level}
+          draft={playbookCopying.copying}
+          playbooks={profile.data.playbooks}
+          onClose={playbookCopying.close}
+        />
+      )}
+      <div hidden={!!copy.copying || !!playbookCopying.copying}>
         <SettingsSection
           id="profiles"
           title="Perfis e skills"
@@ -98,6 +123,14 @@ export function ProfilesSection() {
                 onEdit={setDraft}
                 onDuplicate={(skill, from) =>
                   copy.start({ files: skillCopy(skill, profile.data.skills), copyOf: skill.name }, from)
+                }
+              />
+              <PlaybooksBlock
+                key={`playbooks-${level}`}
+                profile={profile.data}
+                onEdit={setPlaybook}
+                onDuplicate={(p, from) =>
+                  playbookCopying.start({ playbook: playbookCopy(p, profile.data.playbooks), copyOf: p.name }, from)
                 }
               />
             </>

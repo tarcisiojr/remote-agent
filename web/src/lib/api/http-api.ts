@@ -25,6 +25,7 @@ import {
   type Page,
   type Person,
   type PlatformApi,
+  type Playbook,
   type ProfileVersion,
   type SandboxInfo,
   type SessionShare,
@@ -39,6 +40,7 @@ import {
   type TeamMember,
   type Schedule,
   type Trigger,
+  type UsablePlaybook,
   type UploadResult,
   type UsageQuery,
   type Webhook,
@@ -358,11 +360,11 @@ export function createHttpApi(fetcher: typeof fetch = fetch): PlatformApi {
     suspendSandbox: (id) => mutate(`${sbx(id)}/suspend`, "POST", undefined, fetcher),
     resumeSandbox: (id) => mutate(`${sbx(id)}/resume`, "POST", undefined, fetcher),
     deleteSandbox: (id) => mutate(sbx(id), "DELETE", undefined, fetcher),
-    createSession: (sandboxId, name, agent, { withBrief } = {}) =>
+    createSession: (sandboxId, name, agent, options = {}) =>
       mutate(
         `${sbx(sandboxId)}/sessions`,
         "POST",
-        { ...(name && { name }), ...(agent && { agent }), ...(withBrief && { withBrief }) },
+        { ...(name && { name }), ...(agent && { agent }), ...options },
         fetcher
       ),
     killSession: (sandboxId, name) =>
@@ -459,6 +461,16 @@ export function createHttpApi(fetcher: typeof fetch = fetch): PlatformApi {
     },
     getProfileItem: (id, version) =>
       request(`${profileItem(id)}${version ? `?version=${version}` : ""}`, undefined, fetcher),
+    listPlaybooks: async () =>
+      (await request<{ playbooks: UsablePlaybook[] }>("/v1/playbooks", undefined, fetcher)).playbooks,
+    listPlaybookExamples: async () =>
+      (await request<{ playbooks: Playbook[] }>("/v1/playbook-examples", undefined, fetcher)).playbooks,
+    createPlaybook: (level, playbook) => mutate(`${profile(level)}/playbooks`, "POST", playbook, fetcher),
+    updatePlaybook: (id, playbook, version) =>
+      mutate(`${profileItem(id)}/playbook`, "PUT", { playbook, version }, fetcher),
+    renderPlaybook: async (id, req) =>
+      (await mutate<{ text: string }>(`${profileItem(id)}/render`, "POST", req, fetcher)).text,
+    getPlaybookUses: (id) => request(`${profileItem(id)}/uses`, undefined, fetcher),
     updateSkill: (id, files, version) => mutate(profileItem(id), "PUT", { files, version }, fetcher),
     setSkillState: (id, state) => mutate(`${profileItem(id)}/state`, "PUT", state, fetcher),
     deleteProfileItem: (id) => mutate(profileItem(id), "DELETE", undefined, fetcher),
@@ -544,6 +556,14 @@ export function createHttpApi(fetcher: typeof fetch = fetch): PlatformApi {
     getSandboxBrief: async (sandboxId) => {
       try {
         return await request<SandboxBrief>(`${sbx(sandboxId)}/brief`, undefined, fetcher)
+      } catch (err) {
+        if (err instanceof ApiError && err.status === 404) return null
+        throw err
+      }
+    },
+    getSandboxPrompt: async (sandboxId) => {
+      try {
+        return (await request<{ text: string }>(`${sbx(sandboxId)}/prompt`, undefined, fetcher)).text
       } catch (err) {
         if (err instanceof ApiError && err.status === 404) return null
         throw err

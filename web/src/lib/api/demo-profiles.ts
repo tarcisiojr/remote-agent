@@ -1,8 +1,11 @@
 import { SKILL_FILE, INSTRUCTIONS_FILE, SKILL_EXAMPLE, skillName } from "../profiles"
+import { fillPlaybook, missingFields, playbookText } from "../playbooks"
+import { DEMO_PLAYBOOKS } from "./demo-playbooks"
 import {
   ApiError,
   type ComposedSkill,
   type PlatformApi,
+  type Playbook,
   type Profile,
   type ProfileItem,
   type ProfileLayer,
@@ -10,6 +13,7 @@ import {
   type ProfilePolicy,
   type SandboxProfile,
   type TeamProfilePolicy,
+  type UsablePlaybook,
 } from "./types"
 
 type ProfileApi = Pick<
@@ -31,6 +35,11 @@ type ProfileApi = Pick<
   | "getTeamProfilePolicy"
   | "setTeamProfilePolicy"
   | "getSandboxProfile"
+  | "listPlaybooks"
+  | "listPlaybookExamples"
+  | "createPlaybook"
+  | "updatePlaybook"
+  | "renderPlaybook"
   | "applySandboxProfile"
 >
 
@@ -46,7 +55,7 @@ const skillText = (name: string, description: string, body: string) =>
   `---\nname: ${name}\ndescription: ${description}\n---\n\n${body}\n`
 
 /** Os perfis da demonstração, em memória, com a composição do servidor em versão curta. */
-export function demoProfiles(now: () => number): ProfileApi {
+export function demoProfiles(now: () => number): ProfileApi & { countPlaybook: (id?: string) => void } {
   let counter = 0
   let policy: ProfilePolicy = {
     personalSkills: true,
@@ -55,6 +64,8 @@ export function demoProfiles(now: () => number): ProfileApi {
     maxFiles: 50,
     maxSkills: 30,
     maxLevelKb: 1024,
+    personalPlaybooks: true,
+    maxPlaybooks: 50,
   }
   const teamPolicies = new Map<string, TeamProfilePolicy>()
   const dismissed = new Set<string>()
@@ -76,7 +87,11 @@ export function demoProfiles(now: () => number): ProfileApi {
       authorId: "demo",
       authorName: "Dev Demonstração",
       ...base,
-      description: base.kind === "instructions" ? "" : (/^description:\s*(.+)$/m.exec(text)?.[1] ?? ""),
+      description: base.playbook
+        ? base.playbook.description
+        : base.kind === "instructions"
+          ? ""
+          : (/^description:\s*(.+)$/m.exec(text)?.[1] ?? ""),
       commands: Object.keys(files).some((f) => /\.(sh|py|js)$/.test(f)),
       hash: [...text]
         .reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7)
@@ -129,6 +144,21 @@ export function demoProfiles(now: () => number): ProfileApi {
     }
   )
 
+  // O do time já tem duas versões, para o histórico ter o que mostrar.
+  const [defect, dependency] = DEMO_PLAYBOOKS
+  const addPlaybook = (base: Partial<ProfileItem>, playbook: Playbook) =>
+    add({ kind: "playbook", ...base, name: playbook.name, playbook }, { [playbook.name]: playbookText(playbook) })
+  addPlaybook({ id: "prf-defeito", level: "organization", uses: 128, savedAt: hoursAgo(300) }, defect)
+  const old = addPlaybook(
+    { id: "prf-dependencia", level: "team", teamId: TEAM_ID, uses: 14, savedAt: hoursAgo(90), ...bia },
+    dependency
+  )
+  const newer = { ...dependency, text: `${dependency.text}\n4. Diga no MR o que não deu para testar.` }
+  items.set(old.id, [
+    old,
+    build({ ...old, version: 2, savedAt: hoursAgo(3), playbook: newer }, { [newer.name]: playbookText(newer) }),
+  ])
+
   const current = (id: string) => {
     const list = items.get(id)
     if (!list) throw new ApiError(404, "not_found", "Esse item do perfil não existe.")
@@ -150,6 +180,7 @@ export function demoProfiles(now: () => number): ProfileApi {
       ...policy,
       personalSkills: policy.personalSkills && (team?.personalSkills ?? true),
       commands: policy.commands && (team?.commands ?? true),
+      personalPlaybooks: policy.personalPlaybooks && (team?.personalPlaybooks ?? true),
     }
   }
   const replace = (id: string, next: ProfileItem) => {
@@ -161,10 +192,31 @@ export function demoProfiles(now: () => number): ProfileApi {
     if (!/^[a-z0-9]+(-[a-z0-9]+)*$/.test(name)) {
       throw new ApiError(422, "validation_failed", "O SKILL.md precisa de name, em minúsculas e com hífens.")
     }
-    if (inLevel(level).some((i) => i.name === name && i.id !== except)) {
+    if (inLevel(level).some((i) => i.kind === "skill" && i.name === name && i.id !== except)) {
       throw new ApiError(409, "conflict", `Já existe a skill ${name} neste perfil.`)
     }
     return name
+  }
+
+  const levelOf = (i: ProfileItem) => i.teamId ?? (i.level === "person" ? "me" : i.level)
+  const checkPlaybook = (p: Playbook, level: string, except = "") => {
+    if (level === "me" && !policy.personalPlaybooks) {
+      throw new ApiError(422, "validation_failed", "as regras da organização não aceitam playbooks pessoais")
+    }
+    if (inLevel(level).some((i) => i.kind === "playbook" && i.name === p.name && i.id !== except)) {
+      throw new ApiError(409, "conflict", `Já existe o playbook ${p.name} neste perfil.`)
+    }
+    if (/\b(ghp_|glpat-|sk-)[\w-]{16,}/.test(JSON.stringify(p))) {
+      throw new ApiError(
+        422,
+        "validation_failed",
+        "o playbook parece conter uma credencial; guarde-a em Variáveis de ambiente e cite só o nome"
+      )
+    }
+  }
+  const usable = (i: ProfileItem, playbook: Playbook): UsablePlaybook => {
+    const found = { ...i, playbook, files: undefined }
+    return structuredClone(found)
   }
 
   const compose = (teamId: string) => {
@@ -228,9 +280,13 @@ export function demoProfiles(now: () => number): ProfileApi {
           .filter((i) => i.kind === "skill")
           .map((i) => ({ ...i, files: undefined }))
           .sort((a, b) => a.name.localeCompare(b.name)),
+        playbooks: list
+          .filter((i) => i.kind === "playbook")
+          .map((i) => ({ ...i, files: undefined, playbook: undefined }))
+          .sort((a, b) => a.name.localeCompare(b.name)),
         dismissed: list.filter((i) => dismissed.has(i.id)).map((i) => i.id),
         policy: rules(ref.teamId),
-        size: list.reduce((sum, i) => sum + i.size, 0),
+        size: list.filter((i) => i.kind !== "playbook").reduce((sum, i) => sum + i.size, 0),
       }
     },
     async saveInstructions(level, text, version) {
@@ -255,6 +311,44 @@ export function demoProfiles(now: () => number): ProfileApi {
       if (!found) throw new ApiError(404, "not_found", "Essa versão não existe.")
       return structuredClone(found)
     },
+    async listPlaybooks() {
+      return ["me", TEAM_ID, "organization"]
+        .flatMap(inLevel)
+        .flatMap((i) =>
+          i.playbook && (i.level !== "person" || policy.personalPlaybooks) ? [usable(i, i.playbook)] : []
+        )
+    },
+    async listPlaybookExamples() {
+      return structuredClone(DEMO_PLAYBOOKS)
+    },
+    async createPlaybook(level, playbook) {
+      checkPlaybook(playbook, level)
+      return addPlaybook({ ...refOf(level), uses: 0 }, playbook)
+    },
+    async updatePlaybook(id, playbook, version) {
+      const old = current(id)
+      if (old.version !== version) throw new ApiError(409, "conflict", "Alguém salvou outra versão enquanto isso.")
+      checkPlaybook(playbook, levelOf(old), id)
+      const { level, teamId, kind, uses } = old
+      return replace(
+        id,
+        build(
+          { id, level, teamId, kind, uses, name: playbook.name, version: version + 1, playbook },
+          { [playbook.name]: playbookText(playbook) }
+        )
+      )
+    },
+    async renderPlaybook(id, { version, values }) {
+      const found = items.get(id)?.find((i) => i.version === version)?.playbook
+      if (!found) throw new ApiError(404, "not_found", "Esse playbook não existe.")
+      const [missing] = missingFields(found, values)
+      if (missing) throw new ApiError(422, "validation_failed", `preencha o campo "${missing.label}"`)
+      return fillPlaybook(found, values)
+    },
+    countPlaybook(id) {
+      const list = id && items.get(id)
+      if (list) items.set(id, [...list.slice(0, -1), { ...current(id), uses: (current(id).uses ?? 0) + 1 }])
+    },
     async updateSkill(id, files, version) {
       const old = current(id)
       if (old.version !== version) throw new ApiError(409, "conflict", "Alguém salvou outra versão enquanto isso.")
@@ -277,10 +371,24 @@ export function demoProfiles(now: () => number): ProfileApi {
     async restoreProfileItem(id, version) {
       const [old, now_] = [items.get(id)?.find((i) => i.version === version), current(id)]
       if (!old) throw new ApiError(404, "not_found", "Essa versão não existe.")
-      const { level, teamId, kind, enabled, required } = now_
+      const { level, teamId, kind, enabled, required, uses } = now_
       return replace(
         id,
-        build({ id, level, teamId, kind, enabled, required, name: old.name, version: now_.version + 1 }, old.files!)
+        build(
+          {
+            id,
+            level,
+            teamId,
+            kind,
+            enabled,
+            required,
+            uses,
+            name: old.name,
+            version: now_.version + 1,
+            playbook: old.playbook,
+          },
+          old.files!
+        )
       )
     },
     async dismissSkill(id, on) {
@@ -308,7 +416,7 @@ export function demoProfiles(now: () => number): ProfileApi {
       policy = { ...next }
     },
     async getTeamProfilePolicy(teamId) {
-      return { personalSkills: true, commands: true, ...teamPolicies.get(teamId) }
+      return { personalSkills: true, commands: true, personalPlaybooks: true, ...teamPolicies.get(teamId) }
     },
     async setTeamProfilePolicy(teamId, next) {
       teamPolicies.set(teamId, { ...next })

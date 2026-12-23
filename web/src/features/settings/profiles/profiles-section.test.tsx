@@ -34,7 +34,16 @@ const { api, toast } = vi.hoisted(() => ({
 vi.mock("@/lib/api", () => ({ api }))
 vi.mock("sonner", () => ({ toast }))
 
-const POLICY = { personalSkills: true, commands: false, maxFileKb: 256, maxFiles: 50, maxSkills: 30, maxLevelKb: 1024 }
+const POLICY = {
+  personalSkills: true,
+  commands: false,
+  personalPlaybooks: true,
+  maxFileKb: 256,
+  maxFiles: 50,
+  maxSkills: 30,
+  maxPlaybooks: 50,
+  maxLevelKb: 1024,
+}
 const SKILL_MD = "---\nname: deploy\ndescription: Publica\n---\n\nPasso 1 <!-- escondido -->"
 
 const item = (p: Partial<ProfileItem> = {}): ProfileItem => ({
@@ -61,6 +70,7 @@ const profile = (p: Partial<Profile> = {}): Profile => ({
   canEdit: true,
   instructions: null,
   skills: [],
+  playbooks: [],
   dismissed: [],
   policy: POLICY,
   size: 0,
@@ -76,7 +86,7 @@ beforeEach(() => {
   api.previewProfile.mockResolvedValue({ instructions: [], skills: [], context: "texto da plataforma" })
   api.getProfileItem.mockResolvedValue(item({ files: { "SKILL.md": SKILL_MD, "ref/api.md": "rotas" } }))
   api.getProfilePolicy.mockResolvedValue(POLICY)
-  api.getTeamProfilePolicy.mockResolvedValue({ personalSkills: true, commands: true })
+  api.getTeamProfilePolicy.mockResolvedValue({ personalSkills: true, commands: true, personalPlaybooks: true })
   for (const fn of ["saveInstructions", "setSkillState", "deleteProfileItem", "dismissSkill", "setProfilePolicy"]) {
     api[fn].mockResolvedValue(undefined)
   }
@@ -308,6 +318,8 @@ it("a organização define as regras e torna skills obrigatórias", async () => 
     expect(api.setProfilePolicy).toHaveBeenCalledWith({
       personalSkills: true,
       commands: true,
+      personalPlaybooks: true,
+      maxPlaybooks: 50,
       maxSkills: 10,
       maxFiles: 20,
       maxFileKb: 64,
@@ -330,7 +342,11 @@ it("o time só restringe o que a organização deixa", async () => {
   expect(await screen.findByText(/Desligado para toda a organização/)).toBeTruthy()
   await userEvent.click(screen.getByRole("switch", { name: "Skills pessoais" }))
   await waitFor(() =>
-    expect(api.setTeamProfilePolicy).toHaveBeenCalledWith("team-web", { personalSkills: false, commands: true })
+    expect(api.setTeamProfilePolicy).toHaveBeenCalledWith("team-web", {
+      personalSkills: false,
+      commands: true,
+      personalPlaybooks: true,
+    })
   )
 })
 

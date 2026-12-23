@@ -38,7 +38,13 @@ import { toastError } from "@/lib/toast-error"
 export function Triggers() {
   const [creating, setCreating] = useState(false)
   const [created, setCreated] = useState<Trigger | null>(null)
-  const copy = useDuplicate<{ id: string; from: string; draft: TriggerDraft; teamAccount?: string }>()
+  const copy = useDuplicate<{
+    id: string
+    from: string
+    draft: TriggerDraft
+    teamAccount?: string
+    playbook?: Trigger["playbook"]
+  }>()
   const context = useCopyContext()
   return (
     <SettingsGroupBlock
@@ -88,7 +94,13 @@ export function Triggers() {
           setCreating(false)
           setCreated(null)
           copy.start(
-            { id: t.id, from: triggerTitle(t), draft: triggerCopy(t, all, context), teamAccount: t.teamAccount },
+            {
+              id: t.id,
+              from: triggerTitle(t),
+              draft: triggerCopy(t, all, context),
+              teamAccount: t.teamAccount,
+              playbook: t.playbook,
+            },
             from
           )
         }}

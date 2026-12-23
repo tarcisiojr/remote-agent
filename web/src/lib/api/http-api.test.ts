@@ -696,7 +696,9 @@ it("chama as rotas dos webhooks", async () => {
 
 describe("perfis", () => {
   const files = { "SKILL.md": "x" }
-  const policy = { personalSkills: true, commands: false }
+  const policy = { personalSkills: true, commands: false, personalPlaybooks: true }
+  const playbook = { name: "P", description: "", text: "Faça", fields: [] }
+  const filled = { version: 1, values: { a: "b" }, teamId: "" }
   const variable = { name: "A", value: "x", repo: "gitlab.example.com/acme/api" }
   type Api = ReturnType<typeof createHttpApi>
   it.each<[string, (api: Api) => Promise<unknown>, string, string, unknown]>([
@@ -735,6 +737,18 @@ describe("perfis", () => {
     ["apagar do time", (a) => a.deleteTeamVariable("t1", "v1"), "DELETE", "/teams/t1/variables/v1", undefined],
     ["origem", (a) => a.getSandboxVariables("s1"), "GET", "/sandboxes/s1/variables", undefined],
     ["sandbox", (a) => a.getSandboxProfile("s1"), "GET", "/sandboxes/s1/profile", undefined],
+    ["usar", (a) => a.listPlaybooks(), "GET", "/playbooks", undefined],
+    ["exemplos", (a) => a.listPlaybookExamples(), "GET", "/playbook-examples", undefined],
+    ["criar playbook", (a) => a.createPlaybook("me", playbook), "POST", "/profiles/me/playbooks", playbook],
+    [
+      "editar playbook",
+      (a) => a.updatePlaybook("p1", playbook, 3),
+      "PUT",
+      "/profile-items/p1/playbook",
+      { playbook, version: 3 },
+    ],
+    ["pedido pronto", (a) => a.renderPlaybook("p1", filled), "POST", "/profile-items/p1/render", filled],
+    ["em uso", (a) => a.getPlaybookUses("p1"), "GET", "/profile-items/p1/uses", undefined],
     ["aplicar", (a) => a.applySandboxProfile("s1"), "POST", "/sandboxes/s1/profile", undefined],
   ])("%s", async (_name, call, method, path, body) => {
     const fetcher = vi.fn().mockResolvedValue(jsonResponse(200, {}))
@@ -743,6 +757,19 @@ describe("perfis", () => {
     expect(url).toBe(`/api/v1${path}`)
     expect(init?.method ?? "GET").toBe(method)
     expect(init?.body).toEqual(body === undefined ? undefined : JSON.stringify(body))
+  })
+
+  it("lê o pedido guardado da sandbox, se houver", async () => {
+    const fetcher = vi
+      .fn()
+      .mockResolvedValueOnce(jsonResponse(200, { text: "Faça" }))
+      .mockResolvedValueOnce(jsonResponse(404, {}))
+      .mockResolvedValueOnce(jsonResponse(500, {}))
+    const api = createHttpApi(fetcher)
+    await expect(api.getSandboxPrompt("s1")).resolves.toBe("Faça")
+    await expect(api.getSandboxPrompt("s1")).resolves.toBeNull()
+    await expect(api.getSandboxPrompt("s1")).rejects.toMatchObject({ status: 500 })
+    expect(fetcher.mock.calls[0][0]).toBe("/api/v1/sandboxes/s1/prompt")
   })
 
   it("lê o arquivo importado e as versões", async () => {

@@ -12,11 +12,13 @@ import { Textarea } from "@/components/ui/textarea"
 import { AccountField, RepoBlocked } from "@/features/connections/account-field"
 import { RepoUrlInput } from "@/features/connections/repo-search"
 import { useAccountChoice } from "@/features/connections/use-connections"
+import { usePinnedSummary, useWork, WorkField } from "@/features/playbooks/work-field"
 import { TeamField } from "@/features/teams/team-field"
 import { useOrigin } from "@/features/teams/use-teams"
-import { api, type Schedule, type ScheduleInput } from "@/lib/api"
+import { api, type Playbook, type Schedule, type ScheduleInput } from "@/lib/api"
 import { AUTO_BLUEPRINT, blueprintItems } from "@/lib/blueprint-choice"
 import { allows } from "@/lib/permissions"
+import { incomplete, workOf } from "@/lib/playbooks"
 import { formatRelative } from "@/lib/session-status"
 import { validateRepoUrl } from "@/lib/repo-url"
 import { ActsAs } from "./automation/commanding"
@@ -52,10 +54,18 @@ function toInput(s: Schedule): ScheduleInput {
   }
 }
 
+interface ScheduleCopy {
+  from: string
+  draft: ScheduleInput
+  teamAccount?: string
+  /** O conteúdo do playbook que a cópia traz. */
+  playbookContent?: Playbook
+}
+
 /** Tarefas que o agente executa de tempos em tempos. */
 export function SchedulesBlock() {
   const [editing, setEditing] = useState<Schedule | "new" | null>(null)
-  const copy = useDuplicate<{ id: string; from: string; draft: ScheduleInput; teamAccount?: string }>()
+  const copy = useDuplicate<ScheduleCopy & { id: string }>()
   const context = useCopyContext()
   const list = useQuery({ queryKey: queryKeys.schedules, queryFn: () => api.listSchedules(), refetchInterval: 5000 })
   return (
@@ -114,6 +124,7 @@ export function SchedulesBlock() {
                     from: s.name,
                     draft: scheduleCopy(s, list.data, context),
                     teamAccount: s.teamAccount,
+                    playbookContent: s.playbookContent,
                   },
                   from
                 )
@@ -156,6 +167,7 @@ function ScheduleRow({
     onError: toastError("Não foi possível remover a tarefa"),
   })
   const agents = useTaskAgents()
+  const playbook = usePinnedSummary(s.playbook, s.playbookContent)
   const now = new Date()
   const origin = useOrigin()(s)
   const edits = allows(s, "trigger:edit")
@@ -168,6 +180,7 @@ function ScheduleRow({
           {s.nextRunAt ? `próxima ${formatNextRun(new Date(s.nextRunAt), now)}` : "pausada"}
           {s.agent && ` · ${taskAgentName(s.agent, agents)}`}
         </p>
+        {playbook && <p className="truncate text-xs text-muted-foreground">{playbook}</p>}
         {origin && <p className="truncate text-xs text-muted-foreground first-letter:uppercase">{origin}</p>}
         {s.repoUrl && (
           <p className="truncate font-mono text-xs text-muted-foreground" title={s.repoUrl}>
@@ -246,7 +259,7 @@ function ScheduleForm({
   onClose,
 }: {
   schedule: Schedule | null
-  copy?: { from: string; draft: ScheduleInput; teamAccount?: string }
+  copy?: ScheduleCopy
   onClose: () => void
 }) {
   const source = schedule ?? copy?.draft
@@ -255,7 +268,7 @@ function ScheduleForm({
   const agents = useTaskAgents()
   const [draft, setDraft] = useState<ScheduleInput>(() =>
     schedule
-      ? toInput(schedule)
+      ? { ...toInput(schedule), playbook: undefined, ...workOf(schedule) }
       : (copy?.draft ?? {
           name: "",
           repoUrl: "",
@@ -289,10 +302,13 @@ function ScheduleForm({
   const kept = schedule?.repoUrl === repoUrl && (schedule.teamId ?? "") === draft.teamId && !account.picked
   const blocked = lends && !kept ? account.blocked : ""
   const { frequency } = recurrence
+  const pinnedContent = schedule?.playbookContent ?? copy?.playbookContent
+  const pinned = source?.playbook && pinnedContent && { choice: source.playbook, content: pinnedContent }
+  const { content } = useWork(draft, pinned)
   const cron = toCron(recurrence)
   const valid =
     !!draft.name.trim() &&
-    !!draft.instructions.trim() &&
+    !incomplete(draft, content, true) &&
     !repoError &&
     !account.undecided &&
     (kept || !account.gone || !!account.picked) &&
@@ -334,22 +350,31 @@ function ScheduleForm({
             onChange={(e) => set({ name: e.target.value })}
           />
         </Field>
-        <Field>
-          <FieldLabel htmlFor="schedule-instructions">O que o agente deve fazer</FieldLabel>
-          <Textarea
-            id="schedule-instructions"
-            className="max-h-80 min-h-24"
-            maxLength={3000}
-            placeholder="Ex.: atualize as dependências com correções de segurança, rode os testes e abra um MR."
-            value={draft.instructions}
-            onChange={(e) => set({ instructions: e.target.value })}
-          />
-          <FieldDescription>
-            {usesPermissionMode(draft.agent, agents)
-              ? "As execuções continuam a mesma conversa, na mesma sandbox: o agente lembra o que já fez."
-              : "As execuções usam a mesma sandbox; cada uma começa uma conversa nova."}
-          </FieldDescription>
-        </Field>
+        <WorkField
+          id="schedule"
+          work={draft}
+          onChange={({ instructions, playbook }) => set({ instructions, playbook })}
+          pinned={pinned}
+          teamId={draft.teamId}
+          lends={lends}
+        >
+          <Field>
+            <FieldLabel htmlFor="schedule-instructions">O que o agente deve fazer</FieldLabel>
+            <Textarea
+              id="schedule-instructions"
+              className="max-h-80 min-h-24"
+              maxLength={3000}
+              placeholder="Ex.: atualize as dependências com correções de segurança, rode os testes e abra um MR."
+              value={draft.instructions}
+              onChange={(e) => set({ instructions: e.target.value })}
+            />
+          </Field>
+        </WorkField>
+        <FieldDescription>
+          {usesPermissionMode(draft.agent, agents)
+            ? "As execuções continuam a mesma conversa, na mesma sandbox: o agente lembra o que já fez."
+            : "As execuções usam a mesma sandbox; cada uma começa uma conversa nova."}
+        </FieldDescription>
         <div className="grid gap-4 sm:grid-cols-2">
           <RecurrenceFields id="schedule" value={recurrence} onChange={setRecurrence} />
           <FieldDescription className="sm:col-span-2">

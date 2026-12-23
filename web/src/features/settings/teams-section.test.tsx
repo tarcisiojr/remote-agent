@@ -358,7 +358,7 @@ it("duplica um time com as regras dele e sem as pessoas", async () => {
   }
   api.listTeams.mockResolvedValue([web({ policy })])
   api.getTeamRepos.mockResolvedValue({ all: false, only: ["gitlab.com/acme"] })
-  api.getTeamProfilePolicy.mockResolvedValue({ personalSkills: false, commands: false })
+  api.getTeamProfilePolicy.mockResolvedValue({ personalSkills: false, commands: false, personalPlaybooks: false })
   api.createTeam.mockResolvedValue(web({ id: "team-2", name: "Web (cópia)" }))
   renderWithQuery(<TeamsSection {...links} />, admin)
   await openTeam()
@@ -373,7 +373,11 @@ it("duplica um time com as regras dele e sem as pessoas", async () => {
     only: ["gitlab.com/acme"],
     previous: ALL_REPOS,
   })
-  expect(api.setTeamProfilePolicy).toHaveBeenCalledWith("team-2", { personalSkills: false, commands: false })
+  expect(api.setTeamProfilePolicy).toHaveBeenCalledWith("team-2", {
+    personalSkills: false,
+    commands: false,
+    personalPlaybooks: false,
+  })
   expect(api.addTeamMember).not.toHaveBeenCalled()
   await waitFor(() => expect(screen.getByRole("button", { name: "Duplicar o time Web" })).toHaveFocus())
 })
@@ -388,7 +392,7 @@ it("diz quando a cópia do time parou no meio, e não cria nada se não leu as r
   await userEvent.click(screen.getByRole("button", { name: "Criar time" }))
   await waitFor(() => expect(toast.error).toHaveBeenCalledTimes(1))
   expect(api.createTeam).not.toHaveBeenCalled()
-  api.getTeamProfilePolicy.mockResolvedValue({ personalSkills: true, commands: true })
+  api.getTeamProfilePolicy.mockResolvedValue({ personalSkills: true, commands: true, personalPlaybooks: true })
   await userEvent.click(screen.getByRole("button", { name: "Criar time" }))
   await waitFor(() =>
     expect(toast.error).toHaveBeenLastCalledWith("Não foi possível duplicar o time", {

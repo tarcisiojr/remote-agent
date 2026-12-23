@@ -131,6 +131,7 @@ export function SandboxGroup({
         {accepts && (
           <NewSessionPopover
             sandboxId={sandbox.id}
+            teamId={sandbox.teamId}
             first={sandbox.sessions.length === 0}
             onCreated={onCreated}
             trigger={

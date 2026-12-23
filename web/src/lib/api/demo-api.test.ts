@@ -936,3 +936,52 @@ it("o perfil Restrito não abre o que já é mais fechado", async () => {
   expect(kept.map((k) => k.rule)).not.toContain("login.idleSeconds")
   expect(changes.filter((c) => c.direction === "loosened")).toEqual([])
 })
+
+it("um playbook vira pedido da primeira sessão e trabalho de gatilhos e agendamentos", async () => {
+  const api = createDemoApi({ now: fixedNow, activityRate: 0 })
+  const usesOf = async () => (await api.getProfile("organization")).playbooks.map((p) => p.uses)
+  const [before] = await usesOf()
+  const { id } = await api.createSandbox({ blueprint: "auto", prompt: "Corrija", playbookId: "prf-defeito" })
+  await expect(api.getSandboxPrompt(id)).resolves.toBe("Corrija")
+  await api.createSession(id, undefined, undefined, { withPrompt: true })
+  await expect(api.getSandboxPrompt(id)).resolves.toBeNull()
+  await expect(usesOf()).resolves.toEqual([before! + 1])
+
+  const playbook = { id: "prf-defeito", version: 1, values: { gravidade: "alta" }, event: { sintoma: "body" as const } }
+  const trigger = await api.createTrigger({
+    source: "custom",
+    name: "Alertas",
+    repoUrl: "",
+    blueprint: "auto",
+    playbook,
+  })
+  expect(trigger.instructions).toContain("[O que acontece: texto do evento]")
+  const request = {
+    name: "Semanal",
+    repoUrl: "",
+    blueprint: "auto",
+    agent: "",
+    permissionMode: "",
+    instructions: "",
+    cron: "0 9 * * 1",
+    timeZone: "UTC",
+    paused: false,
+    teamId: "",
+  }
+  const values = { sintoma: "lento", gravidade: "baixa" }
+  const schedule = await api.saveSchedule(null, { ...request, playbook: { ...playbook, values, event: {} } })
+  const uses = await api.getPlaybookUses("prf-defeito")
+  expect(uses.uses.map((u) => [u.name, u.schedule])).toEqual([
+    ["Alertas", false],
+    ["Semanal", true],
+  ])
+  // Pausar não solta o playbook; outras instruções, sim.
+  const paused = await api.saveSchedule(schedule.id, { ...request, instructions: schedule.instructions, paused: true })
+  expect(paused.playbook?.version).toBe(1)
+  const loose = await api.saveSchedule(schedule.id, { ...request, instructions: "Outra coisa" })
+  expect(loose.playbook).toBeUndefined()
+  await api.updateTrigger(trigger.id, { instructions: "Só responda" })
+  await expect(api.getPlaybookUses("prf-defeito")).resolves.toEqual({ uses: [], others: 0 })
+  const missing = { ...playbook, id: "nenhum" }
+  await expect(api.updateTrigger(trigger.id, { playbook: missing })).rejects.toMatchObject({ status: 404 })
+})

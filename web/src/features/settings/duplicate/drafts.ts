@@ -5,6 +5,8 @@ import type {
   LoginProvider,
   LoginProviderInput,
   Memory,
+  Playbook,
+  PlaybookChoice,
   ProfileItem,
   Schedule,
   ScheduleInput,
@@ -13,6 +15,7 @@ import type {
 } from "@/lib/api/types"
 import type { ScopeLevel, ScopeResource } from "@/lib/api-tokens"
 import { copyName, copySlug } from "@/lib/copy-name"
+import { workOf } from "@/lib/playbooks"
 import { renameSkill } from "@/lib/profiles"
 import { isTool, type ToolSource } from "@/lib/trigger-source"
 import { draftOf, type Draft } from "../agent-form"
@@ -65,7 +68,7 @@ export function scheduleCopy(s: Schedule, all: Schedule[], ctx: CopyContext): Sc
     blueprint: s.blueprint,
     agent: s.agent ?? "",
     permissionMode: s.permissionMode,
-    instructions: s.instructions,
+    ...workOf(s),
     cron: s.cron,
     timeZone: s.timeZone,
     paused: true,
@@ -91,6 +94,7 @@ export interface TriggerDraft extends Pick<
   | "prints"
 > {
   source: ToolSource | "repo"
+  playbook?: PlaybookChoice
   allowedUsers: string[]
   connectionId: string
   teamId: string
@@ -109,7 +113,7 @@ export function triggerCopy(t: Trigger, all: Trigger[], ctx: CopyContext): Trigg
     permissionMode: t.permissionMode,
     // Quem o colega liberou passaria a usar a conta de quem copia.
     allowedUsers: t.ownerId === ctx.meId ? [...t.allowedUsers] : [],
-    instructions: t.instructions,
+    ...workOf(t),
     listen: t.listen,
     mention: t.mention,
     review: t.review,
@@ -202,6 +206,11 @@ export function tokenCopy(t: ApiToken, all: ApiToken[], resources: ScopeResource
     else if (t.scopes.includes(`${id}:read`) || t.scopes.includes(id)) levels[id] = "read"
   }
   return { name: copyName(t.name, names(all), 60), levels }
+}
+
+/** Sem a contagem de usos, que é da original. */
+export function playbookCopy(p: Playbook, all: ProfileItem[]): Playbook {
+  return { ...p, name: copyName(p.name, names(all), 80), fields: p.fields.map((f) => ({ ...f })) }
 }
 
 /** Os arquivos com outro nome no SKILL.md: com o mesmo, salvar gravaria uma versão nova da original. */

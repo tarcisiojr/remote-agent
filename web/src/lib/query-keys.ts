@@ -74,6 +74,10 @@ export const queryKeys = {
   profileItem: (id: string, version = 0) => ["profiles", "item", id, version],
   profileVersions: (id: string) => ["profiles", "versions", id],
   profilePreview: (teamId: string, blueprint: string) => ["profiles", "preview", teamId, blueprint],
+  /** Dentro de perfis: salvar um perfil recarrega a lista. */
+  playbooks: ["profiles", "playbooks"],
+  playbookExamples: ["playbook-examples"],
+  playbookUses: (id: string) => ["profiles", "playbook-uses", id],
   profilePolicy: ["profiles", "policy"],
   teamProfilePolicy: (teamId: string) => ["profiles", "team-policy", teamId],
   sandboxProfile: (sandboxId: string) => ["profiles", "sandbox", sandboxId],
@@ -99,6 +103,7 @@ export const queryKeys = {
   sharedAttachments: (shareId: string) => ["shared-attachments", shareId],
   handoff: (sandboxId: string) => ["handoff", sandboxId],
   receivedHandoffs: ["received-handoffs"],
+  sandboxPrompt: (sandboxId: string) => ["sandbox-prompt", sandboxId],
   sandboxBrief: (sandboxId: string) => ["sandbox-brief", sandboxId],
   suggestions: (shareId: string) => ["suggestions", shareId],
   themes: ["themes"],

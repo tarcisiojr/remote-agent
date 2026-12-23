@@ -6,7 +6,14 @@ import { renderWithQuery } from "@/test/render"
 import { NewSessionPopover } from "./new-session-popover"
 
 const { api, toast } = vi.hoisted(() => ({
-  api: { listAgents: vi.fn(), createSession: vi.fn(), getSandboxBrief: vi.fn() },
+  api: {
+    listAgents: vi.fn(),
+    createSession: vi.fn(),
+    getSandboxBrief: vi.fn(),
+    getSandboxPrompt: vi.fn(),
+    listPlaybooks: vi.fn(),
+    renderPlaybook: vi.fn(),
+  },
   toast: { success: vi.fn(), error: vi.fn() },
 }))
 vi.mock("sonner", () => ({ toast }))
@@ -61,7 +68,7 @@ it("o agente que não recebe mensagem fica com o texto para copiar", async () =>
   await userEvent.click(panel.getByRole("button", { name: "Copiar" }))
   await waitFor(async () => expect(await navigator.clipboard.readText()).toBe("Falta o teste"))
   await create(panel)
-  expect(api.createSession).toHaveBeenCalledWith("sbx-1", undefined, "mudo", { withBrief: false })
+  expect(api.createSession).toHaveBeenCalledWith("sbx-1", undefined, "mudo", {})
 })
 
 it("sem resumo, a sessão é como sempre", async () => {
@@ -69,5 +76,5 @@ it("sem resumo, a sessão é como sempre", async () => {
   const { panel } = await open(true)
   await create(panel)
   expect(panel.queryByRole("checkbox")).toBeNull()
-  expect(api.createSession).toHaveBeenCalledWith("sbx-1", undefined, undefined, { withBrief: false })
+  expect(api.createSession).toHaveBeenCalledWith("sbx-1", undefined, undefined, {})
 })
