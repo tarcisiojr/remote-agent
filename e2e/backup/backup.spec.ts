@@ -117,6 +117,7 @@ test("tudo volta em outra plataforma, com a credencial usável", async ({ person
     label: "agent",
     blueprint: "linux-claude",
     playbook: { id: playbook.id, version: 1, values: { parte: "o carrinho" } },
+    variables: { mode: "all" },
   })
 
   // Uma tarefa espera uma vaga. Aberta a vaga, ela continua na fila: o servidor simulado
@@ -244,12 +245,22 @@ test("tudo volta em outra plataforma, com a credencial usável", async ({ person
   await expect
     .poll(() => docker("exec", cloned.trim(), "sh", "-c", "cat ~/workspace/LEIAME.md ~/workspace/*/LEIAME.md 2>/dev/null || true"))
     .toContain("repositório da acme")
-  // O segredo da pessoa chega ao ambiente da sandbox nova.
-  expect(await docker("exec", cloned.trim(), "env")).toContain(SECRET)
+  // A cópia não diz se a pessoa fechou depois as variáveis das tarefas: a restauração as fecha.
+  expect(await ana.send("GET", "/api/v1/triggers")).toMatchObject({ results: [{ variables: { mode: "none" } }] })
+  expect(await ana.send("GET", `/api/v1/sandboxes/${task.id}/variables`)).toMatchObject({
+    items: [],
+    task: { mode: "none", held: ["CHAVE_DO_TIME"] },
+  })
+  expect(await docker("exec", cloned.trim(), "env")).not.toContain(SECRET)
+  // O segredo continua usável: chega à sandbox que a própria pessoa abre.
+  const { id: own } = await ana.send<{ id: string }>("POST", "/api/v1/sandboxes", { blueprint: "linux-claude", title: "Minha" })
+  await expect.poll(async () => (await ana.sandbox(own)).connected, { timeout: 60_000 }).toBe(true)
+  const opened = await docker("ps", "-q", "--filter", `label=remote-agents.sandbox=${own}`)
+  expect(await docker("exec", opened.trim(), "env")).toContain(SECRET)
 
   expect((await receivedByScm(SECOND)).filter((r) => r.path.includes("/issues/11"))).toEqual([])
 
-  // No Docker da segunda só existe a sandbox da tarefa: a restaurada aparece como faltando.
+  // No Docker da segunda só existem a sandbox da tarefa e a nova: a restaurada aparece como faltando.
   const listed = await docker("ps", "-a", "--filter", `label=remote-agents.instance=${SECOND}`, "--format", '{{.Label "remote-agents.sandbox"}}')
   const compared = await backup(SECOND, second, ["sandboxes"], listed)
   expect(compared).toMatch(new RegExp(`só no banco.*: 1\\n  ${sandbox.id}\\n`))
