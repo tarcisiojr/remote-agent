@@ -417,14 +417,17 @@ func NormalizeProvider(p cp.LoginProvider) (cp.LoginProvider, error) {
 // SaveProvider grava um provedor já conferido por NormalizeProvider; sem ID,
 // cria outro. secret vazio mantém o atual.
 func (l *Service) SaveProvider(ctx context.Context, actor cp.User, p cp.LoginProvider, secret string) (cp.LoginProvider, error) {
-	action := "login.provider_update"
+	action, stopped := "login.provider_update", ""
 	if p.ID == "" {
 		if secret == "" {
 			return p, fmt.Errorf("%w: informe o segredo do client", cp.ErrInvalidInput)
 		}
 		p.ID, action = ids.New(cp.LoginProviderPrefix), "login.provider_create"
-	} else if err := l.newIssuer(ctx, p); err != nil {
-		return p, err
+	} else {
+		var err error
+		if stopped, err = l.movedGroups(ctx, p); err != nil {
+			return p, err
+		}
 	}
 	if secret != "" {
 		if err := l.secrets.SetLoginSecret(ctx, p.ID, secret); err != nil {
@@ -434,18 +437,22 @@ func (l *Service) SaveProvider(ctx context.Context, actor cp.User, p cp.LoginPro
 	if err := l.store.PutLoginProvider(ctx, p); err != nil {
 		return p, err
 	}
-	l.audit.Audit(ctx, actor, action, p.Name, p.IssuerURL)
+	l.audit.Audit(ctx, actor, action, p.Name, p.IssuerURL+stopped)
 	return p, nil
 }
 
-// newIssuer faz os grupos deixarem de valer se o provedor passa a ser outro: um grupo de
-// mesmo nome lá não é o que alguém ligou a um time. As ligações ficam, para conferir.
-func (l *Service) newIssuer(ctx context.Context, p cp.LoginProvider) error {
+// movedGroups diz, para a auditoria, se a mudança do provedor para os grupos dele: um grupo de
+// mesmo nome em outro endereço não é o que alguém ligou a um time.
+func (l *Service) movedGroups(ctx context.Context, p cp.LoginProvider) (string, error) {
 	old, err := l.Provider(ctx, p.ID)
 	if err != nil || old.IssuerURL == p.IssuerURL {
-		return err
+		return "", err
 	}
-	return l.store.PauseLoginGroups(ctx, p.ID)
+	rules, err := l.store.LoginGroups(ctx, p.ID)
+	if err != nil || rules.Claim == "" || rules.Issuer == p.IssuerURL {
+		return "", err
+	}
+	return "; os grupos ligados a times pararam até alguém os conferir", nil
 }
 
 // DeleteProvider remove um provedor. As contas que entraram por ele continuam

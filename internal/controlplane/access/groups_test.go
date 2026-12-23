@@ -20,6 +20,13 @@ type groupPlatform struct {
 	notices []string
 }
 
+// Audit, como o banco, não grava nada para quem já desistiu.
+func (p *groupPlatform) Audit(ctx context.Context, actor cp.User, action, resource, detail string) {
+	if ctx.Err() == nil {
+		p.Auditor.Audit(ctx, actor, action, resource, detail)
+	}
+}
+
 func (p *groupPlatform) NotifyAdmins(_ context.Context, text string) {
 	p.notices = append(p.notices, text)
 }
@@ -27,7 +34,13 @@ func (p *groupPlatform) NotifyAdmins(_ context.Context, text string) {
 // followed guarda para que times cada login mandou a pessoa.
 type followed struct{ calls []map[string]cp.TeamRole }
 
-func (f *followed) FollowGroups(_ context.Context, _ cp.User, _ string, want map[string]cp.TeamRole) error {
+func (f *followed) FollowGroups(ctx context.Context, _ cp.User, _ string, want map[string]cp.TeamRole) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if _, limited := ctx.Deadline(); !limited {
+		return errors.New("sem prazo")
+	}
 	f.calls = append(f.calls, want)
 	return nil
 }
@@ -116,16 +129,40 @@ func TestRegrasDosGrupos(t *testing.T) {
 		t.Errorf("mudar o nome não para os grupos: %+v", r)
 	}
 	acme.IssuerURL = "https://outro.example.com"
-	db.Fail("PauseLoginGroups")
+	db.Fail("LoginGroups")
 	if _, err := l.SaveProvider(ctx, a.Admin, acme, "s2"); !errors.Is(err, storetest.ErrInjected) {
-		t.Errorf("sem parar os grupos, o endereço não muda: %v", err)
+		t.Errorf("sem ler os grupos: %v", err)
 	}
 	db.Fail()
 	if _, err := l.SaveProvider(ctx, a.Admin, acme, "s2"); err != nil {
 		t.Fatal(err)
 	}
-	if r, _ := g.Rules(ctx, acme.ID); r.Claim != "" || len(r.Links) != 25 {
+	r, _ := g.Rules(ctx, acme.ID)
+	if r.Stopped != cp.GroupsMoved || len(r.Links) != 25 {
 		t.Errorf("outro servidor: %+v", r)
+	}
+	if wanted, err := g.Wanted(ctx, acme.ID); wanted || err != nil {
+		t.Errorf("grupos parados não são pedidos: %v %v", wanted, err)
+	}
+	if reading, err := g.Read(ctx, acme.ID, map[string]any{"groups": []any{}}); err != nil || reading.Role(cp.RoleAdmin) != cp.RoleAdmin {
+		t.Errorf("parados, não mexem no papel: %v", err)
+	}
+	stale := r
+	stale.Revision = "outra"
+	if _, err := g.SetRules(ctx, a.Admin, stale); !errors.Is(err, cp.ErrPolicyChanged) {
+		t.Errorf("um formulário velho: %v", err)
+	}
+	if r, err := g.SetRules(ctx, a.Admin, r); err != nil || !r.Active() {
+		t.Errorf("conferidas: %+v %v", r, err)
+	}
+	list, _ = a.Store.PageAudit(ctx, cp.PageQuery{Limit: 50, Asc: true})
+	var moved, checked bool
+	for _, e := range list {
+		moved = moved || e.Action == "login.provider_update" && strings.HasSuffix(e.Detail, "https://outro.example.com; os grupos ligados a times pararam até alguém os conferir")
+		checked = checked || e.Action == "login.groups_update" && strings.Contains(e.Detail, "conferiu as regras para o endereço novo")
+	}
+	if !moved || !checked {
+		t.Errorf("auditoria: %v %v em %+v", moved, checked, list)
 	}
 }
 
@@ -166,7 +203,6 @@ func TestCampoIlegivelNaoEhNenhumGrupo(t *testing.T) {
 		g := access.NewGroups(db, platform, teams)
 		if err := errors.Join(
 			a.Store.CreateTeam(ctx, cp.Team{ID: "web", Name: "Web"}), a.Store.CreateTeam(ctx, cp.Team{ID: "dados", Name: "Dados"}),
-			a.Store.PutGroupMember(ctx, "web", a.Ana.ID, cp.SSOProvider, cp.TeamMember),
 		); err != nil {
 			t.Fatal(err)
 		}
@@ -176,7 +212,9 @@ func TestCampoIlegivelNaoEhNenhumGrupo(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			return g.Follow(ctx, a.Ana, r)
+			gone, cancel := context.WithCancel(ctx)
+			cancel() // a pessoa derruba a conexão logo depois de o provedor responder
+			return g.Follow(gone, a.Ana, r)
 		}
 		if err := enter(map[string]any{"groups": []any{"web"}}); err != nil || len(teams.calls) != 0 {
 			t.Fatalf("sem o nome do campo, os grupos não valem: %v %v", teams.calls, err)
@@ -208,6 +246,9 @@ func TestCampoIlegivelNaoEhNenhumGrupo(t *testing.T) {
 		if len(platform.notices) != 1 || !strings.Contains(platform.notices[0], "SSO da instalação") || !strings.Contains(platform.notices[0], "Ninguém saiu") {
 			t.Errorf("um aviso por dia: %q", platform.notices)
 		}
+		if r, _ := g.Rules(ctx, cp.SSOProvider); r.Problem == "" {
+			t.Error("o problema não aparece")
+		}
 		time.Sleep(25 * time.Hour)
 		if err := enter(nil); err != nil || len(platform.notices) != 2 {
 			t.Errorf("no dia seguinte avisa de novo: %q %v", platform.notices, err)
@@ -224,8 +265,16 @@ func TestCampoIlegivelNaoEhNenhumGrupo(t *testing.T) {
 		}
 		db.Fail()
 
+		db.Fail("ClearGroupsProblem")
+		if err := enter(map[string]any{"groups": []any{}}); !errors.Is(err, storetest.ErrInjected) {
+			t.Errorf("ClearGroupsProblem: %v", err)
+		}
+		db.Fail()
 		if err := enter(map[string]any{"groups": []any{"cuida", "web", "de fora"}}); err != nil || len(teams.calls) != 1 || len(teams.calls[0]) != 1 || teams.calls[0]["web"] != cp.TeamMaintainer {
 			t.Errorf("dois grupos no mesmo time dão o papel maior: %v %v", teams.calls, err)
+		}
+		if r, _ := g.Rules(ctx, cp.SSOProvider); r.Problem != "" {
+			t.Errorf("os grupos voltaram, e o problema ficou: %+v", r)
 		}
 		if err := enter(map[string]any{"groups": []any{}}); err != nil || len(teams.calls) != 2 || len(teams.calls[1]) != 0 {
 			t.Errorf("a lista vazia tira de todos: %v %v", teams.calls, err)

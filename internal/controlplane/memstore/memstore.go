@@ -66,6 +66,7 @@ type Store struct {
 	teams          map[string]cp.Team
 	members        map[string]map[string]member // time → pessoa
 	loginGroups    map[string]cp.LoginGroups    // por provedor
+	groupsNoticeAt map[string]time.Time         // por provedor
 	apiTokens      []apiToken
 	tokenPolicy    cp.APITokenPolicy
 	webhookPolicy  cp.WebhookPolicy
@@ -85,7 +86,9 @@ type Store struct {
 	fixes          map[string]cp.ChangeFix
 
 	// PublicURL é o endereço da interface, para os links dos eventos.
-	PublicURL  string
+	PublicURL string
+	// SSOIssuer é o endereço do SSO da instalação, ou vazio.
+	SSOIssuer  string
 	profiles   profileData
 	usage      usageData
 	price      *cp.Price
@@ -136,7 +139,7 @@ func New() *Store {
 		budgets:       map[string]teamBudget{},
 		variables:     map[string]cp.Variable{},
 		mcpServers:    map[string]cp.MCPServer{},
-		loginGroups:   map[string]cp.LoginGroups{},
+		loginGroups:   map[string]cp.LoginGroups{}, groupsNoticeAt: map[string]time.Time{},
 	}
 }
 

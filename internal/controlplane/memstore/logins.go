@@ -64,14 +64,23 @@ func (s *Store) SetPassword(_ context.Context, userID, hash string, mustChange, 
 	return before - len(s.apiTokens), nil
 }
 
-// lastAdmin diz se só esta pessoa administra a plataforma com acesso.
+// lastAdmin diz se só esta pessoa administra a plataforma com acesso. Com o login por senha
+// desligado, as contas próprias não entram e só contam se não há mais ninguém.
 func (s *Store) lastAdmin(userID string) bool {
+	var all, enter []string
 	for id, u := range s.users {
-		if (id == userID) != (u.Role == cp.RoleAdmin && !u.Disabled) {
-			return false
+		if u.Role != cp.RoleAdmin || u.Disabled {
+			continue
+		}
+		all = append(all, id)
+		if !u.IsLocal() || s.localLogin {
+			enter = append(enter, id)
 		}
 	}
-	return true
+	if len(enter) > 0 {
+		all = enter
+	}
+	return slices.Equal(all, []string{userID})
 }
 
 func (s *Store) SetUserAccess(_ context.Context, userID string, role cp.Role, disabled bool) error {

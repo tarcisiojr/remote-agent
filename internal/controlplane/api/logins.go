@@ -120,6 +120,9 @@ type (
 		// AdminGroup é o grupo que dá o papel de administrador; ausente ou vazio, nenhum dá.
 		AdminGroup string         `json:"adminGroup"`
 		Links      []cp.GroupLink `json:"links"`
+		// Revision é a que a pessoa viu: se as regras ou o endereço do provedor mudaram desde
+		// então, 409.
+		Revision string `json:"revision,omitempty"`
 	}
 )
 
@@ -362,7 +365,7 @@ func (s *Server) handleSetLoginGroups(w http.ResponseWriter, r *http.Request) {
 	if !DecodeJSON(w, r, &req) {
 		return
 	}
-	respond(w, http.StatusOK)(s.groups.SetRules(r.Context(), UserFrom(r), cp.LoginGroups{Provider: r.PathValue("provider"), Claim: req.Claim, AdminGroup: req.AdminGroup, Links: req.Links}))
+	respond(w, http.StatusOK)(s.groups.SetRules(r.Context(), UserFrom(r), cp.LoginGroups{Provider: r.PathValue("provider"), Claim: req.Claim, AdminGroup: req.AdminGroup, Links: req.Links, Revision: req.Revision}))
 }
 
 func (l *LoginRoutes) handleCreatePerson(w http.ResponseWriter, r *http.Request) {

@@ -4606,6 +4606,12 @@
               "$ref": "#/components/schemas/GroupLink"
             }
           },
+          "stopped": {
+            "type": "string"
+          },
+          "revision": {
+            "type": "string"
+          },
           "problem": {
             "type": "string"
           },
@@ -4621,7 +4627,8 @@
           "provider",
           "claim",
           "adminGroup",
-          "links"
+          "links",
+          "revision"
         ]
       },
       "LoginGroupsBodyInput": {
@@ -4638,6 +4645,9 @@
             "items": {
               "$ref": "#/components/schemas/GroupLinkInput"
             }
+          },
+          "revision": {
+            "type": "string"
           }
         },
         "additionalProperties": false

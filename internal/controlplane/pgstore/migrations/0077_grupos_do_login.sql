@@ -5,8 +5,10 @@ CREATE TABLE login_groups (
     provider    text PRIMARY KEY,
     claim       text NOT NULL DEFAULT '', -- vazio, os grupos não valem
     admin_group text NOT NULL DEFAULT '', -- vazio, nenhum grupo dá o papel de administrador
+    issuer      text NOT NULL DEFAULT '', -- o endereço do provedor quando as regras foram guardadas
     problem     text NOT NULL DEFAULT '',
-    problem_at  timestamptz
+    problem_at  timestamptz,
+    notified_at timestamptz -- o último aviso a quem administra
 );
 
 CREATE TABLE login_group_links (

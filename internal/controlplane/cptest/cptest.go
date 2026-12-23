@@ -17,6 +17,7 @@ import (
 	"remote-agents/internal/controlplane/memstore"
 	"remote-agents/internal/controlplane/provider"
 	"remote-agents/internal/controlplane/secrets"
+	"remote-agents/internal/controlplane/storetest"
 )
 
 // Key é a chave do servidor nos testes.
@@ -47,7 +48,9 @@ type Env struct {
 // Setup monta o ambiente. live e userSecrets podem ser nil.
 func Setup(t *testing.T, live cp.LiveSource, userSecrets cp.UserSecrets) Env {
 	t.Helper()
-	e := Env{Store: memstore.New(), Prov: NewProvider(), Keys: secrets.NewStore(secrets.NewMemory())}
+	db := memstore.New()
+	db.SSOIssuer = storetest.SSOIssuer
+	e := Env{Store: db, Prov: NewProvider(), Keys: secrets.NewStore(secrets.NewMemory())}
 	e.Build(config(), e.Store, e.Prov, live, userSecrets)
 	ctx := context.Background()
 	e.Ana, _ = e.Store.UpsertUser(ctx, cp.User{Subject: "a", Email: "ana@x.com", Name: "Ana", Role: cp.RoleDev})

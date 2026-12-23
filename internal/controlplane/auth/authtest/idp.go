@@ -23,6 +23,8 @@ type IdP struct {
 	Claims       map[string]any
 	NoIDToken    bool
 	NoLogout     bool
+	// Scopes são os escopos que ele anuncia; vazio não anuncia nenhum.
+	Scopes []string
 }
 
 // New cria o provedor. Só o código "bom" é aceito.
@@ -55,6 +57,9 @@ func (f *IdP) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		if !f.NoLogout {
 			meta["end_session_endpoint"] = f.Issuer + "/logout"
+		}
+		if len(f.Scopes) > 0 {
+			meta["scopes_supported"] = f.Scopes
 		}
 		_ = json.NewEncoder(w).Encode(meta)
 	case "/certs":

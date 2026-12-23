@@ -23,8 +23,12 @@ func (f *Faulty) PutLoginGroups(ctx context.Context, g cp.LoginGroups) error {
 	return run(f, "PutLoginGroups", func() error { return f.Store.PutLoginGroups(ctx, g) })
 }
 
-func (f *Faulty) PauseLoginGroups(ctx context.Context, provider string) error {
-	return run(f, "PauseLoginGroups", func() error { return f.Store.PauseLoginGroups(ctx, provider) })
+func (f *Faulty) ClearGroupsProblem(ctx context.Context, provider string) error {
+	return run(f, "ClearGroupsProblem", func() error { return f.Store.ClearGroupsProblem(ctx, provider) })
+}
+
+func (f *Faulty) RemoveGroupMember(ctx context.Context, teamID, userID, provider string) error {
+	return run(f, "RemoveGroupMember", func() error { return f.Store.RemoveGroupMember(ctx, teamID, userID, provider) })
 }
 
 func (f *Faulty) NoteGroupsProblem(ctx context.Context, provider, problem string, at, since time.Time) (bool, error) {

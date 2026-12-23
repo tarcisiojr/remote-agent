@@ -69,6 +69,9 @@ type TeamStore interface {
 	// PutGroupMember põe no time, ou muda o papel de, quem um grupo do provedor de login
 	// colocou. ErrConflict se a pessoa foi incluída à mão: ela não muda.
 	PutGroupMember(ctx context.Context, teamID, userID, provider string, role TeamRole) error
+	// RemoveGroupMember é RemoveMember só para quem ainda está no time pelo grupo do
+	// provedor; ErrNotFound para os outros.
+	RemoveGroupMember(ctx context.Context, teamID, userID, provider string) error
 	// UnsureGroups anota que o último login da pessoa não trouxe os grupos do provedor.
 	UnsureGroups(ctx context.Context, userID, provider string) error
 }
@@ -77,13 +80,15 @@ type TeamStore interface {
 type LoginGroupStore interface {
 	// LoginGroups devolve as regras do provedor; quem nunca as teve recebe as vazias.
 	LoginGroups(ctx context.Context, provider string) (LoginGroups, error)
-	// PutLoginGroups as troca e apaga o problema anotado. ErrNotFound se um time não existe.
+	// PutLoginGroups as troca, para o provedor como ele é agora, e apaga o problema anotado.
+	// Com Revision, só se ainda forem as que a pessoa viu: senão, ErrPolicyChanged.
+	// ErrNotFound se um time não existe.
 	PutLoginGroups(ctx context.Context, g LoginGroups) error
-	// PauseLoginGroups esvazia o campo e o grupo de administradores; as ligações ficam.
-	PauseLoginGroups(ctx context.Context, provider string) error
-	// NoteGroupsProblem anota por que os grupos não foram lidos, a não ser que já haja uma
-	// anotação de depois de since. Diz se anotou.
-	NoteGroupsProblem(ctx context.Context, provider, problem string, at, since time.Time) (bool, error)
+	// NoteGroupsProblem anota por que os grupos não foram lidos. Diz se é hora de avisar quem
+	// administra: o último aviso foi até since.
+	NoteGroupsProblem(ctx context.Context, provider, problem string, at, since time.Time) (notify bool, err error)
+	// ClearGroupsProblem apaga a anotação, porque um login trouxe os grupos.
+	ClearGroupsProblem(ctx context.Context, provider string) error
 }
 
 // LoginStore guarda as formas de entrar na plataforma.

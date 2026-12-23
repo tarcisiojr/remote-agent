@@ -35,6 +35,8 @@ type Store struct {
 	// PublicURL é o endereço da interface, para os links dos eventos. Defina-o
 	// antes de começar a atender.
 	PublicURL string
+	// SSOIssuer é o endereço do SSO da instalação, ou vazio se ela não tem um. Também.
+	SSOIssuer string
 }
 
 var _ cp.Store = (*Store)(nil)

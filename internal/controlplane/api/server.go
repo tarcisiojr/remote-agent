@@ -304,6 +304,10 @@ func (s *Server) authenticator(ctx context.Context, id string) (auth.Authenticat
 func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	id := r.URL.Query().Get("provider")
 	authn, err := s.authenticator(r.Context(), id)
+	var groups bool
+	if err == nil {
+		groups, err = s.groups.Wanted(r.Context(), cmp.Or(id, cp.SSOProvider))
+	}
 	if err != nil {
 		s.log.WarnContext(r.Context(), "login indisponível", "provedor", id, "erro", err)
 		s.loginFailed(w, r, "unavailable")
@@ -311,7 +315,7 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	}
 	state, nonce := ids.Hex(32), ids.Hex(32)
 	s.setCookie(w, webcookie.OAuth, state+"."+nonce+"."+id, 10*time.Minute)
-	http.Redirect(w, r, authn.AuthCodeURL(state, nonce), http.StatusFound)
+	http.Redirect(w, r, authn.AuthCodeURL(state, nonce, groups), http.StatusFound)
 }
 
 func (s *Server) handleCallback(w http.ResponseWriter, r *http.Request) {

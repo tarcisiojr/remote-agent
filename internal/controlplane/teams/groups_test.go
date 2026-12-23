@@ -28,7 +28,7 @@ func TestGruposDaoETiramTimes(t *testing.T) {
 		}
 	}
 	if err := e.Store.PutLoginGroups(ctx, cp.LoginGroups{Provider: cp.SSOProvider, Claim: "groups", Links: []cp.GroupLink{
-		{Group: "a", TeamID: "t1", Role: cp.TeamMember}, {Group: "a", TeamID: "t2", Role: cp.TeamMember}, {Group: "a", TeamID: "t3", Role: cp.TeamMember},
+		{Group: "a", TeamID: "t1", Role: cp.TeamMember}, {Group: "b", TeamID: "t1", Role: cp.TeamMaintainer}, {Group: "a", TeamID: "t2", Role: cp.TeamMember}, {Group: "a", TeamID: "t3", Role: cp.TeamMember},
 	}}); err != nil {
 		t.Fatal(err)
 	}
@@ -65,21 +65,21 @@ func TestGruposDaoETiramTimes(t *testing.T) {
 	if err := e.Store.UnsureGroups(ctx, e.Ana.ID, cp.SSOProvider); err != nil {
 		t.Fatal(err)
 	}
-	if m, err := s.SetRole(ctx, e.Admin, "t2", e.Ana.ID, cp.TeamMaintainer); err != nil || m.FromGroup {
+	if m, err := s.SetRole(ctx, e.Admin, "t2", e.Ana.ID, cp.TeamMaintainer); err != nil || !m.FromGroup {
 		t.Errorf("%+v %v", m, err)
 	}
 	sb := cp.Sandbox{ID: "sbx-t1", OwnerID: e.Ana.ID, TeamID: "t1", Blueprint: "linux-claude", State: cp.StateSuspended}
 	if err := e.Store.CreateSandbox(ctx, sb, cp.Quota{}); err != nil {
 		t.Fatal(err)
 	}
-	if err := follow(map[string]cp.TeamRole{"t1": cp.TeamMaintainer}); err != nil {
+	if err := follow(map[string]cp.TeamRole{"t1": cp.TeamMaintainer, "t2": cp.TeamMember}); err != nil {
 		t.Fatal(err)
 	}
-	if got := now(); got != "t1=maintainer t2=maintainer t3=member" || len(gone) != 0 {
+	if got := now(); got != "t1=maintainer t2=member t3=member" || len(gone) != 0 {
 		t.Fatalf("papel novo: %s, saiu de %v", got, gone)
 	}
 
-	db.Fail("RemoveMember")
+	db.Fail("RemoveGroupMember")
 	if err := follow(nil); !errors.Is(err, storetest.ErrInjected) {
 		t.Errorf("sem banco, o login não pode seguir: %v", err)
 	}
@@ -89,10 +89,10 @@ func TestGruposDaoETiramTimes(t *testing.T) {
 	}
 	db.Fail()
 	gone, rechecked = nil, 0
-	if err := follow(nil); err != nil {
+	if err := follow(map[string]cp.TeamRole{"t2": cp.TeamMember}); err != nil {
 		t.Fatal(err)
 	}
-	if got := now(); got != "t2=maintainer t3=member" || !slices.Equal(gone, []string{"t1 " + e.Ana.ID}) || rechecked != 1 {
+	if got := now(); got != "t2=member t3=member" || !slices.Equal(gone, []string{"t1 " + e.Ana.ID}) || rechecked != 1 {
 		t.Fatalf("ficou em %s, saiu de %v, conferiu %d vezes", got, gone, rechecked)
 	}
 	if sb, _ := e.Store.GetSandbox(ctx, "sbx-t1"); sb.TeamID != "" || sb.OwnerID != e.Ana.ID {
@@ -106,6 +106,66 @@ func TestGruposDaoETiramTimes(t *testing.T) {
 	} {
 		if !strings.Contains(log, want) {
 			t.Errorf("falta %q em\n%s", want, log)
+		}
+	}
+}
+
+// gone é o banco de quem derruba a conexão assim que sai do time: dali em diante, nada
+// que dependa dela grava.
+type gone struct {
+	*storetest.Faulty
+	cancel context.CancelFunc
+}
+
+func (g gone) RemoveGroupMember(ctx context.Context, teamID, userID, provider string) error {
+	defer g.cancel()
+	return g.Faulty.RemoveGroupMember(ctx, teamID, userID, provider)
+}
+
+func (g gone) RemoveMember(ctx context.Context, teamID, userID string) error {
+	defer g.cancel()
+	return g.Faulty.RemoveMember(ctx, teamID, userID)
+}
+
+// auditor não grava para quem já desistiu, como o banco de verdade.
+type auditor struct {
+	teams.Sandboxes
+	seen []string
+}
+
+func (a *auditor) Audit(ctx context.Context, _ cp.User, action, _, _ string) {
+	if ctx.Err() == nil {
+		a.seen = append(a.seen, action)
+	}
+}
+
+func TestASaidaTerminaSemQuemPediu(t *testing.T) {
+	e, db := cptest.SetupFaulty(t, nil)
+	link := cp.GroupLink{Group: "a", TeamID: "t1", Role: cp.TeamMember}
+	for name, leave := range map[string]func(*teams.Service, context.Context, cp.User) error{
+		"pelo grupo": func(s *teams.Service, ctx context.Context, ana cp.User) error {
+			return s.FollowGroups(ctx, ana, cp.SSOProvider, nil)
+		},
+		"à mão": func(s *teams.Service, ctx context.Context, ana cp.User) error {
+			return s.Remove(ctx, e.Admin, "t1", ana.ID)
+		},
+	} {
+		if err := errors.Join(e.Store.CreateTeam(ctx, cp.Team{ID: "t1", Name: "t1", Policy: cp.Unrestricted}),
+			e.Store.PutLoginGroups(ctx, cp.LoginGroups{Provider: cp.SSOProvider, Claim: "groups", Links: []cp.GroupLink{link}}),
+			e.Store.PutGroupMember(ctx, "t1", e.Ana.ID, cp.SSOProvider, cp.TeamMember), e.Store.UnsureGroups(ctx, e.Ana.ID, cp.SSOProvider)); err != nil {
+			t.Fatal(err)
+		}
+		ana, _ := e.Store.GetUser(ctx, e.Ana.ID)
+		request, cancel := context.WithCancel(ctx)
+		log := &auditor{Sandboxes: e.Svc}
+		if err := leave(teams.New(gone{db, cancel}, log, cptest.NoAccounts{}), request, ana); err != nil {
+			t.Fatal(err)
+		}
+		if !slices.Equal(log.seen, []string{"team.member_remove"}) {
+			t.Errorf("%s: a auditoria se perdeu: %v", name, log.seen)
+		}
+		if err := e.Store.DeleteTeam(ctx, "t1"); err != nil {
+			t.Fatal(err)
 		}
 	}
 }

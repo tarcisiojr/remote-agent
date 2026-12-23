@@ -20,6 +20,8 @@ const (
 	// groupsNoticeEvery é de quanto em quanto tempo quem administra é avisado de que os
 	// grupos de um provedor não puderam ser lidos. A auditoria registra cada vez.
 	groupsNoticeEvery = 24 * time.Hour
+	// followTime é quanto o login tem para mudar os times, mesmo sem ninguém esperando.
+	followTime = 30 * time.Second
 )
 
 // GroupStore é o que as regras dos grupos guardam e consultam.
@@ -147,6 +149,9 @@ func (g *Groups) SetRules(ctx context.Context, actor cp.User, r cp.LoginGroups) 
 // describeGroups diz, para a auditoria, o que mudou nas regras.
 func describeGroups(old, now cp.LoginGroups) string {
 	var parts []string
+	if old.Stopped == cp.GroupsMoved {
+		parts = append(parts, "conferiu as regras para o endereço novo do provedor")
+	}
 	for _, c := range []struct{ what, from, to string }{{"campo", old.Claim, now.Claim}, {"grupo de administradores", old.AdminGroup, now.AdminGroup}} {
 		if c.from != c.to {
 			parts = append(parts, fmt.Sprintf("%s de %q para %q", c.what, c.from, c.to))
@@ -181,10 +186,16 @@ type Reading struct {
 	problem string
 }
 
+// Wanted diz se o login por este provedor precisa trazer os grupos.
+func (g *Groups) Wanted(ctx context.Context, provider string) (bool, error) {
+	rules, err := g.store.LoginGroups(ctx, provider)
+	return rules.Active(), err
+}
+
 // Read lê os grupos no token de quem o provedor acabou de autenticar.
 func (g *Groups) Read(ctx context.Context, provider string, claims map[string]any) (Reading, error) {
 	rules, err := g.store.LoginGroups(ctx, provider)
-	if err != nil || rules.Claim == "" {
+	if err != nil || !rules.Active() {
 		return Reading{}, err
 	}
 	r := Reading{rules: rules}
@@ -236,13 +247,21 @@ func (r Reading) Role(from cp.Role) cp.Role {
 }
 
 // Follow leva a pessoa aos times dos grupos dela e a tira dos que não são mais. Sem saber
-// os grupos, ninguém sai nem entra, e quem administra é avisado.
+// os grupos, ninguém sai nem entra, e quem administra é avisado. Termina, com a auditoria,
+// mesmo que a pessoa derrube a conexão.
 func (g *Groups) Follow(ctx context.Context, person cp.User, r Reading) error {
 	if r.rules.Claim == "" {
 		return nil
 	}
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), followTime)
+	defer cancel()
 	provider := r.rules.Provider
 	if r.problem == "" {
+		if r.rules.Problem != "" {
+			if err := g.store.ClearGroupsProblem(ctx, provider); err != nil {
+				return err
+			}
+		}
 		return g.teams.FollowGroups(ctx, person, provider, r.rules.Teams(r.groups))
 	}
 	if err := g.store.UnsureGroups(ctx, person.ID, provider); err != nil {
@@ -250,8 +269,8 @@ func (g *Groups) Follow(ctx context.Context, person cp.User, r Reading) error {
 	}
 	g.platform.Audit(ctx, person, "login.groups_unread", provider, r.name+": "+r.problem)
 	now := g.now().UTC()
-	first, err := g.store.NoteGroupsProblem(ctx, provider, r.problem, now, now.Add(-groupsNoticeEvery))
-	if err == nil && first {
+	notifyNow, err := g.store.NoteGroupsProblem(ctx, provider, r.problem, now, now.Add(-groupsNoticeEvery))
+	if err == nil && notifyNow {
 		g.platform.NotifyAdmins(ctx, fmt.Sprintf("*Grupos do login não lidos* · %s: %s. Ninguém saiu de time por isso. Confira em Configurações > Acesso.", notify.Plain(r.name), r.problem))
 	}
 	return err

@@ -78,7 +78,7 @@ SEMPRE = [
     ("web_sessions", "token_hash", "DELETE FROM public.web_sessions"),
     # E a ligação de um grupo do provedor de login a um time, ou ao papel de administrador, que
     # pode ter sido desfeita depois. Ficam para conferir, e nada vale até alguém dar o nome do campo.
-    ("login_groups", "claim", "UPDATE public.login_groups SET claim = '', admin_group = '', problem = '', problem_at = NULL"),
+    ("login_groups", "claim", "UPDATE public.login_groups SET claim = '', admin_group = '', problem = '', problem_at = NULL, notified_at = NULL"),
     # Pela mesma razão, um convite para acompanhar uma sessão, que pode ter sido
     # revogado. E a sessão de agora pode não ser a que o dono compartilhou.
     ("session_shares", "session", "DELETE FROM public.session_shares"),

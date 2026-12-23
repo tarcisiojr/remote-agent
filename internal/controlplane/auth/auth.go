@@ -29,8 +29,9 @@ type Identity struct {
 
 // Authenticator conduz o fluxo de login.
 type Authenticator interface {
-	// AuthCodeURL devolve para onde mandar o navegador para fazer login.
-	AuthCodeURL(state, nonce string) string
+	// AuthCodeURL devolve para onde mandar o navegador para fazer login. groups pede também
+	// os grupos da pessoa, se o provedor diz que os dá por um escopo próprio.
+	AuthCodeURL(state, nonce string, groups bool) string
 	// Exchange troca o código recebido no callback pela identidade do usuário.
 	Exchange(ctx context.Context, code, nonce string) (Identity, error)
 	// LogoutURL devolve a URL de logout no provedor (vazia se não houver).
@@ -52,7 +53,7 @@ func NewDev(callbackPath string) *Dev {
 	}
 }
 
-func (d *Dev) AuthCodeURL(state, _ string) string {
+func (d *Dev) AuthCodeURL(state, _ string, _ bool) string {
 	return d.CallbackPath + "?" + url.Values{"code": {"dev"}, "state": {state}}.Encode()
 }
 

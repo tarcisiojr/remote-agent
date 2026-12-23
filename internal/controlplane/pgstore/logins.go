@@ -61,13 +61,28 @@ func (s *Store) SetPassword(ctx context.Context, userID, hash string, mustChange
 }
 
 // lockAdmins trava e devolve os administradores com acesso. Põe em fila as
-// mudanças simultâneas: duas pessoas não tiram uma da outra o último acesso.
+// mudanças simultâneas: duas pessoas não tiram uma da outra o último acesso. Com o login
+// por senha desligado, as contas próprias não entram e só contam se não há mais ninguém.
 func lockAdmins(ctx context.Context, tx pgx.Tx) ([]string, error) {
-	rows, err := tx.Query(ctx, "SELECT id::text FROM users WHERE role = 'admin' AND NOT disabled ORDER BY id FOR UPDATE")
+	rows, err := tx.Query(ctx, `SELECT id::text, NOT starts_with(subject, $1) OR (SELECT local_enabled FROM login_settings)
+		FROM users WHERE role = 'admin' AND NOT disabled ORDER BY id FOR UPDATE OF users`, cp.LocalPrefix)
 	if err != nil {
 		return nil, err
 	}
-	return pgx.CollectRows(rows, pgx.RowTo[string])
+	var all, enter []string
+	var id string
+	var enters bool
+	_, err = pgx.ForEachRow(rows, []any{&id, &enters}, func() error {
+		all = append(all, id)
+		if enters {
+			enter = append(enter, id)
+		}
+		return nil
+	})
+	if len(enter) == 0 {
+		return all, err
+	}
+	return enter, err
 }
 
 func (s *Store) SetUserAccess(ctx context.Context, userID string, role cp.Role, disabled bool) error {

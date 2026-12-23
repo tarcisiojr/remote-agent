@@ -164,7 +164,7 @@ func (s *Store) DeleteTeam(ctx context.Context, id string) error {
 // ListMembers traz os membros por nome.
 func (s *Store) ListMembers(ctx context.Context, teamID string) ([]cp.Member, error) {
 	rows, err := s.pool.Query(ctx, `SELECT u.id::text, u.name, u.email, m.role, m.from_group <> '', `+groupHolds+` FROM team_members m JOIN users u ON u.id = m.user_id
-		WHERE m.team_id = $1 ORDER BY lower(u.name), u.id`, teamID)
+		WHERE m.team_id = $1 ORDER BY lower(u.name), u.id`, teamID, s.SSOIssuer)
 	if err != nil {
 		return nil, err
 	}
@@ -177,15 +177,25 @@ func (s *Store) AddMember(ctx context.Context, teamID, userID string, role cp.Te
 		SELECT t.id, u.id, $3 FROM teams t, users u WHERE t.id = $1 AND u.id::text = $2`, teamID, userID, string(role))
 }
 
-// SetMemberRole muda o papel de quem está no time. Não readmite quem acabou de sair.
+// SetMemberRole muda o papel de quem está no time. Não readmite quem acabou de sair, e quem
+// veio de um grupo continua sendo dele: o próximo login que o trouxer volta a mandar.
 func (s *Store) SetMemberRole(ctx context.Context, teamID, userID string, role cp.TeamRole) error {
-	return s.changeOne(ctx, "UPDATE team_members SET role = $3, from_group = '', group_unsure = false WHERE team_id = $1 AND user_id::text = $2", teamID, userID, string(role))
+	return s.changeOne(ctx, "UPDATE team_members SET role = $3 WHERE team_id = $1 AND user_id::text = $2", teamID, userID, string(role))
 }
 
 // RemoveMember tira a pessoa do time e devolve a ela o que era dela.
 func (s *Store) RemoveMember(ctx context.Context, teamID, userID string) error {
+	return s.removeMember(ctx, teamID, userID, "")
+}
+
+// RemoveGroupMember faz o mesmo só se a pessoa ainda estiver lá pelo grupo do provedor.
+func (s *Store) RemoveGroupMember(ctx context.Context, teamID, userID, provider string) error {
+	return s.removeMember(ctx, teamID, userID, provider)
+}
+
+func (s *Store) removeMember(ctx context.Context, teamID, userID, provider string) error {
 	return s.inTx(ctx, func(tx pgx.Tx) error {
-		tag, err := tx.Exec(ctx, "DELETE FROM team_members WHERE team_id = $1 AND user_id::text = $2", teamID, userID)
+		tag, err := tx.Exec(ctx, "DELETE FROM team_members WHERE team_id = $1 AND user_id::text = $2 AND $3 IN ('', from_group)", teamID, userID, provider)
 		if err != nil {
 			return err
 		}

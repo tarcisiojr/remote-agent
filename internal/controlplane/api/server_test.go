@@ -32,6 +32,7 @@ import (
 	"remote-agents/internal/controlplane/provider"
 	"remote-agents/internal/controlplane/secrets"
 	"remote-agents/internal/controlplane/sharing"
+	"remote-agents/internal/controlplane/storetest"
 	"remote-agents/internal/controlplane/teams"
 	"remote-agents/internal/controlplane/themes"
 	"remote-agents/internal/controlplane/tokens"
@@ -177,6 +178,7 @@ func newHarnessLive(t *testing.T, cfg Config, live cp.LiveSource) harness {
 	t.Helper()
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	store := memstore.New()
+	store.SSOIssuer = storetest.SSOIssuer
 	services := testServices(cp.Config{AgentKeys: agenttoken.Keys{Current: testKey}}, store, live, nil)
 	svc := services.Sandboxes
 	relay := &fakeRelay{}

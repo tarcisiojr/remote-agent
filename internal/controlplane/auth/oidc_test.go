@@ -28,10 +28,34 @@ func oidcClient(t *testing.T, f *authtest.IdP) *OIDC {
 	return o
 }
 
+// Pedir um escopo que o provedor não conhece pode fazê-lo recusar o login.
+func TestOEscopoDosGruposSoVaiParaQuemOAnuncia(t *testing.T) {
+	for _, c := range []struct {
+		scopes []string
+		groups bool
+		want   string
+	}{
+		{[]string{"openid", "groups"}, true, "openid profile email groups"},
+		{[]string{"openid", "groups"}, false, "openid profile email"},
+		{[]string{"openid"}, true, "openid profile email"},
+		{nil, true, "openid profile email"},
+	} {
+		f := authtest.New(t, publicIssuer)
+		f.Scopes = c.scopes
+		o := oidcClient(t, f)
+		for range 2 { // um login não muda o que o seguinte pede
+			u, _ := url.Parse(o.AuthCodeURL("st", "n1", c.groups))
+			if got := u.Query().Get("scope"); got != c.want {
+				t.Errorf("%v, com grupos %v: pediu %q", c.scopes, c.groups, got)
+			}
+		}
+	}
+}
+
 func TestOIDCLoginCompleto(t *testing.T) {
 	f := authtest.New(t, publicIssuer)
 	o := oidcClient(t, f)
-	u, err := url.Parse(o.AuthCodeURL("st", "n1"))
+	u, err := url.Parse(o.AuthCodeURL("st", "n1", false))
 	if err != nil || !strings.HasPrefix(u.String(), publicIssuer+"/auth?") {
 		t.Fatalf("o navegador deve ir para a URL pública: %v %v", u, err)
 	}

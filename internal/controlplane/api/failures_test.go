@@ -88,6 +88,7 @@ func newFaultyHarness(t *testing.T) faultyHarness {
 	t.Helper()
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	store := memstore.New()
+	store.SSOIssuer = storetest.SSOIssuer
 	db := storetest.NewFaulty(store)
 	vault := &faultyKV{KV: secrets.NewMemory()}
 	sec := secrets.NewStore(vault)

@@ -29,7 +29,9 @@ func (s *Service) FollowGroups(ctx context.Context, person cp.User, provider str
 		if _, stays := want[m.TeamID]; stays {
 			continue
 		}
-		if err := s.remove(ctx, cp.Platform, m.TeamID, person.ID, person.Email+byGroup); err != nil && !errors.Is(err, cp.ErrNotFound) {
+		// Só se ainda for do grupo: quem administra pode tê-la incluído à mão neste meio-tempo.
+		take := func() error { return s.store.RemoveGroupMember(ctx, m.TeamID, person.ID, provider) }
+		if err := s.remove(ctx, cp.Platform, m.TeamID, person.ID, person.Email+byGroup, take); err != nil && !errors.Is(err, cp.ErrNotFound) {
 			return err
 		}
 	}
@@ -37,7 +39,7 @@ func (s *Service) FollowGroups(ctx context.Context, person cp.User, provider str
 		role := want[teamID]
 		err := s.store.PutGroupMember(ctx, teamID, person.ID, provider, role)
 		if errors.Is(err, cp.ErrConflict) || errors.Is(err, cp.ErrNotFound) {
-			continue // incluída à mão, ou o time acabou de ser apagado
+			continue // incluída à mão, ou o time ou a ligação acabou de ser apagado
 		}
 		if err != nil {
 			return err

@@ -33,7 +33,12 @@ type OIDC struct {
 	verifier   *oidc.IDTokenVerifier
 	adminRole  string
 	endSession string
+	// groupsScope diz que o provedor anuncia o escopo dos grupos.
+	groupsScope bool
 }
+
+// groupsScope é o nome que os provedores costumam dar ao escopo que traz os grupos.
+const groupsScope = "groups"
 
 var _ Authenticator = (*OIDC)(nil)
 
@@ -50,7 +55,8 @@ func NewOIDC(ctx context.Context, cfg OIDCConfig) (*OIDC, error) {
 		return nil, fmt.Errorf("descobrindo o provedor OIDC: %w", err)
 	}
 	var meta struct {
-		EndSession string `json:"end_session_endpoint"`
+		EndSession string   `json:"end_session_endpoint"`
+		Scopes     []string `json:"scopes_supported"`
 	}
 	if err := provider.Claims(&meta); err != nil {
 		return nil, fmt.Errorf("lendo os metadados do provedor OIDC: %w", err)
@@ -62,13 +68,18 @@ func NewOIDC(ctx context.Context, cfg OIDCConfig) (*OIDC, error) {
 		},
 		verifier:   provider.Verifier(&oidc.Config{ClientID: cfg.ClientID}),
 		adminRole:  cfg.AdminRole,
-		endSession: meta.EndSession,
+		endSession: meta.EndSession, groupsScope: slices.Contains(meta.Scopes, groupsScope),
 	}, nil
 }
 
 // AuthCodeURL devolve a página de login do provedor.
-func (o *OIDC) AuthCodeURL(state, nonce string) string {
-	return o.oauth.AuthCodeURL(state, oidc.Nonce(nonce))
+func (o *OIDC) AuthCodeURL(state, nonce string, groups bool) string {
+	ask := o.oauth
+	// Pedir um escopo que o provedor não conhece pode fazê-lo recusar o login.
+	if groups && o.groupsScope {
+		ask.Scopes = append(slices.Clone(ask.Scopes), groupsScope)
+	}
+	return ask.AuthCodeURL(state, oidc.Nonce(nonce))
 }
 
 // Exchange troca o código pelo ID token e valida assinatura, emissor,

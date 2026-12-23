@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	cp "remote-agents/internal/controlplane"
@@ -467,7 +468,7 @@ func (s *Service) SetRole(ctx context.Context, user cp.User, teamID, userID stri
 		return cp.Member{}, err
 	}
 	s.audit.Audit(ctx, user, "team.member_role", teamID, m.Email+", "+string(role))
-	m.Role, m.FromGroup = role, false
+	m.Role = role
 	return m, nil
 }
 
@@ -480,16 +481,18 @@ func (s *Service) Remove(ctx context.Context, user cp.User, teamID, userID strin
 	if m.Fixed {
 		return errFixed
 	}
-	return s.remove(ctx, user, teamID, userID, m.Email)
+	return s.remove(ctx, user, teamID, userID, m.Email, func() error { return s.store.RemoveMember(ctx, teamID, userID) })
 }
 
-// remove tira a pessoa do time e acaba com o que ela tinha por ele. detail vai para a
-// auditoria.
-func (s *Service) remove(ctx context.Context, by cp.User, teamID, userID, detail string) error {
+// remove tira a pessoa do time, por take, e acaba com o que ela tinha por ele, mesmo que quem
+// pediu desista no meio. detail vai para a auditoria.
+func (s *Service) remove(ctx context.Context, by cp.User, teamID, userID, detail string, take func() error) error {
 	left, variables := s.leaving(ctx, teamID, userID), s.audit.TeamVariablesHeld(ctx, teamID, userID)
-	if err := s.store.RemoveMember(ctx, teamID, userID); err != nil {
+	if err := take(); err != nil {
 		return err
 	}
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
+	defer cancel()
 	left(ctx)
 	variables()
 	s.accessChanged(ctx)

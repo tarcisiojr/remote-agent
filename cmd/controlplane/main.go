@@ -131,6 +131,9 @@ func run(log *slog.Logger) error {
 	defer store.Close()
 	publicURL := env("CP_PUBLIC_URL", "http://localhost:5173")
 	store.PublicURL = publicURL
+	if os.Getenv("CP_AUTH_MODE") == "oidc" {
+		store.SSOIssuer = os.Getenv("CP_OIDC_ISSUER_URL")
+	}
 
 	reg := metrics.New("controlplane", version)
 	measures := telemetry.New(reg)

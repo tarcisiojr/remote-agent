@@ -24,7 +24,16 @@ func newStore(t *testing.T) cp.Store {
 }
 
 func TestContrato(t *testing.T) {
-	storetest.Run(t, newStore)
+	storetest.Run(t, func(t *testing.T) cp.Store {
+		s := newStore(t).(*Store)
+		s.SSOIssuer = storetest.SSOIssuer
+		return s
+	})
+}
+
+func TestGruposQuandoOSSOMuda(t *testing.T) {
+	s := newStore(t).(*Store)
+	storetest.RunSSOGroups(t, s, func(issuer string) { s.SSOIssuer = issuer })
 }
 
 func TestMigracoesSaoIdempotentes(t *testing.T) {

@@ -241,10 +241,12 @@ func (s *Store) AddMember(_ context.Context, teamID, userID string, role cp.Team
 func (s *Store) SetMemberRole(_ context.Context, teamID, userID string, role cp.TeamRole) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if _, in := s.members[teamID][userID]; !in {
+	m, in := s.members[teamID][userID]
+	if !in {
 		return cp.ErrNotFound
 	}
-	s.members[teamID][userID] = member{role: role}
+	m.role = role
+	s.members[teamID][userID] = m
 	return nil
 }
 

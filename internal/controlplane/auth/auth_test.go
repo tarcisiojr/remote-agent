@@ -9,7 +9,7 @@ import (
 
 func TestDev(t *testing.T) {
 	d := NewDev("/api/auth/callback")
-	if u := d.AuthCodeURL("st", "n"); !strings.HasPrefix(u, "/api/auth/callback?") || !strings.Contains(u, "state=st") {
+	if u := d.AuthCodeURL("st", "n", true); !strings.HasPrefix(u, "/api/auth/callback?") || !strings.Contains(u, "state=st") {
 		t.Fatalf("AuthCodeURL = %q", u)
 	}
 	id, err := d.Exchange(context.Background(), "dev", "")
