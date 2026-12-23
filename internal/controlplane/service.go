@@ -132,6 +132,9 @@ type CreateSandboxRequest struct {
 	Size string `json:"size"`
 	// Auto marca o título que veio de uma tarefa: o agente pode melhorá-lo.
 	Auto bool `json:"-"`
+	// Agent é o agente da tarefa que a sandbox vai rodar; vazio, com Auto, é o do
+	// ambiente. Sem ele, a sandbox não serve.
+	Agent string `json:"-"`
 	// Pool cria a sandbox como reserva do gatilho (só a automação).
 	Pool string `json:"-"`
 	// Handoff é a oferta aceita de que ela nasce (só o pacote sharing).
@@ -297,7 +300,11 @@ func (s *Service) CreateSandbox(ctx context.Context, user User, req CreateSandbo
 	if err := policy.Sandbox.CheckBlueprint(bp); err != nil {
 		return Sandbox{}, err
 	}
-	if err := s.checkImage(ctx, bp, policy.Rules); err != nil {
+	agent := ""
+	if req.Auto {
+		agent = s.agentFor(ctx, bp, req.Agent)
+	}
+	if err := s.checkImages(ctx, bp, agent, policy.Rules); err != nil {
 		return Sandbox{}, err
 	}
 	conn, err := BindConnection(ctx, s.accounts, RepoUse{OwnerID: user.ID, TeamID: req.TeamID, ConnectionID: req.ConnectionID, RepoURL: req.RepoURL, New: !req.Auto, ByToken: user.Token != nil && !req.Auto})
@@ -370,6 +377,9 @@ func (s *Service) settle(ctx context.Context, id string, from SandboxState, done
 	ev, msg := EventSucceeded, done.note
 	if opErr != nil {
 		ev, msg = EventFailed, opErr.Error()
+		if done.refused {
+			ev = EventRefused
+		}
 		s.log.ErrorContext(ctx, "operação de sandbox falhou", "sandbox", id, "estado", from, "erro", opErr)
 	}
 	next, err := Transition(from, ev)
@@ -710,7 +720,11 @@ func (s *Service) Resume(ctx context.Context, user User, id string) (Sandbox, er
 		return nil
 	}
 	return s.changeState(ctx, user, id, EventResume, ResumeSandbox, "sandbox.resume", enter, func(ctx context.Context, sb Sandbox) (done outcome, err error) {
-		defer func() { err = keepLoss(sb, err) }()
+		defer func() {
+			err = keepLoss(sb, err)
+			var refusal *ImageError
+			done.refused = sb.State == StateSuspended && errors.As(err, &refusal)
+		}()
 		bp, err := s.blueprints.ByID(ctx, sb.Blueprint)
 		if sb.ProviderRef == "" {
 			// Falhou antes de existir: provisiona do zero.

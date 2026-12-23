@@ -82,6 +82,12 @@ func (p BlueprintPolicy) Blocks() bool {
 	return p.BlockFrom.Value != SeverityNever || p.Unverified.Value
 }
 
+// withoutImageBlocks são as mesmas regras, sem impedir imagem nenhuma pelas falhas.
+func (r Rules) withoutImageBlocks() Rules {
+	r.Blueprints = BlueprintPolicy{BlockFrom: SeveritySetting{Value: SeverityNever}}
+	return r
+}
+
 // EffectiveBlueprints junta a organização e o time. team nil é um recurso pessoal.
 func EffectiveBlueprints(org BlueprintRules, team *BlueprintRules) BlueprintPolicy {
 	if team == nil {
@@ -117,6 +123,7 @@ const (
 	ScanExternal    = "external"
 	ScanMissing     = "missing"
 	ScanWaiting     = "waiting"
+	ScanNothing     = "nothing"
 )
 
 // ScanReasons é o texto de cada motivo.
@@ -131,6 +138,7 @@ var ScanReasons = map[string]string{
 	ScanExternal:    "a imagem não foi construída nesta instalação",
 	ScanMissing:     "a imagem não está mais nesta instalação",
 	ScanWaiting:     "a verificação ainda não terminou",
+	ScanNothing:     "ela não traz nenhum pacote que o verificador reconheça, e por isso não há o que procurar na base de falhas",
 }
 
 // SandboxBase é o nome, em ImageScan.Base, da imagem de que os blueprints partem.

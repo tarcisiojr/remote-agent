@@ -331,20 +331,42 @@ func (s *Service) Update(ctx context.Context, user cp.User, id string, req Updat
 		return cp.BlueprintVersion{}, nil, fmt.Errorf("%w: esta instalação ainda não constrói imagens; use \"image\"", cp.ErrInvalidInput)
 	}
 	v.Dockerfile, v.Status = req.Dockerfile, cp.VersionBuilding
+	fresh, err := s.rebuilds(ctx, b, v)
+	if err != nil {
+		return cp.BlueprintVersion{}, nil, err
+	}
 	v.Image = builder.ImageName(cp.BlueprintImageName(id, v.Version, ids.Hex(4)))
 	if err := s.store.CreateBlueprintVersion(ctx, v); err != nil {
 		return cp.BlueprintVersion{}, nil, err
 	}
 	s.sandboxes.Audit(ctx, user, "blueprint.update", id, "versão "+strconv.Itoa(v.Version)+", com Dockerfile")
-	s.sandboxes.GoFrom(ctx, buildTimeout, func(ctx context.Context) { s.build(ctx, builder, v, b.TeamID) })
+	s.sandboxes.GoFrom(ctx, buildTimeout, func(ctx context.Context) { s.build(ctx, builder, v, b.TeamID, fresh) })
 	return v, warnings, nil
+}
+
+// rebuilds diz se a versão nova precisa refazer todos os passos. Com o cache, os mesmos
+// arquivos dariam a mesma imagem, e o pacote que ganhou correção não seria baixado.
+func (s *Service) rebuilds(ctx context.Context, b cp.Blueprint, v cp.BlueprintVersion) (bool, error) {
+	versions, err := s.store.ListBlueprintVersions(ctx, v.BlueprintID)
+	if err != nil {
+		return false, err
+	}
+	if len(versions) > 0 && versions[0].Devcontainer == v.Devcontainer && versions[0].Dockerfile == v.Dockerfile {
+		return true, nil
+	}
+	uses := []cp.ImageUse{b.ImageUse()} // a em vigor e, se for outra, a última construída
+	if i := slices.IndexFunc(versions, func(v cp.BlueprintVersion) bool { return v.Dockerfile != "" && v.Status != cp.VersionFailed }); i >= 0 {
+		uses = append(uses, versions[i].ImageUse(b.TeamID))
+	}
+	views, err := s.sandboxes.Images().Views(ctx, uses)
+	return slices.ContainsFunc(views, func(v cp.ImageView) bool { return v.Own.Fixable+v.Excepted.Fixable > 0 }), err
 }
 
 // sealChoice assina a escolha de uma imagem que não sai de um Dockerfile da versão.
 // Se outro blueprint a construiu, vale o conteúdo que já foi conferido nele.
 func (s *Service) sealChoice(ctx context.Context, v cp.BlueprintVersion, teamID string) (cp.ImageProof, error) {
 	use := v.ImageUse(teamID)
-	if v.Image == "" || v.Image == s.cfg.SandboxImage {
+	if v.Image == "" {
 		return cp.ImageProof{}, nil
 	}
 	if !cp.BuiltImage(v.Image) {
@@ -369,7 +391,7 @@ func (s *Service) blocked(ctx context.Context, v cp.BlueprintVersion, teamID str
 	}
 	_, err = s.sandboxes.Images().Resolve(ctx, v.ImageUse(teamID), policy.Rules)
 	var refusal *cp.ImageError
-	if errors.As(err, &refusal) && (refusal.Code == cp.ImageBlocked || refusal.Code == cp.ImageUnverified) {
+	if errors.As(err, &refusal) && refusal.ByRules() {
 		return refusal.Message, nil
 	}
 	return "", err
@@ -387,7 +409,7 @@ func (s *Service) prove(ctx context.Context, v cp.BlueprintVersion, teamID strin
 // reuse prepara o blueprint novo que aproveita a imagem de from.
 func (s *Service) reuse(ctx context.Context, from cp.Blueprint, to *cp.Blueprint) (err error) {
 	to.Proof, to.ImageSource = cp.ImageProof{}, ""
-	if to.Image == "" || to.Image == s.cfg.SandboxImage {
+	if to.Image == "" {
 		return nil
 	}
 	to.Proof, err = s.sandboxes.Images().Reseal(ctx, from.ImageUse(), to.ImageUse())
@@ -449,7 +471,7 @@ func (s *Service) inspect(ctx context.Context, v cp.BlueprintVersion, teamID str
 	return to == cp.VersionReady
 }
 
-func (s *Service) build(ctx context.Context, builder provider.ImageBuilder, v cp.BlueprintVersion, teamID string) {
+func (s *Service) build(ctx context.Context, builder provider.ImageBuilder, v cp.BlueprintVersion, teamID string, fresh bool) {
 	save := func(status, log string) {
 		// O resultado precisa ser gravado mesmo se o prazo do build acabou.
 		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
@@ -462,7 +484,7 @@ func (s *Service) build(ctx context.Context, builder provider.ImageBuilder, v cp
 	proxyHost, goProxy := s.cfg.ProxyAddresses()
 	built, err := builder.BuildImage(ctx, provider.BuildRequest{
 		Tag: v.Image, Dockerfile: v.Dockerfile, Network: s.cfg.Network, Proxy: s.cfg.EgressProxy,
-		NoProxy: proxyHost, GoProxy: goProxy, MemoryMB: buildMemoryMB, Base: s.cfg.SandboxImage,
+		NoProxy: proxyHost, GoProxy: goProxy, MemoryMB: buildMemoryMB, Base: s.cfg.SandboxImage, NoCache: fresh,
 	}, log)
 	if err == nil {
 		v.Proof.Digest = built.Digest

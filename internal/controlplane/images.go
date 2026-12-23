@@ -115,6 +115,9 @@ func (e *ImageError) Error() string { return e.Message }
 
 func (e *ImageError) Unwrap() error { return ErrInvalidInput }
 
+// ByRules diz que a recusa vem das regras sobre falhas, e não de a imagem ser outra.
+func (e *ImageError) ByRules() bool { return e.Code == ImageBlocked || e.Code == ImageUnverified }
+
 const rebuildHint = "Construa de novo a versão, ou peça a quem edita o blueprint"
 
 // NewImageError monta a recusa da imagem.
@@ -130,8 +133,14 @@ func NewImageError(code string, use ImageUse, detail string) *ImageError {
 		return &ImageError{code, fmt.Sprintf("A assinatura da imagem %s não confere: %s. %s.", use.what(), detail, hint)}
 	}
 	const except = "peça uma exceção a quem administra a plataforma"
+	if code == ImageUnverified && detail == ScanReasons[ScanNothing] { // esperar não muda nada
+		return &ImageError{code, fmt.Sprintf("A imagem %s foi impedida porque não dá para verificá-la: %s. Para usá-la, %s.", use.what(), detail, except)}
+	}
 	if code == ImageUnverified {
 		return &ImageError{code, fmt.Sprintf("A imagem %s foi impedida porque não está verificada: %s. Espere a verificação ou %s.", use.what(), detail, except)}
+	}
+	if use.Kind == imagesign.KindAgent {
+		return &ImageError{code, fmt.Sprintf("A imagem %s foi impedida: %s. Quem administra a plataforma pode instalá-lo de novo, com a correção, ou registrar uma exceção.", use.what(), detail)}
 	}
 	return &ImageError{code, fmt.Sprintf("A imagem %s foi impedida: %s. Construa-a de novo com a correção ou %s.", use.what(), detail, except)}
 }
@@ -191,13 +200,24 @@ func (s *Service) UseImages(g ImageGuard) { s.images = g }
 // Images é quem confere e assina as imagens.
 func (s *Service) Images() ImageGuard { return s.images }
 
-// checkImage recusa o ambiente novo cuja imagem não serve, sem mexer em nada.
-func (s *Service) checkImage(ctx context.Context, bp Blueprint, rules Rules) error {
-	if bp.Image == "" {
-		return nil
+// checkImages recusa, sem mexer em nada, o ambiente novo que não daria para criar: pela
+// imagem do blueprint, pela de um agente homologado ou por agent, o que ele vai rodar,
+// ser um que as regras impedem.
+func (s *Service) checkImages(ctx context.Context, bp Blueprint, agent string, rules Rules) error {
+	if bp.Image != "" {
+		if _, err := s.images.Resolve(ctx, bp.ImageUse(), rules); err != nil {
+			return err
+		}
 	}
-	_, err := s.images.Resolve(ctx, bp.ImageUse(), rules)
-	return err
+	agents, err := s.Agents(ctx)
+	if err != nil {
+		return err
+	}
+	_, blocked, err := s.agentImages(ctx, agents, rules)
+	if err != nil {
+		return err
+	}
+	return blocked[agent]
 }
 
 // SigningKey é a chave que assina as imagens, em PEM. A anterior ainda confere até

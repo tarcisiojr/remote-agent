@@ -56,16 +56,17 @@ func (e *DockerGainedError) Error() string {
 
 func (e *DockerGainedError) Unwrap() error { return ErrInvalidInput }
 
-// CheckTeamBlueprint diz se uma sandbox nova do time pode usar o blueprint.
-func (s *Service) CheckTeamBlueprint(ctx context.Context, teamID, blueprintID string) error {
+// CheckTeamBlueprint diz se uma sandbox nova do time pode usar o blueprint numa tarefa
+// do agente (vazio: o do ambiente).
+func (s *Service) CheckTeamBlueprint(ctx context.Context, teamID, blueprintID, agent string) error {
 	bp, err := s.blueprints.ByID(ctx, blueprintID)
 	if err != nil {
 		return err
 	}
-	return s.checkBlueprint(ctx, teamID, bp)
+	return s.checkBlueprint(ctx, teamID, bp, s.agentFor(ctx, bp, agent))
 }
 
-func (s *Service) checkBlueprint(ctx context.Context, teamID string, bp Blueprint) error {
+func (s *Service) checkBlueprint(ctx context.Context, teamID string, bp Blueprint, agent string) error {
 	p, err := s.PolicyFor(ctx, teamID)
 	if err != nil {
 		return err
@@ -73,7 +74,7 @@ func (s *Service) checkBlueprint(ctx context.Context, teamID string, bp Blueprin
 	if err := p.Sandbox.CheckBlueprint(bp); err != nil {
 		return err
 	}
-	return s.checkImage(ctx, bp, p.Rules)
+	return s.checkImages(ctx, bp, agent, p.Rules)
 }
 
 // CheckReserve diz se a reserva ainda pode ser entregue a uma tarefa: o blueprint
@@ -87,7 +88,7 @@ func (s *Service) CheckReserve(ctx context.Context, sb Sandbox) error {
 		return fmt.Errorf("%w: a reserva é de uma imagem anterior do blueprint", ErrInvalidInput)
 	}
 	bp.Docker = sb.Docker != nil && *sb.Docker
-	return s.checkBlueprint(ctx, sb.TeamID, bp)
+	return s.checkBlueprint(ctx, sb.TeamID, bp, "")
 }
 
 // recordDocker cria um ambiente e guarda se ele tem Docker. Na dúvida, fica que não

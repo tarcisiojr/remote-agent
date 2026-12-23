@@ -76,6 +76,18 @@ func TestSegurancaDasImagens(t *testing.T) {
 	expect(dev, "GET", "/blueprints", "", 200, `"blocked":"A imagem deste blueprint foi impedida`)
 	expect(admin, "POST", "/sandboxes", `{"blueprint":"linux-claude"}`, 409, `"code":"image_blocked"`)
 
+	versions, err := store.ListBlueprintVersions(t.Context(), "linux-claude")
+	if err != nil {
+		t.Fatal(err)
+	}
+	agent := cp.Agent{ID: "acme", Name: "Acme", Args: []string{"acme"}, Login: []string{"acme", "entrar"}, Custom: true, Image: versions[0].Image, Proof: versions[0].Proof}
+	if err := store.SaveCustomAgent(t.Context(), agent); err != nil {
+		t.Fatal(err)
+	}
+	if out := expect(dev, "GET", "/agents", "", 200, `CVE-2099-0002 em lodash`); strings.Count(out, `"blocked":"A imagem do agente acme foi impedida`) != 2 {
+		t.Fatalf("o agente e a entrada de login dele: %s", out)
+	}
+
 	expect(admin, "GET", "/image-security", "", 200, `"signingKey":"SHA256:`, `"scanner":true`, `"base":{`)
 	expect(admin, "POST", "/image-security/signing-key/rotate", `{`, 400)
 	expect(admin, "POST", "/image-security/signing-key/rotate", `{"leaked":true}`, 200, `"refused":1`)

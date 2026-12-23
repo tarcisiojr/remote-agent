@@ -21,7 +21,7 @@ func TestSalvarEUsarBlueprint(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if bp.Name != "API pronta" || bp.Source != cp.BlueprintSnapshot || bp.SessionInit != "claude" || bp.Image != "img:dev" || bp.CreatedAt.IsZero() {
+	if bp.Name != "API pronta" || bp.Source != cp.BlueprintSnapshot || bp.SessionInit != "claude" || bp.Image != "" || bp.CreatedAt.IsZero() {
 		t.Fatalf("blueprint: %+v", bp)
 	}
 	if want := "snapshot ra-ws-" + sb.ID + " " + blueprints.TemplateVolume(bp.ID); !strings.Contains(strings.Join(e.Prov.Calls, "|"), want) {

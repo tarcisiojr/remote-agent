@@ -227,6 +227,9 @@ func TestNaoVerificadaNuncaEOk(t *testing.T) {
 		"Docker antigo": {func(e *env) {
 			e.prov.DBAt = func() (time.Time, error) { return time.Time{}, provider.ErrScanUnsupported }
 		}, cp.ScanUnsupported},
+		"sem pacotes": {func(e *env) {
+			e.prov.DBAt = func() (time.Time, error) { return time.Time{}, provider.ErrScanNothing }
+		}, cp.ScanNothing},
 		"imagem sumiu": {func(e *env) { e.prov.DBAt = func() (time.Time, error) { return time.Time{}, provider.ErrNotFound } }, cp.ScanMissing},
 	} {
 		t.Run(name, func(t *testing.T) {

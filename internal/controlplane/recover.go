@@ -231,6 +231,9 @@ func (s *Service) explainStop(ctx context.Context, sb Sandbox, err error) error 
 type outcome struct {
 	ref  string // a referência nova; vazia, a de antes
 	note string // o que a pessoa precisa saber, em LastError
+	// refused diz que a operação foi recusada antes de mexer em qualquer coisa: a
+	// sandbox volta a ficar suspensa, em vez de falhar.
+	refused bool
 }
 
 // recoveredNote é o que a pessoa lê na sandbox recuperada.
@@ -388,7 +391,9 @@ func (s *Service) recoverySpec(ctx context.Context, owner User, sb Sandbox) (pro
 			return provider.Spec{}, &DockerGainedError{docker.Origin}
 		}
 	}
-	spec, err := s.buildSpec(ctx, owner, sb, bp)
+	// As falhas da imagem não prendem o trabalho que está no volume; a assinatura ainda
+	// precisa conferir.
+	spec, err := s.buildSpec(ctx, owner, sb, bp, false)
 	if err != nil {
 		return provider.Spec{}, err
 	}

@@ -254,7 +254,7 @@ func (a *Service) openSandbox(ctx context.Context, owner cp.User, t cp.Trigger, 
 	if sb, ok := a.claimWarm(ctx, owner, t, task, blueprint, conn.ID); ok {
 		return sb, nil
 	}
-	sb, err := a.svc.CreateSandbox(ctx, owner, cp.CreateSandboxRequest{Title: taskTitle(task.Title), Auto: true, Blueprint: blueprint, RepoURL: t.RepoURL, ConnectionID: conn.ID, TeamID: t.TeamID})
+	sb, err := a.svc.CreateSandbox(ctx, owner, cp.CreateSandboxRequest{Title: taskTitle(task.Title), Auto: true, Agent: t.Agent, Blueprint: blueprint, RepoURL: t.RepoURL, ConnectionID: conn.ID, TeamID: t.TeamID})
 	if err != nil {
 		return cp.Sandbox{}, fmt.Errorf("criando a sandbox: %w", err)
 	}
@@ -318,6 +318,9 @@ func (a *Service) waitReady(ctx context.Context, sandboxID string) error {
 		}
 		if sb.State == cp.StateFailed {
 			return fmt.Errorf("a sandbox falhou: %s", sb.LastError)
+		}
+		if sb.State == cp.StateSuspended { // a retomada foi recusada
+			return fmt.Errorf("a sandbox não ligou: %s", sb.LastError)
 		}
 		if sb.State == cp.StateRunning {
 			if _, connected, _ := a.svc.Live(ctx, sandboxID); connected {

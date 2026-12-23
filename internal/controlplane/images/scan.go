@@ -37,6 +37,9 @@ type target struct {
 	digest, image string
 	base          string
 	use           cp.ImageUse // vazio numa imagem da plataforma
+	// inUse diz que ela já abre sandboxes, mesmo sem ter sido verificada, onde as regras
+	// impedem falhas: o que se achar agora também dá o prazo.
+	inUse bool
 }
 
 func targetOf(use cp.ImageUse) target {
@@ -69,7 +72,7 @@ func (s *Service) due(scan cp.ImageScan) bool {
 		return ok
 	case scan.Reason == cp.ScanNoDB || scan.Reason == cp.ScanOldDB:
 		return db.changed.After(scan.AttemptedAt) || idle >= scanRetry
-	case scan.Reason != "":
+	case scan.Reason != "" && scan.Reason != cp.ScanNothing:
 		return idle >= scanRetry
 	case scan.Base != "": // acompanha a base: o que vem dela é dela na mesma data
 		return scan.DBAt.Before(db.at) || idle >= scanEvery
@@ -108,7 +111,7 @@ func (s *Service) scan(ctx context.Context, t target) (fresh bool, err error) {
 	}
 	if reason == "" {
 		after.Status, after.DBAt, after.ScannedAt = cp.ScanDone, report.DBAt, now
-		after.Findings, fresh = compare(previous, report.Vulnerabilities, before.Status == cp.ScanDone, now)
+		after.Findings, fresh = compare(previous, report.Vulnerabilities, before.Status == cp.ScanDone || t.inUse, now)
 	} else if before.Status == cp.ScanDone {
 		after = before
 		after.Reason, after.AttemptedAt, after.Findings = reason, now, previous
@@ -139,6 +142,10 @@ func (s *Service) read(ctx context.Context, t target) (provider.ScanReport, stri
 			return provider.ScanReport{}, cp.ScanOldDB
 		}
 		return report, ""
+	}
+	if errors.Is(err, provider.ErrScanNothing) {
+		s.Log.InfoContext(ctx, "imagem sem o que verificar", "imagem", t.image, "digest", t.digest, "motivo", err)
+		return provider.ScanReport{}, cp.ScanNothing
 	}
 	s.Log.WarnContext(ctx, "imagem não verificada", "imagem", t.image, "digest", t.digest, "erro", err)
 	switch {
@@ -283,33 +290,43 @@ func (s *Service) ScanDue(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	current := append([]cp.ImageUse{}, inv.current...)
+	rules, err := s.rules(ctx)
+	if err != nil {
+		return err
+	}
+	var current []target
+	for _, use := range inv.current {
+		t := targetOf(use)
+		t.inUse = rules(use.TeamID).Blueprints.Blocks()
+		current = append(current, t)
+	}
 	for _, v := range inv.waiting {
-		current = append(current, v.use)
+		current = append(current, targetOf(v.use))
 	}
 	for _, use := range inv.all { // uma versão antiga só quando alguém pede
 		if states[use.Proof.Digest].RequestedAt != nil {
-			current = append(current, use)
+			current = append(current, targetOf(use))
 		}
 	}
 	var failed []error
-	for _, use := range current {
-		if use.Proof.Digest == "" || !s.due(states[use.Proof.Digest]) {
+	for _, t := range current {
+		if t.digest == "" || !s.due(states[t.digest]) {
 			continue
 		}
-		fresh, err := s.scan(ctx, targetOf(use))
+		fresh, err := s.scan(ctx, t)
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
 		if err == nil && fresh {
-			err = s.warn(ctx, use, inv.owners[use.ID])
+			err = s.warn(ctx, t.use, inv.owners[t.use.ID])
 		}
 		failed = append(failed, err)
 	}
 	return errors.Join(append(failed, s.forget(ctx, inv, states))...)
 }
 
-// warn conta a quem fez o blueprint que uma falha nova vai impedir a imagem em uso.
+// warn conta a quem fez o blueprint, ou a quem administra os agentes, que uma falha
+// nova vai impedir a imagem em uso.
 func (s *Service) warn(ctx context.Context, use cp.ImageUse, owner string) error {
 	rules, err := s.rules(ctx)
 	if err != nil {
@@ -320,11 +337,21 @@ func (s *Service) warn(ctx context.Context, use cp.ImageUse, owner string) error
 		return err
 	}
 	day := seen.view.BlocksAt.Format("02/01/2006")
-	s.Audit.Audit(ctx, platform, "blueprint.scan", use.ID, "falha nova na imagem em uso; impede sandboxes novas a partir de "+day)
-	if s.Notify != nil && use.Kind == imagesign.KindBlueprint {
-		s.Notify(owner, fmt.Sprintf("A imagem do blueprint %s tem uma falha de segurança nova, que já tem correção. A partir de %s ele não abre sandboxes novas: construa de novo a versão antes disso.", use.ID, day))
+	s.Audit.Audit(ctx, platform, "image.new_flaw", use.ID, "ela impede a imagem a partir de "+day)
+	if s.Notify == nil {
+		return nil
 	}
-	return nil
+	if use.Kind == imagesign.KindBlueprint {
+		s.Notify(owner, fmt.Sprintf("A imagem do blueprint %s tem uma falha de segurança nova, que já tem correção. A partir de %s ele não abre sandboxes novas: construa de novo a versão antes disso.", use.ID, day))
+		return nil
+	}
+	users, err := s.Store.ListUsers(ctx)
+	for _, u := range users {
+		if !u.Disabled && cp.Can(u, cp.ManageAgents, cp.OrgWide) {
+			s.Notify(u.ID, fmt.Sprintf("O agente %s tem uma falha de segurança nova, que já tem correção. A partir de %s ele fica de fora das sandboxes novas: instale-o de novo antes disso.", use.ID, day))
+		}
+	}
+	return err
 }
 
 // forget apaga os resultados das imagens que ninguém guarda mais. Os da plataforma

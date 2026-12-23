@@ -37,15 +37,15 @@ func ValidEnvName(name string) bool {
 // newSpec é buildSpec para um ambiente que ainda não existe: as regras podem ter
 // mudado entre o pedido e a criação. O que já existe é refeito como era.
 func (s *Service) newSpec(ctx context.Context, user User, sb Sandbox, bp Blueprint) (provider.Spec, error) {
-	if err := s.checkBlueprint(ctx, sb.TeamID, bp); err != nil {
+	if err := s.checkBlueprint(ctx, sb.TeamID, bp, ""); err != nil {
 		return provider.Spec{}, err
 	}
-	return s.buildSpec(ctx, user, sb, bp)
+	return s.buildSpec(ctx, user, sb, bp, true)
 }
 
 // buildSpec descreve a sandbox ao provider, sem a credencial dela, que create e
-// remake acrescentam.
-func (s *Service) buildSpec(ctx context.Context, user User, sb Sandbox, bp Blueprint) (provider.Spec, error) {
+// remake acrescentam. blocks aplica as regras sobre as falhas das imagens.
+func (s *Service) buildSpec(ctx context.Context, user User, sb Sandbox, bp Blueprint, blocks bool) (provider.Spec, error) {
 	// A lista pode ter mudado entre o pedido e a criação.
 	if err := s.accounts.CheckRepo(ctx, sb.RepoUse()); err != nil {
 		return provider.Spec{}, err
@@ -62,13 +62,17 @@ func (s *Service) buildSpec(ctx context.Context, user User, sb Sandbox, bp Bluep
 	if err != nil {
 		return provider.Spec{}, err
 	}
+	rules := policy.Rules
+	if !blocks {
+		rules = rules.withoutImageBlocks()
+	}
 	image := s.cfg.SandboxImage
 	if bp.Image != "" {
-		if image, err = s.images.Resolve(ctx, bp.ImageUse(), policy.Rules); err != nil {
+		if image, err = s.images.Resolve(ctx, bp.ImageUse(), rules); err != nil {
 			return provider.Spec{}, err
 		}
 	}
-	installs, err := s.agentImages(ctx, agents, policy.Rules)
+	installs, _, err := s.agentImages(ctx, agents, rules)
 	if err != nil {
 		return provider.Spec{}, err
 	}

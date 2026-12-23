@@ -22,6 +22,7 @@ type Store interface {
 	ImageVersions(ctx context.Context) ([]cp.BlueprintVersion, error)
 	SetBlueprintProof(ctx context.Context, blueprintID string, version int, p cp.ImageProof) error
 	CustomAgents(ctx context.Context) ([]cp.Agent, error)
+	ListUsers(ctx context.Context) ([]cp.User, error)
 	SetAgentProof(ctx context.Context, id, image string, p cp.ImageProof) error
 
 	SetVersionStatus(ctx context.Context, blueprintID string, version int, from, to string) (bool, error)
@@ -91,11 +92,13 @@ type Service struct {
 	keys *keys
 	now  func() time.Time
 
-	scanning sync.Mutex // uma verificação por vez
-	found    findings
-	dbMu     sync.Mutex
-	db       scanDB
-	woken    chan struct{} // há o que verificar
+	scanning  sync.Mutex // uma verificação por vez
+	found     findings
+	refusedMu sync.Mutex
+	refused   map[string]string // a última recusa de cada imagem, já na auditoria
+	dbMu      sync.Mutex
+	db        scanDB
+	woken     chan struct{} // há o que verificar
 }
 
 var _ cp.ImageGuard = (*Service)(nil)
@@ -187,13 +190,33 @@ func (s *Service) verified(ctx context.Context, use cp.ImageUse) (cp.ImageProof,
 	if use.Proof.Signature == nil && use.Proof.Adoptable && !ring.adopted {
 		return s.adopt(ctx, ring, use)
 	}
-	if problem := s.mismatch(ring, use); problem != "" {
+	problem := s.mismatch(ring, use)
+	news := s.sawRefusal(use, problem)
+	if problem != "" {
 		s.Meter.SignatureRefused()
-		s.Log.ErrorContext(ctx, "assinatura de imagem recusada", "tipo", use.Kind, "id", use.ID, "versao", use.Version, "motivo", problem)
-		s.Audit.Audit(ctx, platform, "image.signature_failed", use.ID, fmt.Sprintf("versão %d: %s", use.Version, problem))
+		if news {
+			s.Log.ErrorContext(ctx, "assinatura de imagem recusada", "tipo", use.Kind, "id", use.ID, "versao", use.Version, "motivo", problem)
+			s.Audit.Audit(ctx, platform, "image.signature_failed", use.ID, fmt.Sprintf("versão %d: %s", use.Version, problem))
+		}
 		return cp.ImageProof{}, cp.NewImageError(cp.ImageSignature, use, problem)
 	}
 	return use.Proof, nil
+}
+
+// sawRefusal guarda a recusa da imagem, ou que ela confere, e diz se isso é novidade:
+// as rotinas a conferem a cada volta, e a auditoria só quer a mudança.
+func (s *Service) sawRefusal(use cp.ImageUse, problem string) bool {
+	key := fmt.Sprintf("%s/%s:%d", use.Kind, use.ID, use.Version)
+	s.refusedMu.Lock()
+	defer s.refusedMu.Unlock()
+	if s.refused[key] == problem {
+		return false
+	}
+	if s.refused == nil {
+		s.refused = map[string]string{}
+	}
+	s.refused[key] = problem
+	return true
 }
 
 // statement é o que a assinatura de use precisa dizer.
@@ -294,7 +317,11 @@ type inventory struct {
 	all, current []cp.ImageUse
 	// waiting são as versões mais novas que a em vigor, à espera ou impedidas.
 	waiting []waiting
-	owners  map[string]string // quem criou cada blueprint
+	// pinned são os blueprints e versões que citam a imagem da plataforma pelo nome. Ela
+	// não é verificada como deles, mas a assinatura os mantém valendo quando a plataforma
+	// passa a usar outra.
+	pinned []cp.ImageUse
+	owners map[string]string // quem criou cada blueprint
 }
 
 type waiting struct {
@@ -318,6 +345,9 @@ func (s *Service) inventory(ctx context.Context) (inventory, error) {
 	}
 	add := func(use cp.ImageUse, current bool) {
 		if s.trusted(use) {
+			if !use.Platform && use.Image != "" {
+				inv.pinned = append(inv.pinned, use)
+			}
 			return
 		}
 		inv.all = append(inv.all, use)
@@ -387,6 +417,9 @@ func (s *Service) Maintain(ctx context.Context) error {
 			failed = append(failed, fmt.Errorf("assinando a imagem de %s: %w", use.ID, err))
 		}
 	}
+	if err := s.signPinned(ctx, ring, inv); err != nil {
+		failed = append(failed, err)
+	}
 	if len(failed) > 0 {
 		return errors.Join(failed...) // a próxima rodada tenta de novo
 	}
@@ -394,6 +427,26 @@ func (s *Service) Maintain(ctx context.Context) error {
 		return nil
 	}
 	return s.keys.endAdoption(ctx)
+}
+
+// signPinned assina o que cita a imagem da plataforma pelo nome, se ainda não confere
+// com a chave de agora. A configuração da instalação responde por ela.
+func (s *Service) signPinned(ctx context.Context, ring keyring, inv inventory) error {
+	var failed []error
+	for _, use := range inv.pinned {
+		if use.Proof.Signature != nil && use.Proof.Signature.Key == ring.fingerprint() && s.mismatch(ring, use) == "" {
+			continue
+		}
+		use.Proof = cp.ImageProof{}
+		proof, err := s.sign(ring, use, true)
+		if err == nil {
+			err = s.save(ctx, use, proof)
+		}
+		if err != nil && !errors.Is(err, cp.ErrNotFound) {
+			failed = append(failed, fmt.Errorf("assinando a imagem de %s: %w", use.ID, err))
+		}
+	}
+	return errors.Join(failed...)
 }
 
 // resign assina a mesma declaração com a chave de agora.
@@ -438,6 +491,9 @@ func (s *Service) Rotate(ctx context.Context, user cp.User, leaked bool) (Rotati
 	inv, err := s.inventory(ctx)
 	if err != nil {
 		return Rotation{}, err
+	}
+	if err := s.signPinned(ctx, ring, inv); err != nil {
+		s.Log.WarnContext(ctx, "nem todas as imagens foram assinadas com a chave nova", "erro", err)
 	}
 	out := Rotation{Key: ring.fingerprint()}
 	for _, use := range inv.all {

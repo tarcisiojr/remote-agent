@@ -62,7 +62,7 @@ func (s *Service) MoveSandbox(ctx context.Context, user User, id, blueprintID st
 		return Sandbox{}, err
 	}
 	// Antes de parar a atual: a pessoa não pode ficar sem nenhuma por isso.
-	if err := s.checkImage(ctx, bp, policy.Rules); err != nil {
+	if err := s.checkImages(ctx, bp, s.agentFor(ctx, bp, ""), policy.Rules); err != nil {
 		return Sandbox{}, err
 	}
 	moved := Sandbox{

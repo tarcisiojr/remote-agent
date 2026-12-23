@@ -85,9 +85,8 @@ func (s *Service) Save(ctx context.Context, user cp.User, sandboxID string, req 
 	bp.AccountTeam = sb.AccountTeam
 	bp.Private = bp.OriginTeam != "" || bp.Repo != ""
 	bp.TemplateVolume, bp.CreatedAt = TemplateVolume(bp.ID), s.now().UTC()
-	if bp.Image == "" {
-		bp.Image = s.cfg.SandboxImage
-	}
+	// Sem imagem própria, ele parte da imagem da plataforma de cada momento, como o de
+	// origem.
 	if err := s.reuse(ctx, base, &bp); err != nil {
 		return cp.Blueprint{}, err
 	}

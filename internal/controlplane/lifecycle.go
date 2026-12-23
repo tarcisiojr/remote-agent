@@ -21,6 +21,7 @@ type Event string
 const (
 	EventSucceeded Event = "succeeded" // a operação em andamento terminou bem
 	EventFailed    Event = "failed"    // a operação em andamento falhou
+	EventRefused   Event = "refused"   // nada foi mexido: dá para tentar de novo
 	EventSuspend   Event = "suspend"
 	EventResume    Event = "resume"
 	EventDelete    Event = "delete"
@@ -32,13 +33,14 @@ const (
 //	provisioning ─ok→ running ─suspend→ suspending ─ok→ suspended ─resume→ resuming ─ok→ running
 //	running | suspended | failed ─delete→ deleting
 //	provisioning | suspending | resuming ─falha→ failed
+//	resuming ─refused→ suspended
 //	running ─lost→ failed
 var transitions = map[SandboxState]map[Event]SandboxState{
 	StateProvisioning: {EventSucceeded: StateRunning, EventFailed: StateFailed},
 	StateRunning:      {EventSuspend: StateSuspending, EventDelete: StateDeleting, EventLost: StateFailed},
 	StateSuspending:   {EventSucceeded: StateSuspended, EventFailed: StateFailed},
 	StateSuspended:    {EventResume: StateResuming, EventDelete: StateDeleting},
-	StateResuming:     {EventSucceeded: StateRunning, EventFailed: StateFailed},
+	StateResuming:     {EventSucceeded: StateRunning, EventFailed: StateFailed, EventRefused: StateSuspended},
 	StateFailed:       {EventDelete: StateDeleting, EventResume: StateResuming},
 	StateDeleting:     {EventFailed: StateFailed},
 }

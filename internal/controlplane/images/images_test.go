@@ -497,12 +497,8 @@ func TestAgenteInstaladoTemAImagemConferida(t *testing.T) {
 	if err := e.Store.SetAgentProof(ctx, "acme", a.Image, other); err != nil {
 		t.Fatal(err)
 	}
-	sb, err := e.Svc.CreateSandbox(ctx, e.Admin, cp.CreateSandboxRequest{Blueprint: bp})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if failed := cptest.WaitState(t, e.Env, sb.ID, cp.StateFailed); !strings.Contains(failed.LastError, "do agente acme") {
-		t.Fatalf("motivo: %q", failed.LastError)
+	if err := e.create(t, bp); err == nil || !strings.Contains(err.Error(), "do agente acme") {
+		t.Fatalf("motivo: %v", err)
 	}
 }
 

@@ -17,6 +17,7 @@ func TestTransicoesValidas(t *testing.T) {
 		{StateSuspending, EventSucceeded, StateSuspended},
 		{StateSuspended, EventResume, StateResuming},
 		{StateResuming, EventSucceeded, StateRunning},
+		{StateResuming, EventRefused, StateSuspended},
 		{StateRunning, EventDelete, StateDeleting},
 		{StateSuspended, EventDelete, StateDeleting},
 		{StateFailed, EventDelete, StateDeleting},

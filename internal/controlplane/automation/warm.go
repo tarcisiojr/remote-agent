@@ -19,7 +19,7 @@ func (a *Service) claimWarm(ctx context.Context, owner cp.User, t cp.Trigger, ta
 	}
 	chosen, err := a.svc.ChooseBlueprint(ctx, owner, blueprint, t.RepoURL)
 	if err == nil {
-		err = a.svc.CheckTeamBlueprint(ctx, t.TeamID, chosen)
+		err = a.svc.CheckTeamBlueprint(ctx, t.TeamID, chosen, t.Agent)
 	}
 	if err != nil {
 		return cp.Sandbox{}, false // a criação diz o motivo
@@ -108,7 +108,7 @@ func (a *Service) keepPool(ctx context.Context, t cp.Trigger, pool []cp.Sandbox)
 	} else if err != nil && !cp.NoAccount(err) {
 		return err
 	}
-	if err := a.svc.CheckTeamBlueprint(ctx, t.TeamID, blueprint); errors.Is(err, cp.ErrInvalidInput) {
+	if err := a.svc.CheckTeamBlueprint(ctx, t.TeamID, blueprint, t.Agent); errors.Is(err, cp.ErrInvalidInput) {
 		t.Warm = 0 // as regras não deixam mais criar sandboxes assim
 	} else if err != nil {
 		return err
@@ -125,7 +125,7 @@ func (a *Service) keepPool(ctx context.Context, t cp.Trigger, pool []cp.Sandbox)
 	}
 	for range t.Warm - kept {
 		_, err := a.svc.CreateSandbox(ctx, owner, cp.CreateSandboxRequest{
-			Title: "Reserva de " + triggerName(t), Auto: true, Blueprint: t.Blueprint, RepoURL: t.RepoURL, ConnectionID: conn.ID, TeamID: t.TeamID, Pool: t.ID,
+			Title: "Reserva de " + triggerName(t), Auto: true, Agent: t.Agent, Blueprint: t.Blueprint, RepoURL: t.RepoURL, ConnectionID: conn.ID, TeamID: t.TeamID, Pool: t.ID,
 		})
 		var full *cp.RunningLimitError
 		if errors.As(err, &full) {

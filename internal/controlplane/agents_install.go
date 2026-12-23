@@ -270,21 +270,60 @@ func (s *Service) PruneAgentImages(ctx context.Context) error {
 	return nil
 }
 
-// agentImages são as instalações que uma sandbox nova monta: a de cada
-// agente homologado que tem uma pronta, conferida.
-func (s *Service) agentImages(ctx context.Context, agents []Agent, rules Rules) ([]provider.AgentImage, error) {
-	var images []provider.AgentImage
-	for _, a := range agents {
+// agentImages são as instalações que uma sandbox nova monta: a de cada agente
+// homologado que tem uma pronta, conferida. O que as regras impedem fica de fora, com o
+// motivo em blocked, e deixa de constar como homologado em agents: um agente com falha
+// não para quem usa os outros. A assinatura que não confere recusa a sandbox.
+func (s *Service) agentImages(ctx context.Context, agents []Agent, rules Rules) (images []provider.AgentImage, blocked map[string]error, err error) {
+	blocked = map[string]error{}
+	for i, a := range agents {
 		if !a.Enabled || a.Image == "" {
 			continue
 		}
 		ref, err := s.images.Resolve(ctx, a.ImageUse(), rules)
+		var refusal *ImageError
+		if errors.As(err, &refusal) && refusal.ByRules() {
+			blocked[a.ID], agents[i].Enabled = err, false
+			continue
+		}
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		images = append(images, provider.AgentImage{ID: a.ID, Image: ref})
 	}
-	return images, nil
+	return images, blocked, nil
+}
+
+// agentFor é o agente que uma tarefa abriria na sandbox do blueprint, com esta escolha.
+// Vazio se não há um homologado: abrir a sessão diz o motivo.
+func (s *Service) agentFor(ctx context.Context, bp Blueprint, agent string) string {
+	launch, err := s.sessionAgentCommand(ctx, bp, agent)
+	if err != nil {
+		return ""
+	}
+	return launch.agent.ID
+}
+
+// BlockedAgents diz por que as regras da organização deixam cada agente fora das
+// sandboxes novas, pelo id. Os outros não aparecem.
+func (s *Service) BlockedAgents(ctx context.Context, agents []Agent) (map[string]string, error) {
+	var uses []ImageUse
+	for _, a := range agents {
+		if a.Custom && a.Image != "" {
+			uses = append(uses, a.ImageUse())
+		}
+	}
+	out := map[string]string{}
+	if len(uses) == 0 {
+		return out, nil
+	}
+	views, err := s.images.Views(ctx, uses)
+	for i, v := range views {
+		if v.BlockedReason != "" {
+			out[uses[i].ID] = v.BlockedReason
+		}
+	}
+	return out, err
 }
 
 // logTail guarda o fim da saída do build, sem cores nem caracteres de controle.

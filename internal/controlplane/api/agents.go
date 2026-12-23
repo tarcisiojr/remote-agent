@@ -1,6 +1,7 @@
 package api
 
 import (
+	"cmp"
 	"net/http"
 
 	cp "remote-agents/internal/controlplane"
@@ -10,7 +11,7 @@ import (
 // sessão; só o administrador muda.
 func (s *Server) agentRoutes(mux *http.ServeMux) {
 	s.routes(mux,
-		route{pattern: "GET /api/v1/agents", summary: "Lista os agentes cadastrados", handler: s.handleAgents, out: agentsView{}},
+		route{pattern: "GET /api/v1/agents", summary: "Lista os agentes cadastrados", handler: s.handleAgents, out: agentsView{}, note: "`blocked` diz por que as regras da organização deixam o agente fora das sandboxes novas; as que já o têm continuam com ele."},
 		route{pattern: "PUT /api/v1/agents", summary: "Escolhe os agentes homologados e o padrão", handler: s.handleSetAgents, action: cp.ManageAgents, body: cp.AgentSettings{}, needs: []string{"enabled", "default"}},
 		route{pattern: "DELETE /api/v1/agents", summary: "Volta à escolha da instalação", handler: s.handleResetAgents, action: cp.ManageAgents},
 		route{
@@ -46,7 +47,13 @@ func (s *Server) handleSaveAgent(create bool) http.HandlerFunc {
 }
 
 type agentsView struct {
-	Items []cp.Agent `json:"items"`
+	Items []agentView `json:"items"`
+}
+
+// agentView é o agente e por que ele fica fora das sandboxes novas.
+type agentView struct {
+	cp.Agent
+	Blocked string `json:"blocked,omitempty"`
 }
 
 // publicAgent tira o endereço interno da imagem e, para quem não administra,
@@ -74,10 +81,16 @@ func (s *Server) handleAgents(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	admin := cp.Can(UserFrom(r), cp.ManageAgents, cp.OrgWide)
-	for i := range agents {
-		agents[i] = publicAgent(agents[i], admin)
+	blocked, err := s.svc.BlockedAgents(r.Context(), agents)
+	if err != nil {
+		writeDomainError(w, err)
+		return
 	}
-	writeJSON(w, http.StatusOK, agentsView{agents})
+	items := make([]agentView, len(agents))
+	for i, a := range agents {
+		items[i] = agentView{publicAgent(a, admin), blocked[cmp.Or(a.LoginOf, a.ID)]}
+	}
+	writeJSON(w, http.StatusOK, agentsView{items})
 }
 
 func (s *Server) handleSetAgents(w http.ResponseWriter, r *http.Request) {

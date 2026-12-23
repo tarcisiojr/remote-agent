@@ -322,13 +322,119 @@
         },
         "additionalProperties": false
       },
+      "AgentView": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "args": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "command": {
+            "type": "string"
+          },
+          "base": {
+            "type": "string"
+          },
+          "prompt": {
+            "type": "string"
+          },
+          "promptFlag": {
+            "type": "string"
+          },
+          "hosts": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "env": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "installHosts": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "login": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "stateEnv": {
+            "type": "string"
+          },
+          "loginOf": {
+            "type": "string"
+          },
+          "install": {
+            "type": "string"
+          },
+          "image": {
+            "type": "string"
+          },
+          "build": {
+            "type": "string"
+          },
+          "buildLog": {
+            "type": "string"
+          },
+          "custom": {
+            "type": "boolean"
+          },
+          "updatedBy": {
+            "type": "string"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "default": {
+            "type": "boolean"
+          },
+          "blocked": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "args",
+          "command",
+          "prompt",
+          "hosts",
+          "env",
+          "custom",
+          "enabled",
+          "default"
+        ]
+      },
       "AgentsView": {
         "type": "object",
         "properties": {
           "items": {
             "type": "array",
             "items": {
-              "$ref": "#/components/schemas/Agent"
+              "$ref": "#/components/schemas/AgentView"
             }
           }
         },
@@ -8603,7 +8709,7 @@
         ]
       },
       "get": {
-        "description": "Só pelo navegador: não aceita token de API.",
+        "description": "`blocked` diz por que as regras da organização deixam o agente fora das sandboxes novas; as que já o têm continuam com ele.\n\nSó pelo navegador: não aceita token de API.",
         "operationId": "getAgents",
         "responses": {
           "200": {
