@@ -18,6 +18,8 @@ export default defineConfig({
   reporter: [
     ["list"],
     ["html", { outputFolder: join(platform.report, "html"), open: "never" }],
+    // Para o scripts/flaky/repeat.py comparar as rodadas.
+    ...(process.env.E2E_RESULTS ? [["json", { outputFile: process.env.E2E_RESULTS }] as const] : []),
     ...(process.env.CI ? [["github"] as const] : []),
   ],
   projects: [

@@ -107,6 +107,10 @@ go-check: ## Formatação, vet e testes do Go (com race detector)
 	@# Sem o Postgres, o pgstore fica sem teste: a cobertura só avisa.
 	sh scripts/go-coverage.sh coverage/go.out $(GO_COVERAGE_MIN) $(if $(TEST_DATABASE_URL),,avisa)
 
+.PHONY: flaky
+flaky: ## Repete os testes em ordem sorteada e diz quais variam (SUITE=go|web|e2e ROUNDS=5 ARGS="-- ./internal/relay")
+	@RA_TEST_DATABASE_URL="$(TEST_DATABASE_URL)" python3 scripts/flaky/repeat.py $(or $(SUITE),go) --rounds $(or $(ROUNDS),5) $(ARGS)
+
 .PHONY: e2e
 e2e: ## Sobe uma plataforma descartável, roda os cenários no navegador e apaga tudo (ARGS="-g anexa")
 	pnpm --dir e2e install --frozen-lockfile
@@ -177,8 +181,9 @@ deps-check: ## Vulnerabilidades com correção nas dependências do Go e da web
 	sh scripts/release/scan.sh repo
 
 .PHONY: release-test
-release-test: ## Testa as regras de versão, changelog e publicação
+release-test: ## Testa as regras de versão, changelog e publicação, e a leitura dos testes repetidos
 	python3 -m unittest discover -s scripts/release
+	python3 -m unittest discover -s scripts/flaky
 
 # Arquiteturas do ensaio. A que não for a da máquina precisa de emulação (QEMU).
 RELEASE_ARCHS ?= $(shell docker version -f '{{.Server.Arch}}' 2>/dev/null)

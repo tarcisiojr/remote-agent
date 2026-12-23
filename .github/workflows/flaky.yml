@@ -1,0 +1,104 @@
+# Procura testes que variam antes de eles derrubarem o CI de alguém: de madrugada, repete
+# tudo em ordem sorteada e com pouca CPU. Uma falha aqui não trava ninguém; o resumo da
+# execução diz qual teste variou e como repetir. Guia: docs/development/testes-instaveis.md.
+name: Testes instáveis
+
+on:
+  schedule:
+    - cron: "23 4 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: flaky
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash # com pipefail; sem isto, a falha antes de um | passa despercebida
+
+jobs:
+  go:
+    name: Go
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    services:
+      postgres:
+        image: postgres:17-alpine@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325
+        env:
+          POSTGRES_USER: ra
+          POSTGRES_PASSWORD: ci
+          POSTGRES_DB: remote_agents
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U ra -d remote_agents"
+          --health-interval 2s --health-timeout 5s --health-retries 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      # Os testes do agentd abrem sessões de verdade no tmux.
+      - run: command -v tmux || (sudo apt-get update -q && sudo apt-get install -qy tmux)
+      # Compila com a máquina inteira; só as rodadas têm pouca CPU.
+      - run: go test -race -covermode=atomic -coverpkg=./internal/... -run '^$' ./... > /dev/null
+      - env:
+          TEST_DATABASE_URL: postgres://ra:ci@127.0.0.1:5432/remote_agents?sslmode=disable
+        run: make flaky SUITE=go ROUNDS=6 ARGS="--cpus 2 --minutes 120" TEST_DATABASE_URL="$TEST_DATABASE_URL"
+
+  web:
+    name: Web
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          version: 10.20.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: pnpm
+          cache-dependency-path: web/pnpm-lock.yaml
+      - run: pnpm --dir web install --frozen-lockfile
+      - run: make flaky SUITE=web ROUNDS=8 ARGS="--cpus 2 --minutes 60"
+
+  # Cada rodada sobe uma plataforma nova, como no CI. Lá, os cenários já disputam a máquina.
+  e2e:
+    name: E2E
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          version: 10.20.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: pnpm
+          cache-dependency-path: |
+            web/pnpm-lock.yaml
+            e2e/pnpm-lock.yaml
+      # Ver o ci.yml: um contêiner novo faria o Chrome cancelar o que está conectando.
+      - run: sudo sysctl -w net.ipv6.conf.default.disable_ipv6=1
+      - run: make flaky SUITE=e2e ROUNDS=4 ARGS="--minutes 60 -- --project=geral"
+      # Traces, prints e logs de cada rodada que falhou.
+      - if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: e2e-instaveis
+          path: e2e/.run/*/report
+          include-hidden-files: true
+          retention-days: 14
