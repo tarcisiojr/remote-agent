@@ -227,20 +227,21 @@ func (s *Service) finishInstall(ctx context.Context, result Agent) {
 }
 
 // dropAgentImage apaga a imagem de agente que ninguém mais monta. Se uma
-// sandbox ainda a usa, ela fica na lista de sobras e sai depois, quando
-// PruneAgentImages encontrar a sandbox apagada.
+// sandbox ainda a usa, ou se não deu para apagá-la, ela fica na lista de sobras, e
+// PruneAgentImages tenta de novo.
 func (s *Service) dropAgentImage(ctx context.Context, image string) {
 	if image == "" {
 		return
 	}
 	err := s.images.Discard(ctx, []string{image})[0]
-	switch {
-	case errors.Is(err, provider.ErrInUse):
-		if err := s.store.AddAgentLeftover(ctx, image); err != nil {
-			s.log.WarnContext(ctx, "imagem de agente em uso não guardada para remover depois", "imagem", image, "erro", err)
-		}
-	case err != nil:
+	if err == nil {
+		return
+	}
+	if !errors.Is(err, provider.ErrInUse) {
 		s.log.WarnContext(ctx, "imagem de agente não removida", "imagem", image, "erro", err)
+	}
+	if err := s.store.AddAgentLeftover(ctx, image); err != nil {
+		s.log.WarnContext(ctx, "imagem de agente não guardada para remover depois", "imagem", image, "erro", err)
 	}
 }
 

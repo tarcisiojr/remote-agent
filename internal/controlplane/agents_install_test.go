@@ -209,6 +209,35 @@ func TestImagemDeAgenteQueNaoSai(t *testing.T) {
 	if err := e.Svc.DeleteAgent(ctx, e.Admin, "acme"); err != nil || !removed(e, image) {
 		t.Fatalf("a falha ao remover a imagem não impede apagar o agente: %v", err)
 	}
+	if left, err := e.Store.AgentLeftovers(ctx); err != nil || !slices.Equal(left, []string{image}) {
+		t.Fatalf("ela precisa ser tentada de novo: %v %v", left, err)
+	}
+	delete(e.Prov.Fail, "rmi")
+	if err := e.Svc.PruneAgentImages(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if left, _ := e.Store.AgentLeftovers(ctx); len(left) != 0 {
+		t.Fatalf("sobrou na lista: %v", left)
+	}
+}
+
+// Uma sobra presa não faz a rotina reler o uso de tudo a cada minuto.
+func TestSobraPresaETentadaDeHoraEmHora(t *testing.T) {
+	e := cptest.Setup(t, nil, nil)
+	e.WithBuilder(e.Store, (&builds{}).run)
+	const image = "remote-agents/agent-acme:presa"
+	e.Builder.Push(image, cptest.DigestOf(image))
+	if err := e.Store.AddAgentLeftover(context.Background(), image); err != nil {
+		t.Fatal(err)
+	}
+	e.Prov.Fail["rmi"] = provider.ErrInUse
+	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
+	defer cancel()
+	e.Svc.WatchIdle(ctx, time.Millisecond)
+	tries := slices.DeleteFunc(slices.Clone(e.Prov.Calls), func(c string) bool { return c != "rmi "+image })
+	if len(tries) != 1 {
+		t.Fatalf("tentativas em cem rodadas: %d", len(tries))
+	}
 }
 
 func TestInstalacaoSemCacheComDestinosProprios(t *testing.T) {

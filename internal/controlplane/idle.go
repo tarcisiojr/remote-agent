@@ -57,11 +57,15 @@ func (p Policy) idle(sb Sandbox, live LiveSandbox, after Setting, now time.Time)
 	return awake == "" && !p.keptUntil(sb).After(now) && !last.After(now.Add(-time.Duration(after.Value)*time.Second))
 }
 
+// agentImagesEvery é o intervalo entre as tentativas de apagar as sobras de agentes.
+const agentImagesEvery = time.Hour
+
 // WatchIdle roda SuspendIdle a cada interval até ctx terminar, com o tempo que
 // o administrador escolheu.
 func (s *Service) WatchIdle(ctx context.Context, interval time.Duration) {
 	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
+	var pruned time.Time
 	for {
 		select {
 		case <-ctx.Done():
@@ -70,7 +74,14 @@ func (s *Service) WatchIdle(ctx context.Context, interval time.Duration) {
 			_, err := s.SuspendIdle(ctx)
 			s.routineDone(ctx, RoutineIdle, "verificação de ociosidade falhou", err)
 			s.routineDone(ctx, RoutineRepoBases, "limpeza das bases de repositório falhou", s.PruneRepoBases(ctx))
-			s.routineDone(ctx, RoutineAgentImages, "limpeza das imagens de agentes falhou", s.PruneAgentImages(ctx))
+			// Cada tentativa lê o uso de todas as imagens, e uma sobra pode ficar presa meses.
+			err = nil
+			if now := s.now(); now.Sub(pruned) >= agentImagesEvery {
+				if err = s.PruneAgentImages(ctx); err == nil {
+					pruned = now
+				}
+			}
+			s.routineDone(ctx, RoutineAgentImages, "limpeza das imagens de agentes falhou", err)
 		}
 	}
 }
