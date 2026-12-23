@@ -217,6 +217,35 @@ func TestVariavelDeTimeSoEmSandboxDoTime(t *testing.T) {
 	}
 }
 
+// O que um teste de blueprint e um revisor leem pode tentar comandá-los: nada chega ali,
+// nem na criação nem quando o agentd busca, mesmo na do time de quem a abriu.
+func TestSandboxDaPlataformaNaoRecebeVariaveis(t *testing.T) {
+	e := setupVars(t)
+	repo := "https://" + apiRepo
+	if err := e.vault.SetEnv(context.Background(), e.Ana.ID, "GERAL", "1"); err != nil {
+		t.Fatal(err)
+	}
+	e.put(t, e.Ana.ID, apiRepo, "DO_REPO", "2")
+	e.put(t, "web", "", "DO_TIME", "3")
+	e.put(t, "web", apiRepo, "DO_TIME_NO_REPO", "4")
+	common := e.sandbox(t, cp.CreateSandboxRequest{TeamID: "web", RepoURL: repo})
+	if got := e.gets(t, common.ID); got != "DO_REPO=2 DO_TIME=3 DO_TIME_NO_REPO=4 GERAL=1" {
+		t.Fatalf("a comum recebe tudo: %q", got)
+	}
+	for _, pool := range []string{"test:run-1", "review:rev-1", "review:fork:rev-2"} {
+		sb := e.sandbox(t, cp.CreateSandboxRequest{TeamID: "web", RepoURL: repo, Pool: pool})
+		if got := e.gets(t, sb.ID); got != "" {
+			t.Errorf("%s recebeu %q", pool, got)
+		}
+		env := e.Prov.Specs[len(e.Prov.Specs)-1].Env
+		for _, name := range []string{"GERAL", "DO_REPO", "DO_TIME", "DO_TIME_NO_REPO", "AGENTD_USER_ENV"} {
+			if _, ok := env[name]; ok {
+				t.Errorf("%s tem %s no ambiente do container", pool, name)
+			}
+		}
+	}
+}
+
 func TestRegraDesligaAsVariaveisDeTime(t *testing.T) {
 	for who, off := range map[string]func(*varsEnv) error{
 		"organização": func(e *varsEnv) error {
