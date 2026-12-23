@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"slices"
 
 	"remote-agents/internal/protocol"
 )
@@ -100,6 +101,55 @@ func (g GitMarks) Set(session string, trailers []string) error {
 	return writeMark(markFile(g.Dir, session), data)
 }
 
+// driversMark guarda os nomes de quem conduziu a sandbox sem ser o dono. Vale para todas
+// as sessões, porque quem conduz uma alcança as outras. Não é um nome válido de sessão.
+const driversMark = ".conduzida"
+
+// maxDrivers é quantos nomes cabem num commit, com as outras linhas.
+const maxDrivers = 2
+
+// AddDriver põe a pessoa nos commits que a sandbox fizer daqui em diante. Não se desfaz:
+// o agente segue fazendo o que ela pediu.
+func (g GitMarks) AddDriver(name string) {
+	path := markFile(g.Dir, driversMark)
+	names := readDrivers(g.Dir)
+	if name == "" || slices.Contains(names, name) {
+		return
+	}
+	data, err := json.Marshal(append(names, name))
+	if err == nil {
+		err = writeMark(path, data)
+	}
+	if err != nil {
+		g.Log.Warn("os commits não vão dizer quem conduziu a sessão", "erro", err)
+	}
+}
+
+func readDrivers(dir string) []string {
+	var names []string
+	if data, err := os.ReadFile(markFile(dir, driversMark)); err != nil || json.Unmarshal(data, &names) != nil {
+		return nil
+	}
+	return names
+}
+
+// withDrivers acrescenta quem conduziu às linhas de uma sessão marcada. Com mais gente
+// do que cabe, ficam os primeiros e a conta do resto.
+func withDrivers(trailers, names []string) []string {
+	if len(trailers) == 0 {
+		return trailers
+	}
+	for i, name := range names {
+		if i == maxDrivers-1 && len(names) > maxDrivers {
+			name = fmt.Sprintf("mais %d pessoas", len(names)-i)
+		}
+		if i < maxDrivers && len(trailers) < protocol.MaxTrailers {
+			trailers = append(trailers, protocol.DrivenBy(name))
+		}
+	}
+	return trailers
+}
+
 func writeMark(path string, data []byte) error {
 	if err := os.WriteFile(path+".tmp", data, 0o600); err != nil {
 		return err
@@ -125,6 +175,9 @@ func sessionTrailers(getenv func(string) string) []string {
 	}
 	var trailers []string
 	if err != nil || json.Unmarshal(data, &trailers) != nil || !protocol.ValidTrailers(trailers) {
+		return nil
+	}
+	if trailers = withDrivers(trailers, readDrivers(dir)); !protocol.ValidTrailers(trailers) {
 		return nil
 	}
 	return trailers

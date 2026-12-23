@@ -47,7 +47,7 @@ func (s *Server) handlePort(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer close(agent.done)
-	if err := pipe(r.Context(), client, agent.conn); err != nil {
+	if err := pipe(r.Context(), client, agent.conn, nil); err != nil {
 		s.log.DebugContext(r.Context(), "preview encerrado com erro", "sandbox", sandboxID, "porta", port, "erro", err)
 	}
 }

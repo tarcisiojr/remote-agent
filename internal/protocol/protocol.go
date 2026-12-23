@@ -11,7 +11,8 @@
 //
 // Num fluxo de quem só acompanha (TypeWatchTerminal), o sentido é um só: o agentd
 // envia a saída e, a cada mudança, o tamanho da tela (TypeSize). O que vier do outro
-// lado é descartado, no Relay e no agentd.
+// lado é descartado, no Relay e no agentd. O de quem conduz (TypeDriveTerminal) é igual,
+// mas os frames binários do outro lado são teclas.
 //
 // Um fluxo de porta (preview) carrega os bytes de uma conexão TCP da sandbox em
 // frames binários, nos dois sentidos, até um dos lados fechar.
@@ -47,6 +48,10 @@ const (
 	// TypeWatchTerminal abre a sessão para quem só pode ver. O agentd diz que o
 	// atende com FeatureWatch.
 	TypeWatchTerminal = "watch_terminal"
+	// TypeDriveTerminal é o de quem conduz a sessão de outra pessoa: além da saída, as
+	// teclas vão para a sessão. Driver é o nome dela, para os commits. O agentd diz que
+	// o atende com FeatureDrive.
+	TypeDriveTerminal = "drive_terminal"
 	TypeCreateSession = "create_session"
 	TypeKillSession   = "kill_session"
 	TypeOpenUpload    = "open_upload"
@@ -92,11 +97,20 @@ const (
 	FeatureWatch = "watch"
 	// FeatureSuggest: atende TypeSuggestInput. Vale o mesmo para as sandboxes antigas.
 	FeatureSuggest = "suggest"
+	// FeatureDrive: atende TypeDriveTerminal, e marca os commits de quem conduziu.
+	FeatureDrive = "drive"
 )
 
 // StatusSessionNotFound é o código WebSocket que fecha o fluxo quando a sessão
 // pedida não existe.
 const StatusSessionNotFound = 4404
+
+// Como o Relay fecha o fluxo de quem conduz: o dono digitou, ou fechou a última tela
+// dele na sessão.
+const (
+	StatusOwnerTyped = 4410
+	StatusOwnerLeft  = 4411
+)
 
 // maxFeatures limita o que o hello anuncia.
 const maxFeatures = 32
@@ -253,6 +267,8 @@ type ControlMessage struct {
 	// Trailers são as linhas que identificam o agente nos commits da sessão
 	// criada; ver ValidTrailers.
 	Trailers []string `json:"trailers,omitempty"`
+	// Driver é quem conduz, em TypeDriveTerminal; ver DrivenBy.
+	Driver string `json:"driver,omitempty"`
 	// Data é a resposta de workspace, em JSON; até MaxWorkspaceData.
 	Data json.RawMessage `json:"data,omitempty"`
 	// SessionCreatedAt e LineEmpty são de suggest_input: a sessão certa, e a palavra
@@ -370,6 +386,11 @@ func NewWatchTerminal(streamID, session string) ControlMessage {
 	return ControlMessage{Type: TypeWatchTerminal, StreamID: streamID, Session: session}
 }
 
+// NewDriveTerminal pede a sessão para driver a conduzir.
+func NewDriveTerminal(streamID, session, driver string) ControlMessage {
+	return ControlMessage{Type: TypeDriveTerminal, StreamID: streamID, Session: session, Driver: driver}
+}
+
 // NewCreateSession pede ao agentd uma nova sessão; name vazio deixa o agentd
 // escolher e command vazio usa o comando inicial padrão da sandbox. Sem agent, o
 // executável é o primeiro do PATH. trailers são as linhas que identificam o
@@ -471,7 +492,10 @@ func (m ControlMessage) Validate() error {
 		if !ValidSize(m.Cols, m.Rows) {
 			return fmt.Errorf("%w: tamanho %dx%d", ErrInvalidMessage, m.Cols, m.Rows)
 		}
-	case TypeWatchTerminal:
+	case TypeWatchTerminal, TypeDriveTerminal:
+		if m.Type == TypeDriveTerminal && !ValidTrailers([]string{DrivenBy(m.Driver)}) {
+			return fmt.Errorf("%w: driver %q", ErrInvalidMessage, m.Driver)
+		}
 		if err := requireID("streamId", m.StreamID); err != nil {
 			return err
 		}

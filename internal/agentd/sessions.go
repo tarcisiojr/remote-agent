@@ -52,6 +52,8 @@ type SessionManager interface {
 	AttachCommand(name string) []string
 	// Watch prepara a entrada de quem só vê; ErrSessionNotFound se ela não existe.
 	Watch(ctx context.Context, name string) (Visit, error)
+	// Drive prepara a de quem conduz a sessão de outra pessoa, que também digita.
+	Drive(ctx context.Context, name string) (Visit, error)
 	// ScreenSize é o tamanho atual da tela da sessão.
 	ScreenSize(ctx context.Context, name string) (cols, rows uint16, err error)
 }

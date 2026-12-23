@@ -49,6 +49,9 @@ type Config struct {
 	PingInterval time.Duration
 	// CallTimeout é quanto o Relay espera a resposta de um comando (criar/encerrar sessão).
 	CallTimeout time.Duration
+	// OwnerPing é de quanto em quanto tempo se confere a tela do dono com outra pessoa
+	// no controle.
+	OwnerPing time.Duration
 	// Observe recebe cada pedido atendido, para as métricas; nil não mede.
 	Observe httpwatch.Observer
 	// Now é o relógio; nil usa o do sistema.
@@ -69,6 +72,8 @@ type Server struct {
 	renewals  renewLimiter
 	// terminals é quantos terminais estão abertos agora.
 	terminals atomic.Int64
+	// seats é quem está em cada sessão; ver drive.go.
+	seats seats
 }
 
 // NewServer valida a configuração e cria o Server.
@@ -87,6 +92,9 @@ func NewServer(cfg Config, log *slog.Logger) (*Server, error) {
 	}
 	if cfg.CallTimeout <= 0 {
 		cfg.CallTimeout = defaultCallTimeout
+	}
+	if cfg.OwnerPing <= 0 {
+		cfg.OwnerPing = ownerPing
 	}
 	s := &Server{cfg: cfg, hub: NewHub(), log: log}
 	if cfg.PlatformURL != "" {
@@ -116,6 +124,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /v1/sandboxes/{id}/sessions/{name}/suggest", s.api(s.handleSuggest))
 	mux.HandleFunc("GET /v1/sandboxes/{id}/sessions/{name}/terminal", s.api(s.handleTerminal))
 	mux.HandleFunc("GET /v1/sandboxes/{id}/sessions/{name}/watch", s.api(s.handleWatch))
+	mux.HandleFunc("GET /v1/sandboxes/{id}/sessions/{name}/drive", s.api(s.handleDrive))
 	mux.HandleFunc("POST /v1/sandboxes/{id}/uploads", s.api(s.handleUpload))
 	mux.HandleFunc("GET /v1/sandboxes/{id}/ports/{port}", s.api(s.handlePort))
 	mux.HandleFunc("PUT /v1/sandboxes/{id}/env/{name}", s.api(s.handleSetEnv))
@@ -140,7 +149,11 @@ func (s *Server) handleHealth(w http.ResponseWriter, _ *http.Request) {
 }
 
 func (s *Server) handleListSandboxes(w http.ResponseWriter, _ *http.Request) {
-	writeJSON(w, http.StatusOK, map[string]any{"items": s.hub.List()})
+	items := s.hub.List()
+	for i := range items {
+		items[i].Terminals = s.seats.count(items[i].ID)
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"items": items})
 }
 
 // api exige o token interno do control plane nas rotas usadas pelo navegador.

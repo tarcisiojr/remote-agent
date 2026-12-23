@@ -525,6 +525,10 @@ func (f *fakeSessions) Kill(_ context.Context, name string) error {
 
 func (f *fakeSessions) AttachCommand(string) []string { return f.attach }
 
+func (f *fakeSessions) Drive(ctx context.Context, name string) (Visit, error) {
+	return f.Watch(ctx, name)
+}
+
 func (f *fakeSessions) Watch(_ context.Context, name string) (Visit, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()

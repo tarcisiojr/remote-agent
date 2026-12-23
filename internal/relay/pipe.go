@@ -11,11 +11,12 @@ import (
 // até que os dois lados terminem. Quando um lado fecha, o outro é fechado de forma
 // ordenada (com handshake), em vez de cancelar o contexto: na coder/websocket,
 // cancelar o contexto de uma leitura derruba a conexão sem aviso ao par.
-// Devolve nil quando o encerramento foi normal.
-func pipe(ctx context.Context, a, b *websocket.Conn) error {
+// Devolve nil quando o encerramento foi normal. from, se houver, acompanha
+// a ponta a.
+func pipe(ctx context.Context, a, b *websocket.Conn, from *tap) error {
 	errc := make(chan error, 2)
-	go func() { errc <- forward(ctx, a, b) }()
-	go func() { errc <- forward(ctx, b, a) }()
+	go func() { errc <- forward(ctx, a, b, from) }()
+	go func() { errc <- forward(ctx, b, a, nil) }()
 
 	first := <-errc
 	<-errc
@@ -25,15 +26,29 @@ func pipe(ctx context.Context, a, b *websocket.Conn) error {
 	return first
 }
 
+// tap acompanha o que vem de uma ponta.
+type tap struct {
+	// frame vê cada frame antes de ele seguir.
+	frame func(websocket.MessageType, []byte)
+	// gone diz que não vem mais nada, sem esperar a outra ponta se despedir.
+	gone func()
+}
+
 // forward copia frames de src para dst; ao falhar, fecha a ponta oposta.
-func forward(ctx context.Context, src, dst *websocket.Conn) error {
+func forward(ctx context.Context, src, dst *websocket.Conn, from *tap) error {
+	if from == nil {
+		from = &tap{frame: func(websocket.MessageType, []byte) {}, gone: func() {}}
+	}
 	for {
 		typ, data, err := src.Read(ctx)
 		if err != nil {
+			from.gone()
 			dst.Close(websocket.StatusNormalClosure, "")
 			return err
 		}
+		from.frame(typ, data)
 		if err := dst.Write(ctx, typ, data); err != nil {
+			from.gone()
 			src.Close(websocket.StatusNormalClosure, "")
 			return err
 		}

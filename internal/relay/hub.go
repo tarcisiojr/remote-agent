@@ -29,6 +29,8 @@ type SandboxInfo struct {
 	Reported bool `json:"reported"`
 	// Ports são as portas TCP abertas na sandbox, que podem ir ao preview.
 	Ports []int `json:"ports,omitempty"`
+	// Terminals é quantas telas o dono tem abertas em cada sessão.
+	Terminals map[string]int `json:"terminals,omitempty"`
 }
 
 // agentSession é a conexão de controle de um agentd.

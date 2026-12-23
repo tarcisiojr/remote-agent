@@ -21,7 +21,7 @@ const (
 	watchReadLimit = 4 << 10
 )
 
-// Visit é a entrada de quem só vê uma sessão.
+// Visit é a entrada de outra pessoa numa sessão.
 type Visit struct {
 	Command    []string
 	Cols, Rows uint16
@@ -50,31 +50,49 @@ func (v *visits) hides(at time.Time) bool {
 // O TERM é um que não recebe a área de transferência (OSC 52): o que a pessoa
 // copia na sessão não chega a quem vê. -T devolve as cores que ele perderia.
 func (t *TmuxSessions) Watch(ctx context.Context, name string) (Visit, error) {
+	v, activity, err := t.enter(ctx, name, "read-only,ignore-size")
+	if err != nil {
+		return Visit{}, err
+	}
+	done := t.visit(name, activity)
+	v.Entered, v.Left = done, done
+	return v, nil
+}
+
+// Drive é o Watch de quem também digita. Ele conta como uso da sessão.
+func (t *TmuxSessions) Drive(ctx context.Context, name string) (Visit, error) {
+	v, _, err := t.enter(ctx, name, "ignore-size")
+	v.Entered, v.Left = func() {}, func() {}
+	return v, err
+}
+
+// enter confere a sessão e monta o cliente com as opções flags. Diz também quando ela
+// foi usada por último.
+func (t *TmuxSessions) enter(ctx context.Context, name, flags string) (Visit, time.Time, error) {
 	t.mu.Lock()
 	pane := t.created[name]
 	t.mu.Unlock()
 	if pane == "" {
-		return Visit{}, fmt.Errorf("%w: %s", ErrSessionNotFound, name)
+		return Visit{}, time.Time{}, fmt.Errorf("%w: %s", ErrSessionNotFound, name)
 	}
 	fields, err := t.describe(ctx, name, paneFormat+"\t#{session_activity}\t"+sizeFormat)
 	if err != nil {
-		return Visit{}, err
+		return Visit{}, time.Time{}, err
 	}
 	if len(fields) != 5 || fields[0] != pane {
-		return Visit{}, fmt.Errorf("%w: %s", ErrSessionNotFound, name)
+		return Visit{}, time.Time{}, fmt.Errorf("%w: %s", ErrSessionNotFound, name)
 	}
 	cols, rows, err := parseScreenSize(fields[2:])
 	if err != nil {
-		return Visit{}, err
+		return Visit{}, time.Time{}, err
 	}
-	done := t.visit(name, unixTime(fields[1]))
 	return Visit{
 		Command: []string{
 			"env", "TERM=screen-256color", "tmux", "-L", t.Socket, "-T", "RGB,strikethrough",
-			"attach-session", "-f", "read-only,ignore-size", "-t", "=" + name,
+			"attach-session", "-f", flags, "-t", "=" + name,
 		},
-		Cols: cols, Rows: rows, Entered: done, Left: done,
-	}, nil
+		Cols: cols, Rows: rows,
+	}, unixTime(fields[1]), nil
 }
 
 // visit anota uma entrada e devolve como dizer que ela terminou; repetir não faz nada.
@@ -189,14 +207,36 @@ func parseScreenSize(fields []string) (cols, rows uint16, err error) {
 
 // serveWatch envia a tela da sessão a quem só vê, até um dos lados terminar.
 func (a *Agent) serveWatch(ctx context.Context, msg protocol.ControlMessage) error {
+	return a.serveVisit(ctx, msg, a.sessions.Watch, watchReadLimit, nil)
+}
+
+// serveDrive é o serveWatch de quem conduz: as teclas vão para a sessão. A primeira
+// marca os commits da sandbox, que passam a dizer quem mais a conduziu.
+func (a *Agent) serveDrive(ctx context.Context, msg protocol.ControlMessage) error {
+	marked := false
+	return a.serveVisit(ctx, msg, a.sessions.Drive, streamReadLimit, func(term Terminal, data []byte) error {
+		if !marked && a.cfg.OnDriver != nil {
+			a.cfg.OnDriver(msg.Driver)
+		}
+		marked = true
+		if a.cfg.OnInput != nil {
+			a.cfg.OnInput(msg.Session, data)
+		}
+		_, err := term.Write(data)
+		return err
+	})
+}
+
+// serveVisit mostra a sessão a outra pessoa. typed recebe as teclas dela; nil as descarta.
+func (a *Agent) serveVisit(ctx context.Context, msg protocol.ControlMessage, enter func(context.Context, string) (Visit, error), limit int64, typed func(Terminal, []byte) error) error {
 	conn, err := a.dial(ctx, "/v1/agent/streams/"+msg.StreamID)
 	if err != nil {
 		return err
 	}
 	defer conn.CloseNow()
-	conn.SetReadLimit(watchReadLimit)
+	conn.SetReadLimit(limit)
 
-	visit, err := a.sessions.Watch(ctx, msg.Session)
+	visit, err := enter(ctx, msg.Session)
 	if err != nil {
 		conn.Close(StatusSessionNotFound, "sessão não encontrada")
 		return err
@@ -220,9 +260,14 @@ func (a *Agent) serveWatch(ctx context.Context, msg protocol.ControlMessage) err
 		_ = copyTerminalToConn(ctx, &firstRead{Terminal: term, seen: visit.Entered}, conn)
 		conn.Close(websocket.StatusNormalClosure, "")
 	}()
-	// Nada do que chega é usado: ler só mostra quando o outro lado foi embora.
+	// De quem só vê, ler apenas mostra quando ele foi embora. O tamanho da tela é o do
+	// dono: um frame de texto não muda nada.
 	for {
-		if _, _, err := conn.Read(ctx); err != nil {
+		typ, data, err := conn.Read(ctx)
+		if err == nil && typed != nil && typ == websocket.MessageBinary {
+			err = typed(term, data)
+		}
+		if err != nil {
 			if isExpectedEnd(err) {
 				return nil
 			}

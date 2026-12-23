@@ -199,6 +199,7 @@ func run(log *slog.Logger) error {
 		Version:        version,
 		AttachmentsDir: attachments,
 		OnInput:        onInput,
+		OnDriver:       marks.AddDriver,
 		Env:            env,
 		WaitingFor:     waitingFor,
 		OnNote:         notes.Note,

@@ -27,3 +27,6 @@ func ValidTrailers(trailers []string) bool {
 	}
 	return true
 }
+
+// DrivenBy é a linha dos commits de uma sandbox que outra pessoa conduziu.
+func DrivenBy(name string) string { return "Driven-By: " + name }

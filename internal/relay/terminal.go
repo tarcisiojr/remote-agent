@@ -62,7 +62,14 @@ func (s *Server) bridge(ctx context.Context, browser *websocket.Conn, ps *pendin
 	s.terminals.Add(1)
 	defer s.terminals.Add(-1)
 	s.log.InfoContext(ctx, "terminal aberto", "sandbox", sandboxID, "sessao", session)
-	if err := pipe(ctx, browser, agent.conn); err != nil {
+	key := seatKey{sandboxID, session}
+	// Antes de repassar: a tecla do dono não divide a linha com a de quem conduzia.
+	owner := &tap{gone: s.seats.sit(key, browser), frame: func(typ websocket.MessageType, data []byte) {
+		if typ == websocket.MessageBinary && protocol.TypedInput(data) {
+			s.seats.typed(key)
+		}
+	}}
+	if err := pipe(ctx, browser, agent.conn, owner); err != nil {
 		s.log.InfoContext(ctx, "terminal encerrado com erro", "sandbox", sandboxID, "sessao", session, "erro", err)
 		return
 	}

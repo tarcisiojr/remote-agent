@@ -11,6 +11,7 @@ const (
 	codeSandboxNotFound = "sandbox_not_found"
 	codeSessionNotFound = "session_not_found"
 	codeSandboxOutdated = "sandbox_outdated"
+	codeOwnerAway       = "owner_away"
 	codeSessionExists   = "session_exists"
 	codeTooLarge        = "too_large"
 	codeLengthRequired  = "length_required"

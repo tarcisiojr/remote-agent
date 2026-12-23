@@ -46,6 +46,8 @@ type Config struct {
 	ReportInterval time.Duration
 	// OnInput recebe o que é digitado em cada sessão; nil ignora.
 	OnInput func(session string, data []byte)
+	// OnDriver recebe o nome de quem começou a digitar na sandbox sem ser o dono.
+	OnDriver func(name string)
 	// Ports lista as portas abertas na sandbox; nil lê /proc.
 	Ports func() []int
 	// LocalPort é a do acesso às ferramentas, que o preview não abre.
@@ -146,7 +148,7 @@ func (a *Agent) connectOnce(ctx context.Context) error {
 	// Textos e variáveis chegam em JSON: "<" vira \u003c, seis vezes maior.
 	conn.SetReadLimit(controlReadLimit)
 
-	if err := wsjson.Write(ctx, conn, protocol.NewHello(a.cfg.SandboxID, a.cfg.Version, protocol.FeatureSessionAgent, protocol.FeatureWatch, protocol.FeatureSuggest)); err != nil {
+	if err := wsjson.Write(ctx, conn, protocol.NewHello(a.cfg.SandboxID, a.cfg.Version, protocol.FeatureSessionAgent, protocol.FeatureWatch, protocol.FeatureSuggest, protocol.FeatureDrive)); err != nil {
 		return fmt.Errorf("enviando hello: %w", err)
 	}
 	a.backoff.Reset()
@@ -193,6 +195,8 @@ func (a *Agent) handleControl(ctx context.Context, conn *websocket.Conn, msg pro
 		go a.logErr("terminal encerrado com erro", msg.StreamID, func() error { return a.serveTerminal(ctx, msg) })
 	case protocol.TypeWatchTerminal:
 		go a.logErr("acompanhamento encerrado com erro", msg.StreamID, func() error { return a.serveWatch(ctx, msg) })
+	case protocol.TypeDriveTerminal:
+		go a.logErr("condução encerrada com erro", msg.StreamID, func() error { return a.serveDrive(ctx, msg) })
 	case protocol.TypeOpenUpload:
 		go a.logErr("anexo recusado", msg.StreamID, func() error { return a.serveUpload(ctx, msg) })
 	case protocol.TypeOpenPort:
