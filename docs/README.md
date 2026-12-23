@@ -57,6 +57,7 @@ Plataforma para provisionar ambientes remotos (VMs e pods) e operar **clients de
 |---|---|
 | [Ambiente local](development/ambiente-local.md) | Ferramentas, Docker Compose, usuários de teste, GitLab, GitHub e automação |
 | [Testes e2e](development/testes-e2e.md) | `make e2e`: rodar, investigar uma falha, escrever um cenário e o isolamento |
+| [Testes instáveis](development/testes-instaveis.md) | Achar os testes que variam, corrigir sem afrouxar e o que o CI recusa |
 | [Organização do código](development/organizacao-do-codigo.md) | Pacotes, regras de dependência, testes e onde acrescentar cada coisa |
 | [API REST](development/api-rest.md) | Paginação, filtros, ordenação, expansão, erros e todas as rotas |
 | [Tokens de API](development/api-tokens.md) | Usar a API num script, com `curl` do começo ao fim, e os escopos |
@@ -112,5 +113,6 @@ Plataforma para provisionar ambientes remotos (VMs e pods) e operar **clients de
 | [0050](adr/0050-preview-no-convite.md) | Preview numa sessão compartilhada: um endereço por pessoa e porta, com corte na hora, e cookies que um vizinho não planta | Aceito |
 | [0051](adr/0051-servidores-mcp-pela-plataforma.md) | Servidores MCP do cadastro, atendidos pela plataforma: a credencial fora da sandbox e tudo conferido a cada pedido | Aceito |
 | [0052](adr/0052-robo-por-github-app.md) | O GitHub App instalado como robô do time: um token por repositório e operação, e a prova de quem administra | Aceito |
+| [0056](adr/0056-aproveitar-a-aprovacao-do-ci.md) | A versão aproveita o CI que já aprovou o mesmo commit | Aceito |
 
 Modelo de ADR: [adr/template.md](adr/template.md).

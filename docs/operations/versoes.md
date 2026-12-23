@@ -248,13 +248,17 @@ A assinatura prova que o arquivo saiu do `release.yml` numa tag `v*`, e não que
 2. Num pull request, ponha a versão em `version` e `appVersion` do `Chart.yaml` e nas imagens do `values.yaml`, e troque `[Não lançado]` por `[X.Y.Z] - AAAA-MM-DD` no `CHANGELOG.md`, com uma seção `[Não lançado]` vazia acima.
 3. Depois do merge, crie a tag no commit da `main`: `git tag -a vX.Y.Z -m vX.Y.Z && git push origin vX.Y.Z`. Se você tem uma chave de assinatura no Git, use `-s` no lugar de `-a`; quem prova a origem do que é publicado é a assinatura do workflow. Para testar antes, use `vX.Y.Z-rc.1` no mesmo commit: a candidata não muda nada no repositório.
 
-O workflow confere a tag, o chart e o changelog, roda os testes, constrói, procura vulnerabilidades e ensaia a publicação num registry descartável. Só então envia as imagens sem tag, assina, põe as tags (a do chart por último) e cria a versão no GitHub. Uma tag publicada nunca é sobrescrita: para corrigir, lance outra versão.
+O workflow confere a tag, o chart e o changelog, roda os testes (ou [aproveita os que já rodaram](#quando-os-testes-não-se-repetem)), constrói, procura vulnerabilidades e ensaia a publicação num registry descartável. Só então envia as imagens sem tag, assina, põe as tags (a do chart por último) e cria a versão no GitHub. Uma tag publicada nunca é sobrescrita: para corrigir, lance outra versão.
 
 Se falhar no meio, use **Re-run failed jobs**, em até 30 dias: ele reaproveita as imagens já construídas. Não use *Re-run all jobs*: ele constrói de novo, com outros digests, e a publicação recusa o que já tiver tag.
 
 Publicada a versão, ponha-a em `FROM`, no começo de `deploy/k8s/test-upgrade.sh`: é dela que o ensaio da atualização (`make kube-upgrade-check`) passa a partir. Se a API mudou, ajuste também o `before` de `test-upgrade.py`, que roda na versão publicada.
 
 Depois da primeira publicação, confira sem login se os sete pacotes estão públicos: num fork, o GitHub pode criá-los como privados.
+
+### Quando os testes não se repetem
+
+Se o CI completo já aprovou exatamente o commit da tag, na `main` ou num branch `ci/` deste repositório, a versão não o roda de novo. O resumo da execução traz o link da aprovação. O CI que ainda está rodando, falhou em algo ou pulou o teste no cluster não conta, e aí os testes rodam ali mesmo. A varredura das dependências e das imagens, o ensaio da publicação e as assinaturas acontecem sempre. O motivo está na [ADR 0056](../adr/0056-aproveitar-a-aprovacao-do-ci.md).
 
 ### Vulnerabilidades
 
