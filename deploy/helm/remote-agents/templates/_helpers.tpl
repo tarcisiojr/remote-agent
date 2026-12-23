@@ -43,3 +43,24 @@ resources: {{- toYaml .Values.resources | nindent 2 }}
 {{- end }}
 {{- end }}
 {{- end }}
+
+{{- /* A imagem sem a etiqueta e o digest. */ -}}
+{{- define "ra.repository" -}}
+{{ regexReplaceAll "(:[^:/@]+)?(@.*)?$" . "" }}
+{{- end }}
+
+{{- /* O repositório de uma imagem que precisa vir por digest. Uso: dict "name" "image". */ -}}
+{{- define "ra.pinnedRepository" -}}
+{{- if not (regexMatch "@sha256:[0-9a-f]{64}$" (.image | default "")) }}
+{{- fail (printf "imageSignatures exige %s por digest: %q seria recusada pelo cluster" .name (.image | default "")) }}
+{{- end }}
+{{- include "ra.repository" .image }}
+{{- end }}
+
+{{- /* CEL: as imagens de um pod, ou do modelo de pod, na variável indicada. */ -}}
+{{- define "ra.podImages" -}}
+[{{ . }}.kind == 'Pod' ? {{ . }}.spec : {{ . }}.spec.template.spec].map(s,
+        s.containers.map(c, c.?image.orValue('')) + s.?initContainers.orValue([]).map(c, c.?image.orValue(''))
+        + s.?ephemeralContainers.orValue([]).map(c, c.?image.orValue(''))
+        + s.?volumes.orValue([]).filter(v, has(v.image)).map(v, v.image.?reference.orValue('')))
+{{- end }}

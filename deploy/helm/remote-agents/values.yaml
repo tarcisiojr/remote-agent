@@ -153,6 +153,41 @@ registry:
   # Faixas dos nós, além daquele em que o registry roda (ex.: [10.0.0.0/24]).
   nodeCIDRs: []
 
+# O cluster confere a assinatura das imagens antes de criar cada pod, nos dois
+# namespaces (docs/operations/assinatura-no-cluster.md). Exige o Kyverno 1.20 ou mais
+# novo, que o chart não instala, e todas as imagens por digest.
+imageSignatures:
+  enabled: false
+  # Só relata o que recusaria, sem impedir nada. Use antes de valer numa instalação que
+  # já tem sandboxes.
+  auditOnly: false
+  # Quem assina as imagens da plataforma: a expressão regular do workflow, sempre
+  # comparada inteira, e o emissor. O chart publicado traz a do repositório que o publicou.
+  identity: https://github\.com/tarcisiojr/remote-agents/\.github/workflows/release\.yml@refs/tags/v[0-9].*
+  issuer: https://token.actions.githubusercontent.com
+  # Chave pública (PEM) de quem assina de novo as imagens num espelho interno. Com ela,
+  # identity e issuer não valem, e nada do Sigstore é consultado.
+  publicKey: ""
+  # Outros endereços das imagens da plataforma, sem etiqueta, além dos de images. Antes
+  # de mudar de registry, inclua o novo; depois, deixe o antigo enquanto houver sandboxes dele.
+  repositories: []
+  # Repositórios aceitos sem assinatura, só por digest (ex.: a imagem do backup). As de
+  # images.agents, images.browser, images.scanner e registry.image já entram.
+  trusted: []
+  # De onde vêm as chaves do Sigstore. Vazio, da internet (tuf-repo-cdn.sigstore.dev).
+  # trustedRoot é o JSON de "cosign trusted-root create" e dispensa a rede a partir do
+  # Kyverno 1.20.1; tuf aponta um espelho do repositório TUF, com o root.json em base64.
+  trustedRoot: ""
+  tuf:
+    mirror: ""
+    root: ""
+  # Secrets, no namespace do Kyverno, com o acesso a um registry que pede senha.
+  pullSecrets: []
+  # Namespace do Kyverno, que precisa ler do registry do cluster.
+  controllerNamespace: kyverno
+  # Segundos até desistir de uma conferência, de 1 a 30. Quem desiste recusa.
+  timeoutSeconds: 30
+
 # Verificação das imagens, com o registry ligado (docs/operations/seguranca-blueprints.md).
 scan:
   # De onde a base de falhas é baixada, uma vez por dia, por uma porta do proxy de

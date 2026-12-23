@@ -136,6 +136,10 @@ spec:
           podSelector: { matchExpressions: [{ key: remote-agents.{{ . }}, operator: Exists }] }
         {{- end }}
         {{- end }}
+        {{- if .Values.imageSignatures.enabled }}
+        # O Kyverno lê daqui a assinatura das imagens da plataforma copiadas.
+        - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: {{ .Values.imageSignatures.controllerNamespace }} } }
+        {{- end }}
         {{- range .Values.registry.nodeCIDRs }}
         - ipBlock: { cidr: {{ . }} }
         {{- end }}

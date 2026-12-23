@@ -1,0 +1,147 @@
+{{- with .Values.imageSignatures }}
+{{- if .enabled }}
+{{- if not ($.Capabilities.APIVersions.Has "policies.kyverno.io/v1/ImageValidatingPolicy") }}
+{{- fail "imageSignatures.enabled exige o Kyverno 1.20 ou mais novo, que não está neste cluster: instale-o antes (docs/operations/assinatura-no-cluster.md). Com helm template, informe --api-versions policies.kyverno.io/v1/ImageValidatingPolicy" }}
+{{- end }}
+{{- if not (or .publicKey (and .identity .issuer)) }}
+{{- fail "imageSignatures exige identity e issuer, ou publicKey: sem eles, qualquer assinatura serviria" }}
+{{- end }}
+{{- if and .publicKey (not (contains "-----BEGIN PUBLIC KEY-----" .publicKey)) }}
+{{- fail "imageSignatures.publicKey precisa ser a chave pública em PEM (-----BEGIN PUBLIC KEY-----)" }}
+{{- end }}
+{{- if or (lt (int .timeoutSeconds) 1) (gt (int .timeoutSeconds) 30) }}
+{{- fail "imageSignatures.timeoutSeconds vai de 1 a 30" }}
+{{- end }}
+{{- /* Uma etiqueta pode mudar de conteúdo entre a conferência e o download. */ -}}
+{{- $images := $.Values.images }}
+{{- $platform := dict }}
+{{- range $id := list "controlplane" "relay" "egress" "web" "sandbox" "dockerd" }}
+{{- $_ := set $platform (printf "images.%s" $id) (get $images $id) }}
+{{- end }}
+{{- range $i, $image := $images.previousDockerd }}
+{{- $_ := set $platform (printf "images.previousDockerd[%d]" $i) $image }}
+{{- end }}
+{{- $others := dict "images.browser" $images.browser }}
+{{- range $id, $image := $images.agents }}
+{{- $_ := set $others (printf "images.agents.%s" $id) $image }}
+{{- end }}
+{{- if $.Values.registry.enabled }}
+{{- $_ := set $others "registry.image" $.Values.registry.image }}
+{{- end }}
+{{- if include "ra.scan" $ }}
+{{- $_ := set $others "images.scanner" $images.scanner }}
+{{- end }}
+{{- $signed := list }}
+{{- range $name, $image := $platform }}
+{{- $signed = append $signed (include "ra.pinnedRepository" (dict "name" $name "image" $image)) }}
+{{- end }}
+{{- range .repositories }}{{ $signed = append $signed (include "ra.repository" .) }}{{ end }}
+{{- $trusted := list }}
+{{- range $name, $image := $others }}{{ if $image }}
+{{- $trusted = append $trusted (include "ra.pinnedRepository" (dict "name" $name "image" $image)) }}
+{{- end }}{{ end }}
+{{- range .trusted }}{{ $trusted = append $trusted (include "ra.repository" .) }}{{ end }}
+{{- range $trusted }}{{ if has . $signed }}
+{{- fail (printf "imageSignatures: %s é das imagens da plataforma, que precisam de assinatura, e não pode ser aceito só por digest" .) }}
+{{- end }}{{ end }}
+{{- /* Só o que a plataforma constrói: a base copiada para o mesmo registry tem assinatura. */ -}}
+{{- $unsigned := list }}
+{{- range $trusted | uniq | sortAlpha }}{{ $unsigned = append $unsigned (regexQuoteMeta .) }}{{ end }}
+{{- if $.Values.registry.enabled }}
+{{- $registry := regexQuoteMeta (printf "%s:%v/remote-agents/" $.Values.registry.clusterIP $.Values.registry.port) }}
+{{- $unsigned = append $unsigned (printf "%s(blueprint|agent)-[a-z0-9._-]+" $registry) }}
+{{- end }}
+{{- $quoted := list }}
+{{- range $signed | uniq | sortAlpha }}{{ $quoted = append $quoted (regexQuoteMeta .) }}{{ end }}
+{{- $suffix := "(:[A-Za-z0-9_][A-Za-z0-9_.-]*)?@sha256:[0-9a-f]{64}$" }}
+{{- $podSpec := "(object.kind == 'Pod' ? object.spec : object.spec.template.spec)" }}
+# Confere as imagens de cada pod antes de ele existir (ADR 0054). O StatefulSet e o
+# Deployment também: a sandbox que não pode ligar diz por quê na hora, e uma
+# atualização recusada não derruba o que está no ar.
+apiVersion: policies.kyverno.io/v1
+kind: ImageValidatingPolicy
+metadata: { name: {{ $.Values.sandboxes.namespace }}-signatures }
+spec:
+  validationActions: [{{ if .auditOnly }}Audit{{ else }}Deny{{ end }}]
+  # Sem o Kyverno para responder, o cluster recusa.
+  failurePolicy: {{ if .auditOnly }}Ignore{{ else }}Fail{{ end }}
+  webhookConfiguration: { timeoutSeconds: {{ int .timeoutSeconds }} }
+  evaluation: { background: { enabled: {{ .auditOnly }} } }
+  matchConstraints:
+    namespaceSelector:
+      matchExpressions:
+        - key: kubernetes.io/metadata.name
+          operator: In
+          values: [{{ $.Release.Namespace }}, {{ $.Values.sandboxes.namespace }}]
+    resourceRules:
+      - { apiGroups: [""], apiVersions: [v1], operations: [CREATE, UPDATE], resources: [pods, pods/ephemeralcontainers] }
+      - { apiGroups: [apps], apiVersions: [v1], operations: [CREATE, UPDATE], resources: [deployments, statefulsets] }
+  matchConditions:
+    # Suspender, apagar e mudar rótulos não trazem imagem nova: valem sem o Kyverno e
+    # nas sandboxes de antes desta política.
+    - name: nova-imagem-ou-ligando
+      expression: >-
+        request.operation == 'CREATE'
+        || (object.kind != 'Pod' && object.spec.?replicas.orValue(1) > oldObject.spec.?replicas.orValue(1))
+        || {{ include "ra.podImages" "object" }}
+        != {{ include "ra.podImages" "oldObject" }}
+  {{- with .pullSecrets }}
+  credentials: { secrets: {{ toJson . }} }
+  {{- end }}
+  # Todas: o que não é conhecido é recusado, e não ignorado.
+  matchImageReferences: [{ expression: "true" }]
+  # Os contêineres o Kyverno já conhece; os agentes e o navegador são volumes.
+  images:
+    - name: volumes
+      expression: >-
+        {{ $podSpec }}.?volumes.orValue([])
+        .filter(v, has(v.image)).map(v, v.image.?reference.orValue(''))
+  # Uma etiqueta é recusada, e não trocada pelo digest do momento.
+  validationConfigurations: { mutateDigest: false, verifyDigest: false, required: false }
+  attestors:
+    - name: platform
+      cosign:
+        {{- if .publicKey }}
+        key:
+          data: |
+            {{- .publicKey | trim | nindent 12 }}
+        # Quem confia na própria chave não depende do registro público.
+        ctlog: { insecureIgnoreTlog: true, insecureIgnoreSCT: true }
+        {{- else }}
+        keyless:
+          identities:
+            - subjectRegExp: {{ printf "^(?:%s)$" .identity | quote }}
+              issuer: {{ .issuer | quote }}
+        {{- with .trustedRoot }}
+        trustedRoot:
+          value: {{ . | quote }}
+        {{- end }}
+        {{- if .tuf.mirror }}
+        tuf:
+          mirror: {{ .tuf.mirror | quote }}
+          root: { data: {{ required "imageSignatures.tuf.mirror exige tuf.root, o root.json do espelho em base64" .tuf.root | quote }} }
+        {{- end }}
+        {{- end }}
+  variables:
+    - name: images
+      expression: images.containers + images.initContainers + images.ephemeralContainers + images.volumes
+    - name: loose
+      expression: variables.images.filter(i, !i.matches('@sha256:[0-9a-f]{64}$'))
+    - name: signed
+      expression: variables.images.filter(i, i.matches(r{{ printf "^(%s)%s" (join "|" $quoted) $suffix | squote }}))
+    - name: unknown
+      expression: >-
+        variables.images.filter(i, !(i in variables.signed)
+        {{- if $unsigned }} && !i.matches(r{{ printf "^(%s)%s" (join "|" $unsigned) $suffix | squote }}){{ end }})
+  validations:
+    - expression: variables.loose.size() == 0
+      messageExpression: "'imagens sem digest: ' + variables.loose.join(', ')"
+    - expression: variables.unknown.size() == 0
+      messageExpression: >-
+        'imagens de fora da plataforma: ' + variables.unknown.join(', ')
+        + '. Se forem suas, inclua o repositório em imageSignatures.trusted'
+    - expression: variables.signed.all(i, verifyImageSignatures(i, [attestors.platform]) > 0)
+      messageExpression: >-
+        'sem a assinatura esperada, ou sem como conferi-la agora: ' + variables.signed.join(', ')
+{{- end }}
+{{- end }}
