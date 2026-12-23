@@ -1,8 +1,8 @@
 """Servidor de código simulado: a parte da API do GitLab que os cenários usam e
 os repositórios git de REPOS, servidos por HTTPS. Em github.example.com, responde
 como um GitHub Enterprise. Os quadros e as issues dos dois estão em quadros.py, os
-MRs e PRs que o revisor lê, em revisoes.py, o CI, em pipelines.py, e as
-autorizações, em oauth.py.
+MRs e PRs que o revisor lê, em revisoes.py, o CI, em pipelines.py, as
+autorizações, em oauth.py, e o GitHub App instalado, em instalacoes.py.
 
 Cada token é uma conta: "token-ana" entra como "ana". O que a plataforma escreve
 fica guardado em /recebido, as imagens, em /imagens, e a conta de cada leitura do git,
@@ -22,6 +22,7 @@ import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, unquote, urlsplit
 
+import instalacoes
 import mcp
 import oauth
 import pipelines
@@ -33,6 +34,7 @@ REPOS = ("acme/api", "ana/site")
 # Só dos cenários do quadro e da fila, que mandam os próprios webhooks: dois em
 # subgrupo, no GitLab, e um no GitHub.
 BOARD_REPOS = ("acme/apps/loja", "acme/apps/fila", "acme/portal")
+GIT_REPOS = REPOS + BOARD_REPOS + revisoes.REPOS + pipelines.REPOS + instalacoes.REPOS
 MAX_BODY = 32 << 20
 received = []
 reads = []
@@ -116,6 +118,11 @@ class Handler(BaseHTTPRequestHandler):
     def github(self, method, path, query, body):
         token = self.headers.get("Authorization", "").removeprefix("Bearer ")
         account, data = oauth.account(token), json.loads(body or b"{}")
+        if token.startswith("ghs_"):
+            project = "/".join(path.removeprefix("/api/v3/repos/").split("/")[:2])
+            refused, account = instalacoes.account(token, project, ("metadata", "read") if method == "GET" else ("pull_requests", "write"))
+            if not account:
+                return self.reply(refused, {"message": "Resource not accessible by integration"})
         if not account:
             return self.reply(401, {"message": "Bad credentials"})
         with quadros.lock:
@@ -123,21 +130,25 @@ class Handler(BaseHTTPRequestHandler):
                 answer = revisoes.graphql(data["query"], data.get("variables")) or quadros.graphql(data["query"], data["variables"], account)
                 return self.reply(200, {"data": answer})
             path = path.removeprefix("/api/v3")
-            found = pipelines.github(method, path, query, data, account) or revisoes.github(method, path, data, account)
+            found = instalacoes.github(method, path, data, account) or pipelines.github(method, path, query, data, account) or revisoes.github(method, path, data, account)
             status, answer, *more = found or quadros.github(method, path, data, account)
         # O token de um App não tem escopos: o que ele pode está na instalação.
         scopes = [("X-OAuth-Scopes", "repo, project, workflow")] if token.startswith("token-") else []
         self.reply(status, answer, headers=[*scopes, *(more[0] if more else [])])
 
-    def git_account(self):
+    def git_account(self, url):
         """A conta do token que veio na senha: vazia sem credencial, e None se ela não vale."""
         encoded = self.headers.get("Authorization", "").removeprefix("Basic ")
         token = base64.b64decode(encoded).decode().partition(":")[2]
+        if token.startswith("ghs_"):
+            push = "git-receive-pack" in url.path + url.query
+            repo = url.path.split(".git/")[0].strip("/")
+            return instalacoes.account(token, repo, ("contents", "write" if push else "read"))[1]
         return token and (oauth.account(token) or None)
 
     def git(self, method, url, body):
         """Repassa ao git-http-backend, o CGI que vem com o git."""
-        account = self.git_account()
+        account = self.git_account(url)
         if account is None:
             return self.reply(401, b"", "text/plain", [("WWW-Authenticate", 'Basic realm="git"')])
         with lock:
@@ -197,13 +208,17 @@ class Handler(BaseHTTPRequestHandler):
             self.reply(*pipelines.stored_log(url.path, self.headers))
         elif self.command == "POST" and url.path.startswith("/autorizacoes/"):
             self.reply(200, oauth.act(url.path.removeprefix("/autorizacoes/"), json.loads(body)))
+        elif self.command == "POST" and url.path.startswith("/instalacoes/"):
+            self.reply(200, instalacoes.act(url.path.removeprefix("/instalacoes/"), json.loads(body)))
+        elif answer := instalacoes.server(self.command, self.headers.get("Host", ""), url.path, self.headers, body):
+            self.reply(*answer)
         elif answer := oauth.server(self.command, self.headers.get("Host", ""), url.path, self.headers, body):
             self.reply(*answer)
         elif url.path.startswith(("/api/v3/", "/api/graphql")):
             self.github(self.command, url.path, url.query, body)
         elif url.path.startswith("/api/v4/"):
             self.api(self.command, url.path.removeprefix("/api/v4"), url.query, body)
-        elif url.path.startswith(tuple(f"/{repo}.git/" for repo in REPOS + BOARD_REPOS + revisoes.REPOS + pipelines.REPOS)):
+        elif url.path.startswith(tuple(f"/{repo}.git/" for repo in GIT_REPOS)):
             self.git(self.command, url, body)
         else:
             self.reply(404, {"message": "404 Not Found"})
@@ -211,7 +226,7 @@ class Handler(BaseHTTPRequestHandler):
     do_GET = do_POST = do_PUT = do_PATCH = do_DELETE = handle_any
 
 
-for repo in REPOS + BOARD_REPOS + revisoes.REPOS + pipelines.REPOS:
+for repo in GIT_REPOS:
     create_repo(repo)
 server = ThreadingHTTPServer(("", 443), Handler)
 context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)

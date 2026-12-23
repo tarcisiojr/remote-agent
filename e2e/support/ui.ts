@@ -18,6 +18,15 @@ export async function posting(page: Page, path: RegExp, act: () => Promise<void>
   expect(response.ok(), response.ok() ? "" : `${response.status()} ${await response.text()}`).toBe(true)
 }
 
+/** Abre uma seção das configurações. */
+export async function openSection(page: Page, name: string) {
+  await page.getByRole("button", { name: "Configurações" }).click()
+  await page
+    .getByRole("navigation", { name: "Seções das configurações" })
+    .getByRole("button", { name, exact: true })
+    .click()
+}
+
 /** O grupo da sandbox na barra lateral; o contador de sessões só aparece com ela conectada. */
 export function sandboxHeading(page: Page, title: string): Locator {
   return page.getByRole("button", { name: new RegExp(`^${title}`) })

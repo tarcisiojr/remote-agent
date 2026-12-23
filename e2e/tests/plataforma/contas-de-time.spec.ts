@@ -6,17 +6,9 @@ import { logsOf } from "../../support/docker.ts"
 import { platform, REPO_URL } from "../../support/platform.ts"
 import { commitMessage, readsFromScm, receivedByScm } from "../../support/scm.ts"
 import { expect, test, type Person } from "../../support/test.ts"
-import { expectConnected, openSession, sandboxAction, signIn, TerminalPage } from "../../support/ui.ts"
+import { expectConnected, openSection, openSession, sandboxAction, signIn, TerminalPage } from "../../support/ui.ts"
 
 const TITLE = "API da acme"
-
-async function openSection(page: Page, name: string) {
-  await page.getByRole("button", { name: "Configurações" }).click()
-  await page
-    .getByRole("navigation", { name: "Seções das configurações" })
-    .getByRole("button", { name, exact: true })
-    .click()
-}
 
 async function openTeam(page: Page, team: string) {
   await openSection(page, "Times")
