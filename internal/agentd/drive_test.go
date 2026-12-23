@@ -36,11 +36,11 @@ func TestQuemConduzDigitaENaoMudaOTamanho(t *testing.T) {
 	if err := agent.serveDrive(testCtx(t), protocol.NewDriveTerminal("abc", "s1", "Bia")); err != nil {
 		t.Fatal(err)
 	}
-	if term := <-spawner.spawned; string(term.typed) != "\x1b[Ils\r" || len(term.sizes) != 0 {
+	if term := <-spawner.spawned; string(term.typed) != "ls\r" || len(term.sizes) != 0 {
 		t.Errorf("na sessão: %q %v", term.typed, term.sizes)
 	}
-	// A marca vem antes da primeira tecla, e uma vez.
-	if want := []string{"s1 \x1b[I", "por Bia", "s1 l", "s1 s\r"}; !slices.Equal(seen, want) {
+	// O que passou por resposta do terminal não seguiu. A marca vem antes da primeira tecla, e uma vez.
+	if want := []string{"por Bia", "s1 l", "s1 s\r"}; !slices.Equal(seen, want) {
 		t.Errorf("anotado: %q", seen)
 	}
 }

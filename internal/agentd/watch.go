@@ -211,11 +211,15 @@ func (a *Agent) serveWatch(ctx context.Context, msg protocol.ControlMessage) err
 }
 
 // serveDrive é o serveWatch de quem conduz: as teclas vão para a sessão. A primeira
-// marca os commits da sandbox, que passam a dizer quem mais a conduziu.
+// marca os commits da sandbox, que passam a dizer quem mais a conduziu. O que parece
+// resposta do terminal não marca, e por isso também não segue.
 func (a *Agent) serveDrive(ctx context.Context, msg protocol.ControlMessage) error {
 	marked := false
 	return a.serveVisit(ctx, msg, a.sessions.Drive, streamReadLimit, func(term Terminal, data []byte) error {
-		if !marked && a.cfg.OnDriver != nil && !protocol.AutomaticInput(data) {
+		if len(data) == 0 || protocol.AutomaticInput(data) {
+			return nil
+		}
+		if !marked && a.cfg.OnDriver != nil {
 			a.cfg.OnDriver(msg.Driver)
 			marked = true
 		}
