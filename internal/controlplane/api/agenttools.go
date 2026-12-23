@@ -466,7 +466,8 @@ func (s *Server) agentError(ctx context.Context, sandboxID string, err error) er
 	var missing *cp.AccountMissingError
 	var rejected *cp.SCMError
 	var off *cp.PreviewOffError
-	if errors.As(err, &off) || browserRefusal(err) || cp.RepoDenied(err) || errors.As(err, &missing) || errors.As(err, &rejected) || errors.Is(err, cp.ErrInvalidInput) || errors.Is(err, cp.ErrConflict) || errors.Is(err, cp.ErrNotFound) {
+	var renewal *cp.RenewError
+	if errors.As(err, &renewal) || errors.As(err, &off) || browserRefusal(err) || cp.RepoDenied(err) || errors.As(err, &missing) || errors.As(err, &rejected) || errors.Is(err, cp.ErrInvalidInput) || errors.Is(err, cp.ErrConflict) || errors.Is(err, cp.ErrNotFound) {
 		return err
 	}
 	s.log.ErrorContext(ctx, "ferramenta do agente falhou", "sandbox", sandboxID, "erro", err)

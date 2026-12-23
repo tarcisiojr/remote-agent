@@ -39,9 +39,10 @@ func (in *Integrations) Register(mux *http.ServeMux, s *Server) {
 				{name: "existing", about: "`true` para um recurso que já existe: a conta do time não entra sozinha nele"},
 			}, out: connections.Match{},
 		},
-		route{pattern: "GET /api/v1/connections/servers", summary: "Lista os servidores de código da instalação", handler: in.connectionServers, out: connectionServers{}},
+		route{pattern: "GET /api/v1/connections/servers", summary: "Lista os servidores de código da instalação", handler: in.connectionServers, out: connections.Options{}},
 		route{pattern: "PATCH /api/v1/connections/{id}", summary: "Muda uma conta de código", handler: in.patchConnection, body: connections.Patch{}, out: cp.Connection{}},
-		route{pattern: "DELETE /api/v1/connections/{id}", summary: "Desconecta uma conta de código", handler: in.deleteConnection},
+		route{pattern: "DELETE /api/v1/connections/{id}", summary: "Desconecta uma conta de código", handler: in.deleteConnection, out: connections.Disconnected{},
+			note: "`revocation` diz se o acesso acabou no servidor de código: `revoked`, `failed` ou, no token pessoal, `manual`."},
 		route{pattern: "GET /api/v1/connections/{id}/permissions", summary: "Confere o que o token da conta permite", handler: in.connectionPermissions, out: scm.TokenReport{}},
 		route{pattern: "GET /api/v1/connections/{id}/usage", summary: "Mostra o que usa a conta", handler: in.connectionUsage, out: connections.Usage{}},
 		route{
@@ -55,6 +56,7 @@ func (in *Integrations) Register(mux *http.ServeMux, s *Server) {
 		},
 	)
 	in.teamAccountRoutes(s, mux)
+	in.authorizationRoutes(s, mux)
 }
 
 type (

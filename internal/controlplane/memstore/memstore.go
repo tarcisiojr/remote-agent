@@ -57,6 +57,7 @@ type Store struct {
 	marks          map[string]map[string]authorship.Mark // por sandbox e sessão
 	keyFingerprint string
 	connections    map[string]cp.Connection
+	codeApps       []cp.CodeApp
 	imports        map[string]bool // pessoas com contas antigas a importar
 	nextUser       int
 	org            cp.Organization

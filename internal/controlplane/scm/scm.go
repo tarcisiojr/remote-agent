@@ -72,7 +72,7 @@ func NewCaller(name string, client *http.Client, errorMessage func([]byte) strin
 }
 
 // sameHostRedirect impede que um redirecionamento leve o token a outro host ou
-// a uma conexão sem TLS: o Go repassa cabeçalhos próprios, como PRIVATE-TOKEN.
+// a uma conexão sem TLS.
 func sameHostRedirect(req *http.Request, via []*http.Request) error {
 	first := via[0].URL
 	if !strings.EqualFold(req.URL.Host, first.Host) || req.URL.Scheme != first.Scheme {
@@ -93,6 +93,8 @@ type HTTPError struct {
 	Server  string
 	Status  int
 	Message string
+	// Code é o campo error do corpo, onde o OAuth diz o motivo.
+	Code string
 	// Retry é a hora em que o servidor aceita outro pedido, se ele disse.
 	Retry time.Time
 }
@@ -156,12 +158,21 @@ func (c *Caller) DoHeader(ctx context.Context, method, endpoint string, header h
 	if resp.StatusCode >= 300 {
 		var raw bytes.Buffer
 		_, _ = raw.ReadFrom(io.LimitReader(resp.Body, maxErrorBody))
-		return nil, &HTTPError{Server: c.name, Status: resp.StatusCode, Message: c.errorMessage(raw.Bytes()), Retry: RetryTime(resp.Header, time.Now())}
+		return nil, &HTTPError{Server: c.name, Status: resp.StatusCode, Message: c.errorMessage(raw.Bytes()), Code: errorCode(raw.Bytes()), Retry: RetryTime(resp.Header, time.Now())}
 	}
 	if out != nil {
 		return resp.Header, json.NewDecoder(resp.Body).Decode(out)
 	}
 	return resp.Header, nil
+}
+
+func errorCode(body []byte) string {
+	var e struct {
+		Error any `json:"error"` // fora do OAuth, há servidores que mandam um objeto
+	}
+	_ = json.Unmarshal(body, &e)
+	code, _ := e.Error.(string)
+	return code
 }
 
 // ValidBaseURL aceita só o endereço HTTPS de um servidor, sem caminho nem

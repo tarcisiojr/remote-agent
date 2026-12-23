@@ -393,28 +393,28 @@ func TestApagarConta(t *testing.T) {
 	ctx := context.Background()
 	c := e.connect(t, connections.Request{Token: "tok-ana"})
 	for name, user := range map[string]cp.User{"outra pessoa": e.Bia, "admin": e.Admin} {
-		if err := e.conns.Delete(ctx, user, c.ID); !errors.Is(err, cp.ErrNotFound) {
+		if _, err := e.conns.Delete(ctx, user, c.ID); !errors.Is(err, cp.ErrNotFound) {
 			t.Errorf("%s: %v", name, err)
 		}
 	}
 	// Com o cofre fora, a conta continua lá para apagar de novo.
 	e.vault.fail = "delete"
-	if err := e.conns.Delete(ctx, e.Ana, c.ID); !errors.Is(err, cp.ErrSecretsUnavailable) {
+	if _, err := e.conns.Delete(ctx, e.Ana, c.ID); !errors.Is(err, cp.ErrSecretsUnavailable) {
 		t.Errorf("cofre fora do ar: %v", err)
 	}
 	e.vault.fail = ""
 	e.db.Fail("DeleteConnection")
-	if err := e.conns.Delete(ctx, e.Ana, c.ID); !errors.Is(err, storetest.ErrInjected) || e.token(t, c.ID) != "" {
+	if _, err := e.conns.Delete(ctx, e.Ana, c.ID); !errors.Is(err, storetest.ErrInjected) || e.token(t, c.ID) != "" {
 		t.Errorf("banco fora do ar: %v", err)
 	}
 	e.db.Fail()
 	if _, err := e.conns.Permissions(ctx, e.Ana, c.ID); err == nil || !strings.Contains(err.Error(), "troque o token") {
 		t.Errorf("sem token: %v", err)
 	}
-	if err := e.conns.Delete(ctx, e.Ana, c.ID); err != nil {
+	if _, err := e.conns.Delete(ctx, e.Ana, c.ID); err != nil {
 		t.Fatal(err)
 	}
-	if err := e.conns.Delete(ctx, e.Ana, c.ID); !errors.Is(err, cp.ErrNotFound) {
+	if _, err := e.conns.Delete(ctx, e.Ana, c.ID); !errors.Is(err, cp.ErrNotFound) {
 		t.Errorf("apagar de novo: %v", err)
 	}
 }

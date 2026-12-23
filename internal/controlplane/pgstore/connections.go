@@ -1,6 +1,7 @@
 package pgstore
 
 import (
+	"cmp"
 	"context"
 
 	"github.com/jackc/pgx/v5"
@@ -8,11 +9,11 @@ import (
 	cp "remote-agents/internal/controlplane"
 )
 
-const connectionCols = "id, coalesce(owner_id::text, ''), coalesce(team_id, ''), coalesce(created_by::text, ''), provider, name, base_url, username, scopes, repositories, is_default, created_at, updated_at"
+const connectionCols = "id, coalesce(owner_id::text, ''), coalesce(team_id, ''), coalesce(created_by::text, ''), provider, name, base_url, username, scopes, repositories, is_default, created_at, updated_at, auth, app_id, reconnect"
 
 func scanConnection(row pgx.CollectableRow) (cp.Connection, error) {
 	var c cp.Connection
-	err := row.Scan(&c.ID, &c.OwnerID, &c.TeamID, &c.CreatedBy, &c.Provider, &c.Name, &c.BaseURL, &c.Username, &c.Scopes, &c.Repositories, &c.Default, &c.CreatedAt, &c.UpdatedAt)
+	err := row.Scan(&c.ID, &c.OwnerID, &c.TeamID, &c.CreatedBy, &c.Provider, &c.Name, &c.BaseURL, &c.Username, &c.Scopes, &c.Repositories, &c.Default, &c.CreatedAt, &c.UpdatedAt, &c.Auth, &c.AppID, &c.Reconnect)
 	return c, err
 }
 
@@ -101,8 +102,8 @@ func (s *Store) CreateConnection(ctx context.Context, c cp.Connection, limit int
 		if err := clearDefault(ctx, tx, c); err != nil {
 			return err
 		}
-		_, err = tx.Exec(ctx, `INSERT INTO git_connections (id, owner_id, provider, name, base_url, username, scopes, is_default, repositories, team_id, created_by)
-			VALUES ($1, NULLIF($2, '')::uuid, $3, $4, $5, $6, COALESCE($7::text[], '{}'), $8, $9, NULLIF($10, ''), NULLIF($11, '')::uuid)`, c.ID, c.OwnerID, c.Provider, c.Name, c.BaseURL, c.Username, c.Scopes, c.Default, c.Repositories, c.TeamID, c.CreatedBy)
+		_, err = tx.Exec(ctx, `INSERT INTO git_connections (id, owner_id, provider, name, base_url, username, scopes, is_default, repositories, team_id, created_by, auth, app_id)
+			VALUES ($1, NULLIF($2, '')::uuid, $3, $4, $5, $6, COALESCE($7::text[], '{}'), $8, $9, NULLIF($10, ''), NULLIF($11, '')::uuid, COALESCE(NULLIF($12, ''), 'token'), $13)`, c.ID, c.OwnerID, c.Provider, c.Name, c.BaseURL, c.Username, c.Scopes, c.Default, c.Repositories, c.TeamID, c.CreatedBy, c.Auth, c.AppID)
 		return mapErr(err)
 	})
 }
@@ -123,8 +124,8 @@ func (s *Store) UpdateConnection(ctx context.Context, old, c cp.Connection) erro
 		if err := clearDefault(ctx, tx, c); err != nil {
 			return err
 		}
-		tag, err := tx.Exec(ctx, `UPDATE git_connections SET name = $2, base_url = $3, username = $4, scopes = COALESCE($5::text[], '{}'), is_default = $6, repositories = $8, updated_at = clock_timestamp()
-			WHERE id = $1 AND updated_at = $7`, c.ID, c.Name, c.BaseURL, c.Username, c.Scopes, c.Default, old.UpdatedAt, c.Repositories)
+		tag, err := tx.Exec(ctx, `UPDATE git_connections SET name = $2, base_url = $3, username = $4, scopes = COALESCE($5::text[], '{}'), is_default = $6, repositories = $8, auth = $9, app_id = $10, reconnect = $11, updated_at = clock_timestamp()
+			WHERE id = $1 AND updated_at = $7`, c.ID, c.Name, c.BaseURL, c.Username, c.Scopes, c.Default, old.UpdatedAt, c.Repositories, cmp.Or(c.Auth, cp.AuthToken), c.AppID, c.Reconnect)
 		if err != nil {
 			return mapErr(err)
 		}

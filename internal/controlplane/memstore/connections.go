@@ -1,6 +1,7 @@
 package memstore
 
 import (
+	"cmp"
 	"context"
 	"slices"
 	"strings"
@@ -105,6 +106,7 @@ func (s *Store) putConnection(c cp.Connection) error {
 	if c.Scopes == nil {
 		c.Scopes = []string{}
 	}
+	c.Auth = cmp.Or(c.Auth, cp.AuthToken)
 	c.UpdatedAt = time.Now().UTC()
 	s.connections[c.ID] = c
 	return nil

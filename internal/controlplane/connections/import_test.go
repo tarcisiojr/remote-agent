@@ -229,7 +229,7 @@ func TestImportacaoRespeitaOQueAPessoaMudou(t *testing.T) {
 	if err := o.vault.KV.Write(ctx, "users/"+o.ana+"/"+c.Provider, map[string]string{"token": "tok-x", "baseUrl": c.BaseURL, "username": "x"}); err != nil {
 		t.Fatal(err)
 	}
-	if err := o.conns.Delete(ctx, user, c.ID); err != nil {
+	if _, err := o.conns.Delete(ctx, user, c.ID); err != nil {
 		t.Fatal(err)
 	}
 	if err := o.conns.Import(ctx); err != nil {
@@ -339,7 +339,7 @@ func TestApagarContaDuranteAImportacao(t *testing.T) {
 		if fault != "" {
 			o.db.Fail(fault)
 			o.vault.fail, o.vault.at = fault, 0
-			if err := o.conns.Delete(ctx, user, list[0].ID); err == nil {
+			if _, err := o.conns.Delete(ctx, user, list[0].ID); err == nil {
 				t.Errorf("%s: apagou com falha", fault)
 			}
 			if _, err := db.GetConnection(ctx, list[0].ID); err != nil {
@@ -348,7 +348,7 @@ func TestApagarContaDuranteAImportacao(t *testing.T) {
 			o.db.Fail()
 			o.vault.recover()
 		}
-		if err := o.conns.Delete(ctx, user, list[0].ID); err != nil {
+		if _, err := o.conns.Delete(ctx, user, list[0].ID); err != nil {
 			t.Fatal(err)
 		}
 		if err := o.conns.Import(ctx); err != nil {

@@ -149,15 +149,15 @@ func (s *Service) Impact(ctx context.Context, user cp.User, id string, rule cp.R
 	return usage, nil
 }
 
-// token lê do cofre o token da conta, com o servidor dela.
+// token é o token da conta, com o servidor dela.
 func (s *Service) token(ctx context.Context, c cp.Connection) (scm.Provider, string, error) {
 	p, ok := s.scm.ByID(c.Provider)
 	if !ok {
 		return scm.Provider{}, "", cp.ErrNotFound
 	}
-	token, err := s.vault.ConnectionToken(ctx, c)
+	token, err := s.ConnectionToken(ctx, c)
 	if err != nil {
-		return scm.Provider{}, "", fmt.Errorf("%w: %w", cp.ErrSecretsUnavailable, err)
+		return scm.Provider{}, "", cp.TokenError(err)
 	}
 	if token == "" {
 		return scm.Provider{}, "", cp.TokenMissing(c)

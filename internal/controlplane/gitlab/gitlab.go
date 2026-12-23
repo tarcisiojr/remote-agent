@@ -22,7 +22,7 @@ func Provider(base string, client *Client) scm.Provider {
 	return scm.Provider{
 		ID: scm.GitLab, Name: "GitLab", BaseURL: base, PublicURL: PublicURL, GitUser: "oauth2",
 		Change: "MR", Mark: "!", CreateAction: "merge_request.create",
-		Client: client, VerifyHook: verifyHook, ParseHook: parseHook,
+		Client: client, OAuth: client, VerifyHook: verifyHook, ParseHook: parseHook,
 	}
 }
 
@@ -50,9 +50,12 @@ func errorMessage(body []byte) string {
 }
 
 func (c *Client) do(ctx context.Context, base, token, method, path string, body, out any) error {
-	header := http.Header{}
-	header.Set("PRIVATE-TOKEN", token)
-	return c.api.Do(ctx, method, strings.TrimRight(base, "/")+"/api/v4"+path, header, body, out)
+	return c.api.Do(ctx, method, strings.TrimRight(base, "/")+"/api/v4"+path, headers(token), body, out)
+}
+
+// headers serve ao token pessoal e ao do OAuth, que não vale em PRIVATE-TOKEN.
+func headers(token string) http.Header {
+	return http.Header{"Authorization": {"Bearer " + token}}
 }
 
 // CurrentUser devolve o usuário dono do token (valida o token).

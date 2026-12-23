@@ -27,6 +27,9 @@ const (
 // repositório e não há consulta: cada uma é sondada com um pedido incompleto,
 // que o GitHub recusa com 403 sem a permissão e com 422 com ela, sem criar nada.
 func (c *Client) Permissions(ctx context.Context, base, token string, repos []string) (scm.TokenReport, error) {
+	if strings.HasPrefix(token, "ghu_") {
+		return c.appReport(ctx, base, token, repos)
+	}
 	header, err := c.api.DoHeader(ctx, http.MethodGet, apiURL(base)+"/user", headers(token), nil, nil)
 	if err != nil {
 		return scm.TokenReport{}, err

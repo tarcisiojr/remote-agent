@@ -16,7 +16,7 @@ import (
 func TestBuscaDeRepositoriosDoGitLab(t *testing.T) {
 	var last url.Values
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Header.Get("PRIVATE-TOKEN") != "bom" {
+		if r.Header.Get("Authorization") != "Bearer bom" {
 			w.WriteHeader(http.StatusForbidden)
 			_, _ = w.Write([]byte(`{"error":"insufficient_scope","error_description":"The request requires higher privileges"}`))
 			return

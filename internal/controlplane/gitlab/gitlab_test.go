@@ -18,7 +18,7 @@ func fakeGitLab(t *testing.T) (*httptest.Server, *map[string]any) {
 	t.Helper()
 	last := map[string]any{}
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Header.Get("PRIVATE-TOKEN") != "bom" {
+		if r.Header.Get("Authorization") != "Bearer bom" {
 			w.WriteHeader(http.StatusUnauthorized)
 			return
 		}

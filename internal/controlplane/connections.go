@@ -37,7 +37,15 @@ type Connection struct {
 	// conta. O valor zero não deixa nenhum.
 	Repositories RepoRule `json:"repositories"`
 	// Default é a conta usada no servidor quando nenhum alcance decide.
-	Default   bool      `json:"default"`
+	Default bool `json:"default"`
+	// Auth é de onde vem a credencial: AuthToken ou AuthOAuth. Quem usa a conta não
+	// precisa saber.
+	Auth string `json:"auth"`
+	// AppID é a aplicação que autorizou a conta; só com AuthOAuth.
+	AppID string `json:"-"`
+	// Reconnect é por que a conta precisa de outra autorização (Reconnect*); vazio,
+	// não precisa.
+	Reconnect string    `json:"reconnect,omitempty"`
 	CreatedAt time.Time `json:"createdAt"`
 	UpdatedAt time.Time `json:"updatedAt"`
 }
@@ -200,8 +208,9 @@ type AccountStore interface {
 	SetTriggerConnection(ctx context.Context, id, from, to string) error
 }
 
-// ConnectionTokens lê do cofre o token de uma conta; vazio se não houver um
-// gravado para o mesmo servidor e usuário.
+// ConnectionTokens lê o token de uma conta, já renovado se ele vence; vazio se
+// não houver um para o mesmo servidor e usuário. O erro de uma conta que precisa
+// de outra autorização é um AccountMissingError, e o do servidor, um RenewError.
 type ConnectionTokens interface {
 	ConnectionToken(ctx context.Context, c Connection) (string, error)
 }
@@ -353,13 +362,39 @@ func (a *Accounts) withToken(ctx context.Context, c Connection) (GitAccount, err
 	if a.tokens != nil {
 		var err error
 		if token, err = a.tokens.ConnectionToken(ctx, c); err != nil {
-			return GitAccount{}, fmt.Errorf("%w: lendo o token da conta de código: %w", ErrSecretsUnavailable, err)
+			return GitAccount{}, TokenError(err)
 		}
 	}
 	if token == "" {
 		return GitAccount{}, TokenMissing(c)
 	}
 	return GitAccount{Connection: c, Token: token}, nil
+}
+
+// RenewError indica que o servidor não renovou o acesso da conta agora. Para quem
+// espera, é como o cofre fora do ar: passa, e a conta continua conectada.
+type RenewError struct {
+	Server string
+	Err    error
+}
+
+func (e *RenewError) Error() string {
+	return "o " + e.Server + " não renovou agora o acesso da conta de código: " + e.Err.Error()
+}
+
+func (e *RenewError) Unwrap() error { return e.Err }
+
+func (e *RenewError) Is(target error) bool { return target == ErrSecretsUnavailable }
+
+// TokenError explica a falha de ConnectionTokens: o que não é da conta nem da
+// renovação é do cofre.
+func TokenError(err error) error {
+	var missing *AccountMissingError
+	var renewal *RenewError
+	if errors.As(err, &missing) || errors.As(err, &renewal) {
+		return err
+	}
+	return fmt.Errorf("%w: lendo o token da conta de código: %w", ErrSecretsUnavailable, err)
 }
 
 // TokenMissing é o erro de uma conta sem token no cofre. Não diz o nome da

@@ -15,6 +15,12 @@ func (c *Client) Permissions(ctx context.Context, base, token string, _ []string
 		Scopes []string `json:"scopes"`
 	}
 	err := c.do(ctx, base, token, http.MethodGet, "/personal_access_tokens/self", nil, &self)
+	if status := scm.StatusOf(err); status >= 400 && status < 500 && status != http.StatusTooManyRequests {
+		// A rota é só dos tokens pessoais; o do OAuth diz os escopos em outra.
+		if scopes, oauthErr := c.oauthScopes(ctx, base, token); oauthErr == nil {
+			return scopesReport("OAuth", scopes), nil
+		}
+	}
 	if scm.StatusOf(err) == http.StatusNotFound {
 		// Versões antigas do GitLab não têm a rota.
 		return unknownReport(), nil
@@ -22,7 +28,7 @@ func (c *Client) Permissions(ctx context.Context, base, token string, _ []string
 	if err != nil {
 		return scm.TokenReport{}, err
 	}
-	return scopesReport(self.Scopes), nil
+	return scopesReport("pessoal", self.Scopes), nil
 }
 
 var gitlabKeys = []string{scm.KeyContents, scm.KeyMergeRequests, scm.KeyIssues, scm.KeyBoards}
@@ -35,7 +41,7 @@ func unknownReport() scm.TokenReport {
 	return scm.TokenReport{Kind: "pessoal", Permissions: perms}
 }
 
-func scopesReport(scopes []string) scm.TokenReport {
+func scopesReport(kind string, scopes []string) scm.TokenReport {
 	api := slices.Contains(scopes, "api")
 	perms := []scm.Permission{}
 	for _, key := range gitlabKeys {
@@ -49,5 +55,5 @@ func scopesReport(scopes []string) scm.TokenReport {
 		}
 		perms = append(perms, p)
 	}
-	return scm.TokenReport{Kind: "pessoal", Permissions: perms}
+	return scm.TokenReport{Kind: kind, Permissions: perms}
 }

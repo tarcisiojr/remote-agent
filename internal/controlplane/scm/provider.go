@@ -73,6 +73,8 @@ type Provider struct {
 	CreateAction string
 
 	Client Client
+	// OAuth conecta uma conta sem a pessoa colar um token.
+	OAuth OAuth
 	// PollBoards indica que o servidor não avisa quando um cartão muda de coluna:
 	// a plataforma consulta o quadro.
 	PollBoards bool

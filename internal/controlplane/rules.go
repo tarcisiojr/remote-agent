@@ -15,6 +15,8 @@ type Rules struct {
 	Sandbox SandboxPolicy `json:"sandbox"`
 	// TeamAccounts são as contas de código do time.
 	TeamAccounts TeamAccountPolicy `json:"teamAccounts"`
+	// PersonalTokens deixa as pessoas conectarem contas de código com token pessoal.
+	PersonalTokens Toggle `json:"personalTokens"`
 	// BoardMovers deixa um gatilho obedecer a quem só move cartões no quadro do git.
 	BoardMovers Toggle `json:"boardMovers"`
 	// Sharing é o que se pode compartilhar das sessões.
@@ -44,6 +46,7 @@ func EffectiveRules(org TeamPolicy, team *TeamPolicy) Rules {
 		Git:             EffectiveGit(org.Git, &team.Git),
 		Sandbox:         EffectiveSandbox(org.Sandbox, &team.Sandbox),
 		TeamAccounts:    effectiveTeamAccounts(org, *team),
+		PersonalTokens:  switched(!org.PersonalTokensOff, true),
 		BoardMovers:     onlyOff(switched(org.BoardMovers, false), new(!team.NoBoardMovers)),
 		Sharing:         EffectiveSharing(org.Sharing, team.Sharing),
 		Blueprints:      EffectiveBlueprints(org.Blueprints, &team.Blueprints),

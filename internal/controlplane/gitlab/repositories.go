@@ -25,9 +25,7 @@ func (c *Client) SearchRepositories(ctx context.Context, base, token string, q s
 	var projects []struct {
 		Path string `json:"path_with_namespace"`
 	}
-	header := http.Header{}
-	header.Set("PRIVATE-TOKEN", token)
-	got, err := c.api.DoHeader(ctx, http.MethodGet, strings.TrimRight(base, "/")+"/api/v4/projects?"+query.Encode(), header, nil, &projects)
+	got, err := c.api.DoHeader(ctx, http.MethodGet, strings.TrimRight(base, "/")+"/api/v4/projects?"+query.Encode(), headers(token), nil, &projects)
 	if err != nil {
 		return scm.RepoPage{}, err
 	}

@@ -303,16 +303,20 @@ var editorRoutes = []string{
 var adminRoutes = []string{
 	"PUT /agents/custom/{id}", "DELETE /agents/custom/{id}", "PUT /access/providers/{id}", "DELETE /access/providers/{id}",
 	"PUT /access/people/{id}", "POST /access/people/{id}/password", "DELETE /access/people/{id}/logins", "DELETE /network/hosts/{host}", "POST /network/requests/{id}/approve", "POST /network/requests/{id}/reject", "DELETE /network/grants/{blueprint}/{host}", "DELETE /teams/{id}/network/{host}", "DELETE /themes/{id}", "DELETE /image-exceptions/{id}",
+	"PATCH /code-apps/{id}", "DELETE /code-apps/{id}",
 }
 
 // otherRoutes não têm quem as recuse por pessoa, ou são testadas à parte.
 var otherRoutes = map[string]string{
-	"DELETE /me/logins/{id}":              "o login é procurado só entre os da pessoa; ver TestOndeEstouConectado",
-	"DELETE /network/requests/{id}":       "o pedido é procurado só entre os de quem pede; ver TestPedidoDeDestinoPelaAPI",
-	"PUT /secrets/{name}":                 "o nome é procurado só entre as variáveis de quem pede",
-	"DELETE /secrets/{name}":              "o nome é procurado só entre as variáveis de quem pede",
-	"GET /themes/{id}/theme.css":          "os temas são de toda a organização",
-	"GET /sandboxes/{id}/previews/{port}": "responde páginas; ver TestEnderecoFixoPassaPelaPlataforma",
+	"DELETE /me/logins/{id}":                       "o login é procurado só entre os da pessoa; ver TestOndeEstouConectado",
+	"DELETE /network/requests/{id}":                "o pedido é procurado só entre os de quem pede; ver TestPedidoDeDestinoPelaAPI",
+	"PUT /secrets/{name}":                          "o nome é procurado só entre as variáveis de quem pede",
+	"DELETE /secrets/{name}":                       "o nome é procurado só entre as variáveis de quem pede",
+	"GET /themes/{id}/theme.css":                   "os temas são de toda a organização",
+	"GET /sandboxes/{id}/previews/{port}":          "responde páginas; ver TestEnderecoFixoPassaPelaPlataforma",
+	"GET /connection-authorizations/{id}":          "a autorização é procurada só entre as da sessão de quem pede; ver TestConectarPelaAplicacaoNaAPI",
+	"POST /connection-authorizations/{id}/confirm": "a autorização é procurada só entre as da sessão de quem pede",
+	"DELETE /connection-authorizations/{id}":       "a autorização é procurada só entre as da sessão de quem pede",
 }
 
 // organizationRoutes não recebem id e são só de quem cuida da organização: 403
@@ -357,6 +361,8 @@ var organizationRoutes = map[string]struct {
 	"GET /access/providers":                   {"", []string{"admin"}},
 	"POST /access/providers":                  {"{}", []string{"admin"}},
 	"GET /access/people":                      {"", []string{"admin"}},
+	"GET /code-apps":                          {"", []string{"admin"}},
+	"POST /code-apps":                         {"{}", []string{"admin"}},
 	"POST /access/people":                     {"{}", []string{"admin"}},
 	"GET /network/hosts":                      {"", []string{"admin"}},
 	"POST /network/hosts":                     {"{}", []string{"admin"}},
@@ -406,6 +412,7 @@ var openRoutes = map[string]string{
 	"GET /connections":                  "só as contas da pessoa",
 	"POST /connections":                 "conecta uma conta à própria pessoa",
 	"GET /connections/match":            "procura só entre as contas da pessoa",
+	"POST /connection-authorizations":   "começa a conectar uma conta à própria pessoa",
 	"GET /connections/servers":          "os servidores de código da instalação",
 	"GET /tokens":                       "só os da pessoa",
 	"POST /tokens":                      "cria para a própria pessoa",

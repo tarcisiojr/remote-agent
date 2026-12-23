@@ -636,6 +636,34 @@ func (f *Faulty) DeleteConnection(ctx context.Context, id string) error {
 	return run(f, "DeleteConnection", func() error { return f.Store.DeleteConnection(ctx, id) })
 }
 
+func (f *Faulty) CodeApps(ctx context.Context) ([]cp.CodeApp, error) {
+	return query(f, "CodeApps", func() ([]cp.CodeApp, error) { return f.Store.CodeApps(ctx) })
+}
+
+func (f *Faulty) CreateCodeApp(ctx context.Context, a cp.CodeApp) error {
+	return run(f, "CreateCodeApp", func() error { return f.Store.CreateCodeApp(ctx, a) })
+}
+
+func (f *Faulty) SetCodeAppSlug(ctx context.Context, id, slug string) error {
+	return run(f, "SetCodeAppSlug", func() error { return f.Store.SetCodeAppSlug(ctx, id, slug) })
+}
+
+func (f *Faulty) DeleteCodeApp(ctx context.Context, id string) ([]string, error) {
+	return query(f, "DeleteCodeApp", func() ([]string, error) { return f.Store.DeleteCodeApp(ctx, id) })
+}
+
+func (f *Faulty) CodeAppUses(ctx context.Context) (map[string]int, error) {
+	return query(f, "CodeAppUses", func() (map[string]int, error) { return f.Store.CodeAppUses(ctx) })
+}
+
+func (f *Faulty) SetReconnect(ctx context.Context, connectionID, appID, reason string) (bool, error) {
+	return query(f, "SetReconnect", func() (bool, error) { return f.Store.SetReconnect(ctx, connectionID, appID, reason) })
+}
+
+func (f *Faulty) GrantInUse(ctx context.Context, appID, username string) (bool, error) {
+	return query(f, "GrantInUse", func() (bool, error) { return f.Store.GrantInUse(ctx, appID, username) })
+}
+
 func (f *Faulty) PendingImports(ctx context.Context) ([]string, error) {
 	return query(f, "PendingImports", func() ([]string, error) { return f.Store.PendingImports(ctx) })
 }

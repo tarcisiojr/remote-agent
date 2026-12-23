@@ -1,5 +1,6 @@
 // Package connections cuida das contas de código das pessoas e dos times:
-// conectar, trocar o token, apagar, dizer onde cada uma é usada e importar as do formato antigo.
+// conectar, por token ou pela aplicação do servidor, renovar o acesso, trocar a
+// credencial, apagar, dizer onde cada uma é usada e importar as do formato antigo.
 // Qual conta um repositório usa é decidido por cp.PickConnection.
 package connections
 
@@ -22,6 +23,7 @@ import (
 // Store é o que as contas guardam e consultam.
 type Store interface {
 	cp.ConnectionStore
+	cp.CodeAppStore
 	cp.AccountStore
 	Organization(ctx context.Context) (cp.Organization, error)
 	GetTeam(ctx context.Context, id string) (cp.Team, error)
@@ -37,6 +39,11 @@ type Vault interface {
 	Reachable(ctx context.Context) error
 	SetConnectionToken(ctx context.Context, c cp.Connection, token string) error
 	DeleteConnectionToken(ctx context.Context, id string) error
+	ConnectionGrant(ctx context.Context, c cp.Connection) (cp.CodeGrant, error)
+	SetConnectionGrant(ctx context.Context, c cp.Connection, g cp.CodeGrant) error
+	CodeAppSecret(ctx context.Context, id string) (string, error)
+	SetCodeAppSecret(ctx context.Context, id, secret string) error
+	DeleteCodeAppSecret(ctx context.Context, id string) error
 	// LegacyAccount e DeleteLegacyAccount são da conta única que cada pessoa
 	// tinha por servidor; ver Import.
 	LegacyAccount(ctx context.Context, userID, provider string) (cp.GitAccount, error)
@@ -76,11 +83,14 @@ type Service struct {
 	log      *slog.Logger
 	holders  *sync.Map // por titular: uma mudança de cada vez, no banco e no cofre
 	teamID   string    // vazio, as contas são de quem pede
+	oauth    *oauth
 }
 
 // New cria o serviço.
 func New(store Store, vault Vault, registry scm.Registry, audit cp.Auditor, log *slog.Logger) *Service {
-	return &Service{store: store, vault: vault, scm: registry, accounts: cp.NewAccounts(store, vault, registry), audit: audit, log: log, holders: &sync.Map{}}
+	s := &Service{store: store, vault: vault, scm: registry, audit: audit, log: log, holders: &sync.Map{}, oauth: newOAuth()}
+	s.accounts = cp.NewAccounts(store, s, registry)
+	return s
 }
 
 func (s *Service) lock(holder string) (unlock func()) {
@@ -167,37 +177,47 @@ func (s *Service) blank(ctx context.Context, user cp.User) (c cp.Connection, lim
 	return c, cp.MaxTeamConnections, err
 }
 
-// Create confere o token no servidor e conecta a conta.
-func (s *Service) Create(ctx context.Context, user cp.User, req Request) (cp.Connection, error) {
+// draft é a conta que o pedido descreve, ainda sem usuário nem credencial.
+func (s *Service) draft(ctx context.Context, user cp.User, req Request) (cp.Connection, int, error) {
 	c, limit, err := s.blank(ctx, user)
 	if err != nil {
-		return cp.Connection{}, err
+		return cp.Connection{}, 0, err
 	}
 	p, ok := s.scm.ByID(req.Provider)
 	if !ok {
-		return cp.Connection{}, fmt.Errorf("%w: servidor de código desconhecido: %q", cp.ErrInvalidInput, req.Provider)
+		return cp.Connection{}, 0, fmt.Errorf("%w: servidor de código desconhecido: %q", cp.ErrInvalidInput, req.Provider)
 	}
 	if req.BaseURL == "" {
 		req.BaseURL = p.BaseURL
 	}
 	c.Provider = p.ID
 	if c.BaseURL, err = cleanBase(req.BaseURL); err != nil {
-		return cp.Connection{}, err
+		return cp.Connection{}, 0, err
 	}
 	if c.Scopes, err = cleanScopes(req.Scopes); err != nil {
-		return cp.Connection{}, err
+		return cp.Connection{}, 0, err
 	}
 	if req.Repositories == nil {
-		return cp.Connection{}, fmt.Errorf("%w: diga em quais repositórios a conta pode ser usada", cp.ErrInvalidInput)
+		return cp.Connection{}, 0, fmt.Errorf("%w: diga em quais repositórios a conta pode ser usada", cp.ErrInvalidInput)
 	}
 	if c.Repositories, err = req.Repositories.Clean(c.BaseURL); err != nil {
+		return cp.Connection{}, 0, err
+	}
+	return c, limit, s.checkRepos(ctx, c.Repositories)
+}
+
+// Create confere o token no servidor e conecta a conta.
+func (s *Service) Create(ctx context.Context, user cp.User, req Request) (cp.Connection, error) {
+	c, limit, err := s.draft(ctx, user, req)
+	if err != nil {
 		return cp.Connection{}, err
 	}
-	if err := s.checkRepos(ctx, c.Repositories); err != nil {
+	if err := s.checkTokensAllowed(ctx); err != nil {
 		return cp.Connection{}, err
 	}
-	token := strings.TrimSpace(req.Token)
-	if c.Username, err = s.checkToken(ctx, p, c.BaseURL, token); err != nil {
+	p, _ := s.scm.ByID(c.Provider)
+	cred := credential{token: strings.TrimSpace(req.Token)}
+	if c.Username, err = s.checkToken(ctx, p, c.BaseURL, cred.token); err != nil {
 		return cp.Connection{}, err
 	}
 	if !req.Confirm {
@@ -205,11 +225,17 @@ func (s *Service) Create(ctx context.Context, user cp.User, req Request) (cp.Con
 			return cp.Connection{}, err
 		}
 	}
+	return s.create(ctx, user, c, limit, cred, req)
+}
+
+// create grava a conta já conferida no servidor.
+func (s *Service) create(ctx context.Context, user cp.User, c cp.Connection, limit int, cred credential, req Request) (cp.Connection, error) {
 	defer s.lock(c.Holder())()
+	var err error
 	if c.Name, err = s.name(ctx, c, req.Name); err != nil {
 		return cp.Connection{}, err
 	}
-	if err := s.save(ctx, c, token, limit); err != nil {
+	if err := s.save(ctx, c, cred, limit); err != nil {
 		return cp.Connection{}, err
 	}
 	created, err := s.finish(ctx, c.ID, req.Default)
@@ -219,7 +245,7 @@ func (s *Service) Create(ctx context.Context, user cp.User, req Request) (cp.Con
 		}
 		return cp.Connection{}, err
 	}
-	s.audit.Audit(ctx, user, s.auditName("create"), c.ID, describe(created)+", repositórios="+describeList(created))
+	s.audit.Audit(ctx, user, s.auditName("create"), c.ID, describe(created)+cred.how()+", repositórios="+describeList(created))
 	return created, nil
 }
 
@@ -240,11 +266,11 @@ func (s *Service) finish(ctx context.Context, id string, asDefault bool) (cp.Con
 
 // save grava o registro e depois o token. Sem o token, o registro sai: a
 // pessoa não vê uma conta que não funciona, nem sobra token sem registro.
-func (s *Service) save(ctx context.Context, c cp.Connection, token string, limit int) error {
+func (s *Service) save(ctx context.Context, c cp.Connection, cred credential, limit int) error {
 	if err := s.store.CreateConnection(ctx, c, limit); err != nil {
 		return err
 	}
-	err := s.vault.SetConnectionToken(ctx, c, token)
+	err := s.keep(ctx, c, cred)
 	if err == nil {
 		return nil
 	}
@@ -283,6 +309,11 @@ func (s *Service) get(ctx context.Context, user cp.User, action cp.Action, id st
 // Update muda a conta e, com Token, o troca. O id não muda: quem usa a conta
 // segue com ela.
 func (s *Service) Update(ctx context.Context, user cp.User, id string, p Patch) (cp.Connection, error) {
+	return s.update(ctx, user, id, p, nil)
+}
+
+// update também recebe a autorização que a pessoa acabou de dar, no lugar do token.
+func (s *Service) update(ctx context.Context, user cp.User, id string, p Patch, given *authorized) (cp.Connection, error) {
 	seen, err := s.get(ctx, user, cp.EditConnection, id)
 	if err != nil {
 		return cp.Connection{}, err
@@ -319,17 +350,28 @@ func (s *Service) Update(ctx context.Context, user cp.User, id string, p Patch) 
 	if p.Default != nil {
 		c.Default = *p.Default
 	}
-	token := ""
-	if p.Token != nil {
-		token = strings.TrimSpace(*p.Token)
+	var cred credential
+	switch {
+	case given != nil:
+		if c.BaseURL != given.base { // o token só vai ao servidor que o emitiu
+			return cp.Connection{}, fmt.Errorf("%w: a conta mudou de servidor enquanto você autorizava; comece de novo", cp.ErrConflict)
+		}
+		cred.grant = &given.grant
+		c.Username, c.Auth, c.AppID, c.Reconnect = given.username, cp.AuthOAuth, given.grant.AppID, ""
+	case p.Token != nil:
+		if err := s.checkTokensAllowed(ctx); err != nil {
+			return cp.Connection{}, err
+		}
+		cred.token = strings.TrimSpace(*p.Token)
 		server, ok := s.scm.ByID(c.Provider)
 		if !ok {
 			return cp.Connection{}, fmt.Errorf("%w: a instalação não conhece mais o servidor %s", cp.ErrConflict, c.Provider)
 		}
-		if c.Username, err = s.checkToken(ctx, server, c.BaseURL, token); err != nil {
+		if c.Username, err = s.checkToken(ctx, server, c.BaseURL, cred.token); err != nil {
 			return cp.Connection{}, err
 		}
-	} else if c.BaseURL != old.BaseURL {
+		c.Auth, c.AppID, c.Reconnect = cp.AuthToken, "", ""
+	case c.BaseURL != old.BaseURL:
 		return cp.Connection{}, fmt.Errorf("%w: para mudar o endereço, informe também um token do servidor novo", cp.ErrInvalidInput)
 	}
 	if !p.Confirm && (c.BaseURL != old.BaseURL || !strings.EqualFold(c.Username, old.Username)) {
@@ -346,25 +388,29 @@ func (s *Service) Update(ctx context.Context, user cp.User, id string, p Patch) 
 			return cp.Connection{}, err
 		}
 	}
-	if err := s.replace(ctx, old, c, token); err != nil {
+	if err := s.replace(ctx, old, c, cred); err != nil {
 		return cp.Connection{}, err
 	}
-	s.audit.Audit(ctx, user, s.auditName("update"), c.ID, describe(c)+changes(old, c, token != ""))
+	s.audit.Audit(ctx, user, s.auditName("update"), c.ID, describe(c)+changes(old, c, cred))
 	return s.store.GetConnection(ctx, id)
 }
 
 // replace grava o registro e depois o token. Um token que não é do servidor e
 // do usuário do registro não vale (ver cp.ConnectionTokens): se a volta também
 // falhar, a conta para de funcionar, sem agir com a identidade errada.
-func (s *Service) replace(ctx context.Context, old, c cp.Connection, token string) error {
+func (s *Service) replace(ctx context.Context, old, c cp.Connection, cred credential) error {
+	defer s.lockGrant(c.ID)()
 	err := s.store.UpdateConnection(ctx, old, c)
 	if errors.Is(err, cp.ErrConflict) {
 		return fmt.Errorf("%w: a conta mudou enquanto você editava; abra de novo", cp.ErrConflict)
 	}
-	if err != nil || token == "" {
+	if err != nil || cred.empty() {
 		return err
 	}
-	if err = s.vault.SetConnectionToken(ctx, c, token); err == nil {
+	before := s.grantOf(ctx, old)
+	if err = s.keep(ctx, c, cred); err == nil {
+		s.forget(c.ID)
+		s.revokeLater(ctx, old, before)
 		return nil
 	}
 	undo := context.WithoutCancel(ctx)
@@ -378,27 +424,42 @@ func (s *Service) replace(ctx context.Context, old, c cp.Connection, token strin
 	return fmt.Errorf("%w: %w", cp.ErrSecretsUnavailable, err)
 }
 
-// Delete apaga o token e depois o registro: se parar no meio, a conta ainda
-// aparece e pode ser apagada de novo. Quem a usava passa a pedir outra.
-func (s *Service) Delete(ctx context.Context, user cp.User, id string) error {
+// Delete apaga a credencial e depois o registro: se parar no meio, a conta ainda
+// aparece e pode ser apagada de novo. Quem a usava passa a pedir outra. Por
+// último, encerra a autorização no servidor de código, e diz se conseguiu.
+func (s *Service) Delete(ctx context.Context, user cp.User, id string) (Disconnected, error) {
 	c, err := s.get(ctx, user, cp.DeleteConnection, id)
 	if err != nil {
-		return err
+		return Disconnected{}, err
 	}
 	defer s.lock(c.Holder())()
+	defer s.lockGrant(id)()
+	if c, err = s.get(ctx, user, cp.DeleteConnection, id); err != nil { // a credencial pode ter mudado na espera
+		return Disconnected{}, err
+	}
 	if c.TeamID == "" && id == importedID(c.OwnerID, c.Provider) {
 		if err := s.dropLegacy(ctx, c); err != nil {
-			return err
+			return Disconnected{}, err
 		}
 	}
+	grant := s.grantOf(ctx, c)
 	if err := s.vault.DeleteConnectionToken(ctx, id); err != nil {
-		return fmt.Errorf("%w: %w", cp.ErrSecretsUnavailable, err)
+		return Disconnected{}, fmt.Errorf("%w: %w", cp.ErrSecretsUnavailable, err)
 	}
+	s.forget(id)
 	if err := s.store.DeleteConnection(ctx, id); err != nil {
-		return err
+		return Disconnected{}, err
+	}
+	out := Disconnected{Revocation: RevocationManual}
+	if c.Auth == cp.AuthOAuth {
+		out.Revocation = RevocationDone
+		if err := s.revoke(context.WithoutCancel(ctx), c, grant); err != nil {
+			s.log.WarnContext(ctx, "a autorização da conta apagada continua no servidor de código", "conexao", id, "erro", err)
+			out.Revocation = RevocationFailed
+		}
 	}
 	s.audit.Audit(ctx, user, s.auditName("delete"), id, describe(c))
-	return nil
+	return out, nil
 }
 
 // Permissions confere ao vivo o que o token permite, nos repositórios dos
@@ -528,10 +589,10 @@ func describe(c cp.Connection) string {
 }
 
 // changes diz, na auditoria, o que mudou além do nome.
-func changes(old, c cp.Connection, token bool) string {
+func changes(old, c cp.Connection, cred credential) string {
 	out := ""
-	if token {
-		out += ", token trocado"
+	if !cred.empty() {
+		out += ", token trocado" + cred.how()
 	}
 	if c.BaseURL != old.BaseURL || c.Username != old.Username {
 		out += fmt.Sprintf(" (era %s em %s)", old.Username, scm.Host(old.BaseURL))

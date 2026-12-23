@@ -61,7 +61,7 @@ func (in *Integrations) patchTeamAccount(w http.ResponseWriter, r *http.Request)
 }
 
 func (in *Integrations) deleteTeamAccount(w http.ResponseWriter, r *http.Request) {
-	if err := in.team(r).Delete(r.Context(), UserFrom(r), r.PathValue("connectionId")); err != nil {
+	if _, err := in.team(r).Delete(r.Context(), UserFrom(r), r.PathValue("connectionId")); err != nil {
 		writeDomainError(w, err)
 		return
 	}

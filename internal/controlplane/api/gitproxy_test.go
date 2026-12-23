@@ -77,7 +77,7 @@ func gitServer(t *testing.T) (ts *httptest.Server, seenBy func() string, root st
 		if r.Header.Get(protocol.SandboxHeader) != "" || r.Header.Get("Cookie") != "" {
 			t.Error("cabeçalho interno chegou ao servidor git")
 		}
-		if !strings.HasPrefix(r.URL.Path, "/publico/") && (!ok || pass != "bom") && r.Header.Get("PRIVATE-TOKEN") != "bom" {
+		if !strings.HasPrefix(r.URL.Path, "/publico/") && (!ok || pass != "bom") && r.Header.Get("Authorization") != "Bearer bom" {
 			w.Header().Set("WWW-Authenticate", "Basic")
 			w.WriteHeader(http.StatusUnauthorized)
 			return

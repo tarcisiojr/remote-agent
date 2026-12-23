@@ -58,7 +58,7 @@ func (f *fakeGitLabAPI) record(r *http.Request) {
 }
 
 func (f *fakeGitLabAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	username, ok := fakeGitLabUsers[r.Header.Get("PRIVATE-TOKEN")]
+	username, ok := fakeGitLabUsers[strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")]
 	if !ok {
 		w.WriteHeader(http.StatusUnauthorized)
 		return
@@ -285,7 +285,7 @@ func TestConexaoComGitLabEMR(t *testing.T) {
 	}
 
 	status, _ = do(t, c, http.MethodDelete, h.ts.URL+"/api/v1/connections/"+id, "", csrf)
-	if status != http.StatusNoContent {
+	if status != http.StatusOK {
 		t.Fatalf("desconectar: %d", status)
 	}
 	status, _ = do(t, c, http.MethodPost, h.ts.URL+"/api/v1/sandboxes/sbx-mr/merge-requests",
@@ -331,7 +331,7 @@ func TestConexaoComGitHubEPR(t *testing.T) {
 		}
 	}
 
-	if status, _ := do(t, c, http.MethodDelete, conn, "", csrf); status != http.StatusNoContent {
+	if status, _ := do(t, c, http.MethodDelete, conn, "", csrf); status != http.StatusOK {
 		t.Fatalf("desconectar: %d", status)
 	}
 	// Com só o GitLab conectado, o PR não pode sair com a credencial dele.

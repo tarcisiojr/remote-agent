@@ -50,7 +50,10 @@ type TeamPolicy struct {
 	// ausentes, não deixam. NoTeamAccounts é como o time as recusa.
 	TeamAccounts        bool `json:"teamAccounts,omitempty"`
 	TeamAccountsAnyRepo bool `json:"teamAccountsAnyRepo,omitempty"`
-	NoTeamAccounts      bool `json:"noTeamAccounts,omitempty"`
+	// PersonalTokensOff recusa token pessoal novo nas contas das pessoas: elas
+	// conectam pela aplicação do servidor. Só a organização o liga.
+	PersonalTokensOff bool `json:"personalTokensOff,omitempty"`
+	NoTeamAccounts    bool `json:"noTeamAccounts,omitempty"`
 	// Git é onde uma sandbox publica código (ver EffectiveGit).
 	Git GitRules `json:"git,omitzero"`
 	// Sandbox é o que uma sandbox pode ter (ver EffectiveSandbox).

@@ -48,6 +48,8 @@ const (
 
 // Config reúne as opções da API.
 type Config struct {
+	// GitTransport leva o git das sandboxes aos servidores de código; nil é o padrão.
+	GitTransport   http.RoundTripper
 	PublicURL      string   // URL da interface, para onde o login volta
 	AllowedOrigins []string // Origins aceitos em WebSockets
 	SecureCookies  bool     // cookies só por HTTPS (produção)

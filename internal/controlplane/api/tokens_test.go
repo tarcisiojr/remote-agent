@@ -116,6 +116,8 @@ var browserRoutes = []string{
 	"GET /variables", "PUT /variables", "DELETE /variables/{id}", "GET /sandboxes/{id}/variables",
 	"GET /teams/{id}/variables", "PUT /teams/{id}/variables", "DELETE /teams/{id}/variables/{variableId}",
 	"GET /connections", "POST /connections", "GET /connections/match", "GET /connections/servers",
+	"POST /connection-authorizations", "GET /connection-authorizations/{id}", "POST /connection-authorizations/{id}/confirm", "DELETE /connection-authorizations/{id}",
+	"GET /code-apps", "POST /code-apps", "PATCH /code-apps/{id}", "DELETE /code-apps/{id}",
 	"PATCH /connections/{id}", "DELETE /connections/{id}", "GET /connections/{id}/permissions", "GET /connections/{id}/usage",
 	// A segurança das imagens: aceitar uma falha e trocar a chave são decisões de gente.
 	"POST /image-exceptions", "DELETE /image-exceptions/{id}", "GET /image-cleanup", "PUT /image-cleanup", "DELETE /image-cleanup/leftovers", "POST /image-cleanup/compact", "GET /image-security", "POST /image-security/signing-key/rotate",

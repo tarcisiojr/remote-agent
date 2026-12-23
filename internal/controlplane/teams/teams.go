@@ -120,6 +120,8 @@ type PolicyChange struct {
 	TeamAccounts        *bool `json:"teamAccounts,omitempty"`
 	TeamAccountsAnyRepo *bool `json:"teamAccountsAnyRepo,omitempty"`
 	NoTeamAccounts      *bool `json:"noTeamAccounts,omitempty"`
+	// PersonalTokensOff é só da organização. Ausente, fica como está.
+	PersonalTokensOff *bool `json:"personalTokensOff,omitempty"`
 	// Sharing ausente fica como está; vazio, volta a herdar tudo.
 	Sharing *cp.Sharing `json:"sharing,omitempty"`
 	// Git ausente fica como está; vazio, volta a herdar tudo.
@@ -141,7 +143,7 @@ func (c PolicyChange) apply(p cp.TeamPolicy) (cp.TeamPolicy, error) {
 	for _, flag := range []struct{ from, to *bool }{
 		{c.NoWebhooks, &p.NoWebhooks}, {c.TeamAccounts, &p.TeamAccounts},
 		{c.TeamAccountsAnyRepo, &p.TeamAccountsAnyRepo}, {c.NoTeamAccounts, &p.NoTeamAccounts},
-		{c.BoardMovers, &p.BoardMovers}, {c.NoBoardMovers, &p.NoBoardMovers},
+		{c.PersonalTokensOff, &p.PersonalTokensOff}, {c.BoardMovers, &p.BoardMovers}, {c.NoBoardMovers, &p.NoBoardMovers},
 	} {
 		if flag.from != nil {
 			*flag.to = *flag.from
@@ -311,6 +313,9 @@ func (s *Service) Update(ctx context.Context, user cp.User, id, name string, pol
 	}
 	if policy.TeamAccounts != nil || policy.TeamAccountsAnyRepo != nil {
 		return cp.Team{}, fmt.Errorf("%w: quem permite contas de time é a organização; o time só as recusa, em noTeamAccounts", cp.ErrInvalidInput)
+	}
+	if policy.PersonalTokensOff != nil {
+		return cp.Team{}, fmt.Errorf("%w: quem recusa tokens pessoais é a organização, em personalTokensOff: as contas são das pessoas, e não do time", cp.ErrInvalidInput)
 	}
 	if policy.BoardMovers != nil {
 		return cp.Team{}, fmt.Errorf("%w: só a organização permite boardMovers; o time recusa com noBoardMovers", cp.ErrInvalidInput)

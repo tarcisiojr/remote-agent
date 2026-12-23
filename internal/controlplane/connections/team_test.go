@@ -96,7 +96,7 @@ func TestContaDoTimeDoCadastroAoFim(t *testing.T) {
 	if _, err := e.web.Update(ctx, e.Bia, c.ID, connections.Patch{Token: &other}); !errors.Is(err, connections.ErrIdentityChange) {
 		t.Errorf("trocar de usuário sem confirmar: %v", err)
 	}
-	if err := e.web.Delete(ctx, e.Bia, c.ID); err != nil || e.token(t, c.ID) != "" {
+	if _, err := e.web.Delete(ctx, e.Bia, c.ID); err != nil || e.token(t, c.ID) != "" {
 		t.Errorf("apagar: %v", err)
 	}
 	all := e.audit(t)
@@ -129,7 +129,8 @@ func TestContaPessoalEDoTimeNaoSeMisturam(t *testing.T) {
 		_, err3 := c.conns.Usage(ctx, e.Bia, c.id)
 		_, err4 := c.conns.Repositories(ctx, e.Bia, c.id, connections.RepoSearch{Page: 1})
 		_, err5 := c.conns.Impact(ctx, e.Bia, c.id, cp.RepoRule{})
-		for i, err := range []error{err1, err2, err3, err4, err5, c.conns.Delete(ctx, e.Bia, c.id)} {
+		_, err6 := c.conns.Delete(ctx, e.Bia, c.id)
+		for i, err := range []error{err1, err2, err3, err4, err5, err6} {
 			if !errors.Is(err, cp.ErrNotFound) {
 				t.Errorf("%s, operação %d: %v", name, i, err)
 			}

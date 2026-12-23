@@ -15,13 +15,10 @@ func (in *Integrations) listConnections(w http.ResponseWriter, r *http.Request) 
 	writeList(w, r, connectionList, list)
 }
 
-type connectionServers struct {
-	Items []connections.Server `json:"items"`
-}
-
-// connectionServers diz onde dá para conectar uma conta, e em que endereço.
-func (in *Integrations) connectionServers(w http.ResponseWriter, _ *http.Request) {
-	writeJSON(w, http.StatusOK, connectionServers{in.Connections.Servers()})
+// connectionServers diz onde dá para conectar uma conta, em que endereço e se por
+// uma aplicação.
+func (in *Integrations) connectionServers(w http.ResponseWriter, r *http.Request) {
+	respond(w, http.StatusOK)(in.Connections.Options(r.Context()))
 }
 
 func (in *Integrations) createConnection(w http.ResponseWriter, r *http.Request) {
@@ -51,11 +48,7 @@ func (in *Integrations) patchConnection(w http.ResponseWriter, r *http.Request) 
 }
 
 func (in *Integrations) deleteConnection(w http.ResponseWriter, r *http.Request) {
-	if err := in.Connections.Delete(r.Context(), UserFrom(r), r.PathValue("id")); err != nil {
-		writeDomainError(w, err)
-		return
-	}
-	w.WriteHeader(http.StatusNoContent)
+	respond(w, http.StatusOK)(in.Connections.Delete(r.Context(), UserFrom(r), r.PathValue("id")))
 }
 
 // connectionPermissions confere ao vivo o que o token da conta permite.

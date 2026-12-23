@@ -508,6 +508,7 @@ type Store interface {
 	ThemeStore
 	ConnectionStore
 	VariableStore
+	CodeAppStore
 	LimitStore
 	RetentionStore
 	AgentStore

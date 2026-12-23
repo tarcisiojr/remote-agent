@@ -1,0 +1,108 @@
+package github
+
+import (
+	"context"
+	"encoding/base64"
+	"fmt"
+	"net/http"
+	"net/url"
+	"strings"
+
+	"remote-agents/internal/controlplane/scm"
+)
+
+var _ scm.OAuth = (*Client)(nil)
+
+// AuthorizeURL é a página do GitHub em que a pessoa autoriza o App. As
+// permissões são dele; offline_access só pede que o token vença.
+func (c *Client) AuthorizeURL(app scm.App, state, challenge string) string {
+	return scm.AuthorizeQuery(app, "/login/oauth/authorize", "offline_access", state, challenge)
+}
+
+// Exchange troca o código da autorização pelos tokens.
+func (c *Client) Exchange(ctx context.Context, app scm.App, code, verifier string) (scm.Grant, error) {
+	return c.api.RequestGrant(ctx, app, "/login/oauth/access_token", map[string]string{"code": code, "code_verifier": verifier})
+}
+
+// Renew gasta o token de renovação.
+func (c *Client) Renew(ctx context.Context, app scm.App, refresh string) (scm.Grant, error) {
+	return c.api.RequestGrant(ctx, app, "/login/oauth/access_token", map[string]string{"grant_type": "refresh_token", "refresh_token": refresh})
+}
+
+// Revoke invalida o token ou, com everywhere, a autorização inteira da pessoa no
+// App, que leva junto o token de renovação.
+func (c *Client) Revoke(ctx context.Context, app scm.App, g scm.Grant, everywhere bool) error {
+	what := "/token"
+	if everywhere {
+		what = "/grant"
+	}
+	header := headers("")
+	header.Set("Authorization", "Basic "+base64.StdEncoding.EncodeToString([]byte(app.ClientID+":"+app.Secret)))
+	endpoint := apiURL(app.BaseURL) + "/applications/" + url.PathEscape(app.ClientID) + what
+	err := c.api.Do(ctx, http.MethodDelete, endpoint, header, map[string]string{"access_token": g.Access}, nil)
+	if scm.StatusOf(err) == http.StatusNotFound {
+		return nil // já não valia
+	}
+	return err
+}
+
+// appKeys são as permissões do App que a plataforma usa.
+var appKeys = []struct{ key, name, label string }{
+	{scm.KeyContents, "contents", "Contents"},
+	{scm.KeyMergeRequests, "pull_requests", "Pull requests"},
+	{scm.KeyIssues, "issues", "Issues"},
+	{scm.KeyBoards, "organization_projects", "Projects da organização"},
+	{scm.KeyWorkflows, "workflows", "Workflows"},
+}
+
+// appReport diz o que o App pode onde foi instalado e quais dos repositórios da
+// pessoa ficaram fora da instalação.
+func (c *Client) appReport(ctx context.Context, base, token string, repos []string) (scm.TokenReport, error) {
+	var found struct {
+		Installations []struct {
+			Account struct {
+				Login string `json:"login"`
+			} `json:"account"`
+			Permissions map[string]string `json:"permissions"`
+		} `json:"installations"`
+	}
+	if err := c.do(ctx, base, token, http.MethodGet, "/user/installations?per_page=100", nil, &found); err != nil {
+		return scm.TokenReport{}, err
+	}
+	outside := c.outside(ctx, base, token, repos)
+	perms := []scm.Permission{}
+	for _, k := range appKeys {
+		p := scm.Permission{Key: k.key, State: scm.PermissionGranted, Detail: k.label + ", nas contas em que o App está instalado."}
+		var lacking []string
+		for _, in := range found.Installations {
+			if level := in.Permissions[k.name]; level != "write" && level != "admin" {
+				lacking = append(lacking, in.Account.Login)
+			}
+		}
+		switch {
+		case len(found.Installations) == 0:
+			p.State, p.Detail = scm.PermissionMissing, "O App não está instalado em nenhuma conta sua. Instale-o e escolha os repositórios."
+		case len(lacking) > 0:
+			p.State, p.Detail = scm.PermissionMissing, fmt.Sprintf("Falta %s de escrita em %s: peça a quem cuida do App.", k.label, strings.Join(lacking, ", "))
+		case k.key == scm.KeyContents && len(outside) > 0:
+			p.State, p.Detail = scm.PermissionMissing, fmt.Sprintf("O App não alcança %s: inclua na instalação dele.", strings.Join(outside, ", "))
+		}
+		perms = append(perms, p)
+	}
+	return scm.TokenReport{Kind: "GitHub App", Permissions: perms}, nil
+}
+
+// outside são os repositórios que o App não alcança.
+func (c *Client) outside(ctx context.Context, base, token string, repos []string) []string {
+	var out []string
+	for _, project := range repos[:min(len(repos), maxProbedRepos)] {
+		repo, err := repoPath(project)
+		if err == nil {
+			err = c.do(ctx, base, token, http.MethodGet, repo, nil, nil)
+		}
+		if status := scm.StatusOf(err); status == http.StatusNotFound || status == http.StatusForbidden {
+			out = append(out, project)
+		}
+	}
+	return out
+}

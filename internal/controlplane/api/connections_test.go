@@ -23,7 +23,7 @@ func TestContasPelaAPI(t *testing.T) {
 	call := func(method, path, body string) (int, string) {
 		t.Helper()
 		status, got := do(t, c, method, base+path, body, csrf)
-		if strings.Contains(got, `"token"`) || tokenBom.MatchString(got) {
+		if strings.Contains(got, `"token":`) || tokenBom.MatchString(got) {
 			t.Fatalf("%s %s devolveu o token: %s", method, path, got)
 		}
 		return status, got
@@ -64,7 +64,7 @@ func TestContasPelaAPI(t *testing.T) {
 	if status, body := do(t, other, "GET", base, "", nil); status != http.StatusOK || strings.Contains(body, id) {
 		t.Errorf("lista de outra pessoa: %d %s", status, body)
 	}
-	if status, _ := call("DELETE", "/"+id, ""); status != http.StatusNoContent {
+	if status, _ := call("DELETE", "/"+id, ""); status != http.StatusOK {
 		t.Errorf("apagar: %d", status)
 	}
 	if status, _ := call("DELETE", "/"+id, ""); status != http.StatusNotFound {
@@ -170,7 +170,7 @@ func TestCadaGatilhoAgeComAContaDele(t *testing.T) {
 	if _, body := do(t, c, http.MethodGet, h.ts.URL+"/api/v1/connections/"+work+"/usage", "", nil); !strings.Contains(body, byDefault.ID) || strings.Contains(body, chosen.ID) {
 		t.Errorf("uso: %s", body)
 	}
-	if status, _ := do(t, c, http.MethodDelete, h.ts.URL+"/api/v1/connections/"+work, "", csrf); status != http.StatusNoContent {
+	if status, _ := do(t, c, http.MethodDelete, h.ts.URL+"/api/v1/connections/"+work, "", csrf); status != http.StatusOK {
 		t.Fatalf("apagar: %d", status)
 	}
 	if got := issue(byDefault, "acme/api", "ana", 3); !strings.Contains(got, "conecte ou escolha outra conta") {

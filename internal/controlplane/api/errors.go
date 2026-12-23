@@ -120,6 +120,10 @@ func writeDomainError(w http.ResponseWriter, err error) {
 			status = http.StatusUnprocessableEntity
 		}
 		writeError(w, status, token.Provider.ID+"_rejected", err.Error())
+	case errors.Is(err, connections.ErrTokensOff):
+		writeError(w, http.StatusConflict, "personal_tokens_off", err.Error())
+	case errors.Is(err, connections.ErrAuthorizationExpired):
+		writeError(w, http.StatusGone, "authorization_expired", err.Error())
 	case errors.Is(err, connections.ErrIdentityChange):
 		writeError(w, http.StatusConflict, "identity_change", err.Error())
 	case errors.Is(err, connections.ErrPersonalAccount):

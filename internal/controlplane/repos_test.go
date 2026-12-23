@@ -419,10 +419,11 @@ func TestListaIlegivelNaoLibera(t *testing.T) {
 }
 
 // Só estes trechos leem o token de uma conta. Accounts confere as listas antes;
-// os do pacote connections servem ao dono, nas telas da própria conta. Um
+// os do pacote connections servem ao dono, nas telas da própria conta, ou renovam o
+// acesso para quem já passou por Accounts (renew.go). Um
 // caminho novo até a credencial precisa passar por Accounts, ou este teste falha.
 func TestTodaCredencialPassaPelaDecisao(t *testing.T) {
-	read := regexp.MustCompile(`(?:\.(?:ConnectionToken|withToken)|\bs\.token)\(`)
+	read := regexp.MustCompile(`(?:\.(?:ConnectionToken|ConnectionGrant|withToken)|\bs\.token)\(`)
 	function := regexp.MustCompile(`(?m)^func (?:\([^)]*\) )?(\w+)`)
 	found := []string{}
 	walk := func(path string, d os.DirEntry, err error) error {
@@ -441,7 +442,7 @@ func TestTodaCredencialPassaPelaDecisao(t *testing.T) {
 	}
 	must(t, filepath.WalkDir("..", walk), filepath.WalkDir("../../cmd", walk)) // internal e cmd
 	slices.Sort(found)
-	want := []string{"connections.go Permissions", "connections.go SandboxAccount", "connections.go TriggerAccount", "connections.go withToken", "import.go importAccount", "repositories.go Repositories", "repositories.go token"}
+	want := []string{"connections.go Permissions", "connections.go SandboxAccount", "connections.go TriggerAccount", "connections.go withToken", "import.go importAccount", "renew.go ConnectionToken", "renew.go grant", "renew.go renew", "repositories.go Repositories", "repositories.go token"}
 	if found = slices.Compact(found); !slices.Equal(found, want) {
 		t.Errorf("leem tokens: %q, esperado %q", found, want)
 	}

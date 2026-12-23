@@ -115,7 +115,7 @@ func TestMoveIssueNoGitLab(t *testing.T) {
 func TestPermissoesNoGitLab(t *testing.T) {
 	scopes := map[string]string{"todos": `["api","read_user"]`, "repo": `["write_repository"]`, "leitura": `["read_api"]`}
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		token := r.Header.Get("PRIVATE-TOKEN")
+		token := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
 		switch {
 		case r.URL.Path != "/api/v4/personal_access_tokens/self":
 			w.WriteHeader(http.StatusTeapot)

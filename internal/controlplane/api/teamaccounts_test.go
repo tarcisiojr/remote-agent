@@ -35,7 +35,7 @@ func TestContasDoTimePelaAPI(t *testing.T) {
 	call := func(c *http.Client, method, path, body string) (int, string) {
 		t.Helper()
 		status, got := do(t, c, method, h.ts.URL+"/api/v1"+path, body, csrf)
-		if strings.Contains(got, `"token"`) || tokenBom.MatchString(got) {
+		if strings.Contains(got, `"token":`) || tokenBom.MatchString(got) {
 			t.Fatalf("%s %s devolveu o token: %s", method, path, got)
 		}
 		return status, got

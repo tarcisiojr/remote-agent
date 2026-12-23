@@ -2066,6 +2066,24 @@
           "origin"
         ]
       },
+      "CodeAppsView": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ConnectionsApp"
+            }
+          },
+          "callbackUrl": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "items",
+          "callbackUrl"
+        ]
+      },
       "Commit": {
         "type": "object",
         "properties": {
@@ -2119,6 +2137,12 @@
           "default": {
             "type": "boolean"
           },
+          "auth": {
+            "type": "string"
+          },
+          "reconnect": {
+            "type": "string"
+          },
           "createdAt": {
             "type": "string",
             "format": "date-time"
@@ -2137,22 +2161,183 @@
           "scopes",
           "repositories",
           "default",
+          "auth",
           "createdAt",
           "updatedAt"
         ]
       },
-      "ConnectionServers": {
+      "ConnectionsApp": {
         "type": "object",
         "properties": {
-          "items": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/ConnectionsServer"
-            }
+          "id": {
+            "type": "string"
+          },
+          "provider": {
+            "type": "string"
+          },
+          "baseUrl": {
+            "type": "string"
+          },
+          "clientId": {
+            "type": "string"
+          },
+          "slug": {
+            "type": "string"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "accounts": {
+            "type": "integer"
+          },
+          "installUrl": {
+            "type": "string"
           }
         },
         "required": [
-          "items"
+          "id",
+          "provider",
+          "baseUrl",
+          "clientId",
+          "slug",
+          "createdAt",
+          "updatedAt",
+          "accounts"
+        ]
+      },
+      "ConnectionsAppOption": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "provider": {
+            "type": "string"
+          },
+          "baseUrl": {
+            "type": "string"
+          },
+          "installUrl": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "provider",
+          "baseUrl"
+        ]
+      },
+      "ConnectionsAppPatchInput": {
+        "type": "object",
+        "properties": {
+          "clientSecret": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "slug": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "ConnectionsAppRequestInput": {
+        "type": "object",
+        "properties": {
+          "provider": {
+            "type": "string"
+          },
+          "baseUrl": {
+            "type": "string"
+          },
+          "clientId": {
+            "type": "string"
+          },
+          "clientSecret": {
+            "type": "string"
+          },
+          "slug": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
+      "ConnectionsAuthorization": {
+        "type": "object",
+        "properties": {
+          "state": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          },
+          "connection": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Connection"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "state"
+        ]
+      },
+      "ConnectionsAuthorizeRequestInput": {
+        "type": "object",
+        "properties": {
+          "connectionId": {
+            "type": "string"
+          },
+          "appId": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "scopes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "default": {
+            "type": "boolean"
+          },
+          "repositories": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RepoRuleInput"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "ConnectionsDisconnected": {
+        "type": "object",
+        "properties": {
+          "revocation": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "revocation"
         ]
       },
       "ConnectionsMatch": {
@@ -2179,6 +2364,31 @@
           "reason",
           "blocked",
           "candidates"
+        ]
+      },
+      "ConnectionsOptions": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ConnectionsServer"
+            }
+          },
+          "apps": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ConnectionsAppOption"
+            }
+          },
+          "tokensOff": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "items",
+          "apps",
+          "tokensOff"
         ]
       },
       "ConnectionsPatchInput": {
@@ -2351,6 +2561,17 @@
           "baseUrl"
         ]
       },
+      "ConnectionsStarted": {
+        "type": "object",
+        "properties": {
+          "url": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "url"
+        ]
+      },
       "ConnectionsTeamAccount": {
         "type": "object",
         "properties": {
@@ -2384,6 +2605,12 @@
           "default": {
             "type": "boolean"
           },
+          "auth": {
+            "type": "string"
+          },
+          "reconnect": {
+            "type": "string"
+          },
           "createdAt": {
             "type": "string",
             "format": "date-time"
@@ -2405,6 +2632,7 @@
           "scopes",
           "repositories",
           "default",
+          "auth",
           "createdAt",
           "updatedAt"
         ]
@@ -5242,6 +5470,9 @@
           "teamAccounts": {
             "$ref": "#/components/schemas/TeamAccountPolicy"
           },
+          "personalTokens": {
+            "$ref": "#/components/schemas/Toggle"
+          },
           "boardMovers": {
             "$ref": "#/components/schemas/Toggle"
           },
@@ -5289,6 +5520,7 @@
           "git",
           "sandbox",
           "teamAccounts",
+          "personalTokens",
           "boardMovers",
           "sharing",
           "blueprints",
@@ -8502,6 +8734,9 @@
           "teamAccountsAnyRepo": {
             "type": "boolean"
           },
+          "personalTokensOff": {
+            "type": "boolean"
+          },
           "noTeamAccounts": {
             "type": "boolean"
           },
@@ -8651,6 +8886,12 @@
             ]
           },
           "noTeamAccounts": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
+          "personalTokensOff": {
             "type": [
               "null",
               "boolean"
@@ -13934,6 +14175,341 @@
         ]
       }
     },
+    "/api/v1/code-apps": {
+      "get": {
+        "description": "Só pelo navegador: não aceita token de API.",
+        "operationId": "getCodeApps",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodeAppsView"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Lista as aplicações dos servidores de código",
+        "tags": [
+          "code-apps"
+        ]
+      },
+      "post": {
+        "description": "O segredo vai para o cofre e não volta.\n\nSó pelo navegador: não aceita token de API.",
+        "operationId": "postCodeApps",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "allOf": [
+                  {
+                    "$ref": "#/components/schemas/ConnectionsAppRequestInput"
+                  },
+                  {
+                    "required": [
+                      "provider",
+                      "clientId",
+                      "clientSecret"
+                    ]
+                  }
+                ]
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConnectionsApp"
+                }
+              }
+            },
+            "description": "Created"
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Cadastra a aplicação de um servidor de código",
+        "tags": [
+          "code-apps"
+        ]
+      }
+    },
+    "/api/v1/code-apps/{id}": {
+      "delete": {
+        "description": "As contas que ela autorizou continuam, e precisam ser conectadas de novo.\n\nSó pelo navegador: não aceita token de API.",
+        "operationId": "deleteCodeAppsById",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Apaga a aplicação de um servidor de código",
+        "tags": [
+          "code-apps"
+        ]
+      },
+      "patch": {
+        "description": "Só pelo navegador: não aceita token de API.",
+        "operationId": "patchCodeAppsById",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConnectionsAppPatchInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConnectionsApp"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Troca o segredo ou o nome da aplicação",
+        "tags": [
+          "code-apps"
+        ]
+      }
+    },
+    "/api/v1/connection-authorizations": {
+      "post": {
+        "description": "Mande `appId` e `repositories` para uma conta nova, ou `connectionId` para dar outra autorização a uma que existe. A resposta traz a página do servidor de código a abrir.\n\nSó pelo navegador: não aceita token de API.",
+        "operationId": "postConnectionAuthorizations",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConnectionsAuthorizeRequestInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConnectionsStarted"
+                }
+              }
+            },
+            "description": "Created"
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Começa a conectar uma conta pela aplicação do servidor",
+        "tags": [
+          "connection-authorizations"
+        ]
+      }
+    },
+    "/api/v1/connection-authorizations/{id}": {
+      "delete": {
+        "description": "Só pelo navegador: não aceita token de API.",
+        "operationId": "deleteConnectionAuthorizationsById",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Desiste de uma autorização e a revoga",
+        "tags": [
+          "connection-authorizations"
+        ]
+      },
+      "get": {
+        "description": "Só pelo navegador: não aceita token de API.",
+        "operationId": "getConnectionAuthorizationsById",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConnectionsAuthorization"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Diz como uma autorização terminou",
+        "tags": [
+          "connection-authorizations"
+        ]
+      }
+    },
+    "/api/v1/connection-authorizations/{id}/confirm": {
+      "post": {
+        "description": "Só pelo navegador: não aceita token de API.",
+        "operationId": "postConnectionAuthorizationsByIdConfirm",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConnectionsAuthorization"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Aceita que a conta passe a ser de outro usuário",
+        "tags": [
+          "connection-authorizations"
+        ]
+      }
+    },
     "/api/v1/connections": {
       "get": {
         "description": "Só pelo navegador: não aceita token de API.",
@@ -14307,7 +14883,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ConnectionServers"
+                  "$ref": "#/components/schemas/ConnectionsOptions"
                 }
               }
             },
@@ -14333,7 +14909,7 @@
     },
     "/api/v1/connections/{id}": {
       "delete": {
-        "description": "Só pelo navegador: não aceita token de API.",
+        "description": "`revocation` diz se o acesso acabou no servidor de código: `revoked`, `failed` ou, no token pessoal, `manual`.\n\nSó pelo navegador: não aceita token de API.",
         "operationId": "deleteConnectionsById",
         "parameters": [
           {
@@ -14346,8 +14922,15 @@
           }
         ],
         "responses": {
-          "204": {
-            "description": "No Content"
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConnectionsDisconnected"
+                }
+              }
+            },
+            "description": "OK"
           },
           "4XX": {
             "$ref": "#/components/responses/Error"

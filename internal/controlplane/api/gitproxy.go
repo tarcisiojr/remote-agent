@@ -99,6 +99,7 @@ func (s *Server) gitProxy() http.Handler {
 			}
 		}
 		proxy := &httputil.ReverseProxy{
+			Transport: s.cfg.GitTransport,
 			Rewrite: func(p *httputil.ProxyRequest) {
 				p.Out.URL, p.Out.Host = call.target, call.target.Host
 				p.Out.Header = http.Header{}

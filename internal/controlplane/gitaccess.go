@@ -76,6 +76,10 @@ func (s *Service) CheckGitRead(ctx context.Context, access GitAccess, repoURL st
 // Accounts é a escolha da conta de código das pessoas.
 func (s *Service) Accounts() GitAccounts { return s.accounts }
 
+// UseConnectionTokens troca de onde vêm os tokens das contas de código, antes de
+// a plataforma atender: quem os renova é o pacote connections.
+func (s *Service) UseConnectionTokens(tokens ConnectionTokens) { s.accounts.tokens = tokens }
+
 // repoAccount é a conta do dono que a sandbox usa no repositório dela.
 func (s *Service) repoAccount(ctx context.Context, sb Sandbox) (scm.Provider, GitAccount, error) {
 	account, err := s.accounts.SandboxAccount(ctx, sb)

@@ -93,6 +93,7 @@ var ruleLoosens = map[string]loosens{
 	"teamAccounts":        switchesOn(func(p TeamPolicy) bool { return p.TeamAccounts }),
 	"teamAccountsAnyRepo": switchesOn(func(p TeamPolicy) bool { return p.TeamAccountsAnyRepo }),
 	"noTeamAccounts":      switchesOn(func(p TeamPolicy) bool { return !p.NoTeamAccounts }),
+	"personalTokensOff":   switchesOn(func(p TeamPolicy) bool { return !p.PersonalTokensOff }),
 	// O time recusa quem só move cartões; quem o permite é a organização.
 	"boardMovers":     switchesOn(func(p TeamPolicy) bool { return p.BoardMovers }),
 	"noBoardMovers":   switchesOn(func(p TeamPolicy) bool { return !p.NoBoardMovers }),

@@ -347,10 +347,53 @@ func connectionPath(id string) string { return "connections/" + id }
 // nunca ir a outro endereço nem agir como outra pessoa.
 func (s *Store) ConnectionToken(ctx context.Context, c cp.Connection) (string, error) {
 	data, err := s.kv.Read(ctx, connectionPath(c.ID))
-	if err != nil || data["baseUrl"] != c.BaseURL || data["username"] != c.Username {
+	if err != nil || !belongs(data, c) {
 		return "", err
 	}
 	return data["token"], nil
+}
+
+// belongs diz se a credencial é do servidor, do usuário e da aplicação da conta.
+func belongs(data map[string]string, c cp.Connection) bool {
+	return data["baseUrl"] == c.BaseURL && data["username"] == c.Username && data["appId"] == c.AppID
+}
+
+// ConnectionGrant devolve os tokens da conta conectada por uma aplicação; vazio
+// se não há, com o mesmo cuidado de ConnectionToken.
+func (s *Store) ConnectionGrant(ctx context.Context, c cp.Connection) (cp.CodeGrant, error) {
+	data, err := s.kv.Read(ctx, connectionPath(c.ID))
+	if err != nil || !belongs(data, c) {
+		return cp.CodeGrant{}, err
+	}
+	renewAt, _ := time.Parse(time.RFC3339, data["renewAt"])
+	expiresAt, _ := time.Parse(time.RFC3339, data["expiresAt"])
+	return cp.CodeGrant{AppID: c.AppID, Access: data["token"], Refresh: data["refresh"], RenewAt: renewAt, ExpiresAt: expiresAt}, nil
+}
+
+// SetConnectionGrant grava os tokens da conta conectada por uma aplicação.
+func (s *Store) SetConnectionGrant(ctx context.Context, c cp.Connection, g cp.CodeGrant) error {
+	return s.kv.Write(ctx, connectionPath(c.ID), map[string]string{
+		"token": g.Access, "refresh": g.Refresh, "appId": g.AppID, "baseUrl": c.BaseURL, "username": c.Username,
+		"renewAt": g.RenewAt.UTC().Format(time.RFC3339), "expiresAt": g.ExpiresAt.UTC().Format(time.RFC3339),
+	})
+}
+
+func codeAppPath(id string) string { return "code-apps/" + id }
+
+// CodeAppSecret devolve o segredo da aplicação de um servidor de código.
+func (s *Store) CodeAppSecret(ctx context.Context, id string) (string, error) {
+	data, err := s.kv.Read(ctx, codeAppPath(id))
+	return data["clientSecret"], err
+}
+
+// SetCodeAppSecret grava o segredo da aplicação.
+func (s *Store) SetCodeAppSecret(ctx context.Context, id, secret string) error {
+	return s.kv.Write(ctx, codeAppPath(id), map[string]string{"clientSecret": secret})
+}
+
+// DeleteCodeAppSecret apaga o segredo da aplicação.
+func (s *Store) DeleteCodeAppSecret(ctx context.Context, id string) error {
+	return s.kv.Delete(ctx, codeAppPath(id))
 }
 
 // SetConnectionToken grava o token da conta.

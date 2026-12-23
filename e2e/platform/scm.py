@@ -74,7 +74,7 @@ class Handler(BaseHTTPRequestHandler):
         return self.rfile.read(min(int(self.headers.get("Content-Length") or 0), MAX_BODY))
 
     def api(self, method, path, query, body):
-        token = self.headers.get("PRIVATE-TOKEN", "")
+        token = self.headers.get("Authorization", "").removeprefix("Bearer ")
         if not token.startswith("token-"):
             return self.reply(401, {"message": "401 Unauthorized"})
         if method == "GET" and path == "/user":

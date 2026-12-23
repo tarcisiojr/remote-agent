@@ -207,11 +207,17 @@ func run(log *slog.Logger) error {
 	if err != nil {
 		return err
 	}
+	rotations := scm.NewRotations()
+	codeClient := func(provider string) *http.Client {
+		client := measures.HTTPClient(provider)
+		client.Transport = rotations.Transport(client.Transport)
+		return client
+	}
 	cfg := cp.Config{
 		// O primeiro vale quando não se sabe de qual servidor é um repositório.
 		SCM: scm.Registry{
-			gitlab.Provider(env("CP_GITLAB_URL", gitlab.PublicURL), gitlab.NewWithHTTP(measures.HTTPClient(scm.GitLab))),
-			github.Provider(env("CP_GITHUB_URL", github.PublicURL), github.NewWithHTTP(measures.HTTPClient(scm.GitHub))),
+			gitlab.Provider(env("CP_GITLAB_URL", gitlab.PublicURL), gitlab.NewWithHTTP(codeClient(scm.GitLab))),
+			github.Provider(env("CP_GITHUB_URL", github.PublicURL), github.NewWithHTTP(codeClient(scm.GitHub))),
 		},
 		AgentKeys:     keys,
 		AgentTokenTTL: tokenTTL,
@@ -234,6 +240,11 @@ func run(log *slog.Logger) error {
 	}
 	library := blueprints.NewLibrary(store, catalog.Blueprints, log)
 	svc := cp.NewService(cfg, store, prov, relay, userSecrets, library, log)
+	accounts := connections.New(store, userSecrets, cfg.SCM, svc, log)
+	accounts.UseOAuth(connections.OAuthDeps{
+		Callback: strings.TrimRight(publicURL, "/") + api.ConnectionReturnPath, Rotations: rotations, Notify: svc.Notify, Now: time.Now,
+	})
+	svc.UseConnectionTokens(accounts)
 	svc.UseMeter(measures)
 	svc.UseEnv(relay) // variável salva chega às sandboxes ligadas
 	svc.UseWorkspace(relay)
@@ -296,7 +307,6 @@ func run(log *slog.Logger) error {
 			return fmt.Errorf("criando a conta do administrador: %w", err)
 		}
 	}
-	accounts := connections.New(store, userSecrets, cfg.SCM, svc, log)
 	importAccounts(ctx, accounts, log)
 	vars := variables.New(store, userSecrets, svc)
 	people := teams.New(store, svc, accounts, vars)
@@ -317,6 +327,7 @@ func run(log *slog.Logger) error {
 	srv := api.New(api.Config{
 		Observe:        reg.HTTP(),
 		PublicURL:      publicURL,
+		GitTransport:   rotations.Transport(http.DefaultTransport),
 		AllowedOrigins: split(os.Getenv("CP_ALLOWED_ORIGINS")),
 		SecureCookies:  os.Getenv("CP_SECURE_COOKIES") == "true",
 		Preview:        previews,
@@ -351,6 +362,7 @@ func run(log *slog.Logger) error {
 	}
 	automation.Wait() // antes do serviço: as tarefas abrem trabalho nele
 	hooks.Wait()
+	accounts.Close() // o cofre precisa ficar com o acesso já renovado
 	svc.Wait()
 	return nil
 }
