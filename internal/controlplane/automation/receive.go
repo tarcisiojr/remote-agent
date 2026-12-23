@@ -34,6 +34,9 @@ type Outcome struct {
 	// unhandled indica que o movimento do cartão não pede nada, e o evento ainda
 	// pode ser de outro interesse.
 	unhandled bool
+	// next é o que o evento começou, e só roda depois de registrado: o resultado dele
+	// também aparece no gatilho, e não pode ficar por baixo do aviso de que começou.
+	next func(ctx context.Context)
 }
 
 func done(format string, args ...any) (Outcome, error) {
@@ -162,6 +165,9 @@ func (a *Service) record(ctx context.Context, t cp.Trigger, handle func() (Outco
 			note = oldSecretNote
 		}
 		a.RecordEvent(ctx, t.ID, out.Result+note)
+	}
+	if out.next != nil {
+		a.inBackground(out.next)
 	}
 	return out, nil
 }

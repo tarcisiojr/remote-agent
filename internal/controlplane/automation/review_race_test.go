@@ -190,3 +190,25 @@ func TestOrganizacaoProibeORevisorDuranteARevisao(t *testing.T) {
 		t.Errorf("nada é publicado, e a sandbox sai no prazo: %q", notes)
 	}
 }
+
+// slowEvents demora a registrar o que houve com um evento, como um banco ocupado.
+type slowEvents struct{ cp.Store }
+
+func (s *slowEvents) SetTriggerEvent(ctx context.Context, id, result string) error {
+	if strings.Contains(result, "na fila") {
+		time.Sleep(50 * time.Millisecond)
+	}
+	return s.Store.SetTriggerEvent(ctx, id, result)
+}
+
+// O resultado de uma revisão rápida não fica por baixo do aviso de que ela entrou na fila.
+func TestOResultadoDaRevisaoFicaPorUltimo(t *testing.T) {
+	e := setupReview(t, cp.TriggerReview{})
+	e.open("c1111111aaaa")
+	e.submit("ok")
+	e.BuildAuto(&slowEvents{Store: e.Store}, cptest.Accounts{Username: "ana"})
+	e.comment("ana", "/agent revisar")
+	if tr, _ := e.Store.GetTrigger(context.Background(), e.tr.ID); !strings.Contains(tr.LastEvent, "já foi revisada") {
+		t.Errorf("último evento: %q", tr.LastEvent)
+	}
+}

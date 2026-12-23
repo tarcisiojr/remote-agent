@@ -124,10 +124,11 @@ func (a *Service) queueReview(ctx context.Context, t cp.Trigger, iid int, head, 
 		} else if err != nil {
 			return Outcome{}, err
 		}
+		out := Outcome{Result: "ok: revisão na fila"}
 		if r.State == cp.ReviewWaiting {
-			a.inBackground(func(ctx context.Context) { a.startReview(ctx, r.ID, &reviewRooms{full: rooms{}}) })
+			out.next = func(ctx context.Context) { a.startReview(ctx, r.ID, &reviewRooms{full: rooms{}}) }
 		}
-		return done("ok: revisão na fila")
+		return out, nil
 	}
 	return Outcome{}, fmt.Errorf("%w: a revisão mudou durante o pedido", cp.ErrConflict)
 }
