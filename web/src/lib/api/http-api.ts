@@ -5,6 +5,7 @@ import {
   type ApiToken,
   type AuditEntry,
   type Blueprint,
+  type BrowserPrint,
   type BusySandbox,
   type BlueprintProposal,
   type BlueprintRun,
@@ -141,6 +142,7 @@ const received = (shareId: string) => `/v1/shared-sessions/${encodeURIComponent(
 const control = (sandboxId: string, shareId: string) =>
   `${sbx(sandboxId)}/shares/${encodeURIComponent(shareId)}/control`
 const suggestion = (sandboxId: string, id: string) => `${sbx(sandboxId)}/suggestions/${encodeURIComponent(id)}`
+const printPath = (print: BrowserPrint) => `${sbx(print.sandboxId)}/prints/${encodeURIComponent(print.id)}`
 const handoff = (sandboxId: string) => `${sbx(sandboxId)}/handoff`
 const receivedHandoff = (id: string) => `/v1/handoffs/${encodeURIComponent(id)}`
 const shares = (sandboxId: string, session: string) =>
@@ -437,6 +439,9 @@ export function createHttpApi(fetcher: typeof fetch = fetch): PlatformApi {
     getChanges: (sandboxId) => request(`${sbx(sandboxId)}/changes`, undefined, fetcher),
     getFileDiff: (sandboxId, path) =>
       request(`${sbx(sandboxId)}/changes?path=${encodeURIComponent(path)}`, undefined, fetcher),
+    listPrints: (sandboxId) => listAll<BrowserPrint>(`${sbx(sandboxId)}/prints`, fetcher),
+    printUrl: (print) => `${API_BASE}${printPath(print)}`,
+    deletePrint: (print) => mutate(printPath(print), "DELETE", undefined, fetcher),
     listTasks(cursor) {
       return listPage<Task>("/v1/tasks", cursor, fetcher)
     },

@@ -28,7 +28,7 @@ describe("o que vale", () => {
       noTeamAccounts: true,
       noBoardMovers: true,
       git: { protectDefault: "all" as const, protected: ["main", "release/*"], pushOptions: "off" as const },
-      sandbox: { docker: false, preview: true },
+      sandbox: { docker: false, preview: true, browser: false },
     }
     const rules = effectiveRules(org, team)
     expect(rules.git).toEqual({
@@ -39,6 +39,7 @@ describe("o que vale", () => {
     expect(rules.sandbox).toEqual({
       docker: { value: false, origin: "team" },
       preview: { value: false, origin: "organization" },
+      browser: { value: false, origin: "team" },
     })
     for (const rule of [
       rules.maintainersEdit,

@@ -310,6 +310,8 @@ export interface GitPolicy {
 export interface SandboxRules {
   docker?: boolean
   preview?: boolean
+  /** O navegador sem tela que o agente usa, nos blueprints que o ligam. */
+  browser?: boolean
 }
 
 /** Modelo de ambiente para criar sandboxes. */
@@ -687,7 +689,8 @@ export interface AuthorshipPolicy extends Record<AuthorshipPart, Setting<boolean
 }
 
 /** Tempos que o time pode encurtar. */
-export type LimitedTime = "idleSuspend" | "doneSuspend" | "doneKeep" | "keepSuspended" | "keepOnMax" | "agentTokenTTL"
+export type LimitedTime =
+  "idleSuspend" | "doneSuspend" | "doneKeep" | "keepSuspended" | "keepOnMax" | "agentTokenTTL" | "printKeep"
 
 /** O que o time aperta; ausente, herda da organização. Zero não é herdar. */
 export interface TeamLimits extends Partial<Record<LimitedTime, number>> {
@@ -1238,6 +1241,19 @@ export interface TaskBoard {
   paused?: boolean
 }
 
+/** Um print do navegador da sandbox. O endereço e o título vêm da página: são só texto. */
+export interface BrowserPrint {
+  id: string
+  sandboxId: string
+  session?: string
+  url: string
+  title?: string
+  mediaType: string
+  width: number
+  height: number
+  createdAt: string
+}
+
 /** Tempos (em segundos) e limites ajustados pelo administrador. */
 export interface Limits {
   /** 0 desliga a suspensão por inatividade. */
@@ -1260,6 +1276,8 @@ export interface Limits {
   eventsPerHour: number
   /** Por quanto tempo vale o token de uma sandbox, que ela renova sozinha. */
   agentTokenTTL: number
+  /** Por quanto tempo ficam os prints do navegador das sandboxes. */
+  printKeep: number
 }
 
 /** O que há na instalação agora. */
@@ -2054,6 +2072,11 @@ export interface PlatformApi {
   /** O que mudou no workspace: commits, arquivos e o diário do agente (sandbox ligada). */
   getChanges(sandboxId: string): Promise<WorkspaceChanges>
   getFileDiff(sandboxId: string, path: string): Promise<FileDiff>
+  /** Os prints que o agente tirou no navegador, do mais novo ao mais antigo; só o dono. */
+  listPrints(sandboxId: string): Promise<BrowserPrint[]>
+  /** Endereço da imagem de um print, para mostrar e baixar. */
+  printUrl(print: BrowserPrint): string
+  deletePrint(print: BrowserPrint): Promise<void>
   /** Nome do produto definido pelo tema ativo; vazio usa o padrão. */
   getProductName(): Promise<string>
   listThemes(): Promise<OrgTheme[]>

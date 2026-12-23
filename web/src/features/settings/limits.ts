@@ -6,6 +6,7 @@ export const DONE_SUSPEND_PRESETS = [MINUTE, 5 * MINUTE, 15 * MINUTE, 30 * MINUT
 export const DONE_KEEP_PRESETS = [DAY, 3 * DAY, 7 * DAY, 14 * DAY, 30 * DAY, 0]
 export const KEEP_SUSPENDED_PRESETS = [7 * DAY, 14 * DAY, 30 * DAY, 60 * DAY, 90 * DAY, 180 * DAY, 0]
 export const KEEP_ON_PRESETS = [0, HOUR, 2 * HOUR, 4 * HOUR, 8 * HOUR, DAY, 3 * DAY, 7 * DAY]
+export const PRINT_PRESETS = [HOUR, DAY, 3 * DAY, 7 * DAY, 14 * DAY, 30 * DAY]
 export const ACCESS_PRESETS = [5 * MINUTE, 15 * MINUTE, 30 * MINUTE, HOUR, 4 * HOUR, DAY]
 
 export interface DurationOption {

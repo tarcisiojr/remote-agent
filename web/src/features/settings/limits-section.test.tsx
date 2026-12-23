@@ -26,6 +26,7 @@ const defaults: Limits = {
   notesPerHour: 30,
   eventsPerHour: 10,
   agentTokenTTL: 3600,
+  printKeep: 7 * 86400,
 }
 
 const usage = { running: 4, suspended: 9, scheduled: 0, held: 0 }

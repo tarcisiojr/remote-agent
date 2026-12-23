@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest"
 
 import { ALL_REPOS } from "../repo-rule"
 import { createHttpApi, MAX_UPLOAD_BYTES, request } from "./http-api"
-import { ApiError } from "./types"
+import { ApiError, type BrowserPrint } from "./types"
 
 function jsonResponse(status: number, body?: unknown): Response {
   return new Response(body === undefined ? null : JSON.stringify(body), {
@@ -827,4 +827,21 @@ it("oferece, cancela, lista, aceita e recusa um trabalho, e lê o resumo", async
   // Só "não há resumo" vira null; a falha continua sendo falha.
   await expect(api.getSandboxBrief("s2")).resolves.toBeNull()
   await expect(api.getSandboxBrief("s3")).rejects.toMatchObject({ status: 500 })
+})
+
+it("lista, mostra e apaga os prints de uma sandbox", async () => {
+  const print = { id: "prt/1", sandboxId: "sbx 1" } as BrowserPrint
+  const fetcher = vi
+    .fn()
+    .mockResolvedValueOnce(Response.json({ results: [print], meta: { page: { nextCursor: null } } }))
+    .mockResolvedValueOnce(new Response(null, { status: 204 }))
+  const api = createHttpApi(fetcher)
+  await expect(api.listPrints("sbx 1")).resolves.toEqual([print])
+  expect(fetcher.mock.calls[0][0]).toBe("/api/v1/sandboxes/sbx%201/prints?_limit=200")
+  expect(api.printUrl(print)).toBe("/api/v1/sandboxes/sbx%201/prints/prt%2F1")
+  await api.deletePrint(print)
+  expect(fetcher.mock.calls[1]).toEqual([
+    "/api/v1/sandboxes/sbx%201/prints/prt%2F1",
+    { method: "DELETE", headers: { "X-Requested-With": "remote-agents" } },
+  ])
 })

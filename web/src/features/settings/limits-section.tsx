@@ -17,6 +17,7 @@ import {
   IDLE_PRESETS,
   KEEP_ON_PRESETS,
   KEEP_SUSPENDED_PRESETS,
+  PRINT_PRESETS,
   usageText,
 } from "./limits"
 import { LimitsEffectNote } from "./limits-effect"
@@ -202,6 +203,16 @@ function LimitsForm({ limits, defaults, usage }: { limits: Limits; defaults: Lim
           >
             A sandbox renova o acesso sozinha, sem interromper as sessões. Um tempo menor reduz por quanto tempo um
             token copiado serviria a outra pessoa. A mudança vale a partir da próxima renovação.
+          </DurationField>
+          <DurationField
+            id="limit-prints"
+            label="Guardar os prints do navegador por"
+            options={durationOptions(PRINT_PRESETS, limits.printKeep, defaults.printKeep)}
+            value={draft.printKeep}
+            onChange={(printKeep) => set({ printKeep })}
+          >
+            São as imagens que o agente tira no navegador da sandbox. Só o dono as vê, e elas somem também com a
+            sandbox.
           </DurationField>
         </FieldGroup>
       </SettingsGroupBlock>

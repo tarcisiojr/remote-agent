@@ -22,10 +22,11 @@ import { Skeleton } from "@/components/ui/skeleton"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { usePanel, type PanelProps } from "@/features/header/use-panel"
 import { LoadError } from "@/features/settings/load-error"
-import { api, type ChangedFile, type WorkspaceChanges } from "@/lib/api"
+import { api, type BrowserPrint, type ChangedFile, type WorkspaceChanges } from "@/lib/api"
 import { queryKeys } from "@/lib/query-keys"
 import { formatRelative } from "@/lib/session-status"
 import { cn } from "@/lib/utils"
+import { PrintList, PrintView } from "./prints"
 import { FILE_STATUS, parseDiff, timeline, type DiffLineKind, type TimelineKind } from "./model"
 
 const KIND_ICON: Record<TimelineKind, ComponentType<{ className?: string }>> = {
@@ -46,7 +47,8 @@ const ALERT_KINDS = new Set<TimelineKind>(["failure", "error"])
 
 /**
  * Botão "Mudanças" do cabeçalho: abre o que o agente fez (linha do tempo) e o
- * que mudou no repositório, com o diff de cada arquivo. Tudo o que vem da
+ * que mudou no repositório, com o diff de cada arquivo, e os prints do navegador
+ * da sandbox, se houver. Tudo o que vem da
  * sandbox é exibido como texto.
  */
 export function ChangesSheet({ ref, menu, sandboxId, now }: PanelProps & { sandboxId: string; now: Date }) {
@@ -78,16 +80,34 @@ export function ChangesSheet({ ref, menu, sandboxId, now }: PanelProps & { sandb
 
 function ChangesBody({ sandboxId, now }: { sandboxId: string; now: Date }) {
   const [selected, setSelected] = useState<ChangedFile | null>(null)
+  const [print, setPrint] = useState<BrowserPrint | null>(null)
+  const [tab, setTab] = useState("timeline")
   const changes = useQuery({
     queryKey: queryKeys.changes(sandboxId),
     queryFn: () => api.getChanges(sandboxId),
     refetchInterval: 10_000,
   })
   const work = useQuery({ queryKey: queryKeys.work(sandboxId), queryFn: () => api.getWork(sandboxId) })
+  const prints = useQuery({
+    queryKey: queryKeys.prints(sandboxId),
+    queryFn: () => api.listPrints(sandboxId),
+    refetchInterval: 10_000,
+  })
+  if (print) {
+    return <PrintView print={print} now={now} onBack={() => setPrint(null)} />
+  }
   if (selected) {
     return <FileDiffView sandboxId={sandboxId} file={selected} onBack={() => setSelected(null)} />
   }
   const data = changes.data
+  // Quem não usa o navegador não vê nada sobre ele.
+  const printsFailed = prints.isError && !prints.data
+  const hasPrints = (prints.data?.length ?? 0) > 0 || printsFailed || tab === "prints"
+  const printList = printsFailed ? (
+    <LoadError what="os prints" error={prints.error} onRetry={() => void prints.refetch()} />
+  ) : (
+    <PrintList prints={prints.data ?? []} now={now} onOpen={setPrint} />
+  )
   return (
     <>
       <SheetHeader className="pr-12">
@@ -100,8 +120,14 @@ function ChangesBody({ sandboxId, now }: { sandboxId: string; now: Date }) {
           <LoadError what="as mudanças" error={changes.error} onRetry={() => void changes.refetch()} />
         </div>
       )}
+      {/* Os prints ficam na plataforma: aparecem também com a sandbox desligada. */}
+      {changes.isError && !data && hasPrints && (
+        <section aria-label="Prints" className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 py-4">
+          {printList}
+        </section>
+      )}
       {data && (
-        <Tabs defaultValue="timeline" className="min-h-0 flex-1 gap-0">
+        <Tabs value={tab} onValueChange={(value) => setTab(String(value))} className="min-h-0 flex-1 gap-0">
           <TabsList variant="line" className="mx-4 w-auto justify-start border-b border-border pb-0">
             <TabsTrigger value="timeline" className="flex-none">
               Linha do tempo
@@ -109,6 +135,11 @@ function ChangesBody({ sandboxId, now }: { sandboxId: string; now: Date }) {
             <TabsTrigger value="files" className="flex-none">
               Arquivos <span className="text-muted-foreground tabular-nums">{data.files.length}</span>
             </TabsTrigger>
+            {hasPrints && (
+              <TabsTrigger value="prints" className="flex-none">
+                Prints <span className="text-muted-foreground tabular-nums">{prints.data?.length}</span>
+              </TabsTrigger>
+            )}
           </TabsList>
           <TabsContent value="timeline" className="min-h-0 overflow-y-auto overscroll-contain px-4 py-3">
             <Timeline changes={data} audit={work.data?.activity} now={now} />
@@ -116,6 +147,11 @@ function ChangesBody({ sandboxId, now }: { sandboxId: string; now: Date }) {
           <TabsContent value="files" className="min-h-0 overflow-y-auto overscroll-contain px-2 py-2">
             <FileList changes={data} onOpen={setSelected} />
           </TabsContent>
+          {hasPrints && (
+            <TabsContent value="prints" className="min-h-0 overflow-y-auto overscroll-contain px-4 py-4">
+              {printList}
+            </TabsContent>
+          )}
         </Tabs>
       )}
     </>

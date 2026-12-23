@@ -100,6 +100,7 @@ export const queryKeys = {
   sandboxCost: (sandboxId: string) => ["sandbox-cost", sandboxId],
   work: (sandboxId: string) => ["work", sandboxId],
   changes: (sandboxId: string) => ["changes", sandboxId],
+  prints: (sandboxId: string) => ["prints", sandboxId],
   /** Fica sob changes: atualizar as mudanças atualiza os diffs. */
   fileDiff: (sandboxId: string, path: string) => ["changes", sandboxId, path],
 }

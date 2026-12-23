@@ -16,6 +16,7 @@ import {
   IDLE_PRESETS,
   KEEP_ON_PRESETS,
   KEEP_SUSPENDED_PRESETS,
+  PRINT_PRESETS,
 } from "../limits"
 import { LoadError } from "../load-error"
 
@@ -27,6 +28,7 @@ const TIMES: { key: LimitedTime; label: string; presets: number[]; zero: string 
   { key: "keepSuspended", label: "Apagar a suspensa após", presets: KEEP_SUSPENDED_PRESETS, zero: "nunca" },
   { key: "doneSuspend", label: "Suspender a de tarefa concluída após", presets: DONE_SUSPEND_PRESETS, zero: "nunca" },
   { key: "doneKeep", label: "Apagar a de tarefa concluída após", presets: DONE_KEEP_PRESETS, zero: "nunca" },
+  { key: "printKeep", label: "Guardar os prints do navegador por", presets: PRINT_PRESETS, zero: "nunca" },
   { key: "agentTokenTTL", label: "Validade do acesso à plataforma", presets: ACCESS_PRESETS, zero: "nunca" },
 ]
 

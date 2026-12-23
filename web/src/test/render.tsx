@@ -100,6 +100,7 @@ export function policy(p: Partial<PolicyLimits> = {}): Policy {
     runningPerUser: 0,
     pinnedPerUser: 3,
     agentTokenTTL: 3600,
+    printKeep: 7 * 86_400,
     sizes: [
       { name: "Pequeno", cpus: 1, memoryMb: 2048 },
       { name: "Médio", cpus: 2, memoryMb: 4096 },

@@ -26,6 +26,7 @@ export const DEMO_DEFAULT_LIMITS: Limits = {
   notesPerHour: 30,
   eventsPerHour: 10,
   agentTokenTTL: 3600,
+  printKeep: 7 * DAY,
 }
 
 /** Os que a administração da demonstração já ajustou. */
@@ -72,6 +73,7 @@ export function demoPolicy(limits: Limits, organization: Partial<TeamPolicy> = {
     keepSuspended: time("keepSuspended"),
     keepOnMax: time("keepOnMax"),
     agentTokenTTL: time("agentTokenTTL"),
+    printKeep: time("printKeep"),
     sandboxesPerUser: of(limits.sandboxesPerUser),
     runningPerUser: of(limits.runningPerUser),
     pinnedPerUser: of(limits.pinnedPerUser),

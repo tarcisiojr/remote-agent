@@ -247,7 +247,9 @@ function EditorForm({
           <a href="https://containers.dev" target="_blank" rel="noreferrer">
             Dev Container
           </a>
-          . <code>postStartCommand</code> roda a cada início da sandbox; <code>instructions</code> chega a todo agente.
+          . <code>postStartCommand</code> roda a cada início da sandbox; <code>instructions</code> chega a todo agente.{" "}
+          <code>&quot;browser&quot;: true</code>, em <code>customizations.remote-agents</code>, dá a ele um navegador
+          para ver e testar a aplicação.
         </FieldDescription>
       </Field>
 

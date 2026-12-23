@@ -785,3 +785,13 @@ it("dá, retoma e devolve o controle de uma sessão", async () => {
   await api.returnControl("shrdemo")
   expect((await api.listSharedSessions())[0].controlUntil).toBeUndefined()
 })
+
+it("mostra e apaga os prints da sandbox da demonstração", async () => {
+  const api = createDemoApi()
+  const [first, ...rest] = await api.listPrints("sbx-api")
+  expect(api.printUrl(first)).toMatch(/^data:image\/svg/)
+  expect(decodeURIComponent(api.printUrl(rest[1]))).toContain("Sua sessão expirou")
+  await api.deletePrint(first)
+  expect(await api.listPrints("sbx-api")).toEqual(rest)
+  expect(await api.listPrints("sbx-web")).toEqual([])
+})

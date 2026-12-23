@@ -68,6 +68,7 @@ import { reaches } from "../network-hosts"
 import { demoCheck, demoFindings } from "./demo-images"
 import { demoProfiles } from "./demo-profiles"
 import { commandersOf } from "../commanders"
+import { demoPrints, demoPrintUrl } from "./demo-prints"
 import { demoBudgets, nextMonth } from "./demo-budgets"
 import { effectiveRules } from "../security"
 import { effectiveSharing } from "../sharing"
@@ -335,6 +336,7 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
   const activityRate = options.activityRate ?? 0.5
   const t0 = now()
   let counter = 0
+  let prints = demoPrints("sbx-api", t0)
 
   const sandboxes = new Map<string, DemoSandbox>([
     [
@@ -2426,6 +2428,14 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
         ],
         unsent: { commits: 0, files: 1, stashes: 0 },
       }
+    },
+    async listPrints(sandboxId) {
+      find(sandboxId)
+      return prints.filter((p) => p.sandboxId === sandboxId).map((p) => ({ ...p }))
+    },
+    printUrl: demoPrintUrl,
+    async deletePrint(print) {
+      prints = prints.filter((p) => p.id !== print.id)
     },
     async getFileDiff(sandboxId, path) {
       find(sandboxId)

@@ -44,6 +44,7 @@ const LEVEL_RISK: Record<"protectDefault" | "pushOptions", Record<"off" | "tasks
 }
 const SANDBOX_RISK = {
   docker: "As sandboxes novas poderão rodar containers, isolados na microVM de cada uma.",
+  browser: "Nos blueprints que o ligam, o agente poderá abrir páginas num navegador dentro da sandbox.",
   preview: "Quem é dono de uma sandbox poderá abrir no navegador o que o agente publicar numa porta dela.",
 }
 
@@ -149,7 +150,7 @@ export function EditableRules({
       },
     }
   }
-  const allowed = (key: "docker" | "preview") => {
+  const allowed = (key: "docker" | "preview" | "browser") => {
     const above = team ? base.sandbox[key].value : FACTORY[key]
     return {
       names: allowedName,
@@ -258,6 +259,11 @@ export function EditableRules({
             label="Preview"
             help="O dono abre no navegador as portas da sandbox. Proibido, as abas abertas param em até 30 segundos."
             {...allowed("preview")}
+          />
+          <ChoiceRule
+            label="Navegador do agente"
+            help="Nos blueprints que o ligam, o agente abre páginas num navegador sem tela e tira prints para o dono. Ele só alcança a sandbox e os destinos liberados na rede. Proibido, para também nas sandboxes abertas."
+            {...allowed("browser")}
           />
         </RuleList>
       </SettingsGroupBlock>
