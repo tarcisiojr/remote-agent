@@ -43,14 +43,22 @@ Envie também a `revision` que você leu. Se outra pessoa mudou as regras nesse 
 
 ## Perfis prontos e arquivo
 
-Em **Configurações → Segurança**, com a organização em **Regras de**, quem administra troca as regras de uma vez em **Perfis e arquivo**. Nada muda antes da comparação: ela lista cada regra que muda, com as que ficam mais abertas à frente, e diz o que acontece com o que já está ligado ou compartilhado.
+Em **Configurações → Segurança**, com a organização em **Regras de**, quem administra troca as regras de uma vez em **Perfis e arquivo**. Nada muda antes da comparação: ela lista cada regra que muda, com as que ficam mais abertas e o risco de cada uma à frente, e diz o que acontece com o que já está ligado ou compartilhado.
 
 | Perfil | O que traz |
 |---|---|
 | **Padrão** | O valor de uma instalação nova em todas as regras |
 | **Restrito** | Fecha Docker, preview, navegador, revisor, convites, controle, passar o trabalho adiante, webhooks do que é dos times, contas de time, quadro, skills pessoais e tokens de API; protege o branch padrão e recusa as opções de push em todas as sandboxes; impede imagens com falhas médias ou piores e as não verificadas |
 
-O nome do perfil não garante nada: leia a comparação. O Restrito não traz valor para os branches protegidos por nome, a contagem das falhas sem correção, a label dos MRs e os prazos, quantidades e tamanhos, que ficam como estão. Antes de aplicá-lo, confira se a [base de falhas](seguranca-blueprints.md) está em dia: sem ela, nenhuma versão nova de blueprint passa a valer.
+O nome do perfil não garante nada: leia a comparação. O Restrito não traz valor para os branches protegidos por nome, a contagem das falhas sem correção, a label dos MRs e os prazos, quantidades e tamanhos, que ficam como estão.
+
+**O que o Restrito recusa na hora,** para as pessoas, os gatilhos e os agendamentos:
+
+- **Sandboxes novas de blueprints com Docker ou navegador.** As que já têm Docker continuam com ele; o navegador para também nas abertas. A comparação diz quantas têm Docker hoje.
+- **Sandboxes novas de blueprints cuja imagem em uso não passa na regra.** As que já existem, abertas ou suspensas, continuam. A comparação diz quantos blueprints em uso ficariam impedidos pela imagem deles; os agentes cadastrados e o navegador têm imagens próprias, que ela não conta. O prazo de uma semana só vale para uma falha publicada depois de a imagem ser verificada.
+- **Revisões de código.** As da fila param. A que já começou pode seguir até o fim do prazo dela, mas não publica mais nada.
+
+Antes de aplicá-lo, confira se a [base de falhas](seguranca-blueprints.md) está em dia: sem ela, as imagens ficam sem verificação, e os blueprints delas param de abrir sandboxes.
 
 **O arquivo** é um JSON com as regras da organização, as dos tokens de API e as dos perfis e skills. Use **Exportar** para guardar as de hoje ou levá-las a outra instalação, e **Comparar um arquivo** para trazê-las:
 
@@ -67,11 +75,12 @@ O nome do perfil não garante nada: leia a comparação. O Restrito não traz va
 ```
 
 - **A regra ausente fica como está**, e a comparação a mostra. O arquivo exportado traz todas.
-- **É tudo ou nada.** Uma regra desconhecida, uma versão mais nova ou um valor inválido recusa o arquivo inteiro, dizendo onde. O limite é de 64 KB.
-- **Se as regras mudaram depois da comparação**, nada é aplicado: compare de novo.
+- **É tudo ou nada.** Uma regra desconhecida, uma versão mais nova, um valor inválido ou um texto que não é UTF-8 recusa o arquivo inteiro, dizendo onde. O limite é de 64 KB.
+- **Só se aplica o que foi comparado.** Se as regras ou o arquivo mudaram depois da comparação, a tentativa não é aplicada: compare de novo.
+- **Se a resposta se perder**, a tela não sabe se as regras mudaram. Compare de novo: se nada mais aparecer para mudar, elas foram aplicadas.
 - **Não leva segredos, pessoas nem times**, mas leva os nomes dos branches protegidos e a label dos MRs. Confira-os antes de publicar o arquivo.
 
-**O que o arquivo e os perfis não cobrem:** os destinos de rede, os repositórios liberados, os endereços dos webhooks, os tempos e limites e as formas de entrar, que dependem da instalação; e as regras de cada time, que continuam valendo e só fecham mais.
+**O que o arquivo e os perfis não cobrem:** os destinos de rede, os repositórios liberados, os endereços dos webhooks, os tempos e limites e as formas de entrar, que dependem da instalação; e as regras de cada time, que continuam valendo. Elas só fecham mais, menos na [identificação do agente no git](autoria-no-git.md): se a organização deixa (`authorship.teamsChange`), cada time escolhe a dele, e pode deixar de identificar o agente ou publicar o endereço da sessão. Desligada, a escolha dos times é ignorada.
 
 ## Branches protegidos
 
