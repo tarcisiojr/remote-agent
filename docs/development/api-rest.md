@@ -492,7 +492,7 @@ nível faz está em [Perfis e skills](../operations/perfis-e-skills.md).
 | `POST /mcp-servers/{id}/test` | Pergunta ao servidor que ferramentas ele tem; `reason` diz por que ele não respondeu, sem repetir a resposta |
 | `GET /profile-preview` | O que o agente de uma sandbox nova receberia, com `teamId` e `blueprint` |
 | `GET /profile-policy` | Regras da organização para os perfis |
-| `PUT /profile-policy` | Altera (administrador). Todas as regras são obrigatórias, inclusive `personalPlaybooks` e `maxPlaybooks` |
+| `PUT /profile-policy` | Altera (administrador). Todas as regras são obrigatórias, inclusive as dos playbooks (`personalPlaybooks`, `maxPlaybooks`) e as dos servidores MCP (`personalMcp`, `maxMcpServers`, `maxMcpKb`, `mcpSeconds`) |
 | `GET /teams/{id}/profile-policy` | O que o time restringe |
 | `PUT /teams/{id}/profile-policy` | Altera (administrador) |
 | `GET /sandboxes/{id}/profile` | O que a sandbox recebeu e se há perfil novo (`outdated`) |
