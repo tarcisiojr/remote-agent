@@ -92,7 +92,7 @@ func TestPlaybookNumGatilhoDeIssue(t *testing.T) {
 	a.Auto.Wait()
 	a.Svc.Wait()
 	cmd := a.Sessions.Created[0]
-	if !strings.Contains(cmd, "campo=\"Alerta\">\nlogin quebrado\n<") || !strings.Contains(cmd, "campo=\"Foco\">\n(vazio)\n<") || uses(t, a, p.ID) != 1 {
+	if !strings.Contains(cmd, `campo="Alerta">\nlogin quebrado\n<`) || !strings.Contains(cmd, `campo="Foco">\n(vazio)\n<`) || uses(t, a, p.ID) != 1 {
 		t.Errorf("%s", cmd)
 	}
 }

@@ -84,7 +84,7 @@ func (a *Service) notePrompt(t cp.Trigger, in NoteInput, task cp.Task, text stri
 
 // startPrompt monta a primeira mensagem da tarefa de uma issue.
 func startPrompt(t cp.Trigger, task cp.Task, in IssueInput, note string) string {
-	prompt := IssuePrompt(in, task.Branch, t.Instructions) + outsideData(t, in.Title, in.Description, in.URL)
+	prompt := IssuePrompt(in, task.Branch, t.Instructions)
 	// A tarefa anterior desta issue pode ter saído da plataforma, pelo prazo de guarda,
 	// com o branch e o MR ainda no servidor.
 	prompt += "\n\n" + continueBranch(task.Branch)
@@ -97,7 +97,7 @@ func startPrompt(t cp.Trigger, task cp.Task, in IssueInput, note string) string 
 	if note != "" {
 		prompt += "\n\nQuem acionou você foi este comentário, que vale mais que os passos acima:\n\n" + note
 	}
-	return prompt
+	return prompt + outsideData(t, in.Title, in.Description, in.URL)
 }
 
 // maxBoardText limita o nome de um quadro ou de uma coluna no prompt.

@@ -89,6 +89,11 @@ func (s *team) fresh(t *testing.T) map[string]string {
 			ID: id("prf"), ProfileRef: cp.ProfileRef{Level: cp.ProfileTeam, TeamID: id("team")}, Kind: cp.ProfileSkill, Name: "deploy", Enabled: true,
 			Version: 1, Files: map[string]string{"SKILL.md": skillText},
 		}, cp.DefaultProfilePolicy),
+		store.SaveProfileItem(ctx, cp.ProfileItem{
+			ID: id("plb"), ProfileRef: cp.ProfileRef{Level: cp.ProfileTeam, TeamID: id("team")}, Kind: cp.ProfilePlaybook, Name: "p", Enabled: true,
+			Version: 1, Files: cp.Playbook{Name: "p", Text: "faça"}.Files(),
+		}, cp.DefaultProfilePolicy),
+		store.SetFirstPrompt(ctx, id("sbx"), "faça"),
 	)
 	for _, v := range []cp.Variable{{ID: id("own"), OwnerID: owner, Repo: "gitlab.com/g/p", Name: strings.ToUpper(strings.ReplaceAll(id("own"), "-", "_"))}, {ID: id("var"), TeamID: id("team"), Name: "TOKEN"}} {
 		_, _, err := store.PutVariable(ctx, v, 1000)
@@ -279,6 +284,9 @@ var routeAccess = map[string]struct {
 	"GET /teams/{id}/connections/{connectionId}/repositories":         {"", []string{"dona", "membro", "maintainer", "admin"}},
 	"POST /teams/{id}/connections/{connectionId}/repositories/impact": {`{"all":false,"only":[]}`, []string{"maintainer", "admin"}},
 }
+
+// playbookOnly são as rotas de um item que só existem para um playbook.
+var playbookOnly = []string{"PUT /profile-items/{id}/playbook", "POST /profile-items/{id}/render", "GET /profile-items/{id}/uses"}
 
 // editorRoutes são as que o maintainer também passa quando maintainersEdit está ligada.
 var editorRoutes = []string{
@@ -500,6 +508,9 @@ func checkRoutes(t *testing.T, edit bool) {
 		for _, who := range everyone {
 			ids := s.fresh(t)
 			_, path, _ := strings.Cut(name, " ")
+			if slices.Contains(playbookOnly, name) {
+				ids["/profile-items/"] = fmt.Sprintf("plb-%d", s.n)
+			}
 			for prefix, id := range ids {
 				if strings.HasPrefix(path, prefix) {
 					path = strings.NewReplacer("{id}", id, "{level}", id).Replace(path)

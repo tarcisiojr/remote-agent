@@ -181,7 +181,17 @@ func TestSessaoQueComecaComOPedido(t *testing.T) {
 	if _, err := a.Svc.WithPrompt(a.Ana, launch, "!rm"); !errors.Is(err, cp.ErrInvalidInput) {
 		t.Errorf("comando: %v", err)
 	}
-	if _, err := a.Svc.WithPrompt(a.Ana, cp.AgentLaunch{Command: "x"}, "faça"); !errors.Is(err, cp.ErrInvalidInput) {
+	if _, err := a.Svc.SaveAgent(ctx, a.Admin, cp.Agent{ID: "mudo", Name: "Mudo", Args: []string{"mudo"}, Prompt: cp.PromptNone}, true); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.Svc.SetAgents(ctx, a.Admin, &cp.AgentSettings{Enabled: []string{"claude", "mudo"}, Default: "claude"}); err != nil {
+		t.Fatal(err)
+	}
+	mute, _, err := a.Svc.AgentSessionCommand(ctx, sb.ID, "mudo", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.Svc.WithPrompt(a.Ana, mute, "faça"); !errors.Is(err, cp.ErrInvalidInput) {
 		t.Errorf("agente que não recebe mensagem: %v", err)
 	}
 }

@@ -280,6 +280,7 @@ Endereços relativos a `/api/v1`.
 | `POST /handoffs/{id}/accept` | Aceita e cria uma sandbox de quem aceita (202), com `blueprint`, `connectionId`, `teamId` e `size`, todos opcionais. O repositório e o branch vêm da oferta. Uma recusa mantém a oferta; 404 é a que não vale mais |
 | `POST /handoffs/{id}/refuse` | Recusa; a oferta e o resumo são apagados |
 | `GET /sandboxes/{id}/brief` | O resumo com que a sandbox nasceu e de quem veio, só para o dono dela |
+| `GET /sandboxes/{id}/prompt` | O pedido escolhido ao criar a sandbox (`prompt`), que a primeira sessão ainda não usou; só para o dono dela, sem token. 404 se não há |
 | `POST /sandboxes/{id}/uploads` | Envia um anexo; `?name=` é o nome do arquivo, e `?session=`, a sessão em que foi anexado: só com ela quem o dono deixar o vê |
 | `POST /sandboxes/{id}/merge-requests` | Abre um MR ou PR |
 | `POST /sandboxes/{id}/previews` | Link de um minuto que abre a `port` da sandbox no navegador (só o dono; ADR 0010). Responde 403 (`preview_not_allowed`) se a [política](../operations/politicas-de-seguranca.md) o desliga |
@@ -465,11 +466,17 @@ nível faz está em [Perfis e skills](../operations/perfis-e-skills.md).
 
 | Rota | O que faz |
 |---|---|
-| `GET /profiles/{level}` | Instruções, skills (sem o conteúdo) e regras do perfil |
+| `GET /profiles/{level}` | Instruções, skills e playbooks (sem o conteúdo) e regras do perfil |
 | `PUT /profiles/{level}/instructions` | Grava as instruções; `text` vazio as apaga. `version` é a que se editava (0 se não havia); se alguém salvou outra, responde 409 |
 | `POST /profiles/{level}/skills` | Cria uma skill com `files`, o conteúdo por caminho |
 | `POST /profiles/{level}/imports` | Lê um `.zip` ou `.tar.gz` (corpo binário, até 8 MB) e devolve `files`, sem gravar |
-| `GET /profile-items/{id}` | Instruções ou skill com o conteúdo; `version` mostra uma guardada |
+| `GET /playbooks` | Os [playbooks](../operations/playbooks.md) que você pode usar: os seus, os dos seus times e os da organização, com o conteúdo |
+| `GET /playbook-examples` | Os exemplos que vêm com a plataforma; só existem num perfil depois de salvos |
+| `POST /profiles/{level}/playbooks` | Cria um playbook com `name`, `text` e, se quiser, `description`, `fields`, `repoUrl`, `blueprint` e `agent`. Cada campo tem `key`, `label`, `type` (`text` ou `choice`, com `options`), `required` e `initial`, e aparece no texto como `{{key}}`. 422 se parece haver uma credencial |
+| `PUT /profile-items/{id}/playbook` | Grava uma versão nova, com `playbook` e a `version` que se editava. Gatilhos e agendamentos continuam na deles |
+| `POST /profile-items/{id}/render` | Preenche com `values` e devolve o pedido pronto em `text`, sem enviar. `version` pede uma versão guardada; `teamId`, as regras do time |
+| `GET /profile-items/{id}/uses` | Os gatilhos e agendamentos que usam o playbook. `others` é quantos mais existem que você não pode ver |
+| `GET /profile-items/{id}` | Instruções, skill ou playbook com o conteúdo; `version` mostra uma guardada |
 | `PUT /profile-items/{id}` | Grava uma versão nova da skill |
 | `PUT /profile-items/{id}/state` | `enabled` liga ou desliga; `required` impede que as pessoas a dispensem |
 | `DELETE /profile-items/{id}` | Apaga, com as versões |
@@ -478,7 +485,7 @@ nível faz está em [Perfis e skills](../operations/perfis-e-skills.md).
 | `PUT /profile-items/{id}/dismissed` | Dispensa, só para você, uma skill do time ou da organização |
 | `GET /profile-preview` | O que o agente de uma sandbox nova receberia, com `teamId` e `blueprint` |
 | `GET /profile-policy` | Regras da organização para os perfis |
-| `PUT /profile-policy` | Altera (administrador) |
+| `PUT /profile-policy` | Altera (administrador). Todas as regras são obrigatórias, inclusive `personalPlaybooks` e `maxPlaybooks` |
 | `GET /teams/{id}/profile-policy` | O que o time restringe |
 | `PUT /teams/{id}/profile-policy` | Altera (administrador) |
 | `GET /sandboxes/{id}/profile` | O que a sandbox recebeu e se há perfil novo (`outdated`) |

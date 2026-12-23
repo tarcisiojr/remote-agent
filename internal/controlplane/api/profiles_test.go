@@ -80,7 +80,7 @@ func TestPerfisPelaAPI(t *testing.T) {
 	expect(c, http.MethodPut, "/profile-policy", policy, 403, "")
 	expect(admin, http.MethodPut, "/profile-policy", policy, 204, "")
 	team := id(expect(admin, http.MethodPost, "/teams", `{"name":"Pagamentos"}`, 201, ""))
-	expect(admin, http.MethodPut, "/teams/"+team+"/profile-policy", `{"personalSkills":true,"commands":false}`, 204, "")
+	expect(admin, http.MethodPut, "/teams/"+team+"/profile-policy", `{"personalSkills":true,"commands":false,"personalPlaybooks":true}`, 204, "")
 	expect(admin, http.MethodGet, "/teams/"+team+"/profile-policy", "", 200, `"commands":false`)
 	expect(c, http.MethodGet, "/teams/"+team+"/profile-policy", "", 404, "")
 

@@ -712,3 +712,118 @@ func TestFalhasDoBanco(t *testing.T) {
 		}
 	}
 }
+
+func TestPlaybooksDoPerfil(t *testing.T) {
+	e := setup(t, nil)
+	team := cp.ProfileRef{Level: cp.ProfileTeam, TeamID: "time"}
+	mine := profiles.RefOf(e.Ana, profiles.Mine)
+	p := cp.Playbook{Name: "Revisar", Text: "Revise."}
+	if _, err := e.CreatePlaybook(ctx, e.Ana, team, p); !errors.Is(err, cp.ErrNotFound) {
+		t.Errorf("membro não edita o do time: %v", err)
+	}
+	ofTeam, err := e.CreatePlaybook(ctx, e.lead, team, p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	own, err := e.CreatePlaybook(ctx, e.Ana, mine, p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, err := e.CreateSkill(ctx, e.Ana, mine, skill("deploy", "x"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.UpdatePlaybook(ctx, e.Ana, s.ID, profiles.PlaybookRequest{Version: 1, Playbook: p}); !errors.Is(err, cp.ErrNotFound) {
+		t.Errorf("uma skill não é um playbook: %v", err)
+	}
+	if _, err := e.PlaybookUses(ctx, e.Ana, s.ID); !errors.Is(err, cp.ErrNotFound) {
+		t.Errorf("nem tem usos: %v", err)
+	}
+	p.Text = "Revise de novo."
+	if got, err := e.UpdatePlaybook(ctx, e.Ana, own.ID, profiles.PlaybookRequest{Version: 1, Playbook: p}); err != nil || got.Version != 2 {
+		t.Errorf("%+v %v", got, err)
+	}
+	if got, err := e.Restore(ctx, e.Ana, own.ID, 1); err != nil || got.Version != 3 {
+		t.Errorf("volta à primeira: %+v %v", got, err)
+	}
+	if got, err := e.Playbook(ctx, e.Ana, own.ID, 0, ""); err != nil || got.Playbook.Text != "Revise." {
+		t.Errorf("%+v %v", got, err)
+	}
+
+	// Um playbook não vai para a sandbox: só vale quando alguém o escolhe.
+	sb := cptest.RunningSandbox(t, e.Env)
+	sent, err := e.ForSandbox(ctx, sb.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := fmt.Sprintf("%+v", sent); strings.Contains(got, "Revise") || !strings.Contains(got, "deploy") {
+		t.Errorf("perfil da sandbox: %s", got)
+	}
+
+	// O time proíbe os pessoais, e só nele.
+	if err := e.SetTeamPolicy(ctx, e.Admin, "time", cp.TeamProfilePolicy{PersonalSkills: true}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.Render(ctx, e.Ana, own.ID, profiles.RenderRequest{TeamID: "time"}); !errors.Is(err, cp.ErrInvalidInput) {
+		t.Errorf("pessoal no time: %v", err)
+	}
+	if got, err := e.Render(ctx, e.Ana, own.ID, profiles.RenderRequest{}); err != nil || got != "Revise." {
+		t.Errorf("fora do time: %q %v", got, err)
+	}
+	if got, err := e.Render(ctx, e.Ana, ofTeam.ID, profiles.RenderRequest{TeamID: "time"}); err != nil || got == "" {
+		t.Errorf("o do time, nele: %q %v", got, err)
+	}
+	list, err := e.Playbooks(ctx, e.Ana)
+	if err != nil || len(list) != 2 {
+		t.Errorf("os que a Ana pode usar: %+v %v", list, err)
+	}
+}
+
+func TestPlaybooksComOBancoForaDoAr(t *testing.T) {
+	e := setup(t, nil)
+	p := cp.Playbook{Name: "Revisar", Text: "Revise."}
+	own, err := e.CreatePlaybook(ctx, e.Ana, profiles.RefOf(e.Ana, profiles.Mine), p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	db := storetest.NewFaulty(e.Store)
+	e.on(db, nil)
+	for _, c := range []struct {
+		method string
+		op     func() error
+	}{
+		{"ProfilePolicy", func() error { _, err := e.Playbooks(ctx, e.Ana); return err }},
+		{"ListProfileItems", func() error { _, err := e.Playbooks(ctx, e.Ana); return err }},
+		{"ProfilePolicy", func() error { _, err := e.Playbook(ctx, e.Ana, own.ID, 0, ""); return err }},
+		{"ProfilePolicy", func() error {
+			_, err := e.UpdatePlaybook(ctx, e.Ana, own.ID, profiles.PlaybookRequest{Version: 1, Playbook: p})
+			return err
+		}},
+		{"GetProfileItem", func() error { _, err := e.PlaybookUses(ctx, e.Ana, own.ID); return err }},
+		{"PlaybookTriggers", func() error { _, err := e.PlaybookUses(ctx, e.Ana, own.ID); return err }},
+	} {
+		db.Fail(c.method)
+		if err := c.op(); err == nil || errors.Is(err, cp.ErrNotFound) {
+			t.Errorf("%s: %v", c.method, err)
+		}
+	}
+	db.Fail("CountPlaybookUse")
+	e.CountUse(ctx, own.ID) // só registra
+	db.Fail()
+	e.CountUse(ctx, own.ID)
+	if got, _ := e.Store.GetProfileItem(ctx, own.ID, 0); got.Uses != 1 {
+		t.Errorf("usos: %d", got.Uses)
+	}
+}
+
+func TestExemplosDePlaybook(t *testing.T) {
+	list, err := profiles.Examples()
+	if err != nil || len(list) != 4 {
+		t.Fatalf("%d %v", len(list), err)
+	}
+	for _, p := range list {
+		if p.Description == "" || p.RepoURL != "" || p.Agent != "" || p.Blueprint != "" {
+			t.Errorf("exemplo que não é genérico: %+v", p)
+		}
+	}
+}

@@ -220,7 +220,7 @@ func newFullHarness(t *testing.T) fullHarness {
 	svc := services.Sandboxes
 	sessions := &fakeSessionCmds{}
 	auto := automation.New(automation.Deps{
-		Keys: agenttoken.Keys{Current: testKey}, Sandboxes: svc, Blueprints: services.Blueprints.Library, Store: store, Sessions: sessions, Accounts: svc.Accounts(), SCM: registry, Log: log,
+		Keys: agenttoken.Keys{Current: testKey}, Sandboxes: svc, Blueprints: services.Blueprints.Library, Store: store, Sessions: sessions, Accounts: svc.Accounts(), SCM: registry, Log: log, Playbooks: services.Profiles,
 	})
 	auto.PollInterval = 5 * time.Millisecond
 	authn := auth.NewDev("/api/auth/callback")

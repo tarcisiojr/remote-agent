@@ -103,6 +103,7 @@ func testProfiles(t *testing.T, s cp.Store) {
 	check("o perfil some com o time", errors.Is(err, cp.ErrNotFound))
 
 	testSandboxProfile(t, s, ana)
+	testPlaybooks(t, s)
 	testProfileRace(t, s, bia)
 }
 
@@ -156,4 +157,57 @@ func testProfileRace(t *testing.T, s cp.Store, owner cp.User) {
 	if err != nil || len(list) != 2 {
 		t.Errorf("gravações simultâneas passaram do limite: %d itens, %v", len(list), err)
 	}
+}
+
+func testPlaybooks(t *testing.T, s cp.Store) {
+	owner, _ := s.UpsertUser(ctx, cp.User{Subject: "p3", Email: "caio@x.com", Name: "Caio", Role: cp.RoleDev})
+	check := func(what string, ok bool) {
+		t.Helper()
+		if !ok {
+			t.Errorf("%s", what)
+		}
+	}
+	limits := cp.DefaultProfilePolicy
+	limits.MaxPlaybooks, limits.MaxLevelKB = 1, 1
+	item := func(id, kind, name string, size int) cp.ProfileItem {
+		return cp.ProfileItem{ID: id, ProfileRef: cp.ProfileRef{Level: cp.ProfilePerson, OwnerID: owner.ID}, Kind: kind, Name: name, Enabled: true, Version: 1, Size: size, Files: map[string]string{"a": "b"}}
+	}
+	check("não ocupa o tamanho do perfil", s.SaveProfileItem(ctx, item("p-1", cp.ProfilePlaybook, "igual", 5000), limits) == nil)
+	check("mesmo nome de uma skill", s.SaveProfileItem(ctx, item("p-s", cp.ProfileSkill, "igual", 10), limits) == nil)
+	check("passa do número de playbooks", errors.Is(s.SaveProfileItem(ctx, item("p-2", cp.ProfilePlaybook, "outro", 1), limits), cp.ErrProfileFull))
+	check("nome repetido", errors.Is(s.SaveProfileItem(ctx, item("p-3", cp.ProfilePlaybook, "igual", 1), cp.DefaultProfilePolicy), cp.ErrConflict))
+
+	check("conta", s.CountPlaybookUse(ctx, "p-1") == nil && s.CountPlaybookUse(ctx, "p-1") == nil)
+	check("só playbooks contam", errors.Is(s.CountPlaybookUse(ctx, "p-s"), cp.ErrNotFound) && errors.Is(s.CountPlaybookUse(ctx, "nao"), cp.ErrNotFound))
+	got, err := s.GetProfileItem(ctx, "p-1", 0)
+	check(fmt.Sprintf("usos: %+v %v", got, err), err == nil && got.Uses == 2)
+	next := item("p-1", cp.ProfilePlaybook, "igual", 1)
+	next.Version = 2
+	check("versão nova", s.SaveProfileItem(ctx, next, limits) == nil)
+	got, _ = s.GetProfileItem(ctx, "p-1", 0)
+	check("uma versão nova não zera a contagem", got.Uses == 2 && got.Version == 2)
+
+	pinned := &cp.TriggerPlaybook{ID: "p-1", Version: 1, Values: map[string]string{"a": "b"}, Event: map[string]string{}, Content: cp.Playbook{Name: "igual", Text: "x"}}
+	check("gatilho com playbook", s.CreateTrigger(ctx, cp.Trigger{ID: "trg-p", Provider: "gitlab", OwnerID: owner.ID, Blueprint: "linux", Instructions: "x", Playbook: pinned}) == nil)
+	list, err := s.PlaybookTriggers(ctx, "p-1")
+	check("onde está em uso", err == nil && len(list) == 1 && list[0].ID == "trg-p" && list[0].Playbook.Version == 1 && list[0].Playbook.Content.Text == "x")
+	check("apagar", s.DeleteProfileItem(ctx, "p-1") == nil)
+	kept, _ := s.GetTrigger(ctx, "trg-p")
+	check("o gatilho guarda a cópia", kept.Playbook != nil && kept.Playbook.Content.Name == "igual")
+	check("solta o playbook", s.SetTriggerInstructions(ctx, "trg-p", "y", nil) == nil)
+	kept, _ = s.GetTrigger(ctx, "trg-p")
+	check("sem playbook", kept.Playbook == nil && kept.Instructions == "y")
+
+	check("pedido de uma sandbox que não existe", errors.Is(s.SetFirstPrompt(ctx, "nao", "x"), cp.ErrNotFound))
+	check("sandbox", s.CreateSandbox(ctx, cp.Sandbox{ID: "sbx-pedido", OwnerID: owner.ID, Blueprint: "linux", State: cp.StateRunning}, cp.Quota{}) == nil)
+	_, err = s.FirstPrompt(ctx, "sbx-pedido")
+	check("sem pedido", errors.Is(err, cp.ErrNotFound))
+	check("guarda e troca", s.SetFirstPrompt(ctx, "sbx-pedido", "um") == nil && s.SetFirstPrompt(ctx, "sbx-pedido", "dois") == nil)
+	text, _ := s.FirstPrompt(ctx, "sbx-pedido")
+	check("o último", text == "dois")
+	check("apaga uma vez", s.SetFirstPrompt(ctx, "sbx-pedido", "") == nil && errors.Is(s.SetFirstPrompt(ctx, "sbx-pedido", ""), cp.ErrNotFound))
+	_ = s.SetFirstPrompt(ctx, "sbx-pedido", "três")
+	check("some com a sandbox", s.DeleteSandbox(ctx, "sbx-pedido") == nil)
+	_, err = s.FirstPrompt(ctx, "sbx-pedido")
+	check("sumiu", errors.Is(err, cp.ErrNotFound))
 }
