@@ -10,8 +10,6 @@ import (
 	"slices"
 	"strings"
 	"unicode"
-
-	"remote-agents/internal/logging"
 )
 
 var (
@@ -22,23 +20,6 @@ var (
 	stamps   = regexp.MustCompile(`(?m)^\d{4}-\d\d-\d\dT[\d:.]+Z ?(?:\d\d[OE][ +]?)?`)
 	sections = regexp.MustCompile(`section_(?:start|end):\d+:[\w.-]+(?:\[[^\]\n]*\])?\r?`)
 )
-
-// secrets completam logging.Redact: aqui o texto é de fora e longo, e esconder demais
-// custa menos do que mostrar uma credencial.
-var secrets = []struct {
-	pattern *regexp.Regexp
-	safe    string
-}{
-	{regexp.MustCompile(`(?s)-----BEGIN [A-Z0-9 ]*PRIVATE KEY[A-Z ]*-----.*?(?:-----END [A-Z0-9 ]*PRIVATE KEY[A-Z ]*-----|\z)`), "***"},
-	{regexp.MustCompile(`\beyJ[\w-]{8,}\.[\w-]{8,}(?:\.[\w-]*)?`), "***"},
-	{regexp.MustCompile(`\b(?:AKIA|ASIA)[0-9A-Z]{16}\b`), "***"},
-	{regexp.MustCompile(`\b(?:gl[a-z]{2,6}-|xox[a-z]-|npm_|pypi-|AIza|sk-|sk_live_|rk_live_|dop_v1_|hv[sb]\.|SG\.)[\w.-]{10,}`), "***"},
-	{regexp.MustCompile(`(?i)\b((?:proxy-)?authorization["']?\s*[:=]\s*["']?)[^\r\n]+`), "$1***"},
-	{regexp.MustCompile(`(?i)([\w.-]*(?:password|passwd|senha|secret|token|api[_-]?key|access[_-]?key|private[_-]?key|credential)[\w.-]*["']?\s*[=:]\s*)(?:"[^"\n]+"|'[^'\n]+'|[^\s"',;]+)`), "$1***"},
-}
-
-// keyEnd é o fim de uma chave cujo começo ficou fora do trecho.
-var keyEnd = regexp.MustCompile(`-----END [A-Z0-9 ]*PRIVATE KEY[A-Z ]*-----`)
 
 // Clean devolve o fim do log, até limit bytes, sem sequências de terminal, caracteres que
 // não se veem nem o que parece credencial. cut diz que raw já é só o fim de um log maior.
@@ -57,13 +38,7 @@ func Clean(raw []byte, limit int, cut bool) string {
 		return r
 	}, text)
 	text = stamps.ReplaceAllString(text, "")
-	for _, s := range secrets {
-		text = s.pattern.ReplaceAllString(text, s.safe)
-	}
-	if at := keyEnd.FindStringIndex(text); at != nil {
-		text = "***" + text[at[1]:]
-	}
-	text = strings.TrimSpace(logging.Redact(text))
+	text = strings.TrimSpace(hideSecrets(text))
 	if len(text) <= limit {
 		return text
 	}
@@ -80,9 +55,24 @@ var varies = regexp.MustCompile(`\b(?:0x)?[0-9a-fA-F]*\d[0-9a-fA-F]*\b|\d+`)
 // signLines é quantas linhas do fim entram na impressão.
 const signLines = 40
 
+// ends são onde a falha acaba: depois do último erro do GitHub e da limpeza do GitLab, o log
+// é do servidor de CI, e as linhas da falha poderiam ficar de fora.
+var (
+	lastError = regexp.MustCompile(`(?m)^##\[error\].*$`)
+	cleaning  = regexp.MustCompile(`(?m)^Cleaning up project directory`)
+)
+
 // Sign é a impressão de uma falha: a mesma para dois logs já limpos que só diferem no que
-// muda a cada execução.
+// muda a cada execução. Vazia, não há log para comparar.
 func Sign(job, clean string) string {
+	if all := lastError.FindAllStringIndex(clean, -1); len(all) > 0 {
+		clean = clean[:all[len(all)-1][1]]
+	} else if all := cleaning.FindAllStringIndex(clean, -1); len(all) > 0 {
+		clean = clean[:all[len(all)-1][0]]
+	}
+	if clean = strings.TrimSpace(clean); clean == "" {
+		return ""
+	}
 	lines := strings.Split(clean, "\n")
 	lines = lines[max(0, len(lines)-signLines):]
 	for i, line := range lines {
@@ -91,8 +81,12 @@ func Sign(job, clean string) string {
 	return digest(job + "\n" + strings.Join(lines, "\n"))
 }
 
-// Join é a impressão de uma falha de vários jobs, em qualquer ordem.
+// Join é a impressão de uma falha de vários jobs, em qualquer ordem. Se falta a de um deles,
+// não se sabe qual é a falha, e ela é vazia.
 func Join(signs []string) string {
+	if len(signs) == 0 || slices.Contains(signs, "") {
+		return ""
+	}
 	return digest(strings.Join(slices.Sorted(slices.Values(signs)), "\n"))
 }
 
