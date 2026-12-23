@@ -86,6 +86,7 @@ export interface TriggerDraft extends Pick<
   | "listen"
   | "mention"
   | "review"
+  | "fix"
 > {
   source: ToolSource | "repo"
   allowedUsers: string[]
@@ -110,6 +111,7 @@ export function triggerCopy(t: Trigger, all: Trigger[], ctx: CopyContext): Trigg
     listen: t.listen,
     mention: t.mention,
     review: t.review,
+    fix: t.fix,
     connectionId: ownAccount(t, ctx),
     teamId: sharedTeam(t.teamId, ctx),
   }

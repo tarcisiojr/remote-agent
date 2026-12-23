@@ -18,6 +18,10 @@
       "unverified": true
     },
     "boardMovers": false,
+    "fix": {
+      "enabled": false,
+      "pipelineFiles": false
+    },
     "git": {
       "protectDefault": "all",
       "pushOptions": "all"

@@ -134,6 +134,7 @@ export interface Policy extends Record<LimitedTime, Setting<number>> {
   /** O time atingiu o orçamento do mês e não cria sandboxes até `returnsOn` (AAAA-MM-DD). */
   budget?: { month: string; returnsOn: string }
   review: ReviewPolicy
+  fix: FixPolicy
 }
 
 /** O que um revisor de código pode; o que falta herda. O time só desliga e diminui. */
@@ -152,6 +153,22 @@ export interface ReviewPolicy {
   maxDiffKB: Setting<number>
   maxMinutes: Setting<number>
   maxComments: Setting<number>
+}
+
+/** O que a correção do CI pode; o que falta herda. O time só desliga e diminui. */
+export interface FixRules {
+  enabled?: boolean
+  /** O agente continua depois de mudar os arquivos do pipeline. */
+  pipelineFiles?: boolean
+  maxAttempts?: number
+  logKB?: number
+}
+
+export interface FixPolicy {
+  enabled: Setting<boolean>
+  pipelineFiles: Setting<boolean>
+  maxAttempts: Setting<number>
+  logKB: Setting<number>
 }
 
 /** A partir de qual gravidade uma falha impede a imagem; em "never", só avisa. */
@@ -534,6 +551,7 @@ export interface TeamPolicy {
   blueprints?: BlueprintRules
   /** Ausente ao salvar, fica como está. */
   review?: ReviewRules
+  fix?: FixRules
 }
 
 /** Quem pode acompanhar a sessão de quem; o que falta herda. O time só restringe. */
@@ -1138,7 +1156,7 @@ export interface NotificationSettings {
 }
 
 /** Ação da plataforma que depende de uma permissão do token. */
-export type TokenPermissionKey = "contents" | "merge_requests" | "issues" | "boards" | "workflows"
+export type TokenPermissionKey = "contents" | "merge_requests" | "issues" | "boards" | "workflows" | "actions"
 
 /** Se o token permite a ação; "unknown" é o que não dá para conferir sem usar. */
 export interface TokenPermission {
@@ -1204,6 +1222,8 @@ export interface Trigger extends Owned, Permitted {
   flowError: string
   /** O revisor de MRs e PRs; nulo, desligado. */
   review?: TriggerReview | null
+  /** A correção do CI dos MRs e PRs das tarefas; nula, desligada. */
+  fix?: TriggerFix | null
   /** Só vem na criação e em `getTriggerWebhook`. */
   secret?: string
 }
@@ -1262,6 +1282,27 @@ export interface TriggerReview {
   everyPush: boolean
 }
 
+/** A correção do CI de um gatilho. */
+export interface TriggerFix {
+  /** Quantas vezes o agente tenta em cada MR ou PR, de 1 a 5. */
+  attempts: number
+}
+
+/** O CI do MR ou PR que a tarefa abriu. */
+export interface TaskFix {
+  number: number
+  url?: string
+  /** "working": o agente recebeu a falha. "stopped": parou de vez, e `detail` diz por quê. */
+  state: "watching" | "sending" | "working" | "stopped" | "done"
+  /** As tentativas gastas, de `limit`. */
+  attempts: number
+  limit?: number
+  detail?: string
+  /** Os jobs que falharam na última falha tratada. */
+  jobs: { id: string; name: string; step?: string; url?: string }[]
+  updatedAt: string
+}
+
 /** A última revisão de um MR ou PR. */
 export interface CodeReview {
   id: string
@@ -1295,6 +1336,7 @@ export interface CreateTriggerRequest {
   connectionId?: string
   teamId?: string
   review?: TriggerReview
+  fix?: TriggerFix
 }
 
 /** Algo de fora ligado ao trabalho de uma sandbox, de qualquer ferramenta. */
@@ -1396,6 +1438,8 @@ export interface Task extends Permitted {
   detail?: string
   /** Onde ela está no quadro; ausente, nenhum a acompanha. */
   board?: TaskBoard
+  /** O CI do MR ou PR dela; ausente, a plataforma não o acompanha. */
+  fix?: TaskFix
   createdAt: string
   updatedAt: string
 }
@@ -2073,6 +2117,9 @@ export type TriggerPatch = Partial<
   review?: TriggerReview
   /** Desliga o revisor. */
   reviewOff?: true
+  fix?: TriggerFix
+  /** Desliga a correção do CI. */
+  fixOff?: true
 }
 
 /** Contrato de dados da plataforma usado pela interface. */

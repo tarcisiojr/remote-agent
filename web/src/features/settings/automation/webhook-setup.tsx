@@ -46,13 +46,15 @@ function WebhookSteps({ trigger }: { trigger: Trigger }) {
           No repositório, abra Settings → Webhooks → Add webhook, cole a URL e o secret. Em eventos individuais, marque{" "}
           <strong className="font-medium">Issues</strong>, <strong className="font-medium">Issue comments</strong>,{" "}
           <strong className="font-medium">Pull requests</strong> e{" "}
-          <strong className="font-medium">Pull request review comments</strong>.
+          <strong className="font-medium">Pull request review comments</strong>. Se ele corrigir o CI, marque também{" "}
+          <strong className="font-medium">Workflow runs</strong>.
         </p>
       ) : (
         <p>
           No projeto, abra Configurações → Webhooks, cole a URL e o token secreto e marque os eventos{" "}
           <strong className="font-medium">Issues</strong>, <strong className="font-medium">Comentários</strong> e{" "}
-          <strong className="font-medium">Merge requests</strong>.
+          <strong className="font-medium">Merge requests</strong>. Se ele corrigir o CI, marque também{" "}
+          <strong className="font-medium">Eventos de pipeline</strong>.
         </p>
       )}
       <CopyRow label="URL" value={trigger.webhookUrl} />

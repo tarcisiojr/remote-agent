@@ -20,6 +20,8 @@ import { PERMISSION_MODES } from "../permission-modes"
 import { TaskAgentField, usesPermissionMode, useTaskAgents } from "../task-agent-field"
 import type { TriggerDraft } from "../duplicate/drafts"
 import { useCommanding } from "./commanding"
+import { fixChoice, fixOf } from "./fix"
+import { FixField } from "./fix-field"
 import { reviewChoice, reviewOf } from "./review"
 import { ReviewField } from "./review-field"
 import { InstructionsField, AllowedUsersField } from "./trigger-fields"
@@ -66,6 +68,7 @@ export function NewTriggerForm({
   const [listen, setListen] = useState<TriggerListen>(from?.listen || "task")
   const [mention, setMention] = useState(from?.mention || DEFAULT_MENTION)
   const [review, setReview] = useState(reviewChoice(from?.review))
+  const [fix, setFix] = useState(fixChoice(from?.fix))
   const [teamId, setTeamId] = useState(from?.teamId ?? "")
   const provider = repoProvider(repoUrl.trim(), useConnections().data)
   const sameRepo = from?.repoUrl === repoUrl.trim()
@@ -97,6 +100,7 @@ export function NewTriggerForm({
               listen,
               mention: mention.trim(),
               review: reviewOf(review),
+              fix: fixOf(fix),
             }),
         repoUrl: repoUrl.trim(),
         blueprint,
@@ -219,6 +223,15 @@ export function NewTriggerForm({
               mention={listen === "mention" ? mention : undefined}
               value={review}
               onChange={setReview}
+            />
+          )}
+          {!tool && (
+            <FixField
+              id="trigger-fix"
+              className="sm:col-span-2"
+              github={provider === "github"}
+              value={fix}
+              onChange={setFix}
             />
           )}
           <InstructionsField

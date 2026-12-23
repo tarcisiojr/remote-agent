@@ -8,6 +8,7 @@ import { allows } from "@/lib/permissions"
 import { usePages } from "@/lib/use-pages"
 import { api, type Task, type TaskBoard } from "@/lib/api"
 import { formatRelative } from "@/lib/session-status"
+import { ChangeChecks } from "./fix-field"
 import { STAGE_NAMES } from "./flow"
 import { LoadError } from "../load-error"
 import { LoadMore } from "../load-more"
@@ -104,6 +105,7 @@ export function TaskList({ onOpenSession }: { onOpenSession: (sandboxId: string,
                     {formatRelative(new Date(t.updatedAt), now)}
                   </p>
                   {t.board && <BoardPlace board={t.board} />}
+                  {t.fix && <ChangeChecks fix={t.fix} />}
                   {t.state === "failed" && t.detail && <p className="truncate text-xs text-destructive">{t.detail}</p>}
                   {t.state === "waiting" && t.detail && (
                     <p className="text-xs text-pretty text-muted-foreground first-letter:uppercase">{t.detail}</p>

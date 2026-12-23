@@ -308,3 +308,22 @@ it("no revisor, o time só desliga e diminui", async () => {
   await choose("Revisor de código", "Proibido")
   await waitFor(() => expect(team.policy.review).toEqual({ maxComments: 5, enabled: false }))
 })
+
+it("na correção do CI, abrir pede confirmação, e o time só restringe", async () => {
+  open(admin)
+  await choose("Tentativas por MR ou PR", "1 tentativa")
+  await waitFor(() => expect(organization.policy.fix).toEqual({ maxAttempts: 1 }))
+  await waitFor(() => expect(screen.getByLabelText("Trecho do log do CI")).toBeEnabled())
+  await choose("Mudar o pipeline ao corrigir", "Permitido")
+  expect(await screen.findByText(/Um CI verde pode ser só uma verificação a menos/)).toBeTruthy()
+  await userEvent.click(screen.getByRole("button", { name: "Deixar mais aberta" }))
+  expect(await screen.findByText(/o agente pode mudar os arquivos do pipeline, e com eles/)).toBeTruthy()
+})
+
+it("na correção do CI, o time desliga e diminui", async () => {
+  open({ teams: [TEAM_WEB] })
+  await screen.findByText("Correção do CI", { selector: "h3" })
+  expect(screen.queryByLabelText("Mudar o pipeline ao corrigir")).toBeNull()
+  await choose("Trecho do log do CI", "8 KB")
+  await waitFor(() => expect(team.policy.fix).toEqual({ logKB: 8 }))
+})

@@ -22,6 +22,12 @@
       "unverified": false
     },
     "boardMovers": false,
+    "fix": {
+      "enabled": true,
+      "logKB": 32,
+      "maxAttempts": 5,
+      "pipelineFiles": false
+    },
     "git": {
       "protectDefault": "all",
       "protected": [],

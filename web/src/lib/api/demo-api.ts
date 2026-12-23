@@ -319,6 +319,7 @@ const demoGitHubToken: TokenReport = {
       detail:
         "Para o agente mudar arquivos em .github/workflows, o token precisa da permissão Workflows. Ela não pode ser conferida sem uso.",
     },
+    { key: "actions", state: "granted", detail: "Leitura em empresa/api." },
   ],
 }
 
@@ -1365,6 +1366,16 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
         column: "Aguardando",
         board: "Sprint",
         url: "https://gitlab.com/empresa/api/-/boards/7",
+      },
+      fix: {
+        number: 57,
+        url: "https://gitlab.com/empresa/api/-/merge_requests/57",
+        state: "stopped",
+        attempts: 1,
+        limit: 2,
+        detail: "a mesma falha voltou depois da correção",
+        jobs: [{ id: "9101", name: "test", url: "https://gitlab.com/empresa/api/-/jobs/9101" }],
+        updatedAt: new Date(t0 - 60_000).toISOString(),
       },
       createdAt: new Date(t0 - 2_400_000).toISOString(),
       updatedAt: new Date(t0 - 60_000).toISOString(),
@@ -2436,6 +2447,7 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
         flow: null,
         flowError: "",
         review: req.source ? null : (req.review ?? null),
+        fix: req.source ? null : (req.fix ?? null),
         createdAt: new Date(now()).toISOString(),
       }
       triggers.push(trigger)
@@ -2449,10 +2461,10 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
       const { repoUrl, review } = findTrigger(id)
       return review ? demoReviews(repoUrl, now()) : []
     },
-    async updateTrigger(id, { reviewOff, ...patch }) {
+    async updateTrigger(id, { reviewOff, fixOff, ...patch }) {
       const trigger = findTrigger(id)
       if (!isTool(trigger.provider)) checkCommanders({ ...trigger, ...patch })
-      Object.assign(trigger, patch, reviewOff && { review: null })
+      Object.assign(trigger, patch, reviewOff && { review: null }, fixOff && { fix: null })
       trigger.mention = trigger.listen === "mention" ? trigger.mention || "/agent" : ""
       return { ...trigger, ...triggerState(trigger) }
     },

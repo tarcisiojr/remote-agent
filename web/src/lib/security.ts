@@ -30,6 +30,12 @@ export const FACTORY = {
   maxComments: 20,
 } as const satisfies Record<string, Level | BlockFrom | boolean | number>
 
+/** O mesmo, da correção do CI. */
+export const FIX_FACTORY = { enabled: true, pipelineFiles: false, maxAttempts: 5, logKB: 32 } as const satisfies Record<
+  string,
+  boolean | number
+>
+
 export type Rules = Omit<
   Policy,
   | "idleSuspend"
@@ -63,6 +69,11 @@ export function effectiveRules(org: Partial<TeamPolicy> = {}, team: Partial<Team
   const { review: teamReview = {} } = team
   const reviewLimit = (key: "maxDiffKB" | "maxMinutes" | "maxComments") =>
     atMost(chosen<number>(FACTORY[key], orgReview[key]), teamReview[key])
+  const { fix: orgFix = {} } = org
+  const { fix: teamFix = {} } = team
+  const fixSwitch = (key: "enabled" | "pipelineFiles") =>
+    onlyOff(chosen<boolean>(FIX_FACTORY[key], orgFix[key]), teamFix[key] === false)
+  const fixLimit = (key: "maxAttempts" | "logKB") => atMost(chosen<number>(FIX_FACTORY[key], orgFix[key]), teamFix[key])
   const blockFrom = chosen<BlockFrom>(FACTORY.blockFrom, org.blueprints?.blockFrom)
   const teamBlocks = team.blueprints?.blockFrom
   const extra = (team.git?.protected ?? []).filter((b) => !org.git?.protected?.includes(b))
@@ -105,12 +116,18 @@ export function effectiveRules(org: Partial<TeamPolicy> = {}, team: Partial<Team
       maxMinutes: reviewLimit("maxMinutes"),
       maxComments: reviewLimit("maxComments"),
     },
+    fix: {
+      enabled: fixSwitch("enabled"),
+      pipelineFiles: fixSwitch("pipelineFiles"),
+      maxAttempts: fixLimit("maxAttempts"),
+      logKB: fixLimit("logKB"),
+    },
   }
 }
 
 /** O que está mais aberto do que numa instalação nova. */
 export function looserThanFactory(rules: Rules): string[] {
-  const { git, sharing, teamAccounts, maintainersEdit, boardMovers, blueprints, review } = rules
+  const { git, sharing, teamAccounts, maintainersEdit, boardMovers, blueprints, review, fix } = rules
   const { protectDefault, pushOptions } = git
   return [
     protectDefault.value === "off" && "Os agentes podem publicar direto no branch padrão, sem revisão.",
@@ -125,6 +142,8 @@ export function looserThanFactory(rules: Rules): string[] {
       "Uma imagem com falha crítica, já corrigida por quem fez o pacote, só gera um aviso.",
     review.forkLogin.value &&
       "O login do agente vai à revisão do código de um fork, que qualquer pessoa pode ter escrito.",
+    fix.pipelineFiles.value &&
+      "Ao corrigir o CI, o agente pode mudar os arquivos do pipeline, e com eles o que é verificado.",
     boardMovers.value && "Um gatilho pode obedecer a qualquer pessoa que mova cartões no quadro.",
     sharing.outsideTeam.value && "Dá para convidar para uma sessão, ou passar um trabalho a, quem é de fora do time.",
     sharing.watch.value &&

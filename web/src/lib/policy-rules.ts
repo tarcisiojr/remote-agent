@@ -34,6 +34,7 @@ const level = (value: Level) => LEVEL_NAMES[value]
 
 const NEXT_PUSH = "Vale a partir do próximo push."
 const NEXT_REVIEW = "Vale a partir da próxima revisão."
+const NEXT_LOOK = "Vale a partir da próxima falha do CI."
 const REFUSED = "são recusadas na hora, também por gatilho e agendamento. As que já existem continuam."
 const NEXT_IMAGE = `Sandboxes novas de um blueprint cuja imagem não passa na regra ${REFUSED}`
 const NEXT_SAVE = "O que já existe fica guardado."
@@ -131,6 +132,34 @@ export const POLICY_RULES: Record<string, PolicyRule> = {
     value: count,
     closing: NEXT_REVIEW,
     opening: "Uma revisão poderá publicar mais comentários no MR ou PR.",
+  },
+  "fix.enabled": {
+    label: "Correção do CI",
+    value: allowed,
+    closing:
+      "O agente não recebe mais falhas. A correção que ele já começou segue. Os gatilhos guardam a configuração.",
+    opening:
+      "Quem edita um gatilho poderá ligar a correção. O log do CI traz textos de dependências e de testes, e um texto mal-intencionado pode tentar dar ordens ao agente.",
+  },
+  "fix.pipelineFiles": {
+    label: "Mudar o pipeline ao corrigir",
+    value: allowed,
+    closing: NEXT_LOOK,
+    opening:
+      "O agente poderá continuar depois de mudar os arquivos do pipeline. Um CI verde pode ser só uma verificação a menos.",
+  },
+  "fix.maxAttempts": {
+    label: "Tentativas de correção por MR ou PR",
+    value: count,
+    closing: NEXT_LOOK,
+    opening: "O agente poderá tentar mais vezes sozinho, o que gasta mais dele e do CI.",
+  },
+  "fix.logKB": {
+    label: "Trecho do log do CI",
+    value: kb,
+    closing: "Vale a partir da próxima leitura do log.",
+    opening:
+      "O agente lerá um trecho maior, com mais texto de fora e mais chance de uma credencial passar pelo filtro.",
   },
   "blueprints.blockFrom": {
     label: "Impedir versões com falhas",

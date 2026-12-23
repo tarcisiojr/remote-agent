@@ -20,6 +20,12 @@
       "unverified": false
     },
     "boardMovers": false,
+    "fix": {
+      "enabled": true,
+      "logKB": 32,
+      "maxAttempts": 5,
+      "pipelineFiles": false
+    },
     "git": {
       "protectDefault": "all",
       "protected": [],
@@ -78,6 +84,10 @@
       "unverified": true
     },
     "boardMovers": false,
+    "fix": {
+      "enabled": false,
+      "pipelineFiles": false
+    },
     "git": {
       "protectDefault": "all",
       "pushOptions": "all"

@@ -11,10 +11,19 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog"
-import { api, type BlockFrom, type Level, type Organization, type Policy, type Team, type TeamPolicy } from "@/lib/api"
+import {
+  api,
+  type BlockFrom,
+  type Level,
+  type Organization,
+  type Policy,
+  type Setting,
+  type Team,
+  type TeamPolicy,
+} from "@/lib/api"
 import { BLOCK_NAMES, dockerInUse, LEVEL_NAMES, openingOf } from "@/lib/policy-rules"
 import { queryKeys } from "@/lib/query-keys"
-import { BLOCK_FROM, blocksMore, FACTORY, isStricter, LEVELS } from "@/lib/security"
+import { BLOCK_FROM, blocksMore, FACTORY, FIX_FACTORY, isStricter, LEVELS } from "@/lib/security"
 import { toastError } from "@/lib/toast-error"
 import { SettingsGroupBlock } from "../settings-section"
 import { useRefreshTeams } from "../teams/use-refresh-teams"
@@ -49,7 +58,26 @@ const REVIEW_SWITCHES = {
     help: "Sem ele, um agente que precisa de login ou de chave não revisa um fork. A revisão de um fork só começa a pedido de quem administra o repositório.",
   },
 }
-const REVIEW_LIMITS = {
+interface LimitText {
+  label: string
+  help: string
+  steps: number[]
+  names: (n: number) => string
+}
+interface SwitchText {
+  label: string
+  help: string
+}
+/** Uma regra de um grupo: o que vem de cima, o que vale, o escolhido aqui e como mudá-lo. */
+interface OneRule<T> {
+  /** O nome na API, que traz o risco de abri-la. */
+  rule: string
+  above: T
+  setting: Setting<T>
+  own?: T
+  to: (value: T | undefined) => Partial<TeamPolicy>
+}
+const REVIEW_LIMITS: Record<"maxDiffKB" | "maxMinutes" | "maxComments", LimitText> = {
   maxDiffKB: {
     label: "Maior mudança revisada",
     help: "É o tamanho do diff. Acima dele, o agente não lê, e a plataforma avisa no MR ou PR.",
@@ -67,6 +95,31 @@ const REVIEW_LIMITS = {
     help: "O agente escolhe os mais graves.",
     steps: [5, 10, 20, 50, 100],
     names: (n: number) => (n === 1 ? "1 comentário" : `${n} comentários`),
+  },
+}
+
+const FIX_SWITCHES = {
+  enabled: {
+    label: "Correção do CI",
+    help: "Um gatilho pode devolver ao agente a falha do CI do MR ou PR que ele abriu, com o fim do log. Cada gatilho ainda precisa ser ligado.",
+  },
+  pipelineFiles: {
+    label: "Mudar o pipeline ao corrigir",
+    help: "Proibido, a plataforma para e avisa uma pessoa se a definição do pipeline mudar depois de o agente receber uma falha.",
+  },
+}
+const FIX_LIMITS: Record<"maxAttempts" | "logKB", LimitText> = {
+  maxAttempts: {
+    label: "Tentativas por MR ou PR",
+    help: "É o teto, seja o que for que o gatilho peça. Gastas todas, o agente para, e uma pessoa é avisada.",
+    steps: [1, 2, 3, 4, 5],
+    names: (n: number) => (n === 1 ? "1 tentativa" : `${n} tentativas`),
+  },
+  logKB: {
+    label: "Trecho do log do CI",
+    help: "É quanto do fim dos logs o agente recebe, somando os jobs. O que parece credencial sai antes.",
+    steps: [8, 16, 32, 64, 128],
+    names: (n: number) => `${n} KB`,
   },
 }
 
@@ -117,7 +170,7 @@ export function EditableRules({
     queryFn: () => api.countDockerSandboxes(team?.id),
     enabled: counts,
   })
-  const { git = {}, sandbox = {}, blueprints = {}, review = {} } = chosen
+  const { git = {}, sandbox = {}, blueprints = {}, review = {}, fix = {} } = chosen
   const aboveIs = team ? "Da organização" : "Padrão"
 
   const level = (key: "protectDefault" | "pushOptions") => {
@@ -199,38 +252,29 @@ export function EditableRules({
         ),
     }
   }
-  const reviewSwitch = (key: "enabled" | "forkLogin") => {
-    const { label, help } = REVIEW_SWITCHES[key]
-    const above = team ? base.review[key].value : FACTORY[key]
-    return {
-      label,
-      help,
-      names: allowedName,
-      setting: policy.review[key],
-      above,
-      aboveIs,
-      // O time só proíbe; o que a organização proibiu, ele não escolhe.
-      options: editable && (!team || above) ? [!above] : undefined,
-      chosen: review[key],
-      disabled,
-      onChoose: (value: boolean | undefined) =>
-        change(
-          { review: { ...review, [key]: value } },
-          (value ?? above) && !policy.review[key].value ? openingOf(`review.${key}`, true, false) : undefined
-        ),
-    }
-  }
-  const reviewLimit = (key: "maxDiffKB" | "maxMinutes" | "maxComments") => {
-    const { label, help, names, steps } = REVIEW_LIMITS[key]
-    const above: number = team ? base.review[key].value : FACTORY[key]
-    const own = review[key]
+  /** Uma regra que o time só proíbe. O que a organização proibiu, ele não escolhe. */
+  const switchRule = ({ label, help }: SwitchText, { rule, above, setting, own, to }: OneRule<boolean>) => ({
+    label,
+    help,
+    names: allowedName,
+    setting,
+    above,
+    aboveIs,
+    options: editable && (!team || above) ? [!above] : undefined,
+    chosen: own,
+    disabled,
+    onChoose: (value: boolean | undefined) =>
+      change(to(value), (value ?? above) && !setting.value ? openingOf(rule, true, false) : undefined),
+  })
+  /** Um limite que o time só diminui. */
+  const limitRule = ({ label, help, names, steps }: LimitText, { rule, above, setting, own, to }: OneRule<number>) => {
     // Pela API, o valor pode ser outro que não os da lista.
     const all = own === undefined ? steps : [...new Set([...steps, own])].sort((a, b) => a - b)
     return {
       label,
       help,
       names,
-      setting: policy.review[key],
+      setting,
       above,
       aboveIs,
       options: editable ? all.filter((n) => !team || n < above) : undefined,
@@ -238,13 +282,43 @@ export function EditableRules({
       disabled,
       onChoose: (value: number | undefined) =>
         change(
-          { review: { ...review, [key]: value } },
-          (value ?? above) > policy.review[key].value
-            ? openingOf(`review.${key}`, value ?? above, policy.review[key].value)
-            : undefined
+          to(value),
+          (value ?? above) > setting.value ? openingOf(rule, value ?? above, setting.value) : undefined
         ),
     }
   }
+  const reviewSwitch = (key: keyof typeof REVIEW_SWITCHES) =>
+    switchRule(REVIEW_SWITCHES[key], {
+      rule: `review.${key}`,
+      above: team ? base.review[key].value : FACTORY[key],
+      setting: policy.review[key],
+      own: review[key],
+      to: (value) => ({ review: { ...review, [key]: value } }),
+    })
+  const reviewLimit = (key: keyof typeof REVIEW_LIMITS) =>
+    limitRule(REVIEW_LIMITS[key], {
+      rule: `review.${key}`,
+      above: team ? base.review[key].value : FACTORY[key],
+      setting: policy.review[key],
+      own: review[key],
+      to: (value) => ({ review: { ...review, [key]: value } }),
+    })
+  const fixSwitch = (key: keyof typeof FIX_SWITCHES) =>
+    switchRule(FIX_SWITCHES[key], {
+      rule: `fix.${key}`,
+      above: team ? base.fix[key].value : FIX_FACTORY[key],
+      setting: policy.fix[key],
+      own: fix[key],
+      to: (value) => ({ fix: { ...fix, [key]: value } }),
+    })
+  const fixLimit = (key: keyof typeof FIX_LIMITS) =>
+    limitRule(FIX_LIMITS[key], {
+      rule: `fix.${key}`,
+      above: team ? base.fix[key].value : FIX_FACTORY[key],
+      setting: policy.fix[key],
+      own: fix[key],
+      to: (value) => ({ fix: { ...fix, [key]: value } }),
+    })
   const dockerOn = policy.sandbox.docker.value
   const own = git.protected ?? []
 
@@ -321,6 +395,14 @@ export function EditableRules({
           <ChoiceRule {...reviewLimit("maxDiffKB")} />
           <ChoiceRule {...reviewLimit("maxMinutes")} />
           <ChoiceRule {...reviewLimit("maxComments")} />
+        </RuleList>
+      </SettingsGroupBlock>
+      <SettingsGroupBlock title="Correção do CI">
+        <RuleList>
+          <ChoiceRule {...fixSwitch("enabled")} />
+          <ChoiceRule {...fixSwitch("pipelineFiles")} />
+          <ChoiceRule {...fixLimit("maxAttempts")} />
+          <ChoiceRule {...fixLimit("logKB")} />
         </RuleList>
       </SettingsGroupBlock>
       <SettingsGroupBlock title="Imagens dos blueprints">

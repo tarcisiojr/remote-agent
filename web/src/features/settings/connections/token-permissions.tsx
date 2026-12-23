@@ -23,6 +23,7 @@ const ACTIONS: Record<ScmProvider, Partial<Record<TokenPermissionKey, string>>> 
     issues: "Comentar, fechar e pôr labels nas issues",
     boards: "Mover cartões no GitHub Projects",
     workflows: "Mudar arquivos em .github/workflows",
+    actions: "Ler o CI, para corrigir as falhas",
   },
 }
 
