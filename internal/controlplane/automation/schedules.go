@@ -3,7 +3,6 @@ package automation
 import (
 	"cmp"
 	"context"
-	"crypto/sha256"
 	"errors"
 	"fmt"
 	"slices"
@@ -51,6 +50,9 @@ type ScheduleRequest struct {
 	// ConnectionID é a conta de código das execuções. Vazio mantém a atual; num
 	// repositório novo, a plataforma escolhe pelo endereço dele.
 	ConnectionID string `json:"connectionId"`
+	// Variables são as variáveis do dono que as execuções recebem. Ausente, fica como está;
+	// ao criar, nenhuma. Só o dono a envia, e um token de API só cria com nenhuma.
+	Variables *cp.VariableChoice `json:"variables,omitempty"`
 }
 
 // keepsText diz se o pedido deixa o que o agente faz como está.
@@ -63,7 +65,7 @@ func (r ScheduleRequest) keepsText(t cp.Trigger) bool {
 
 // onlyPauses diz se o pedido deixa t como está ou só o pausa.
 func (r ScheduleRequest) onlyPauses(t cp.Trigger) bool {
-	return !r.lends(t) && !r.changesAccount(t) && (r.Paused || t.NextRunAt != nil) &&
+	return !r.lends(t) && !r.changesAccount(t) && (r.Variables == nil || r.Variables.Equal(t.OwnVariables)) && (r.Paused || t.NextRunAt != nil) &&
 		strings.TrimSpace(r.Name) == t.Name && r.keepsText(t) && r.Agent == t.Agent &&
 		recurrence.Clean(r.Cron) == t.Cron && r.TimeZone == t.TimeZone
 }
@@ -216,6 +218,9 @@ func (a *Service) CreateSchedule(ctx context.Context, user cp.User, req Schedule
 	if err := a.fill(ctx, user, user, &t, req); err != nil {
 		return cp.Trigger{}, err
 	}
+	if t.OwnVariables, err = a.chooseVariables(ctx, user, t, req.Variables); err != nil {
+		return cp.Trigger{}, err
+	}
 	t.ID = ids.New("trg-")
 	if err := a.store.CreateTrigger(ctx, t); err != nil {
 		return cp.Trigger{}, err
@@ -269,6 +274,9 @@ func (a *Service) UpdateSchedule(ctx context.Context, user cp.User, id string, r
 	if err := a.fill(ctx, user, owner, &t, req); err != nil {
 		return cp.Trigger{}, err
 	}
+	if t.OwnVariables, err = a.chooseVariables(ctx, user, t, req.Variables); err != nil {
+		return cp.Trigger{}, err
+	}
 	err = a.store.UpdateSchedule(ctx, old, t)
 	if errors.Is(err, cp.ErrConflict) {
 		err = fmt.Errorf("%w: o agendamento mudou enquanto você editava; abra de novo", cp.ErrConflict)
@@ -281,6 +289,11 @@ func (a *Service) UpdateSchedule(ctx context.Context, user cp.User, id string, r
 		if a.TeamChanged != nil {
 			a.TeamChanged(ctx)
 		}
+	}
+	if old.OwnVariables.Changes(t.OwnVariables) {
+		a.svc.Audit(ctx, user, "trigger.variables", t.ID, t.OwnVariables.Summary())
+	}
+	if !t.OwnVariables.Equal(old.OwnVariables) || t.ScheduleBranch() != old.ScheduleBranch() || t.TeamID != old.TeamID {
 		a.svc.RefreshOwnVariables(t.OwnerID)
 	}
 	a.svc.Audit(ctx, user, "schedule.update", t.ID, fmt.Sprintf("%s, repositório=%s, conta=%s, blueprint=%s, %s", t.Name, t.RepoURL, t.ConnectionID, t.Blueprint, playbookNote(t.Playbook))+a.accountNote(ctx, t.ConnectionID))
@@ -326,13 +339,6 @@ func (a *Service) RunDue(ctx context.Context, now time.Time) error {
 		}
 	}
 	return errors.Join(errs...)
-}
-
-// scheduleBranch identifica a tarefa do agendamento. Trocar o repositório ou o
-// blueprint exige outra sandbox e, com isso, outra tarefa.
-func scheduleBranch(t cp.Trigger) string {
-	sum := sha256.Sum256([]byte(t.ID + "\n" + t.RepoURL + "\n" + t.Blueprint))
-	return fmt.Sprintf("agent/agenda-%x", sum[:3])
 }
 
 // fire começa, a pedido de actor, uma execução em segundo plano. Todas as execuções de um
@@ -384,7 +390,7 @@ func (a *Service) fire(ctx context.Context, actor cp.User, t cp.Trigger) error {
 // freeRun acha a tarefa do agendamento, se a execução anterior já terminou. first diz que
 // ele ainda não tem uma.
 func (a *Service) freeRun(ctx context.Context, t cp.Trigger) (task cp.Task, first bool, err error) {
-	task, err = a.store.FindTaskByBranch(ctx, t.ID, scheduleBranch(t))
+	task, err = a.store.FindTaskByBranch(ctx, t.ID, t.ScheduleBranch())
 	if errors.Is(err, cp.ErrNotFound) {
 		return cp.Task{}, true, nil
 	}
@@ -397,7 +403,7 @@ func (a *Service) freeRun(ctx context.Context, t cp.Trigger) (task cp.Task, firs
 func (a *Service) newScheduleTask(ctx context.Context, owner cp.User, t cp.Trigger) (cp.Task, error) {
 	task := cp.Task{
 		ID: ids.New("tsk-"), TriggerID: t.ID, OwnerID: owner.ID, Project: "Agendada", Title: t.Name,
-		Branch: scheduleBranch(t), State: cp.TaskStarting,
+		Branch: t.ScheduleBranch(), State: cp.TaskStarting,
 	}
 	return task, a.store.CreateTask(ctx, task)
 }

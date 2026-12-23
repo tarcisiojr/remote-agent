@@ -289,6 +289,12 @@ type Sandbox struct {
 	// NetworkLimitExact são os nomes do limite que quem administra liberou por inteiro: só
 	// eles levam à rede interna. O que veio da lista de um blueprint não está aqui.
 	NetworkLimitExact []string `json:"-"`
+	// OwnVariables são as variáveis do dono que ela recebe, se um gatilho ou agendamento a
+	// abriu: a escolha dele ao nascer, que depois muda como diz FollowVariables. nil é a que a
+	// pessoa abriu, que recebe todas.
+	OwnVariables *VariableChoice `json:"-"`
+	// FreedVariables são as que o dono liberou depois, só nela.
+	FreedVariables []string `json:"-"`
 }
 
 // Retention é a exclusão marcada de uma sandbox suspensa. Retomá-la a desfaz.
@@ -418,6 +424,9 @@ type Trigger struct {
 	Fix *TriggerFix `json:"fix"`
 	// Prints deixa o agente publicar prints no MR das tarefas; nil, desligado.
 	Prints *TriggerPrints `json:"prints"`
+	// OwnVariables são as variáveis do dono que as sandboxes das tarefas recebem. A API
+	// mostra os nomes só a ele.
+	OwnVariables VariableChoice `json:"-"`
 	// Cron, TimeZone e NextRunAt são das tarefas agendadas. Sem NextRunAt, a
 	// tarefa está pausada.
 	Cron      string     `json:"-"`

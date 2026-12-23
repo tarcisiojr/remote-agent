@@ -47,6 +47,7 @@
       "docker": false,
       "preview": false,
       "publishPrints": false,
+      "taskVariables": false,
       "teamVariables": false
     },
     "sharing": {

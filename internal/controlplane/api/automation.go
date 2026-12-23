@@ -27,11 +27,11 @@ func (a *AutomationRoutes) Register(mux *http.ServeMux, s *Server) {
 		route{
 			pattern: "POST /api/v1/triggers", summary: "Cria um gatilho", handler: a.createTrigger, scopes: write,
 			note: "`repoUrl` é obrigatório quando `source` falta: o gatilho é do servidor de código. Com `source` (uma ferramenta), `name` é obrigatório, " +
-				"`repoUrl` é opcional e, na origem `custom`, `instructions` também é obrigatório.\n\nO `secret` do webhook só volta pelo navegador: um token de API não o recebe.",
+				"`repoUrl` é opcional e, na origem `custom`, `instructions` também é obrigatório.\n\nAs tarefas nascem sem as variáveis do dono; com `variables`, ele escolhe quais, só pelo navegador.\n\nO `secret` do webhook só volta pelo navegador: um token de API não o recebe.",
 			body: automation.CreateTriggerRequest{}, needs: []string{"blueprint"}, status: http.StatusCreated, out: triggerView{},
 		},
 		route{pattern: "GET /api/v1/triggers/{id}/webhook", summary: "Mostra ao dono o endereço e o segredo do webhook", handler: a.triggerWebhook, out: triggerView{}},
-		route{pattern: "PATCH /api/v1/triggers/{id}", summary: "Muda os campos enviados", note: "Trocar a conta de código (`connectionId`) é só pelo navegador. Se o gatilho age com a conta do time, um token de API não o altera (403).", handler: a.patchTrigger, scopes: write, body: automation.TriggerPatch{}, out: triggerView{}},
+		route{pattern: "PATCH /api/v1/triggers/{id}", summary: "Muda os campos enviados", note: "Trocar a conta de código (`connectionId`) e as variáveis do dono que as tarefas recebem (`variables`) é só pelo navegador, e só pelo dono. Se o gatilho age com a conta do time, um token de API não o altera (403).", handler: a.patchTrigger, scopes: write, body: automation.TriggerPatch{}, out: triggerView{}},
 		route{
 			pattern: "GET /api/v1/triggers/{id}/print-audience", summary: "Diz quem veria os prints que o agente publicasse", handler: a.triggerPrintAudience, scopes: read, out: automation.PrintAudience{},
 			note: "`audience` é o que `prints.audience` precisa repetir ao ligar a publicação: `project`, `internal`, `link` ou `public`.",
@@ -67,6 +67,10 @@ type triggerView struct {
 	WebhookURL string      `json:"webhookUrl"`
 	// ConnectionID é a conta de código do gatilho, só para quem pode trocá-la.
 	ConnectionID string `json:"connectionId,omitempty"`
+	// VariablesMode é quais variáveis do dono as tarefas recebem: none, named ou all.
+	VariablesMode cp.VariableMode `json:"variablesMode"`
+	// Variables é a mesma escolha com os nomes, só para o dono.
+	Variables *cp.VariableChoice `json:"variables,omitempty"`
 	// Secret só é preenchido na criação e na consulta do webhook, pelo dono.
 	Secret string `json:"secret,omitempty"`
 	// Blocked diz por que o gatilho está parado: o repositório saiu da lista da
@@ -83,7 +87,7 @@ type triggerView struct {
 
 func (a *AutomationRoutes) view(r *http.Request, t cp.Trigger, owner string, state cp.TriggerState) triggerView {
 	state = forToken(r, state)
-	v := triggerView{Blocked: state.Blocked, TeamAccount: state.TeamAccount, IgnoredUsers: state.Commanders.Ignored, Trigger: t, OwnerName: owner, Can: cp.Allowed(UserFrom(r), "trigger:", t.Resource()), WebhookURL: a.hookURL(t), ConnectionID: ownConnection(r, t)}
+	v := triggerView{Blocked: state.Blocked, TeamAccount: state.TeamAccount, IgnoredUsers: state.Commanders.Ignored, Trigger: t, OwnerName: owner, Can: cp.Allowed(UserFrom(r), "trigger:", t.Resource()), WebhookURL: a.hookURL(t), ConnectionID: ownConnection(r, t), VariablesMode: t.OwnVariables.Mode, Variables: ownVariables(r, t)}
 	if cp.Can(UserFrom(r), cp.LendTrigger, t.Resource()) { // tem os usuários das contas pessoais do dono
 		v.Commanders = state.Commanders.Users
 	}
@@ -115,6 +119,14 @@ func ownConnection(r *http.Request, t cp.Trigger) string {
 		return t.ConnectionID
 	}
 	return ""
+}
+
+// ownVariables é a escolha das variáveis com os nomes, ausente para quem não a faz.
+func ownVariables(r *http.Request, t cp.Trigger) *cp.VariableChoice {
+	if cp.Can(UserFrom(r), cp.ChooseTriggerVariables, t.Resource()) {
+		return &t.OwnVariables
+	}
+	return nil
 }
 
 func (a *AutomationRoutes) listTriggers(w http.ResponseWriter, r *http.Request) {

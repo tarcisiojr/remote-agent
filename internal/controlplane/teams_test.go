@@ -28,7 +28,7 @@ func TestSandboxDoTimeSemConteudoParaOsOutros(t *testing.T) {
 	}}}}
 
 	mine, _ := e.Svc.View(ctx, e.Ana, sb.ID)
-	if len(mine.Ports) != 1 || mine.Sessions[0].Title != "segredo" || len(mine.Can) != 17 {
+	if len(mine.Ports) != 1 || mine.Sessions[0].Title != "segredo" || len(mine.Can) != 18 {
 		t.Errorf("a dona vê tudo: %+v", mine)
 	}
 	for name, user := range map[string]cp.User{"membro": e.Bia, "admin": e.Admin} {

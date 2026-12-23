@@ -574,6 +574,16 @@ func TestWebhookDoGitHubDePontaAPonta(t *testing.T) {
 	if err := h.secrets.SetEnv(context.Background(), tr.OwnerID, "JA_TEM", "segredo"); err != nil {
 		t.Fatal(err)
 	}
+	if out, failed := callTool(t, tools, "request_secret", map[string]any{"name": "JA_TEM", "reason": "Deploy"}); failed || !strings.Contains(out, "pedida") || strings.Contains(out, "segredo") {
+		t.Errorf("a tarefa não a recebe sem o dono liberar: %s", out)
+	}
+	task, err := h.store.FindTaskByIssue(context.Background(), tr.ID, 5)
+	if err == nil {
+		err = h.store.ReleaseVariable(context.Background(), task.SandboxID, "JA_TEM", true)
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
 	if out, failed := callTool(t, tools, "request_secret", map[string]any{"name": "JA_TEM", "reason": "Deploy"}); failed || !strings.Contains(out, "entregue") || strings.Contains(out, "segredo") {
 		t.Errorf("variável que já existia: %s", out)
 	}

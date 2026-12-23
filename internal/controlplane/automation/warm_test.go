@@ -168,7 +168,7 @@ func TestReservaPegaQueNaoLigaNaoFicaOrfa(t *testing.T) {
 	tr, _ := cptest.NewTrigger(t, a)
 	setWarm(t, a, tr.ID, 1)
 	tr, _ = a.Store.GetTrigger(ctx, tr.ID)
-	reserve := cp.Sandbox{ID: "sbx-reserva", OwnerID: a.Ana.ID, Blueprint: "linux-claude", RepoURL: tr.RepoURL, Pool: tr.ID, ConnectionID: tr.ConnectionID, State: cp.StateSuspended}
+	reserve := cp.Sandbox{ID: "sbx-reserva", OwnerID: a.Ana.ID, Blueprint: "linux-claude", RepoURL: tr.RepoURL, Pool: tr.ID, ConnectionID: tr.ConnectionID, State: cp.StateSuspended, OwnVariables: &tr.OwnVariables}
 	if err := a.Store.CreateSandbox(ctx, reserve, cp.Quota{}); err != nil {
 		t.Fatal(err)
 	}
@@ -316,7 +316,7 @@ func TestReservaQueNasceuComDocker(t *testing.T) {
 	if err != nil || len(born) != 1 {
 		t.Fatalf("%+v %v", born, err)
 	}
-	if sb, err := a.Svc.ClaimWarm(ctx, a.Ana, tr.ID, "stack", born[0].ConnectionID, ""); !errors.Is(err, cp.ErrInvalidInput) || sb.ID != born[0].ID {
+	if sb, err := a.Svc.ClaimWarm(ctx, a.Ana, tr.ID, "stack", born[0].ConnectionID, "", cp.VariableChoice{}); !errors.Is(err, cp.ErrInvalidInput) || sb.ID != born[0].ID {
 		t.Errorf("a tarefa recebeu a reserva: %+v %v", sb, err)
 	}
 	if err := a.Store.DeleteSandbox(ctx, born[0].ID); err != nil {

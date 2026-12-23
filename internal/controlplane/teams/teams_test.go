@@ -366,6 +366,8 @@ func (h *held) TeamVariablesHeld(_ context.Context, teamID, userID string) func(
 	return func() { h.got = append(h.got, "depois "+what) }
 }
 
+func (h *held) RefreshTaskVariables(teamID string) { h.got = append(h.got, "tarefas "+teamID) }
+
 // dropper é um dono de segredos; fail o faz falhar antes de apagar o time.
 type dropper struct {
 	name string
@@ -426,13 +428,21 @@ func TestQuemPerdeAsVariaveisDoTimeFicaSabendo(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		want := "antes , depois "
+		want := "antes , depois , tarefas "
 		if len(seen.Changes) == 0 {
 			want = ""
 		}
 		if got := told(func() error { _, err := s.ApplyPolicy(ctx, e.Admin, from, seen.Revision); return err }); got != want {
 			t.Errorf("perfil %s: %q, esperado %q", profile, got, want)
 		}
+	}
+
+	tasks := teams.PolicyChange{Sandbox: &cp.SandboxRules{TaskVariables: new(false)}}
+	if got := told(func() error { _, err := s.Update(ctx, e.Admin, "web", "Web", tasks, ""); return err }); got != "tarefas web" {
+		t.Errorf("a regra das tarefas do time: %q", got)
+	}
+	if got := told(func() error { _, err := s.SetOrganization(ctx, e.Admin, "Acme", tasks, ""); return err }); got != "tarefas " {
+		t.Errorf("a regra das tarefas da organização: %q", got)
 	}
 
 	// Sem apagar todos os segredos, o time fica, e as sandboxes conferem o que sobrou.

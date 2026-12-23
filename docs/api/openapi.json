@@ -912,6 +912,16 @@
                 "type": "null"
               }
             ]
+          },
+          "variables": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/VariableChoiceInput"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "additionalProperties": false
@@ -1079,6 +1089,16 @@
           },
           "connectionId": {
             "type": "string"
+          },
+          "variables": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/VariableChoiceInput"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "additionalProperties": false
@@ -1247,6 +1267,16 @@
           },
           "printsOff": {
             "type": "boolean"
+          },
+          "variables": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/VariableChoiceInput"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "additionalProperties": false
@@ -8008,6 +8038,9 @@
           "teamVariables": {
             "$ref": "#/components/schemas/Toggle"
           },
+          "taskVariables": {
+            "$ref": "#/components/schemas/Toggle"
+          },
           "publishPrints": {
             "$ref": "#/components/schemas/Toggle"
           }
@@ -8017,6 +8050,7 @@
           "preview",
           "browser",
           "teamVariables",
+          "taskVariables",
           "publishPrints"
         ]
       },
@@ -8042,6 +8076,12 @@
             ]
           },
           "teamVariables": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
+          "taskVariables": {
             "type": [
               "null",
               "boolean"
@@ -8077,6 +8117,12 @@
             ]
           },
           "teamVariables": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
+          "taskVariables": {
             "type": [
               "null",
               "boolean"
@@ -8127,6 +8173,16 @@
           },
           "outdated": {
             "type": "boolean"
+          },
+          "task": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TaskVariables"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -8335,6 +8391,16 @@
           "connectionId": {
             "type": "string"
           },
+          "variables": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/VariableChoice"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "ownerId": {
             "type": "string"
           },
@@ -8356,6 +8422,9 @@
                 "type": "null"
               }
             ]
+          },
+          "variablesMode": {
+            "type": "string"
           },
           "nextRunAt": {
             "type": [
@@ -8398,6 +8467,7 @@
           "ownerId",
           "ownerName",
           "can",
+          "variablesMode",
           "nextRunAt",
           "lastEvent",
           "lastEventAt",
@@ -9501,6 +9571,35 @@
           "owner"
         ]
       },
+      "TaskVariables": {
+        "type": "object",
+        "properties": {
+          "mode": {
+            "type": "string"
+          },
+          "off": {
+            "type": "boolean"
+          },
+          "freed": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "held": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "mode",
+          "off",
+          "freed",
+          "held"
+        ]
+      },
       "TaskView": {
         "type": "object",
         "properties": {
@@ -10493,6 +10592,19 @@
           "connectionId": {
             "type": "string"
           },
+          "variablesMode": {
+            "type": "string"
+          },
+          "variables": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/VariableChoice"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "secret": {
             "type": "string"
           },
@@ -10543,6 +10655,7 @@
           "ownerName",
           "can",
           "webhookUrl",
+          "variablesMode",
           "blocked"
         ]
       },
@@ -10868,6 +10981,44 @@
           "unknownResources",
           "totals"
         ]
+      },
+      "VariableChoice": {
+        "type": "object",
+        "properties": {
+          "mode": {
+            "type": "string"
+          },
+          "names": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "unreviewed": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "mode"
+        ]
+      },
+      "VariableChoiceInput": {
+        "type": "object",
+        "properties": {
+          "mode": {
+            "type": "string"
+          },
+          "names": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "unreviewed": {
+            "type": "boolean"
+          }
+        },
+        "additionalProperties": false
       },
       "VariableOrigin": {
         "type": "object",
@@ -24947,6 +25098,92 @@
         ]
       }
     },
+    "/api/v1/sandboxes/{id}/variables/{name}": {
+      "delete": {
+        "description": "Só pelo navegador: não aceita token de API.",
+        "operationId": "deleteSandboxesByIdVariablesByName",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Desfaz a liberação",
+        "tags": [
+          "sandboxes"
+        ]
+      },
+      "put": {
+        "description": "Só na sandbox que um gatilho ou agendamento abriu, e só para as sessões novas dela.\n\nSó pelo navegador: não aceita token de API.",
+        "operationId": "putSandboxesByIdVariablesByName",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Libera ao agente de uma tarefa uma variável do dono",
+        "tags": [
+          "sandboxes"
+        ]
+      }
+    },
     "/api/v1/schedules": {
       "get": {
         "description": "Token de API com `schedules:read`.",
@@ -25342,7 +25579,7 @@
         ]
       },
       "put": {
-        "description": "Trocar a conta de código (`connectionId`) é só pelo navegador; vazio, segue a atual. Se o agendamento age com a conta do time, um token de API só o pausa, com os outros campos como estão (403 no resto).\n\nToken de API com `schedules:write`.",
+        "description": "Trocar a conta de código (`connectionId`) e as variáveis do dono (`variables`) é só pelo navegador; sem elas, seguem as atuais. Se o agendamento age com a conta do time, um token de API só o pausa, com os outros campos como estão (403 no resto).\n\nToken de API com `schedules:write`.",
         "operationId": "putSchedulesById",
         "parameters": [
           {
@@ -29696,7 +29933,7 @@
         ]
       },
       "post": {
-        "description": "`repoUrl` é obrigatório quando `source` falta: o gatilho é do servidor de código. Com `source` (uma ferramenta), `name` é obrigatório, `repoUrl` é opcional e, na origem `custom`, `instructions` também é obrigatório.\n\nO `secret` do webhook só volta pelo navegador: um token de API não o recebe.\n\nToken de API com `triggers:write`.",
+        "description": "`repoUrl` é obrigatório quando `source` falta: o gatilho é do servidor de código. Com `source` (uma ferramenta), `name` é obrigatório, `repoUrl` é opcional e, na origem `custom`, `instructions` também é obrigatório.\n\nAs tarefas nascem sem as variáveis do dono; com `variables`, ele escolhe quais, só pelo navegador.\n\nO `secret` do webhook só volta pelo navegador: um token de API não o recebe.\n\nToken de API com `triggers:write`.",
         "operationId": "postTriggers",
         "requestBody": {
           "content": {
@@ -29792,7 +30029,7 @@
         ]
       },
       "patch": {
-        "description": "Trocar a conta de código (`connectionId`) é só pelo navegador. Se o gatilho age com a conta do time, um token de API não o altera (403).\n\nToken de API com `triggers:write`.",
+        "description": "Trocar a conta de código (`connectionId`) e as variáveis do dono que as tarefas recebem (`variables`) é só pelo navegador, e só pelo dono. Se o gatilho age com a conta do time, um token de API não o altera (403).\n\nToken de API com `triggers:write`.",
         "operationId": "patchTriggersById",
         "parameters": [
           {

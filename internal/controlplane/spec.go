@@ -132,7 +132,9 @@ func (s *Service) userEnv(ctx context.Context, user User, sb Sandbox) (map[strin
 	if s.secrets == nil {
 		return env, nil
 	}
-	if !sb.Locked() {
+	// À de uma tarefa elas chegam pelo agentd: o ambiente do container não muda depois, e o
+	// agente o lê mesmo quando a escolha fecha.
+	if !sb.Locked() && sb.OwnVariables == nil {
 		saved, err := s.secrets.Env(ctx, user.ID)
 		if err != nil {
 			return nil, fmt.Errorf("lendo os secrets do usuário: %w", err)

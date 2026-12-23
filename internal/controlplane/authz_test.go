@@ -66,13 +66,14 @@ var matrix = map[Action]struct{ team, personal string }{
 
 	ChooseSandboxAccount: {owner, owner},
 
-	ViewTrigger:          {join(owner, former, members), join(owner, former)},
-	EditTrigger:          {join(owner, editors), owner},
-	DeleteTrigger:        {join(owner, former, maintainers, "admin"), join(owner, former, "admin")},
-	RunTrigger:           {join(owner, editors), owner},
-	LendTrigger:          {owner, owner},
-	ChooseTriggerAccount: {owner, owner},
-	ReadTriggerSecret:    {owner, owner},
+	ViewTrigger:            {join(owner, former, members), join(owner, former)},
+	EditTrigger:            {join(owner, editors), owner},
+	DeleteTrigger:          {join(owner, former, maintainers, "admin"), join(owner, former, "admin")},
+	RunTrigger:             {join(owner, editors), owner},
+	LendTrigger:            {owner, owner},
+	ChooseTriggerAccount:   {owner, owner},
+	ReadTriggerSecret:      {owner, owner},
+	ChooseTriggerVariables: {owner, owner},
 
 	ViewTask:   {join(owner, former, "admin"), join(owner, former, "admin")},
 	FollowTask: {owner, owner},
@@ -96,6 +97,7 @@ var matrix = map[Action]struct{ team, personal string }{
 	ViewSandboxNetwork: {owner, owner},
 	// Nem o maintainer: os nomes das variáveis pessoais são da pessoa.
 	ViewSandboxVariables: {owner, owner},
+	FreeSandboxVariable:  {owner, owner},
 
 	// Nem o administrador: o perfil pessoal é só da pessoa.
 	ViewProfile:   {join(owner, former), join(owner, former)},

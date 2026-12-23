@@ -133,6 +133,8 @@ const (
 	ViewSandboxNetwork Action = "sandbox:network"
 	// ViewSandboxVariables mostra de onde vem cada variável da sandbox, sem o valor.
 	ViewSandboxVariables Action = "sandbox:variables"
+	// FreeSandboxVariable libera ao agente de uma tarefa uma variável do dono.
+	FreeSandboxVariable Action = "sandbox:variables_free"
 	// RequestNetworkHost pede um destino de fora da organização para um blueprint.
 	RequestNetworkHost Action = "network:request"
 	// HandOffSandbox oferece o trabalho da sandbox a outra pessoa, e cancela a oferta.
@@ -155,6 +157,8 @@ const (
 	LendTrigger Action = "trigger:lend"
 	// ChooseTriggerAccount troca a conta de código com que o gatilho age.
 	ChooseTriggerAccount Action = "trigger:account"
+	// ChooseTriggerVariables diz que variáveis do dono as tarefas recebem, e vê os nomes.
+	ChooseTriggerVariables Action = "trigger:variables"
 	// ReadTriggerSecret mostra o segredo com que se assinam os eventos.
 	ReadTriggerSecret Action = "trigger:secret"
 
@@ -318,6 +322,8 @@ var rules = map[Action][]Relation{
 	LendTrigger:          {IsOwner},
 	ChooseTriggerAccount: {IsOwner},
 	ReadTriggerSecret:    {IsOwner},
+	// Nem quem administra: são os segredos de uma pessoa.
+	ChooseTriggerVariables: {IsOwner},
 
 	ViewTask:   {IsOwner, IsFormerOwner, IsOrgAdmin},
 	FollowTask: {IsOwner},
@@ -342,6 +348,7 @@ var rules = map[Action][]Relation{
 	ViewSandboxNetwork: {IsOwner},
 	// Os nomes das variáveis pessoais são só da pessoa.
 	ViewSandboxVariables: {IsOwner},
+	FreeSandboxVariable:  {IsOwner},
 
 	ViewProfile:   {IsOwner, IsFormerOwner},
 	EditProfile:   {IsOwner},

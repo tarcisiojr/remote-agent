@@ -283,14 +283,14 @@ func (s *Store) GetUser(ctx context.Context, id string) (cp.User, error) {
 }
 
 const sandboxCols = `id, owner_id::text, title, title_by_user, blueprint, repo_url, branch, save_wip, state, provider_ref, last_error, created_at, updated_at, pool, coalesce(team_id, ''), origin_team, connection_id,
-	size, pinned, keep_on_until, keep_on_since, suspended_at, work, agreed_keep, delete_at, notice_at, notice_sent, origin_task, account_team, docker, cpus, memory_mb, image_digest, network_limit, network_limit_exact, browser`
+	size, pinned, keep_on_until, keep_on_since, suspended_at, work, agreed_keep, delete_at, notice_at, notice_sent, origin_task, account_team, docker, cpus, memory_mb, image_digest, network_limit, network_limit_exact, browser, own_variables, freed_variables`
 
 func scanSandbox(row pgx.Row) (cp.Sandbox, error) {
 	var sb cp.Sandbox
 	var state, work string
 	err := row.Scan(&sb.ID, &sb.OwnerID, &sb.Title, &sb.TitleByUser, &sb.Blueprint, &sb.RepoURL, &sb.Branch, &sb.SaveWIP, &state,
 		&sb.ProviderRef, &sb.LastError, &sb.CreatedAt, &sb.UpdatedAt, &sb.Pool, &sb.TeamID, &sb.OriginTeam, &sb.ConnectionID,
-		&sb.Size, &sb.Pinned, &sb.KeepOnUntil, &sb.KeepOnSince, &sb.SuspendedAt, &work, &sb.AgreedKeep, &sb.DeleteAt, &sb.NoticeAt, &sb.NoticeSent, &sb.OriginTask, &sb.AccountTeam, &sb.Docker, &sb.CPUs, &sb.MemoryMB, &sb.ImageDigest, &sb.NetworkLimit, &sb.NetworkLimitExact, &sb.Browser)
+		&sb.Size, &sb.Pinned, &sb.KeepOnUntil, &sb.KeepOnSince, &sb.SuspendedAt, &work, &sb.AgreedKeep, &sb.DeleteAt, &sb.NoticeAt, &sb.NoticeSent, &sb.OriginTask, &sb.AccountTeam, &sb.Docker, &sb.CPUs, &sb.MemoryMB, &sb.ImageDigest, &sb.NetworkLimit, &sb.NetworkLimitExact, &sb.Browser, &sb.OwnVariables, &sb.FreedVariables)
 	sb.State, sb.Work = cp.SandboxState(state), cp.WorkState(work)
 	return sb, mapErr(err)
 }
@@ -313,9 +313,9 @@ func (s *Store) createSandbox(ctx context.Context, tx pgx.Tx, sb cp.Sandbox, quo
 		return err
 	}
 	_, err := tx.Exec(ctx, `
-	INSERT INTO sandboxes (id, owner_id, blueprint, repo_url, branch, save_wip, state, provider_ref, last_error, title, title_by_user, pool, team_id, origin_team, connection_id, size, pinned, suspended_at, keep_on_until, keep_on_since, origin_task, account_team, docker, cpus, memory_mb, image_digest, network_limit, network_limit_exact, browser)
-	VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, NULLIF($13, ''), $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28, $29)`,
-		sb.ID, sb.OwnerID, sb.Blueprint, sb.RepoURL, sb.Branch, sb.SaveWIP, string(sb.State), sb.ProviderRef, sb.LastError, sb.Title, sb.TitleByUser, sb.Pool, sb.TeamID, sb.OriginTeam, sb.ConnectionID, sb.Size, sb.Pinned, sb.SuspendedAt, sb.KeepOnUntil, sb.KeepOnSince, sb.OriginTask, sb.AccountTeam, sb.Docker, sb.CPUs, sb.MemoryMB, sb.ImageDigest, sb.NetworkLimit, sb.NetworkLimitExact, sb.Browser)
+	INSERT INTO sandboxes (id, owner_id, blueprint, repo_url, branch, save_wip, state, provider_ref, last_error, title, title_by_user, pool, team_id, origin_team, connection_id, size, pinned, suspended_at, keep_on_until, keep_on_since, origin_task, account_team, docker, cpus, memory_mb, image_digest, network_limit, network_limit_exact, browser, own_variables, freed_variables)
+	VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, NULLIF($13, ''), $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28, $29, $30, COALESCE($31::text[], '{}'))`,
+		sb.ID, sb.OwnerID, sb.Blueprint, sb.RepoURL, sb.Branch, sb.SaveWIP, string(sb.State), sb.ProviderRef, sb.LastError, sb.Title, sb.TitleByUser, sb.Pool, sb.TeamID, sb.OriginTeam, sb.ConnectionID, sb.Size, sb.Pinned, sb.SuspendedAt, sb.KeepOnUntil, sb.KeepOnSince, sb.OriginTask, sb.AccountTeam, sb.Docker, sb.CPUs, sb.MemoryMB, sb.ImageDigest, sb.NetworkLimit, sb.NetworkLimitExact, sb.Browser, sb.OwnVariables, sb.FreedVariables)
 	if err != nil {
 		return mapErr(err)
 	}
@@ -513,19 +513,23 @@ func (s *Store) audit(ctx context.Context, rest string, args ...any) ([]cp.Audit
 }
 
 func (s *Store) CreateTrigger(ctx context.Context, t cp.Trigger) error {
-	_, err := s.pool.Exec(ctx, `
-		INSERT INTO triggers (id, provider, owner_id, repo_url, label, blueprint, permission_mode, secret_hash, allowed_users, instructions, name, listen, mention, cron, time_zone, next_run_at, agent, team_id, connection_id, review, fix, wait_days, prints, playbook)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, COALESCE($9::text[], '{}'), $10, $11, COALESCE(NULLIF($12, ''), 'task'), $13, $14, $15, $16, $17, NULLIF($18, ''), $19, $20, $21, $22, $23, $24)`,
-		t.ID, t.Provider, t.OwnerID, t.RepoURL, t.Label, t.Blueprint, t.PermissionMode, t.SecretHash, t.AllowedUsers, t.Instructions, t.Name, t.Listen, t.Mention, t.Cron, t.TimeZone, t.NextRunAt, t.Agent, t.TeamID, t.ConnectionID, t.Review, t.Fix, cp.WaitDaysOr(t.WaitDays), t.Prints, t.Playbook)
+	own, err := t.OwnVariables.Clean()
+	if err != nil {
+		return err
+	}
+	_, err = s.pool.Exec(ctx, `
+		INSERT INTO triggers (id, provider, owner_id, repo_url, label, blueprint, permission_mode, secret_hash, allowed_users, instructions, name, listen, mention, cron, time_zone, next_run_at, agent, team_id, connection_id, review, fix, wait_days, prints, own_variables, playbook)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, COALESCE($9::text[], '{}'), $10, $11, COALESCE(NULLIF($12, ''), 'task'), $13, $14, $15, $16, $17, NULLIF($18, ''), $19, $20, $21, $22, $23, $24, $25)`,
+		t.ID, t.Provider, t.OwnerID, t.RepoURL, t.Label, t.Blueprint, t.PermissionMode, t.SecretHash, t.AllowedUsers, t.Instructions, t.Name, t.Listen, t.Mention, t.Cron, t.TimeZone, t.NextRunAt, t.Agent, t.TeamID, t.ConnectionID, t.Review, t.Fix, cp.WaitDaysOr(t.WaitDays), t.Prints, own, t.Playbook)
 	return mapErr(err)
 }
 
-const triggerCols = "id, provider, owner_id::text, repo_url, label, blueprint, permission_mode, secret_hash, allowed_users, instructions, created_at, name, last_event, last_event_at, listen, mention, cron, time_zone, next_run_at, agent, warm, coalesce(team_id, ''), connection_id, secret_drawn, flow, flow_error, review, fix, wait_days, turn_at, prints, playbook"
+const triggerCols = "id, provider, owner_id::text, repo_url, label, blueprint, permission_mode, secret_hash, allowed_users, instructions, created_at, name, last_event, last_event_at, listen, mention, cron, time_zone, next_run_at, agent, warm, coalesce(team_id, ''), connection_id, secret_drawn, flow, flow_error, review, fix, wait_days, turn_at, prints, own_variables, playbook"
 
 func scanTrigger(row pgx.Row) (cp.Trigger, error) {
 	var t cp.Trigger
 	err := row.Scan(&t.ID, &t.Provider, &t.OwnerID, &t.RepoURL, &t.Label, &t.Blueprint, &t.PermissionMode, &t.SecretHash, &t.AllowedUsers, &t.Instructions, &t.CreatedAt,
-		&t.Name, &t.LastEvent, &t.LastEventAt, &t.Listen, &t.Mention, &t.Cron, &t.TimeZone, &t.NextRunAt, &t.Agent, &t.Warm, &t.TeamID, &t.ConnectionID, &t.SecretDrawn, &t.Flow, &t.FlowError, &t.Review, &t.Fix, &t.WaitDays, &t.TurnAt, &t.Prints, &t.Playbook)
+		&t.Name, &t.LastEvent, &t.LastEventAt, &t.Listen, &t.Mention, &t.Cron, &t.TimeZone, &t.NextRunAt, &t.Agent, &t.Warm, &t.TeamID, &t.ConnectionID, &t.SecretDrawn, &t.Flow, &t.FlowError, &t.Review, &t.Fix, &t.WaitDays, &t.TurnAt, &t.Prints, &t.OwnVariables, &t.Playbook)
 	return t, mapErr(err)
 }
 
@@ -564,6 +568,13 @@ func (s *Store) UpdateSchedule(ctx context.Context, old, t cp.Trigger) error {
 			if err := followConnection(ctx, tx, t.ID, old.ConnectionID, t.ConnectionID); err != nil {
 				return err
 			}
+		}
+		var chosen *cp.VariableChoice
+		if old.OwnVariables.Changes(t.OwnVariables) {
+			chosen = &t.OwnVariables
+		}
+		if err := followTrigger(ctx, tx, t.ID, chosen); err != nil {
+			return err
 		}
 		if t.TeamID == old.TeamID {
 			return nil
@@ -658,6 +669,9 @@ func scanTask(row pgx.Row) (cp.Task, error) {
 func linkSandbox(ctx context.Context, tx pgx.Tx, sandboxID, taskID string) error {
 	if sandboxID == "" {
 		return nil
+	}
+	if err := followLink(ctx, tx, sandboxID, taskID); err != nil {
+		return err
 	}
 	sb, err := scanSandbox(tx.QueryRow(ctx, "UPDATE sandboxes SET origin_task = $2 WHERE id = $1 RETURNING "+sandboxCols, sandboxID, taskID))
 	if errors.Is(err, cp.ErrNotFound) {

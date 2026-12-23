@@ -17,10 +17,11 @@ func (s *Service) ChooseBlueprint(ctx context.Context, user User, requested, rep
 }
 
 // ClaimWarm entrega a uma tarefa uma sandbox da reserva do gatilho pool, já
-// clonada e preparada com a conta connectionID, e a liga se estiver desligada.
+// clonada e preparada com a conta connectionID, e a liga se estiver desligada. A que nasceu
+// com outra escolha de variáveis não serve: a preparação pode ter guardado uma no disco.
 // Sem reserva, devolve ErrNotFound e a tarefa cria uma sandbox nova. Um erro com
 // a sandbox preenchida é de uma reserva já pega, que quem chama descarta.
-func (s *Service) ClaimWarm(ctx context.Context, owner User, pool, blueprint, connectionID, title string) (Sandbox, error) {
+func (s *Service) ClaimWarm(ctx context.Context, owner User, pool, blueprint, connectionID, title string, own VariableChoice) (Sandbox, error) {
 	limits, err := s.Limits(ctx)
 	if err != nil {
 		return Sandbox{}, err
@@ -31,6 +32,9 @@ func (s *Service) ClaimWarm(ctx context.Context, owner User, pool, blueprint, co
 	}
 	if err := s.CheckReserve(ctx, sb); err != nil {
 		return sb, err
+	}
+	if !sb.BornWith(own) {
+		return sb, fmt.Errorf("%w: a reserva é de antes de mudar as variáveis que as tarefas recebem", ErrInvalidInput)
 	}
 	s.Audit(ctx, owner, "sandbox.claim", sb.ID, "reserva="+pool)
 	if title, err := cleanTitle(title); err == nil && title != "" {

@@ -102,12 +102,20 @@ func (s *Server) addSecretTool(srv *mcp.Server, sandboxID, session string) {
 		if req.Delivered {
 			return nil, askOutput{Status: "entregue", Next: "A pessoa já tinha a variável. Carregue no shell antes de usar: " + load}, nil
 		}
+		if req.Off {
+			return nil, askOutput{Status: "recusada", Next: "As regras de segurança não deixam esta tarefa receber as variáveis da pessoa, e " + req.Name + " não chegou por outro caminho. Siga sem ela ou, se não der, diga o que falta e termine a sua vez."}, nil
+		}
 		s.svc.NoteSessionLater(ctx, sandboxID, session, cp.SecretNote(req.Name, req.Reason), req.Name)
 		out := askOutput{Status: "pedida", Next: "Termine a sua vez agora. Quando a pessoa salvar a variável, uma mensagem nesta sessão avisa, com o comando para carregá-la."}
+		how := "Salve o valor na plataforma, em Configurações > Variáveis."
+		if req.Held {
+			out.Next = "Esta tarefa só recebe as variáveis que a pessoa liberou, e " + req.Name + " não chegou. Ela foi avisada. Termine a sua vez agora. Quando ela liberar a variável, uma mensagem nesta sessão avisa, com o comando para carregá-la."
+			how = "Esta tarefa só recebe as variáveis que o dono do gatilho libera: ele decide na plataforma, em Variáveis, no menu da sandbox."
+		}
 		if s.automation == nil {
 			return nil, out, nil
 		}
-		text := fmt.Sprintf("O agente precisa da variável `%s`: %s\n\nSalve o valor na plataforma, em Configurações > Variáveis. Não escreva o valor aqui.", req.Name, req.Reason)
+		text := fmt.Sprintf("O agente precisa da variável `%s`: %s\n\n%s Não escreva o valor aqui.", req.Name, req.Reason, how)
 		if task, err := s.automation.CommentIssue(ctx, sandboxID, session, text); err == nil {
 			out.Issue = cmp.Or(task.IssueURL, fmt.Sprintf("%s#%d", task.Project, task.IssueIID))
 		} else if !errors.Is(err, cp.ErrNotFound) {

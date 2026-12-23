@@ -157,6 +157,8 @@ type CreateSandboxRequest struct {
 	Agent string `json:"-"`
 	// Pool cria a sandbox como reserva do gatilho ou de um revisor (só a automação).
 	Pool string `json:"-"`
+	// OwnVariables são as variáveis da pessoa que ela recebe, com Auto ou Pool; ausente, nenhuma.
+	OwnVariables VariableChoice `json:"-"`
 	// Handoff é a oferta aceita de que ela nasce (só o pacote sharing).
 	Handoff *AcceptedHandoff `json:"-"`
 }
@@ -178,6 +180,7 @@ type ServiceStore interface {
 	RetentionStore
 	AccountStore
 	VariableStore
+	TaskVariableStore
 	UsageStore
 	BudgetStore
 	GetUser(ctx context.Context, id string) (User, error)
@@ -366,6 +369,13 @@ func (s *Service) CreateSandbox(ctx context.Context, user User, req CreateSandbo
 	sb.ReadWith(conn.TeamID)
 	if sb.Reviewer() {
 		sb.NetworkLimit = []string{} // só os destinos do agente
+	}
+	if req.Auto || req.Pool != "" { // foi a plataforma que a abriu
+		own, err := req.OwnVariables.Clean()
+		if err != nil {
+			return Sandbox{}, err
+		}
+		sb.OwnVariables = &own
 	}
 	save := func() error { return s.store.CreateSandbox(ctx, sb, quota) }
 	if h := req.Handoff; h != nil {

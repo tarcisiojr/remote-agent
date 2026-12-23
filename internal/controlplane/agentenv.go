@@ -61,18 +61,22 @@ func (s *Service) PushEnv(ctx context.Context, user User, name string, value *st
 		s.log.WarnContext(ctx, "variável não entregue às sandboxes ligadas", "variavel", name, "erro", err)
 		return 0
 	}
-	return s.refreshVariables(ctx, sbs, func(ctx context.Context, sandboxID string) error {
-		if value == nil {
-			return s.env.UnsetEnv(ctx, sandboxID, name)
+	return s.refreshVariables(ctx, sbs, func(ctx context.Context, sb Sandbox) error {
+		access, err := s.ownAccess(ctx, sb)
+		if err != nil {
+			return err
 		}
-		return s.env.SetEnv(ctx, sandboxID, name, *value)
+		if value == nil || !access.allows(name) {
+			return s.env.UnsetEnv(ctx, sb.ID, name)
+		}
+		return s.env.SetEnv(ctx, sb.ID, name, *value)
 	})
 }
 
 // refreshVariables pede às sandboxes ligadas que busquem as variáveis delas e devolve
 // quantas confirmaram. Cada uma tem o próprio prazo. old atende as antigas; nil, elas
 // ficam como estão.
-func (s *Service) refreshVariables(ctx context.Context, sbs []Sandbox, old func(ctx context.Context, sandboxID string) error) int {
+func (s *Service) refreshVariables(ctx context.Context, sbs []Sandbox, old func(ctx context.Context, sb Sandbox) error) int {
 	if s.env == nil {
 		return 0
 	}
@@ -93,7 +97,7 @@ func (s *Service) refreshVariables(ctx context.Context, sbs []Sandbox, old func(
 				if old == nil {
 					return
 				}
-				err = old(ctx, sb.ID)
+				err = old(ctx, sb)
 			}
 			if err != nil {
 				// Ela busca de novo quando voltar a falar com o Relay ou partir.
@@ -115,12 +119,13 @@ const refreshLimit = 2 * time.Minute
 
 // RefreshOwnVariables avisa, em segundo plano, as sandboxes ligadas da pessoa de que uma
 // variável dela num repositório mudou, ou de que elas trocaram de time.
-func (s *Service) RefreshOwnVariables(ownerID string) { s.refreshLater(OwnedBy(ownerID)) }
+func (s *Service) RefreshOwnVariables(ownerID string) { s.refreshLater(OwnedBy(ownerID), nil) }
 
 // RefreshTeamVariables faz o mesmo com as do time.
-func (s *Service) RefreshTeamVariables(teamID string) { s.refreshLater(sharedWith(teamID)) }
+func (s *Service) RefreshTeamVariables(teamID string) { s.refreshLater(sharedWith(teamID), nil) }
 
-func (s *Service) refreshLater(reach Reach) {
+// refreshLater avisa as sandboxes do alcance que only escolhe; nil, todas.
+func (s *Service) refreshLater(reach Reach, only func(Sandbox) bool) {
 	if s.env == nil {
 		return
 	}
@@ -129,6 +134,9 @@ func (s *Service) refreshLater(reach Reach) {
 		if err != nil {
 			s.log.WarnContext(ctx, "variáveis não atualizadas nas sandboxes ligadas", "erro", err)
 			return
+		}
+		if only != nil {
+			sbs = slices.DeleteFunc(slices.Clone(sbs), func(sb Sandbox) bool { return !only(sb) })
 		}
 		s.refreshVariables(ctx, sbs, nil)
 	})
@@ -174,6 +182,9 @@ type SecretRequest struct {
 	Reason string
 	// Delivered diz que a sandbox já recebe a variável, e ela foi entregue agora.
 	Delivered bool
+	// Held diz que a sandbox é de uma tarefa que não recebe todas as variáveis da pessoa, e
+	// Off, que as regras não a deixam receber nenhuma. Nada aqui diz se a pessoa tem esta.
+	Held, Off bool
 }
 
 // AgentRequestSecret registra o pedido de uma variável à pessoa. O valor nunca
@@ -192,6 +203,14 @@ func (s *Service) AgentRequestSecret(ctx context.Context, sandboxID, name, reaso
 	}
 	if req.Delivered, err = s.deliver(ctx, owner, sb, name); err != nil {
 		return SecretRequest{}, err
+	}
+	if !req.Delivered {
+		access, err := s.ownAccess(ctx, sb)
+		if err != nil {
+			return SecretRequest{}, err
+		}
+		req.Off = access.off
+		req.Held = !access.all && access.choice.Mode != VariablesAll
 	}
 	detail := name + ": " + req.Reason
 	if req.Delivered {

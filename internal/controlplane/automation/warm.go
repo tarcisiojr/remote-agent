@@ -24,7 +24,7 @@ func (a *Service) claimWarm(ctx context.Context, owner cp.User, t cp.Trigger, ta
 	if err != nil {
 		return cp.Sandbox{}, false // a criação diz o motivo
 	}
-	sb, err := a.svc.ClaimWarm(ctx, owner, t.ID, chosen, connectionID, taskTitle(task.Title))
+	sb, err := a.svc.ClaimWarm(ctx, owner, t.ID, chosen, connectionID, taskTitle(task.Title), t.OwnVariables)
 	if sb.ID == "" && (errors.Is(err, cp.ErrNotFound) || noRunningRoom(err)) {
 		return cp.Sandbox{}, false // sem reserva, ou sem vaga: a criação faz a tarefa esperar
 	}
@@ -115,7 +115,7 @@ func (a *Service) keepPool(ctx context.Context, t cp.Trigger, pool []cp.Sandbox)
 	var errs []error
 	kept := 0
 	for _, sb := range pool {
-		if kept >= t.Warm || sb.Blueprint != blueprint || sb.RepoURL != t.RepoURL || sb.TeamID != t.TeamID || sb.ConnectionID != conn.ID || sb.State == cp.StateFailed || errors.Is(a.svc.CheckReserve(ctx, sb), cp.ErrInvalidInput) {
+		if kept >= t.Warm || sb.Blueprint != blueprint || sb.RepoURL != t.RepoURL || sb.TeamID != t.TeamID || sb.ConnectionID != conn.ID || sb.State == cp.StateFailed || !sb.BornWith(t.OwnVariables) || errors.Is(a.svc.CheckReserve(ctx, sb), cp.ErrInvalidInput) {
 			errs = append(errs, a.dropWarm(ctx, sb))
 			continue
 		}
@@ -124,7 +124,7 @@ func (a *Service) keepPool(ctx context.Context, t cp.Trigger, pool []cp.Sandbox)
 	}
 	for range t.Warm - kept {
 		_, err := a.svc.CreateSandbox(ctx, owner, cp.CreateSandboxRequest{
-			Title: "Reserva de " + triggerName(t), Auto: true, Agent: t.Agent, Blueprint: t.Blueprint, RepoURL: t.RepoURL, ConnectionID: conn.ID, TeamID: t.TeamID, Pool: t.ID,
+			Title: "Reserva de " + triggerName(t), Auto: true, Agent: t.Agent, Blueprint: t.Blueprint, RepoURL: t.RepoURL, ConnectionID: conn.ID, TeamID: t.TeamID, Pool: t.ID, OwnVariables: t.OwnVariables,
 		})
 		if noRunningRoom(err) {
 			break // a reserva espera sobrar uma vaga, ou o time ter verba

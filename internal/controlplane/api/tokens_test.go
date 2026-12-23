@@ -122,6 +122,7 @@ var browserRoutes = []string{
 	// Credenciais: segredos, contas de código, senha, tokens e o webhook.
 	"GET /secrets", "PUT /secrets/{name}", "DELETE /secrets/{name}",
 	"GET /variables", "PUT /variables", "DELETE /variables/{id}", "GET /sandboxes/{id}/variables",
+	"PUT /sandboxes/{id}/variables/{name}", "DELETE /sandboxes/{id}/variables/{name}",
 	"GET /teams/{id}/variables", "PUT /teams/{id}/variables", "DELETE /teams/{id}/variables/{variableId}",
 	"GET /profiles/{level}/mcp-servers", "POST /profiles/{level}/mcp-servers", "PUT /mcp-servers/{id}", "DELETE /mcp-servers/{id}", "POST /mcp-servers/{id}/test",
 	"GET /connections", "POST /connections", "GET /connections/match", "GET /connections/servers",

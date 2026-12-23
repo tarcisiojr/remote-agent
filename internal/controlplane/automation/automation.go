@@ -25,6 +25,7 @@ const AgentCommandPrefix = "/agent"
 // Store é o que a automação guarda e consulta.
 type Store interface {
 	cp.TriggerStore
+	cp.TaskVariableStore
 	cp.TaskStore
 	cp.PlatformKeyStore
 	cp.FlowStore
@@ -288,7 +289,7 @@ func (a *Service) openSandbox(ctx context.Context, owner cp.User, t cp.Trigger, 
 	if sb, ok := a.claimWarm(ctx, owner, t, task, blueprint, conn.ID); ok {
 		return sb, nil
 	}
-	sb, err := a.svc.CreateSandbox(ctx, owner, cp.CreateSandboxRequest{Title: taskTitle(task.Title), Auto: true, Agent: t.Agent, Blueprint: blueprint, RepoURL: t.RepoURL, ConnectionID: conn.ID, TeamID: t.TeamID})
+	sb, err := a.svc.CreateSandbox(ctx, owner, cp.CreateSandboxRequest{Title: taskTitle(task.Title), Auto: true, Agent: t.Agent, Blueprint: blueprint, RepoURL: t.RepoURL, ConnectionID: conn.ID, TeamID: t.TeamID, OwnVariables: t.OwnVariables})
 	if err != nil {
 		return cp.Sandbox{}, fmt.Errorf("criando a sandbox: %w", err)
 	}

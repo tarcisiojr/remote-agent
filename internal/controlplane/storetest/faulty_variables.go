@@ -34,6 +34,14 @@ func (f *Faulty) EmptyVariable(ctx context.Context, id string) error {
 	return run(f, "EmptyVariable", func() error { return f.Store.EmptyVariable(ctx, id) })
 }
 
+func (f *Faulty) SetTriggerVariables(ctx context.Context, id string, c cp.VariableChoice) error {
+	return run(f, "SetTriggerVariables", func() error { return f.Store.SetTriggerVariables(ctx, id, c) })
+}
+
+func (f *Faulty) ReleaseVariable(ctx context.Context, sandboxID, name string, on bool) error {
+	return run(f, "ReleaseVariable", func() error { return f.Store.ReleaseVariable(ctx, sandboxID, name, on) })
+}
+
 func (f *Faulty) DeleteVariable(ctx context.Context, id string) error {
 	return run(f, "DeleteVariable", func() error { return f.Store.DeleteVariable(ctx, id) })
 }

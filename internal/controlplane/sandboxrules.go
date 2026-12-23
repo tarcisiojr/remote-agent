@@ -21,6 +21,9 @@ type SandboxRules struct {
 	Browser *bool `json:"browser,omitempty"`
 	// TeamVariables deixa as sandboxes do time receberem as variáveis dele.
 	TeamVariables *bool `json:"teamVariables,omitempty"`
+	// TaskVariables deixa as tarefas de gatilhos e agendamentos receberem as variáveis do
+	// dono que ele escolheu. Sem ela, não recebem nenhuma.
+	TaskVariables *bool `json:"taskVariables,omitempty"`
 	// PublishPrints deixa o agente publicar sozinho, no MR da tarefa, os prints que tirou,
 	// nos gatilhos que o ligam. Ao contrário das outras, vem desligada.
 	PublishPrints *bool `json:"publishPrints,omitempty"`
@@ -33,6 +36,7 @@ type SandboxPolicy struct {
 	Browser Toggle `json:"browser"`
 
 	TeamVariables Toggle `json:"teamVariables"`
+	TaskVariables Toggle `json:"taskVariables"`
 	PublishPrints Toggle `json:"publishPrints"`
 }
 
@@ -49,6 +53,7 @@ func EffectiveSandbox(org SandboxRules, team *SandboxRules) SandboxPolicy {
 		Docker: rule(true, org.Docker, team.Docker), Preview: rule(true, org.Preview, team.Preview), Browser: rule(true, org.Browser, team.Browser),
 		PublishPrints: rule(false, org.PublishPrints, team.PublishPrints),
 		TeamVariables: rule(true, org.TeamVariables, team.TeamVariables),
+		TaskVariables: rule(true, org.TaskVariables, team.TaskVariables),
 	}
 }
 

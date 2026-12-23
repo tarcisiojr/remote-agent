@@ -258,3 +258,41 @@ func TestAutoriaEntraDepoisDaCredencialDoAgentd(t *testing.T) {
 		t.Errorf("os bancos diferem:\n%s\n---\n%s", got, want)
 	}
 }
+
+// Quem atualiza continua com as tarefas recebendo o que recebiam; o que nasce depois, não.
+func TestTarefasQueJaExistiamSeguemComTodasAsVariaveis(t *testing.T) {
+	url := databaseUntil(t, "migrations/0072_zzz")
+	conn := connect(t, url)
+	execSQL(t, conn, `WITH u AS (INSERT INTO users (subject, email, name, role) VALUES ('s', 'a@x.com', 'Ana', 'dev') RETURNING id),
+		g AS (INSERT INTO triggers (id, owner_id, repo_url, label, blueprint, permission_mode, secret_hash) SELECT 'trg', id, 'r', 'l', 'b', 'x', 'h' FROM u RETURNING id)
+		INSERT INTO sandboxes (id, owner_id, blueprint, state, origin_task, pool)
+		SELECT v.id, u.id, 'b', 'running', v.task, v.pool FROM u, g,
+			(VALUES ('sbx-pessoa', '', ''), ('sbx-reserva', '', 'trg'), ('sbx-tarefa', 'tsk', '')) v(id, task, pool)`)
+	open(t, url)
+	var boxes, trigger string
+	err := conn.QueryRow(context.Background(), `SELECT string_agg(id || '=' || coalesce(own_variables->>'mode', 'pessoa') || cardinality(freed_variables), ' ' ORDER BY id),
+		(SELECT own_variables::text FROM triggers) FROM sandboxes`).Scan(&boxes, &trigger)
+	if err != nil || boxes != "sbx-pessoa=pessoa0 sbx-reserva=all0 sbx-tarefa=all0" || trigger != `{"mode": "all", "unreviewed": true}` {
+		t.Errorf("%q %q %v", boxes, trigger, err)
+	}
+	execSQL(t, conn, `INSERT INTO triggers (id, owner_id, repo_url, label, blueprint, permission_mode, secret_hash) SELECT 'novo', id, 'r2', 'l', 'b', 'x', 'h' FROM users`)
+	if err := conn.QueryRow(context.Background(), "SELECT own_variables->>'mode' FROM triggers WHERE id = 'novo'").Scan(&trigger); err != nil || trigger != "none" {
+		t.Errorf("um novo: %q %v", trigger, err)
+	}
+}
+
+// A restauração de um pacote de antes da escolha cria as colunas, fechadas: a migração não as reabre.
+func TestAMigracaoRespeitaOQueARestauracaoFechou(t *testing.T) {
+	url := databaseUntil(t, "migrations/0072_zzz")
+	conn := connect(t, url)
+	execSQL(t, conn, `ALTER TABLE triggers ADD COLUMN own_variables jsonb NOT NULL DEFAULT '{"mode": "none"}'`)
+	execSQL(t, conn, `ALTER TABLE sandboxes ADD COLUMN own_variables jsonb`)
+	execSQL(t, conn, `WITH u AS (INSERT INTO users (subject, email, name, role) VALUES ('s', 'a@x.com', 'Ana', 'dev') RETURNING id),
+		g AS (INSERT INTO triggers (id, owner_id, repo_url, label, blueprint, permission_mode, secret_hash) SELECT 'trg', id, 'r', 'l', 'b', 'x', 'h' FROM u)
+		INSERT INTO sandboxes (id, owner_id, blueprint, state, origin_task, own_variables) SELECT 'sbx', id, 'b', 'running', 'tsk', '{"mode": "none"}' FROM u`)
+	open(t, url)
+	var modes string
+	if err := conn.QueryRow(context.Background(), "SELECT t.own_variables::text || s.own_variables::text FROM triggers t, sandboxes s").Scan(&modes); err != nil || modes != `{"mode": "none"}{"mode": "none"}` {
+		t.Errorf("%s %v", modes, err)
+	}
+}

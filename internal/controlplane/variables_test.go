@@ -202,7 +202,7 @@ func TestVariavelDeTimeSoEmSandboxDoTime(t *testing.T) {
 			t.Error("a do time não pode ficar no ambiente do container")
 		}
 	}
-	claimed, err := e.Svc.ClaimWarm(ctx, e.Ana, "trg-1", warm.Blueprint, warm.ConnectionID, "")
+	claimed, err := e.Svc.ClaimWarm(ctx, e.Ana, "trg-1", warm.Blueprint, warm.ConnectionID, "", cp.VariableChoice{})
 	if err != nil || e.gets(t, claimed.ID) != "TOKEN=do-time" || !slices.Contains(e.relay.got, warm.ID+" refresh") {
 		t.Errorf("a reserva recebe ao ser pega: %v %q %v", err, e.gets(t, claimed.ID), e.relay.got)
 	}

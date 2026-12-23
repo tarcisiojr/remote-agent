@@ -51,6 +51,9 @@ type CreateTriggerRequest struct {
 	WaitDays int `json:"waitDays"`
 	// Prints deixa o agente publicar prints no MR das tarefas; ausente, ele não publica.
 	Prints *cp.TriggerPrints `json:"prints"`
+	// Variables são as variáveis do dono que as tarefas recebem; ausente, nenhuma. Um token
+	// de API só cria assim.
+	Variables *cp.VariableChoice `json:"variables"`
 }
 
 // maxTriggerInstructions limita as instruções: elas seguem no prompt da tarefa.
@@ -224,6 +227,9 @@ func (a *Service) CreateTrigger(ctx context.Context, user cp.User, req CreateTri
 			return cp.Trigger{}, "", err
 		}
 	}
+	if t.OwnVariables, err = a.chooseVariables(ctx, user, cp.Trigger{OwnerID: user.ID, TeamID: req.TeamID}, req.Variables); err != nil {
+		return cp.Trigger{}, "", err
+	}
 	if err := a.checkCommanders(ctx, t, conn); err != nil {
 		return cp.Trigger{}, "", err
 	}
@@ -268,6 +274,24 @@ type TriggerPatch struct {
 	Prints *cp.TriggerPrints `json:"prints"`
 	// PrintsOff a desliga.
 	PrintsOff bool `json:"printsOff"`
+	// Variables troca as variáveis do dono que as tarefas recebem. Só ele a envia, e não por
+	// um token de API. Fechar vale também para as sandboxes que já existem.
+	Variables *cp.VariableChoice `json:"variables"`
+}
+
+// chooseVariables confere a escolha para o gatilho t; ausente, fica a que ele tem.
+func (a *Service) chooseVariables(ctx context.Context, user cp.User, t cp.Trigger, choice *cp.VariableChoice) (cp.VariableChoice, error) {
+	if choice == nil {
+		if t.ID == "" {
+			return cp.VariableChoice{Mode: cp.VariablesNone}, nil
+		}
+		return t.OwnVariables, nil // com a marca de que ninguém a reviu, se houver
+	}
+	next, err := choice.Clean()
+	if err != nil {
+		return cp.VariableChoice{}, err
+	}
+	return next, a.svc.CheckTaskVariables(ctx, user, t, next)
 }
 
 // UpdateTrigger muda um gatilho. O agente age em nome do dono: só ele diz quem
@@ -351,8 +375,21 @@ func (a *Service) UpdateTrigger(ctx context.Context, user cp.User, id string, p 
 			return cp.Trigger{}, err
 		}
 	}
+	own, err := a.chooseVariables(ctx, user, t, p.Variables)
+	if err != nil {
+		return cp.Trigger{}, err
+	}
 	if p.Warm != nil && (*p.Warm < 0 || *p.Warm > cp.MaxWarm) {
 		return cp.Trigger{}, fmt.Errorf("%w: as reservas vão de 0 a %d", cp.ErrInvalidInput, cp.MaxWarm)
+	}
+	// Antes do resto: se algo adiante falhar, o que fechou já está fechado.
+	if t.OwnVariables.Changes(own) {
+		if err := a.store.SetTriggerVariables(ctx, id, own); err != nil {
+			return cp.Trigger{}, err
+		}
+		t.OwnVariables = own
+		a.svc.Audit(ctx, user, "trigger.variables", id, own.Summary())
+		a.svc.RefreshOwnVariables(t.OwnerID)
 	}
 	if p.WaitDays != nil {
 		if err := checkWaitDays(*p.WaitDays); err != nil {

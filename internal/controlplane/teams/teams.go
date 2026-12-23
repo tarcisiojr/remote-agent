@@ -33,6 +33,8 @@ type Sandboxes interface {
 	// TeamVariablesHeld anota quais sandboxes têm variáveis do time antes de uma mudança
 	// em quem as recebe; changed as avisa depois.
 	TeamVariablesHeld(ctx context.Context, teamID, userID string) (changed func())
+	// RefreshTaskVariables avisa as sandboxes de tarefas de que a regra delas mudou.
+	RefreshTaskVariables(teamID string)
 }
 
 // Secrets é o que um time tem no cofre: as contas de código e as variáveis.
@@ -337,13 +339,20 @@ func (s *Service) Update(ctx context.Context, user cp.User, id, name string, pol
 	return s.store.GetTeam(ctx, id)
 }
 
-// followVariables é TeamVariablesHeld se a troca de regras muda quem as recebe.
+// followVariables devolve o que avisa as sandboxes, depois da troca de regras, se ela muda
+// quem recebe as variáveis do time ou as da pessoa nas tarefas.
 func (s *Service) followVariables(ctx context.Context, teamID string, from, to cp.TeamPolicy) (changed func()) {
-	allows := func(p cp.TeamPolicy) bool { return cp.EffectiveSandbox(p.Sandbox, nil).TeamVariables.Value }
-	if allows(from) == allows(to) {
-		return func() {}
+	was, now := cp.EffectiveSandbox(from.Sandbox, nil), cp.EffectiveSandbox(to.Sandbox, nil)
+	ofTeam := func() {}
+	if was.TeamVariables.Value != now.TeamVariables.Value {
+		ofTeam = s.audit.TeamVariablesHeld(ctx, teamID, "")
 	}
-	return s.audit.TeamVariablesHeld(ctx, teamID, "")
+	return func() {
+		ofTeam()
+		if was.TaskVariables.Value != now.TaskVariables.Value {
+			s.audit.RefreshTaskVariables(teamID)
+		}
+	}
 }
 
 // Delete apaga o time, as contas de código e as variáveis dele. Os recursos dele voltam a

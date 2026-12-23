@@ -18,7 +18,7 @@ func (a *AutomationRoutes) scheduleRoutes(mux *http.ServeMux, s *Server) {
 			pattern: "POST /api/v1/schedules", summary: "Cria uma tarefa agendada", handler: a.createSchedule, scopes: write,
 			body: automation.ScheduleRequest{}, needs: needs, status: http.StatusCreated, out: scheduleView{},
 		},
-		route{pattern: "PUT /api/v1/schedules/{id}", summary: "Altera, pausa ou retoma", note: "Trocar a conta de código (`connectionId`) é só pelo navegador; vazio, segue a atual. Se o agendamento age com a conta do time, um token de API só o pausa, com os outros campos como estão (403 no resto).", handler: a.updateSchedule, scopes: write, body: automation.ScheduleRequest{}, needs: needs, out: scheduleView{}},
+		route{pattern: "PUT /api/v1/schedules/{id}", summary: "Altera, pausa ou retoma", note: "Trocar a conta de código (`connectionId`) e as variáveis do dono (`variables`) é só pelo navegador; sem elas, seguem as atuais. Se o agendamento age com a conta do time, um token de API só o pausa, com os outros campos como estão (403 no resto).", handler: a.updateSchedule, scopes: write, body: automation.ScheduleRequest{}, needs: needs, out: scheduleView{}},
 		route{pattern: "POST /api/v1/schedules/{id}/run", summary: "Executa agora", handler: a.runSchedule, scopes: write, status: http.StatusAccepted},
 		route{pattern: "DELETE /api/v1/schedules/{id}", summary: "Apaga uma tarefa agendada", handler: a.deleteTrigger, scopes: write},
 	)
@@ -32,6 +32,9 @@ type scheduleView struct {
 	Can       []cp.Action `json:"can"`
 	// Content é o playbook na versão que o agendamento usa.
 	Content *cp.Playbook `json:"playbookContent,omitempty"`
+	// VariablesMode é quais variáveis do dono as execuções recebem; os nomes, em
+	// variables, são só para ele.
+	VariablesMode cp.VariableMode `json:"variablesMode"`
 	// NextRunAt é nulo quando a tarefa está pausada.
 	NextRunAt   *time.Time `json:"nextRunAt"`
 	LastEvent   string     `json:"lastEvent"`
@@ -45,11 +48,11 @@ type scheduleView struct {
 func viewSchedule(r *http.Request, t cp.Trigger, owner string, state cp.TriggerState) scheduleView {
 	state = forToken(r, state)
 	view := scheduleView{
-		Blocked: state.Blocked, TeamAccount: state.TeamAccount,
+		Blocked: state.Blocked, TeamAccount: state.TeamAccount, VariablesMode: t.OwnVariables.Mode,
 		ID: t.ID, OwnerID: t.OwnerID, OwnerName: owner, Can: cp.Allowed(UserFrom(r), "trigger:", t.Resource()), NextRunAt: t.NextRunAt, LastEvent: t.LastEvent, LastEventAt: t.LastEventAt,
 		ScheduleRequest: automation.ScheduleRequest{
 			Name: t.Name, RepoURL: t.RepoURL, Blueprint: t.Blueprint, Agent: t.Agent, PermissionMode: t.PermissionMode,
-			Instructions: t.Instructions, Cron: t.Cron, TimeZone: t.TimeZone, Paused: t.NextRunAt == nil, TeamID: t.TeamID, ConnectionID: ownConnection(r, t),
+			Instructions: t.Instructions, Cron: t.Cron, TimeZone: t.TimeZone, Paused: t.NextRunAt == nil, TeamID: t.TeamID, ConnectionID: ownConnection(r, t), Variables: ownVariables(r, t),
 		},
 	}
 	if p := t.Playbook; p != nil {

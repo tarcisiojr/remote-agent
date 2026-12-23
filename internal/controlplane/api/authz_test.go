@@ -283,6 +283,8 @@ var routeAccess = map[string]struct {
 	"GET /teams/{id}/network": {"", []string{"dona", "membro", "maintainer", "admin"}},
 	// As contas de código do time: os membros veem e procuram, sem mudar nada.
 	"DELETE /variables/{id}":                                          {"", []string{"dona"}},
+	"PUT /sandboxes/{id}/variables/{name}":                            {"", []string{"dona"}},
+	"DELETE /sandboxes/{id}/variables/{name}":                         {"", []string{"dona"}},
 	"GET /sandboxes/{id}/variables":                                   {"", []string{"dona"}},
 	"GET /teams/{id}/variables":                                       {"", []string{"dona", "membro", "maintainer", "admin"}},
 	"PUT /teams/{id}/variables":                                       {`{"name":"NOVA","value":"v"}`, []string{"maintainer", "admin"}},

@@ -499,6 +499,10 @@ func (s *Store) CreateTrigger(_ context.Context, t cp.Trigger) error {
 	if err := s.checkTeam(t.TeamID, t.OwnerID); err != nil {
 		return err
 	}
+	var err error
+	if t.OwnVariables, err = t.OwnVariables.Clean(); err != nil {
+		return err
+	}
 	t.CreatedAt, t.WaitDays = time.Now().UTC(), cp.WaitDaysOr(t.WaitDays)
 	if t.AllowedUsers == nil {
 		t.AllowedUsers = []string{} // o banco não guarda nulo
@@ -563,6 +567,11 @@ func (s *Store) UpdateSchedule(_ context.Context, old, next cp.Trigger) error {
 	t.Cron, t.TimeZone, t.NextRunAt, t.Agent = next.Cron, next.TimeZone, next.NextRunAt, next.Agent
 	t.Playbook = next.Playbook
 	t.ConnectionID = next.ConnectionID
+	from := t.OwnVariables
+	if old.OwnVariables.Changes(next.OwnVariables) {
+		t.OwnVariables = next.OwnVariables
+	}
+	s.followVariables(t, from)
 	s.triggers[t.ID] = t
 	if t.ConnectionID != old.ConnectionID {
 		s.followConnection(t, old.ConnectionID)
@@ -789,6 +798,9 @@ func (s *Store) TaskRequester(_ context.Context, id string) (string, error) {
 func (s *Store) linkSandbox(sandboxID, taskID string) {
 	if sb, ok := s.sandboxes[sandboxID]; ok {
 		sb.OriginTask = taskID
+		if t, ok := s.triggers[s.tasks[taskID].TriggerID]; ok { // o dono pode ter mudado o gatilho enquanto ela nascia
+			sb.FollowVariables(t.OwnVariables, t.OwnVariables, t.RunsIn(s.tasks[taskID]))
+		}
 		s.setSandbox(sb)
 	}
 }

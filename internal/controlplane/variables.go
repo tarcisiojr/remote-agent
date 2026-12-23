@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"net/url"
 	"slices"
 	"strings"
@@ -142,6 +143,9 @@ type SandboxVariables struct {
 	// Outdated diz que a sandbox, ligada, é de antes das variáveis de time e de
 	// repositório: ela só recebe as da pessoa que valem em todos.
 	Outdated bool `json:"outdated"`
+	// Task é o que a sandbox de uma tarefa recebe das variáveis da pessoa; ausente, foi a
+	// pessoa que a abriu, e nada dela fica de fora.
+	Task *TaskVariables `json:"task,omitempty"`
 }
 
 func (v SandboxVariables) find(name string) (SandboxVariable, bool) {
@@ -154,11 +158,16 @@ func (v SandboxVariables) find(name string) (SandboxVariable, bool) {
 
 // resolveVariables decide o que a sandbox recebe. owner é o dono como está no banco
 // agora: o time só vale enquanto ele é membro. A de um teste e a de um revisor não
-// recebem nada por aqui, e a reserva não recebe as do time até uma tarefa a pegar.
+// recebem nada por aqui, e a reserva não recebe as do time até uma tarefa a pegar. À de
+// uma tarefa só chegam as da pessoa que ela escolheu (taskvariables.go).
 func (s *Service) resolveVariables(ctx context.Context, sb Sandbox, owner User) (SandboxVariables, error) {
 	out := SandboxVariables{Items: []SandboxVariable{}}
 	if s.secrets == nil || sb.Locked() {
 		return out, nil
+	}
+	access, err := s.ownAccess(ctx, sb)
+	if err != nil {
+		return out, err
 	}
 	general, err := s.secrets.Env(ctx, owner.ID)
 	if err != nil {
@@ -184,8 +193,13 @@ func (s *Service) resolveVariables(ctx context.Context, sb Sandbox, owner User) 
 	}
 	var names []string
 	found := map[string][]variableCandidate{}
+	held := map[string]bool{}
 	add := func(name string, c variableCandidate) {
 		if !ValidEnvName(name) || taken[name] || !c.general && !c.HasValue {
+			return
+		}
+		if c.TeamID == "" && !access.allows(name) {
+			held[name] = true
 			return
 		}
 		if found[name] == nil {
@@ -208,6 +222,10 @@ func (s *Service) resolveVariables(ctx context.Context, sb Sandbox, owner User) 
 				add(v.Name, variableCandidate{Variable: v})
 			}
 		}
+	}
+	if !access.all {
+		out.Task = &TaskVariables{Mode: access.choice.Mode, Off: access.off, Freed: append([]string{}, access.freed...), Held: slices.AppendSeq([]string{}, maps.Keys(held))}
+		slices.Sort(out.Task.Held)
 	}
 	slices.Sort(names)
 	for _, name := range names {

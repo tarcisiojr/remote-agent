@@ -33,6 +33,11 @@ func (v *VariableRoutes) Register(mux *http.ServeMux, s *Server) {
 			pattern: "GET /api/v1/sandboxes/{id}/variables", summary: "Mostra de onde vem cada variável da sandbox", handler: s.sandboxVariables,
 			note: "Só a dona da sandbox vê, e nunca os valores. `over` são as de mesmo nome que cederam.", out: cp.SandboxVariables{},
 		},
+		route{
+			pattern: "PUT /api/v1/sandboxes/{id}/variables/{name}", summary: "Libera ao agente de uma tarefa uma variável do dono", handler: s.freeVariable(true),
+			note: "Só na sandbox que um gatilho ou agendamento abriu, e só para as sessões novas dela.",
+		},
+		route{pattern: "DELETE /api/v1/sandboxes/{id}/variables/{name}", summary: "Desfaz a liberação", handler: s.freeVariable(false)},
 	)
 }
 
@@ -68,6 +73,12 @@ func (v *VariableRoutes) deleteTeamVariable(w http.ResponseWriter, r *http.Reque
 
 func (s *Server) sandboxVariables(w http.ResponseWriter, r *http.Request) {
 	respond(w, http.StatusOK)(s.svc.SandboxVariables(r.Context(), UserFrom(r), r.PathValue("id")))
+}
+
+func (s *Server) freeVariable(on bool) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		respondEmpty(w, s.svc.FreeVariable(r.Context(), UserFrom(r), r.PathValue("id"), r.PathValue("name"), on))
+	}
 }
 
 // handleAgentVariables entrega à sandbox que o Relay autenticou as variáveis dela, com os
