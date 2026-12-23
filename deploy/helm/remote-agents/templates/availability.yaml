@@ -1,0 +1,75 @@
+{{- if .Values.highAvailability.enabled }}
+{{- $lease := int .Values.highAvailability.leaseSeconds }}
+{{- if or (lt $lease 10) (gt $lease 120) }}{{ fail "highAvailability.leaseSeconds precisa ser de 10 a 120" }}{{ end }}
+{{- $_ := required "highAvailability.enabled exige openbaoURL: sem o cofre, cada réplica teria os próprios segredos" .Values.openbaoURL }}
+# Esvaziar um nó tira uma réplica por vez: a outra assume antes.
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata: { name: controlplane }
+spec:
+  maxUnavailable: 1
+  unhealthyPodEvictionPolicy: AlwaysAllow
+  selector: { matchLabels: { app: controlplane } }
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata: { name: web }
+spec:
+  maxUnavailable: 1
+  unhealthyPodEvictionPolicy: AlwaysAllow
+  selector: { matchLabels: { app: web } }
+---
+# O que a réplica ativa usa para trazer o tráfego: o rótulo dos pods deste namespace.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata: { name: active-route }
+rules:
+  - { apiGroups: [""], resources: [pods], verbs: [list, patch] }
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: { name: controlplane-active-route }
+roleRef: { apiGroup: rbac.authorization.k8s.io, kind: Role, name: active-route }
+subjects:
+  - { kind: ServiceAccount, name: controlplane, namespace: {{ .Release.Namespace }} }
+---
+# A permissão acima, sozinha, trocaria a imagem de qualquer pod daqui. Esta política a
+# reduz ao rótulo.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata: { name: {{ .Release.Namespace }}-active-route }
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - { apiGroups: [""], apiVersions: [v1], operations: [UPDATE], resources: [pods] }
+  matchConditions:
+    - name: controlplane
+      expression: request.userInfo.username == 'system:serviceaccount:{{ .Release.Namespace }}:controlplane'
+  variables:
+    - { name: before, expression: "oldObject.metadata.?labels.orValue({})" }
+    - { name: after, expression: "object.metadata.?labels.orValue({})" }
+  validations:
+    - expression: >-
+        variables.before.?app.orValue('') == 'controlplane'
+      message: "o control plane só marca as próprias réplicas"
+    - expression: >-
+        variables.after.all(k, k == 'remote-agents.active' || (k in variables.before && variables.before[k] == variables.after[k]))
+        && variables.before.all(k, k == 'remote-agents.active' || k in variables.after)
+      message: "o control plane só muda o rótulo remote-agents.active"
+    - expression: >-
+        object.spec == oldObject.spec
+        && object.metadata.?annotations.orValue({}) == oldObject.metadata.?annotations.orValue({})
+        && object.metadata.?finalizers.orValue([]) == oldObject.metadata.?finalizers.orValue([])
+        && object.metadata.?ownerReferences.orValue([]) == oldObject.metadata.?ownerReferences.orValue([])
+      message: "o control plane não muda mais nada nos pods da plataforma"
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata: { name: {{ .Release.Namespace }}-active-route }
+spec:
+  policyName: {{ .Release.Namespace }}-active-route
+  validationActions: [Deny]
+  matchResources:
+    namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: {{ .Release.Namespace }} } }
+{{- end }}

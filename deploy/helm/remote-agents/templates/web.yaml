@@ -2,12 +2,25 @@ apiVersion: apps/v1
 kind: Deployment
 metadata: { name: web }
 spec:
+  {{- if .Values.highAvailability.enabled }}
+  replicas: 2
+  {{- end }}
   selector: { matchLabels: { app: web } }
   template:
     metadata: { labels: { app: web } }
     spec:
       automountServiceAccountToken: false
+      {{- if .Values.highAvailability.enabled }}
+      # Percebe em 30 segundos que o outro lado de uma tela aberta sumiu da rede: ela
+      # reconecta, em vez de ficar muda (proxy_socket_keepalive, em web.nginx.conf).
+      {{- $pod := include "ra.podSecurity" . | fromYaml }}
+      {{- $sysctls := list (dict "name" "net.ipv4.tcp_keepalive_time" "value" "15") (dict "name" "net.ipv4.tcp_keepalive_intvl" "value" "5") (dict "name" "net.ipv4.tcp_keepalive_probes" "value" "3") }}
+      {{- $_ := set $pod.securityContext "sysctls" $sysctls }}
+      {{- toYaml $pod | nindent 6 }}
+      {{- include "ra.spread" (dict "root" . "app" "web") | nindent 6 }}
+      {{- else }}
       {{- include "ra.podSecurity" . | nindent 6 }}
+      {{- end }}
       containers:
         - name: web
           image: {{ .Values.images.web }}

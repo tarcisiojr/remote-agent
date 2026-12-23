@@ -64,3 +64,19 @@ resources: {{- toYaml .Values.resources | nindent 2 }}
         + s.?ephemeralContainers.orValue([]).map(c, c.?image.orValue(''))
         + s.?volumes.orValue([]).filter(v, has(v.image)).map(v, v.image.?reference.orValue('')))
 {{- end }}
+
+{{- /* Onde ficam a ativa e a reserva. Uso: dict "root" . "app" "controlplane". */ -}}
+{{- define "ra.spread" -}}
+{{- if .root.Values.highAvailability.enabled -}}
+topologySpreadConstraints:
+  - maxSkew: 1
+    topologyKey: kubernetes.io/hostname
+    whenUnsatisfiable: {{ ternary "DoNotSchedule" "ScheduleAnyway" .root.Values.highAvailability.distinctNodes }}
+    labelSelector: { matchLabels: { app: {{ .app }} } }
+    matchLabelKeys: [pod-template-hash]
+# Num nó que caiu, a réplica é refeita em outro depois de 1 minuto, e não de 5.
+tolerations:
+  - { key: node.kubernetes.io/not-ready, operator: Exists, effect: NoExecute, tolerationSeconds: 60 }
+  - { key: node.kubernetes.io/unreachable, operator: Exists, effect: NoExecute, tolerationSeconds: 60 }
+{{- end }}
+{{- end }}

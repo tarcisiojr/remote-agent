@@ -16,12 +16,19 @@ data:
     {{- toPrettyJson $blueprint | nindent 4 }}
   {{- end }}
 ---
-# Uma réplica só: as operações nas sandboxes rodam dentro do processo.
+# Uma réplica trabalha por vez: as operações nas sandboxes rodam dentro do processo. Com
+# highAvailability, a outra espera pronta para assumir.
 apiVersion: apps/v1
 kind: Deployment
 metadata: { name: controlplane }
 spec:
+  {{- if .Values.highAvailability.enabled }}
+  replicas: 2
+  # A nova sobe de reserva antes de a antiga parar.
+  strategy: { type: RollingUpdate, rollingUpdate: { maxSurge: 1, maxUnavailable: 0 } }
+  {{- else }}
   strategy: { type: Recreate }
+  {{- end }}
   # Uma partida longa ainda não é uma atualização que falhou.
   progressDeadlineSeconds: {{ add (mul $startup 60) 60 }}
   selector: { matchLabels: { app: controlplane } }
@@ -31,6 +38,9 @@ spec:
       annotations: { checksum/catalog: {{ toYaml .Values.catalog | sha256sum }} }
     spec:
       serviceAccountName: controlplane
+      {{- with include "ra.spread" (dict "root" . "app" "controlplane") }}
+      {{- . | nindent 6 }}
+      {{- end }}
       # O que ele leva para terminar o que começou (cmd/controlplane/main.go, shutDown).
       terminationGracePeriodSeconds: 180
       {{- include "ra.podSecurity" . | nindent 6 }}
@@ -46,6 +56,14 @@ spec:
             - { name: CP_AGENT_TOKEN_TTL, value: {{ .Values.sandboxes.accessTTL | quote }} }
             - { name: CP_AGENT_BOOT_TOKEN_TTL, value: {{ .Values.sandboxes.bootAccessTTL | quote }} }
             - { name: CP_AGENT_REPEAT_LIMIT, value: {{ .Values.sandboxes.accessRepeatLimit | quote }} }
+            {{- if .Values.highAvailability.enabled }}
+            - { name: CP_STANDBY, value: "true" }
+            - { name: CP_STANDBY_TTL, value: "{{ int .Values.highAvailability.leaseSeconds }}s" }
+            - name: POD_NAME
+              valueFrom: { fieldRef: { fieldPath: metadata.name } }
+            - name: POD_NAMESPACE
+              valueFrom: { fieldRef: { fieldPath: metadata.namespace } }
+            {{- end }}
             {{- with .Values.openbaoURL }}
             {{- include "ra.secretEnv" (dict "name" "OPENBAO_TOKEN" "secret" $secret) | nindent 12 }}
             - { name: CP_OPENBAO_URL, value: {{ . | quote }} }
@@ -124,7 +142,12 @@ spec:
           startupProbe: { httpGet: { path: /api/healthz, port: 8090 }, periodSeconds: 5, failureThreshold: {{ mul $startup 12 }} }
           # Só o processo travado reinicia: banco, cofre ou Relay fora não entram
           # aqui, porque reiniciar não os traria de volta.
+          {{- if .Values.highAvailability.enabled }}
+          # Com reserva, antes: as telas presas à réplica travada só reconectam quando ela termina.
+          livenessProbe: { httpGet: { path: /api/healthz, port: 8090 }, periodSeconds: 10, timeoutSeconds: 3, failureThreshold: 4, terminationGracePeriodSeconds: 5 }
+          {{- else }}
           livenessProbe: { httpGet: { path: /api/healthz, port: 8090 }, periodSeconds: 20, timeoutSeconds: 5, failureThreshold: 6 }
+          {{- end }}
           readinessProbe: { httpGet: { path: /api/readyz, port: 8090 }, timeoutSeconds: 5 }
           volumeMounts:
             - { name: catalog, mountPath: /etc/remote-agents, readOnly: true }
@@ -145,5 +168,6 @@ apiVersion: v1
 kind: Service
 metadata: { name: controlplane }
 spec:
-  selector: { app: controlplane }
+  # As duas réplicas ficam prontas; quem atende é a que tem o rótulo.
+  selector: { app: controlplane{{ if .Values.highAvailability.enabled }}, remote-agents.active: "true"{{ end }} }
   ports: [{ port: 8090 }]
