@@ -17,4 +17,12 @@ ALTER TABLE tasks
     ADD COLUMN issue_sum   text NOT NULL DEFAULT '',
     -- Voltou de um backup: só começa quando uma pessoa confirmar.
     ADD COLUMN restored    boolean NOT NULL DEFAULT false;
-UPDATE tasks SET asked_at = waiting_since WHERE state = 'waiting';
+UPDATE tasks SET asked_at = waiting_since,
+    -- O motivo só estava no texto.
+    wait_reason = CASE WHEN detail LIKE 'esperando uma vaga no time:%' THEN 'team_limit'
+                       WHEN detail LIKE 'esperando o orçamento do time:%' THEN 'team_budget'
+                       ELSE 'limit' END
+    WHERE state = 'waiting';
+
+-- A lista da fila as lê a cada poucos segundos.
+CREATE INDEX change_fixes_held ON change_fixes (created_at) WHERE state = 'watching' AND data ->> 'waits' <> '';

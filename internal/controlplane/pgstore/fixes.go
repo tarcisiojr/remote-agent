@@ -40,6 +40,10 @@ func (s *Store) PutFix(ctx context.Context, f cp.ChangeFix) (int, error) {
 	return 0, cp.ErrConflict
 }
 
+func fixFields(f *cp.ChangeFix) []any {
+	return []any{&f.ID, &f.TaskID, &f.IID, &f.Branch, &f.State, &f.Attempts, &f.CheckAt, &f.CreatedAt, &f.UpdatedAt, &f.Version, &f.FixData}
+}
+
 func (s *Store) fixes(ctx context.Context, where string, args ...any) ([]cp.ChangeFix, error) {
 	rows, err := s.pool.Query(ctx, "SELECT "+fixCols+" FROM change_fixes WHERE "+where, args...)
 	if err != nil {
@@ -47,7 +51,7 @@ func (s *Store) fixes(ctx context.Context, where string, args ...any) ([]cp.Chan
 	}
 	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (cp.ChangeFix, error) {
 		var f cp.ChangeFix
-		err := row.Scan(&f.ID, &f.TaskID, &f.IID, &f.Branch, &f.State, &f.Attempts, &f.CheckAt, &f.CreatedAt, &f.UpdatedAt, &f.Version, &f.FixData)
+		err := row.Scan(fixFields(&f)...)
 		return f, err
 	})
 }
@@ -77,9 +81,20 @@ func (s *Store) WakeFixes(ctx context.Context, triggerID, branch string, at time
 	return int(tag.RowsAffected()), err
 }
 
-// HeldFixes traz os que esperam lugar.
-func (s *Store) HeldFixes(ctx context.Context) ([]cp.ChangeFix, error) {
-	return s.fixes(ctx, "state = 'watching' AND data ->> 'waits' <> '' ORDER BY created_at, id")
+// HeldFixes traz os que esperam lugar. A tela da fila a repete a cada poucos segundos: o
+// filtro é o do índice change_fixes_held.
+func (s *Store) HeldFixes(ctx context.Context) ([]cp.HeldFix, error) {
+	rows, err := s.pool.Query(ctx, `SELECT f.*, t.trigger_id, t.title
+		FROM (SELECT `+fixCols+` FROM change_fixes WHERE state = 'watching' AND data ->> 'waits' <> '') f
+		JOIN tasks t ON t.id = f.task_id ORDER BY f.created_at, f.id`)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (cp.HeldFix, error) {
+		var f cp.HeldFix
+		err := row.Scan(append(fixFields(&f.ChangeFix), &f.TriggerID, &f.Title)...)
+		return f, err
+	})
 }
 
 // SendingFixes traz os que ficaram com o aviso a caminho.

@@ -31,8 +31,8 @@ func (f *Faulty) WakeFixes(ctx context.Context, triggerID, branch string, at tim
 	return query(f, "WakeFixes", func() (int, error) { return f.Store.WakeFixes(ctx, triggerID, branch, at) })
 }
 
-func (f *Faulty) HeldFixes(ctx context.Context) ([]cp.ChangeFix, error) {
-	return query(f, "HeldFixes", func() ([]cp.ChangeFix, error) { return f.Store.HeldFixes(ctx) })
+func (f *Faulty) HeldFixes(ctx context.Context) ([]cp.HeldFix, error) {
+	return query(f, "HeldFixes", func() ([]cp.HeldFix, error) { return f.Store.HeldFixes(ctx) })
 }
 
 func (f *Faulty) SendingFixes(ctx context.Context) ([]cp.ChangeFix, error) {

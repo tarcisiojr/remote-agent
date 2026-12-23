@@ -45,3 +45,35 @@ func TestMigracaoDaEconomiaComBancoPopulado(t *testing.T) {
 		t.Fatalf("ligada: %+v %v", on, err)
 	}
 }
+
+// Quem já esperava antes da fila nova diz na lista o que espera, e não só o limite da pessoa.
+func TestMotivoDeQuemJaEsperava(t *testing.T) {
+	ctx := context.Background()
+	url := databaseUntil(t, "migrations/0069_z.sql")
+	conn, err := pgx.Connect(ctx, url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const ana = "11111111-1111-1111-1111-111111111111"
+	_, err = conn.Exec(ctx, `
+		INSERT INTO users (id, subject, email, name, role) VALUES ('`+ana+`', 'kc|ana', 'ana@example.com', 'Ana', 'dev');
+		INSERT INTO triggers (id, provider, owner_id, repo_url, label, blueprint, secret_hash) VALUES ('trg', 'gitlab', '`+ana+`', 'https://git.example.com/acme/api', 'agent', 'linux', 'h');
+		INSERT INTO tasks (id, trigger_id, owner_id, project, issue_iid, issue_url, title, branch, state, detail, waiting_since)
+		SELECT 'tsk-' || n, 'trg', '`+ana+`', 'acme/api', n, '', 't', 'b' || n, 'waiting', d, now() - interval '1 day'
+		FROM unnest(ARRAY['na fila do quadro: começa sozinha, na ordem dos cartões', 'esperando uma vaga no time: o limite dele é de 2 sandboxes ligadas ao mesmo tempo',
+			'esperando o orçamento do time: volta em 1º de janeiro, ou quando a administração aumentar']) WITH ORDINALITY AS x(d, n)`)
+	conn.Close(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, err := Open(ctx, url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(s.Close)
+	for iid, want := range map[int]string{1: cp.ReasonLimit, 2: cp.ReasonTeamLimit, 3: cp.ReasonTeamBudget} {
+		if got, err := s.FindTaskByIssue(ctx, "trg", iid); err != nil || got.Reason != want || got.AskedAt == nil || !got.AskedAt.Equal(*got.Since) {
+			t.Errorf("%d: %+v %v", iid, got, err)
+		}
+	}
+}

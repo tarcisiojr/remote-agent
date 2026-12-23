@@ -320,6 +320,12 @@ func (s *aged) WaitingTasks(ctx context.Context) ([]cp.Task, error) {
 	return list, err
 }
 
+func (s *aged) FindTaskByIssue(ctx context.Context, triggerID string, iid int) (cp.Task, error) {
+	task, err := s.Store.FindTaskByIssue(ctx, triggerID, iid)
+	task.Restored = s.restored && task.State == cp.TaskWaiting
+	return task, err
+}
+
 func (s *aged) ConfirmWaiting(context.Context, string) (bool, error) {
 	was := s.restored
 	s.restored = false
@@ -541,12 +547,13 @@ func TestCorrecaoQueEsperaApareceNaFila(t *testing.T) {
 	if err != nil || len(list) != 1 || list[0].Kind != automation.QueueFix || list[0].Reason != cp.ReasonTeamBudget || list[0].Number != 9 || list[0].Detail != noBudget {
 		t.Fatalf("%+v %v", list, err)
 	}
-	for method, want := range map[string]error{"GetTask": storetest.ErrInjected} {
-		e.db.Fail(method)
-		if _, err := e.Auto.Queue(context.Background(), e.Ana); !errors.Is(err, want) {
-			t.Errorf("%s: %v", method, err)
-		}
-		e.db.Fail()
+	e.db.Fail("HeldFixes")
+	if _, err := e.Auto.Queue(context.Background(), e.Ana); !errors.Is(err, storetest.ErrInjected) {
+		t.Errorf("uma falha do banco: %v", err)
+	}
+	e.db.Fail("GetTask") // a tela a repete a cada poucos segundos: uma consulta basta
+	if list, err := e.Auto.Queue(context.Background(), e.Ana); err != nil || len(list) != 1 || list[0].Title == "" {
+		t.Errorf("a tarefa vem junto: %+v %v", list, err)
 	}
 }
 

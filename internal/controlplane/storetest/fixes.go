@@ -139,7 +139,7 @@ func testFixQueue(t *testing.T, s cp.Store, f cp.ChangeFix, now time.Time) {
 	if third.Version, err = s.PutFix(ctx, third); err != nil {
 		t.Fatal(err)
 	}
-	if held, err := s.HeldFixes(ctx); err != nil || len(held) != 1 || held[0].ID != "fix-4" || held[0].Waits != cp.ReasonTeamBudget || !held[0].WaitSince.Equal(now) {
+	if held, err := s.HeldFixes(ctx); err != nil || len(held) != 1 || held[0].ID != "fix-4" || held[0].Waits != cp.ReasonTeamBudget || !held[0].WaitSince.Equal(now) || held[0].TriggerID != "trg-2" {
 		t.Errorf("as que esperam lugar: %+v %v", held, err)
 	}
 	third.WaitFor("", now)

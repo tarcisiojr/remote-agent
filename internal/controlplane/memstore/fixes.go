@@ -113,8 +113,15 @@ func (s *Store) WakeFixes(_ context.Context, triggerID, branch string, at time.T
 }
 
 // HeldFixes traz os que esperam lugar.
-func (s *Store) HeldFixes(context.Context) ([]cp.ChangeFix, error) {
-	return s.listFixes(func(f cp.ChangeFix) bool { return f.State == cp.FixWatching && f.Waits != "" }, olderFix), nil
+func (s *Store) HeldFixes(context.Context) ([]cp.HeldFix, error) {
+	list := s.listFixes(func(f cp.ChangeFix) bool { return f.State == cp.FixWatching && f.Waits != "" }, olderFix)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := make([]cp.HeldFix, 0, len(list))
+	for _, f := range list {
+		out = append(out, cp.HeldFix{ChangeFix: f, TriggerID: s.tasks[f.TaskID].TriggerID, Title: s.tasks[f.TaskID].Title})
+	}
+	return out, nil
 }
 
 // SendingFixes traz os que ficaram com o aviso a caminho.

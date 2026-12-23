@@ -99,6 +99,12 @@ func (f ChangeFix) Open() bool { return f.State != FixStopped && f.State != FixD
 // WaitFor registra o motivo da espera por lugar; vazio, ela acabou.
 func (f *FixData) WaitFor(reason string, now time.Time) { waitFor(&f.Waits, &f.WaitSince, reason, now) }
 
+// HeldFix é uma correção que espera lugar, com o que a lista da fila mostra da tarefa dela.
+type HeldFix struct {
+	ChangeFix
+	TriggerID, Title string
+}
+
 // FixStore guarda a correção do CI dos gatilhos e o que ela acompanha.
 type FixStore interface {
 	// SetTriggerFix liga, muda ou, com nil, desliga a correção.
@@ -114,7 +120,7 @@ type FixStore interface {
 	// gatilho, e diz quantos são.
 	WakeFixes(ctx context.Context, triggerID, branch string, at time.Time) (int, error)
 	// HeldFixes traz os que esperam lugar para levar a falha ao agente.
-	HeldFixes(ctx context.Context) ([]ChangeFix, error)
+	HeldFixes(ctx context.Context) ([]HeldFix, error)
 	// SendingFixes traz os que ficaram com o aviso a caminho.
 	SendingFixes(ctx context.Context) ([]ChangeFix, error)
 	// TaskFixes traz os das tarefas, do mais novo para o mais antigo.

@@ -3,7 +3,6 @@ package automation
 import (
 	"cmp"
 	"context"
-	"errors"
 	"slices"
 	"time"
 
@@ -127,19 +126,12 @@ func (a *Service) queuedFixes(ctx context.Context, user cp.User, triggers map[st
 	}
 	out := []QueueItem{}
 	for _, f := range held {
-		task, err := a.store.GetTask(ctx, f.TaskID)
-		if errors.Is(err, cp.ErrNotFound) { // apagada durante a leitura
-			continue
-		}
-		if err != nil {
-			return nil, err
-		}
-		t, ok := triggers[task.TriggerID]
+		t, ok := triggers[f.TriggerID]
 		if !ok || !cp.Can(user, cp.CancelTask, t.Resource()) {
 			continue
 		}
 		item := queueItem(t, QueueFix, f.ID)
-		item.Title, item.Number, item.URL = task.Title, f.IID, safeLink(t, f.URL)
+		item.Title, item.Number, item.URL = f.Title, f.IID, safeLink(t, f.URL)
 		item.Reason, item.Detail, item.Since = f.Waits, f.Detail, f.WaitSince
 		out = append(out, item)
 	}
