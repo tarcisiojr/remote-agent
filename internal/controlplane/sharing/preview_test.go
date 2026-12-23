@@ -248,19 +248,23 @@ func TestPreviewAcabaComOLoginEComOPrazo(t *testing.T) {
 		t.Errorf("sem o login: %v", err)
 	}
 	// O login, ou a permissão, que acaba enquanto a visita é registrada.
-	for want, end := range map[error]func() error{
-		cp.ErrLoginEnded: func() error { return cp.ErrLoginEnded },
-		cp.ErrNotFound:   func() error { return c.show(0) },
+	// Nesta ordem: o segundo caso fecha o preview.
+	for _, tc := range []struct {
+		want error
+		end  func() error
+	}{
+		{cp.ErrLoginEnded, func() error { return cp.ErrLoginEnded }},
+		{cp.ErrNotFound, func() error { return c.show(0) }},
 	} {
 		calls := 0
 		_, err := c.s.EnterPreview(ctx, c.guest(c.Bia), func(context.Context) error {
 			if calls++; calls == 2 {
-				return end()
+				return tc.end()
 			}
 			return nil
 		})
-		if !errors.Is(err, want) || calls != 2 {
-			t.Errorf("%v no meio: %v, %d conferências", want, err, calls)
+		if !errors.Is(err, tc.want) || calls != 2 {
+			t.Errorf("%v no meio: %v, %d conferências", tc.want, err, calls)
 		}
 	}
 	c = newPreviewScene(t)
