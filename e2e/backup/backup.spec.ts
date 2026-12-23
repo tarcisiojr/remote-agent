@@ -101,6 +101,16 @@ test("tudo volta em outra plataforma, com a credencial usável", async ({ person
     text: "Corrija {{parte}}.",
     fields: [{ key: "parte", label: "Parte", type: "text", required: true }],
   })
+  const server = {
+    name: "docs",
+    description: "Busca na documentação.",
+    url: "https://git.example.com/mcp/copia",
+    headers: [{ name: "Authorization", value: "Bearer chave-copia" }],
+    tools: [],
+    enabled: true,
+    unattended: true,
+  }
+  await person.api.send("POST", "/api/v1/profiles/me/mcp-servers", server)
   const sandbox = await person.createSandbox({ title: "Corrigir o login", repoUrl: REPO_URL })
   const trigger = await person.api.send<Trigger>("POST", "/api/v1/triggers", {
     repoUrl: REPO_URL,
@@ -200,6 +210,14 @@ test("tudo volta em outra plataforma, com a credencial usável", async ({ person
   expect(await ana.send("GET", "/api/v1/triggers")).toMatchObject({
     results: [{ instructions: "Corrija o carrinho.", playbook: { id: playbook.id, version: 1 } }],
   })
+  // O servidor MCP volta desligado e sem credencial: ela pode ter sido trocada depois da cópia.
+  const mcp = await ana.send<{ items: { id: string }[] }>("GET", "/api/v1/profiles/me/mcp-servers")
+  expect(mcp.items).toMatchObject([{ name: "docs", headers: ["Authorization"], enabled: false, unattended: false, ready: false }])
+  const [{ id: mcpId }] = mcp.items
+  const without = { ...server, headers: [{ name: "Authorization" }] }
+  expect((await ana.fetch("PUT", `/api/v1/mcp-servers/${mcpId}`, without)).ok()).toBe(false)
+  await ana.send("PUT", `/api/v1/mcp-servers/${mcpId}`, server)
+  expect(await ana.send("POST", `/api/v1/mcp-servers/${mcpId}/test`)).toMatchObject({ tools: [{ name: "apagar" }, { name: "buscar" }] })
   expect(await ana.send("GET", `/api/v1/triggers/${trigger.id}/webhook`)).toMatchObject({ secret: trigger.secret })
 
   // A tarefa que esperava pode ter sido feita depois da cópia: só começa se uma pessoa

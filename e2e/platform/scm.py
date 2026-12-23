@@ -9,7 +9,8 @@ fica guardado em /recebido, as imagens, em /imagens, e a conta de cada leitura d
 em /leituras, para o teste conferir.
 
 Também recebe webhooks de saída, em /hooks/<nome>, e os lista em /entregas. A
-primeira entrega de um nome que começa com "instavel" é recusada com 500.
+primeira entrega de um nome que começa com "instavel" é recusada com 500. Os servidores
+MCP dos cenários estão em mcp.py.
 """
 import base64
 import email
@@ -21,6 +22,7 @@ import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, unquote, urlsplit
 
+import mcp
 import oauth
 import pipelines
 import quadros
@@ -179,6 +181,12 @@ class Handler(BaseHTTPRequestHandler):
                 self.reply(200, deliveries)
         elif self.command == "POST" and url.path.startswith("/hooks/"):
             self.hook(url.path.removeprefix("/hooks/"), body)
+        elif url.path == "/pedidos-mcp":
+            self.reply(200, mcp.seen())
+        elif url.path.startswith("/mcp/"):
+            self.reply(*mcp.server(self.command, url.path.removeprefix("/mcp/"), self.headers, body))
+        elif self.command == "POST" and url.path.startswith("/servidores-mcp/"):
+            self.reply(200, mcp.act(url.path.removeprefix("/servidores-mcp/"), json.loads(body)))
         elif self.command == "POST" and url.path.startswith("/quadros/"):
             self.reply(200, quadros.act(url.path.removeprefix("/quadros/"), json.loads(body)))
         elif self.command == "POST" and url.path.startswith("/revisoes/"):

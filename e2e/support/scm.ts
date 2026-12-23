@@ -63,6 +63,19 @@ export async function receivedByHook(name: string): Promise<HookDelivery[]> {
   return (await ask<HookDelivery[]>(platform.run, "entregas")).filter((d) => d.name === name)
 }
 
+/** Um pedido que chegou a um servidor MCP simulado (platform/mcp.py). */
+export interface McpCall {
+  name: string
+  method: string
+  params: { name?: string; arguments?: Record<string, unknown> }
+  headers: Record<string, string>
+}
+
+/** Os usos de ferramentas que chegaram em https://git.example.com/mcp/<name>. */
+export async function toolCallsTo(name: string): Promise<McpCall[]> {
+  return (await ask<McpCall[]>(platform.run, "pedidos-mcp")).filter((c) => c.name === name && c.method === "tools/call")
+}
+
 /** Pede ao servidor simulado o que uma pessoa faria nele (platform/quadros.py). */
 export function askScm<T>(path: string, data: object): Promise<T> {
   return ask(platform.run, path, ["--data-binary", JSON.stringify(data)])
