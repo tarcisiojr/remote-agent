@@ -12,7 +12,7 @@ from urllib.parse import parse_qs, unquote
 import quadros
 
 # Um repositório por cenário: um só dono recebe os webhooks de cada um.
-REPOS = ("acme/esteira", "acme/oficina")
+REPOS = ("acme/esteira", "acme/oficina", "acme/vitrine")
 DEFINITION = {"acme/esteira": ".gitlab-ci.yml", "acme/oficina": ".github/workflows/ci.yml"}
 # A pipeline de cada commit, e os jobs pelo número.
 runs, jobs = {}, {}

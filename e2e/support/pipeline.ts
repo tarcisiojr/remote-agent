@@ -37,6 +37,7 @@ interface Failure {
 const PROJECTS = {
   gitlab: { url: "https://git.example.com", project: "acme/esteira" },
   github: { url: "https://github.example.com", project: "acme/oficina" },
+  prints: { url: "https://git.example.com", project: "acme/vitrine" },
 };
 
 /** Um repositório com CI simulado (platform/pipelines.py) e a tarefa que abre um MR nele. */
@@ -52,10 +53,11 @@ export class PipelineRepo {
 
   static async create(
     owner: Person,
-    server: keyof typeof PROJECTS,
+    kind: keyof typeof PROJECTS,
     options: object = {},
   ): Promise<PipelineRepo> {
-    const { url, project } = PROJECTS[server];
+    const { url, project } = PROJECTS[kind];
+    const server = kind === "github" ? "github" : "gitlab";
     await owner.api.send("POST", "/api/v1/connections", {
       provider: server,
       baseUrl: url,
@@ -108,6 +110,25 @@ export class PipelineRepo {
       })
       .toBeTruthy();
     return this.change();
+  }
+
+  /** Fala com o agente pela issue da tarefa. */
+  async say(text: string) {
+    await askScm("quadros/comentar", {
+      project: this.project,
+      by: "ana",
+      iid: this.issue,
+      text: `/agent ${text}`,
+    });
+  }
+
+  /** A sandbox em que o agente trabalha. */
+  async sandbox(): Promise<{ id: string; title: string }> {
+    const { results } = await this.owner.api.send<{
+      results: { issueIid: number; sandboxId: string }[];
+    }>("GET", "/api/v1/tasks");
+    const id = results.find((t) => t.issueIid === this.issue)!.sandboxId;
+    return this.owner.api.send("GET", `/api/v1/sandboxes/${id}`);
   }
 
   change(): Promise<Change> {

@@ -23,6 +23,17 @@ export function readsFromScm(): Promise<GitRead[]> {
   return ask(platform.run, "leituras")
 }
 
+/** Uma imagem que a plataforma enviou a um projeto, com os primeiros bytes em hexadecimal. */
+export interface ScmUpload {
+  project: string
+  url: string
+  start: string
+}
+
+export function uploadsToScm(): Promise<ScmUpload[]> {
+  return ask(platform.run, "imagens")
+}
+
 /** A mensagem do último commit do branch, como chegou ao servidor. */
 export async function commitMessage(repo: string, branch: string): Promise<string> {
   const log = ["git", "-C", `/repos/${repo}.git`, "log", "-1", "--format=%B", branch]

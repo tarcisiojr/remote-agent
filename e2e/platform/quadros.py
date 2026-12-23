@@ -301,7 +301,7 @@ def gitlab(method, path, query, data, by):
         return 200, [{"iid": c["iid"], "web_url": c["url"], "state": "opened", "created_at": c["at"]} for c in closing(project, iid)]
     match method, kind, bool(iid), bool(found[4]):
         case "GET", None, _, _:
-            return 200, {"default_branch": "main"}
+            return 200, {"default_branch": "main", "visibility": "public"}
         case "GET", "boards", False, _:
             return 200, [gitlab_board(b) for b in boards.values() if b["project"] == project]
         case "GET", "boards", True, _ if str(iid) in boards:

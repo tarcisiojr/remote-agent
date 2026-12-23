@@ -5,13 +5,14 @@ MRs e PRs que o revisor lê, em revisoes.py, o CI, em pipelines.py, e as
 autorizações, em oauth.py.
 
 Cada token é uma conta: "token-ana" entra como "ana". O que a plataforma escreve
-fica guardado em /recebido, e a conta de cada leitura do git, em /leituras, para
-o teste conferir.
+fica guardado em /recebido, as imagens, em /imagens, e a conta de cada leitura do git,
+em /leituras, para o teste conferir.
 
 Também recebe webhooks de saída, em /hooks/<nome>, e os lista em /entregas. A
 primeira entrega de um nome que começa com "instavel" é recusada com 500.
 """
 import base64
+import email
 import json
 import os
 import ssl
@@ -33,6 +34,7 @@ BOARD_REPOS = ("acme/apps/loja", "acme/apps/fila", "acme/portal")
 MAX_BODY = 32 << 20
 received = []
 reads = []
+uploads = []
 deliveries = []
 lock = threading.Lock()
 
@@ -85,6 +87,8 @@ class Handler(BaseHTTPRequestHandler):
         if method == "GET" and path == "/projects":
             term = parse_qs(query).get("search", [""])[0].lower()
             return self.reply(200, [{"path_with_namespace": repo} for repo in REPOS if term in repo])
+        if method == "POST" and path.endswith("/uploads"):
+            return self.upload(unquote(path).split("/", 2)[2].removesuffix("/uploads"), body)
         data = json.loads(body or b"{}")
         with quadros.lock:
             answer = pipelines.gitlab(method, path, query, data, who) or revisoes.gitlab(method, path, query, data, who) or quadros.gitlab(method, path, query, data, who)
@@ -97,6 +101,15 @@ class Handler(BaseHTTPRequestHandler):
                 received.append({"method": method, "path": unquote(path), "body": data})
             return self.reply(201, {"iid": 1, "web_url": "https://git.example.com/acme/api/-/merge_requests/1"})
         return self.reply(404, {"message": "404 Not Found"})
+
+    def upload(self, project, body):
+        """Recebe um arquivo como o GitLab: o endereço devolvido só vale num comentário do projeto."""
+        form = email.message_from_bytes(b"Content-Type: " + self.headers["Content-Type"].encode() + b"\r\n\r\n" + body)
+        file = next(p for p in form.get_payload() if p.get_param("name", header="content-disposition") == "file")
+        url = f"/uploads/{os.urandom(16).hex()}/{file.get_filename()}"
+        with lock:
+            uploads.append({"project": project, "url": url, "start": file.get_payload(decode=True)[:8].hex()})
+        self.reply(201, {"alt": "imagem", "url": url})
 
     def github(self, method, path, query, body):
         token = self.headers.get("Authorization", "").removeprefix("Bearer ")
@@ -158,6 +171,9 @@ class Handler(BaseHTTPRequestHandler):
         elif url.path == "/leituras":
             with lock:
                 self.reply(200, reads)
+        elif url.path == "/imagens":
+            with lock:
+                self.reply(200, uploads)
         elif url.path == "/entregas":
             with lock:
                 self.reply(200, deliveries)
