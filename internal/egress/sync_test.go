@@ -59,10 +59,10 @@ func TestSincroniaDaPolitica(t *testing.T) {
 	src := PolicySource{URL: ts.URL + "/", Token: "segredo", Base: []string{"pypi.org"}}
 
 	fake.set(true)
-	p.check("evil.example:443", "443")
-	p.check("evil.example:443", "443")
-	p.check("10.0.0.1:443", "443") // IP não vira bloqueio para liberar
-	p.check("pypi.org:22", "443")  // nem porta
+	p.decide(t.Context(), "10.0.0.7:1234", "evil.example:443", "443")
+	p.decide(t.Context(), "10.0.0.7:1234", "evil.example:443", "443")
+	p.decide(t.Context(), "10.0.0.7:1234", "10.0.0.1:443", "443") // IP não vira bloqueio para liberar
+	p.decide(t.Context(), "10.0.0.7:1234", "pypi.org:22", "443")  // nem porta
 	if err := p.syncOnce(context.Background(), src); err == nil {
 		t.Fatal("control plane fora do ar deveria falhar")
 	}
@@ -124,9 +124,9 @@ func TestBloqueiosTemTeto(t *testing.T) {
 	var b blockLog
 	at := time.Now()
 	for i := range maxBlocked + 50 {
-		b.add(fmt.Sprintf("h%d.example", i), at)
+		b.add(fmt.Sprintf("h%d.example", i), "", protocol.CauseOrganization, at)
 	}
-	b.add("H0.Example.", at.Add(time.Second))
+	b.add("H0.Example.", "", protocol.CauseOrganization, at.Add(time.Second))
 	got := b.take()
 	if len(got) != maxBlocked {
 		t.Fatalf("teto: %d", len(got))
@@ -144,8 +144,28 @@ func TestBloqueiosTemTeto(t *testing.T) {
 func TestMensagemDeRecusaCitaATela(t *testing.T) {
 	p := New(ParseAllowlist("pypi.org"), quiet)
 	rec := httptest.NewRecorder()
-	p.ServeHTTP(rec, httptest.NewRequest(http.MethodConnect, "http://evil.example:443", nil))
-	if rec.Code != http.StatusForbidden || !strings.Contains(rec.Body.String(), "Configurações > Rede") {
+	p.ServeHTTP(rec, httptest.NewRequest(http.MethodConnect, "evil.example:443", nil))
+	if rec.Code != http.StatusForbidden || !strings.Contains(rec.Body.String(), "Peça na sandbox") {
 		t.Fatalf("%d %s", rec.Code, rec.Body)
+	}
+}
+
+func TestUmaSandboxNaoEsgotaOsBloqueios(t *testing.T) {
+	var b blockLog
+	at := time.Now()
+	for i := range maxBlockedEach * 3 {
+		b.add(fmt.Sprintf("h%d.example", i), "sbx-a", protocol.CauseBlueprint, at)
+	}
+	b.add("h1.example", "sbx-a", protocol.CauseOrganization, at.Add(time.Second)) // o que já está continua contando
+	b.add("h1.example", "sbx-b", protocol.CauseBlueprint, at)
+	of := map[string]int{}
+	for _, g := range b.take() {
+		of[g.Sandbox]++
+		if g.Host == "h1.example" && g.Sandbox == "sbx-a" && (g.Count != 2 || g.Cause != protocol.CauseOrganization) {
+			t.Fatalf("vale a causa mais recente: %+v", g)
+		}
+	}
+	if of["sbx-a"] != maxBlockedEach || of["sbx-b"] != 1 {
+		t.Fatalf("por sandbox: %v", of)
 	}
 }

@@ -60,6 +60,12 @@ func main() {
 	decisions := reg.Counter("egress_connections_total", "Pedidos de saída das sandboxes, por decisão.",
 		metrics.Label{Name: "decision", Values: egress.Decisions})
 	proxy.Decided = func(decision string) { decisions.Inc(decision) }
+	lookups := reg.Counter("egress_caller_lookups_total", "Perguntas ao control plane sobre de quem é uma conexão, por resultado.",
+		metrics.Label{Name: "result", Values: egress.Lookups})
+	proxy.LookedUp = func(result string) { lookups.Inc(result) }
+	cuts := reg.Counter("egress_tunnels_closed_total", "Conexões abertas que o proxy cortou, por motivo.",
+		metrics.Label{Name: "reason", Values: egress.Cuts})
+	proxy.Cut = func(reason string) { cuts.Inc(reason) }
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 	if url := os.Getenv("EGRESS_POLICY_URL"); url != "" {

@@ -1,6 +1,7 @@
 package egress
 
 import (
+	"context"
 	"errors"
 	"io"
 	"net/http"
@@ -26,8 +27,9 @@ var errRedirect = errors.New("redirecionamento para fora do espelho")
 // conferida pelo próprio Go, com o go.sum e o sum.golang.org.
 func (p *Proxy) handleGo(w http.ResponseWriter, r *http.Request) {
 	file := strings.TrimPrefix(r.URL.Path, strings.TrimSuffix(protocol.GoProxyPath, "/"))
-	if !p.allowlist().Allowed(goProxyHost) {
-		p.deny(w, r, goProxyHost, DecisionDeniedHost)
+	v := p.decide(r.Context(), r.RemoteAddr, goProxyHost, "443")
+	if v.denied != "" {
+		p.deny(w, r, v)
 		return
 	}
 	if r.Method != http.MethodGet && r.Method != http.MethodHead {
@@ -39,7 +41,12 @@ func (p *Proxy) handleGo(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	target := url.URL{Scheme: "https", Host: goProxyHost, Path: file}
-	out, err := http.NewRequestWithContext(r.Context(), r.Method, target.String(), nil)
+	f, done := p.start(r.Context(), v)
+	defer done()
+	ctx, cancel := context.WithCancel(r.Context())
+	defer cancel()
+	f.onCut(cancel)
+	out, err := http.NewRequestWithContext(ctx, r.Method, target.String(), nil)
 	if err != nil {
 		http.Error(w, "caminho de módulo inválido", http.StatusBadRequest)
 		return
@@ -61,6 +68,7 @@ func (p *Proxy) handleGo(w http.ResponseWriter, r *http.Request) {
 	}
 	w.WriteHeader(resp.StatusCode)
 	_, _ = io.Copy(w, resp.Body)
+	f.abortIfCut()
 }
 
 func checkGoRedirect(req *http.Request, via []*http.Request) error {

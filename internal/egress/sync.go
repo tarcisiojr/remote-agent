@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"strings"
@@ -28,6 +29,9 @@ type PolicySource struct {
 // nada passa; se ele sair do ar, a última allowlist recebida continua valendo.
 func (p *Proxy) FollowPolicy(ctx context.Context, src PolicySource) {
 	p.SetAllowlist(Allowlist{})
+	p.callers.Store(&callers{looked: p.LookedUp, ask: func(ctx context.Context, ip string) (caller protocol.EgressCaller, err error) {
+		return caller, src.post(ctx, protocol.EgressCallerPath, protocol.EgressCallerQuery{IP: ip}, &caller)
+	}})
 	wait := time.Duration(0)
 	synced := false
 	for {
@@ -57,26 +61,47 @@ func (p *Proxy) FollowPolicy(ctx context.Context, src PolicySource) {
 }
 
 func (p *Proxy) syncOnce(ctx context.Context, src PolicySource) error {
-	blocked := p.blocked.take()
-	allow, err := fetchPolicy(ctx, src, protocol.EgressSync{Base: src.Base, Blocked: blocked})
+	blocked, sources := p.blocked.take(), p.sources.take()
+	got, err := fetchPolicy(ctx, src, protocol.EgressSync{Base: src.Base, Blocked: blocked, Identifies: true, Sources: sources})
 	if err != nil {
 		p.blocked.merge(blocked) // vão na próxima tentativa
+		p.sources.add(sources...)
 		return err
 	}
-	p.SetAllowlist(ParseAllowlist(strings.Join(allow, ",")))
+	p.policy.Store(&policy{allow: parseHosts(got.Allow), narrowed: got.Narrowed})
+	p.review(ctx)
 	return nil
 }
 
-func fetchPolicy(ctx context.Context, src PolicySource, body protocol.EgressSync) ([]string, error) {
+// errRefusedBody é a resposta de quem não entendeu o corpo.
+var errRefusedBody = errors.New("o control plane recusou o corpo do pedido")
+
+// fetchPolicy troca os bloqueios pela política. Durante uma atualização, o control plane
+// pode ainda ser o anterior, que recusa os campos que não conhece: ele não tem listas por
+// blueprint, e recebe só o que sempre recebeu.
+func fetchPolicy(ctx context.Context, src PolicySource, body protocol.EgressSync) (got protocol.EgressPolicy, err error) {
+	err = src.post(ctx, protocol.EgressPolicyPath, body, &got)
+	if !errors.Is(err, errRefusedBody) {
+		return got, err
+	}
+	old := protocol.EgressSync{Base: body.Base}
+	for _, b := range body.Blocked {
+		old.Blocked = append(old.Blocked, protocol.EgressBlock{Host: b.Host, Count: b.Count, LastAt: b.LastAt})
+	}
+	return got, src.post(ctx, protocol.EgressPolicyPath, old, &got)
+}
+
+// post fala com o control plane.
+func (src PolicySource) post(ctx context.Context, path string, body, out any) error {
 	payload, err := json.Marshal(body)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimSuffix(src.URL, "/")+protocol.EgressPolicyPath, bytes.NewReader(payload))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimSuffix(src.URL, "/")+path, bytes.NewReader(payload))
 	if err != nil {
-		return nil, err
+		return err
 	}
 	req.Header.Set("Authorization", "Bearer "+src.Token)
 	req.Header.Set("Content-Type", "application/json")
@@ -86,15 +111,17 @@ func fetchPolicy(ctx context.Context, src PolicySource, body protocol.EgressSync
 	}
 	resp, err := client.Do(req)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("control plane respondeu %s", resp.Status)
+	switch {
+	case resp.StatusCode == http.StatusBadRequest:
+		return errRefusedBody
+	case resp.StatusCode != http.StatusOK:
+		return fmt.Errorf("control plane respondeu %s", resp.Status)
 	}
-	var policy protocol.EgressPolicy
-	if err := json.NewDecoder(resp.Body).Decode(&policy); err != nil {
-		return nil, fmt.Errorf("resposta inválida do control plane: %w", err)
+	if err := json.NewDecoder(resp.Body).Decode(out); err != nil {
+		return fmt.Errorf("resposta inválida do control plane: %w", err)
 	}
-	return policy.Allow, nil
+	return nil
 }
