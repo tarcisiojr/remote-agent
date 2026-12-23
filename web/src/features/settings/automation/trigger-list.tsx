@@ -26,6 +26,7 @@ import { FixEditor } from "./fix-field"
 import { ReviewEditor } from "./review-field"
 import { TriggerAccountEditor } from "./trigger-account"
 import { InstructionsEditor, AllowedUsersEditor, TaskAgentEditor } from "./trigger-fields"
+import { WaitEditor } from "./wait-field"
 import { WebhookInstructions, WebhookPopover } from "./webhook-setup"
 import { NewTriggerForm } from "./new-trigger-form"
 import { triggerTitle } from "./trigger-title"
@@ -168,6 +169,7 @@ function TriggerList({
               {!isTool(t.provider) && <ReviewEditor trigger={t} />}
               {!isTool(t.provider) && <FixEditor trigger={t} />}
               {!isTool(t.provider) && <FlowEditor trigger={t} />}
+              <WaitEditor trigger={t} />
               {!isTool(t.provider) && (
                 <div className="-ml-2 sm:hidden">
                   <AllowedUsersEditor trigger={t} provider={t.provider} />

@@ -75,6 +75,8 @@ export const queryKeys = {
   profilePolicy: ["profiles", "policy"],
   teamProfilePolicy: (teamId: string) => ["profiles", "team-policy", teamId],
   sandboxProfile: (sandboxId: string) => ["profiles", "sandbox", sandboxId],
+  /** O que espera para começar. */
+  queue: ["queue"],
   proposals: ["blueprint-proposals"],
   sandboxes: ["sandboxes"],
   schedules: ["schedules"],

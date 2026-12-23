@@ -29,6 +29,7 @@ import {
   type ProfileVersion,
   type SandboxInfo,
   type SessionShare,
+  type QueueItem,
   type ReceivedHandoff,
   type SandboxBrief,
   type SharedAttachment,
@@ -480,6 +481,11 @@ export function createHttpApi(fetcher: typeof fetch = fetch): PlatformApi {
     listTasks(cursor) {
       return listPage<Task>("/v1/tasks", cursor, fetcher)
     },
+    listQueue: () => listAll<QueueItem>("/v1/queue", fetcher),
+    cancelTask: (id) => mutate(`/v1/tasks/${encodeURIComponent(id)}/cancel`, "POST", undefined, fetcher),
+    confirmTask: (id) => mutate(`/v1/tasks/${encodeURIComponent(id)}/confirm`, "POST", undefined, fetcher),
+    cancelQueue: (id) => mutate(`/v1/triggers/${encodeURIComponent(id)}/queue/cancel`, "POST", undefined, fetcher),
+    confirmQueue: (id) => mutate(`/v1/triggers/${encodeURIComponent(id)}/queue/confirm`, "POST", undefined, fetcher),
     createMergeRequest: (sandboxId, req) => mutate(`${sbx(sandboxId)}/merge-requests`, "POST", req, fetcher),
     getSessionShares: (sandboxId, session) => request(shares(sandboxId, session), undefined, fetcher),
     shareSession: async (sandboxId, session, req) =>

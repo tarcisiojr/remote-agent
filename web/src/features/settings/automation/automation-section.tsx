@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button"
 import { useConnections, useMyTeamAccounts } from "@/features/connections/use-connections"
 import { SchedulesBlock } from "../schedules-block"
 import { SettingsSection } from "../settings-section"
+import { QueueList } from "./queue-list"
 import { Triggers } from "./trigger-list"
 import { TaskList } from "./task-list"
 
@@ -47,6 +48,7 @@ export function AutomationSection({
       )}
       <Triggers />
       <SchedulesBlock />
+      <QueueList />
       <TaskList onOpenSession={onOpenSession} />
     </SettingsSection>
   )

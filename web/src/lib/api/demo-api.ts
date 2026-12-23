@@ -69,6 +69,7 @@ import {
 } from "./demo-lifecycle"
 import { reaches } from "../network-hosts"
 import { demoCheck, demoFindings } from "./demo-images"
+import { demoQueue } from "./demo-queue"
 import { demoReviews } from "./demo-reviews"
 import { demoPolicyFile } from "./demo-policy-file"
 import { demoProfiles } from "./demo-profiles"
@@ -2506,6 +2507,7 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
         flowError: "",
         review: req.source ? null : (req.review ?? null),
         fix: req.source ? null : (req.fix ?? null),
+        waitDays: req.waitDays ?? 35,
         createdAt: new Date(now()).toISOString(),
       }
       triggers.push(trigger)
@@ -2713,6 +2715,7 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
     async listTasks() {
       return { items: tasks, nextCursor: null }
     },
+    ...demoQueue(now),
     async createMergeRequest(sandboxId) {
       const repo = find(sandboxId).repoUrl.replace(/\.git$/, "")
       const path = repoProvider(repo, connections) === "github" ? "pull" : "-/merge_requests"

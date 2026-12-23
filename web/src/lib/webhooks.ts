@@ -20,6 +20,7 @@ export const EVENT_GROUPS: EventGroup[] = [
       { type: "task.waiting", label: "Uma tarefa ficou à espera" },
       { type: "task.completed", label: "Uma tarefa terminou" },
       { type: "task.failed", label: "Uma tarefa falhou" },
+      { type: "task.canceled", label: "Uma tarefa saiu da fila sem começar" },
     ],
   },
   {

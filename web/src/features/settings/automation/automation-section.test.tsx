@@ -14,6 +14,7 @@ const { api } = vi.hoisted(() => ({
     listBlueprints: vi.fn(),
     listSchedules: vi.fn(),
     listTasks: vi.fn(),
+    listQueue: vi.fn(),
   },
 }))
 vi.mock("@/lib/api", () => ({ api }))
@@ -40,6 +41,7 @@ beforeEach(() => {
   api.listTriggers.mockResolvedValue([])
   api.listBlueprints.mockResolvedValue([])
   api.listSchedules.mockResolvedValue([])
+  api.listQueue.mockResolvedValue([])
   api.listTasks.mockResolvedValue({
     items: [
       task({}),
@@ -117,4 +119,14 @@ it("mostra em que etapa do quadro a tarefa está", async () => {
   const link = await screen.findByRole("link", { name: "Esperando resposta no quadro Sprint" })
   expect(link).toHaveAttribute("href", board.url)
   expect(screen.getByRole("link", { name: "Cartão fora do fluxo no quadro Sprint" })).toBeTruthy()
+})
+
+it("diz por que uma tarefa foi cancelada na fila", async () => {
+  api.listTasks.mockResolvedValue({
+    items: [task({ state: "canceled", detail: "a issue foi fechada enquanto a tarefa esperava" })],
+    nextCursor: null,
+  })
+  renderWithQuery(<AutomationSection onOpenConnections={vi.fn()} onOpenSession={vi.fn()} />)
+  expect(await screen.findByText("a issue foi fechada enquanto a tarefa esperava")).toBeVisible()
+  expect(screen.getAllByText("cancelada").length).toBeGreaterThan(0)
 })

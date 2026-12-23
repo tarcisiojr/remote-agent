@@ -107,6 +107,7 @@ export function NewTriggerForm({
         agent,
         permissionMode: mode,
         instructions,
+        waitDays: from?.waitDays,
         connectionId: account.picked ?? ((copy && account.selected) || undefined),
         teamId: teamId || undefined,
       }),

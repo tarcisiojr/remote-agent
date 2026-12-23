@@ -21,6 +21,7 @@ const TASK_STATE: Record<Task["state"], { label: string; variant: "default" | "s
   running: { label: "trabalhando", variant: "default" },
   failed: { label: "falhou", variant: "destructive" },
   stopped: { label: "sandbox apagada", variant: "secondary" },
+  canceled: { label: "cancelada", variant: "secondary" },
   done: { label: "concluída", variant: "secondary" },
 }
 
@@ -107,7 +108,7 @@ export function TaskList({ onOpenSession }: { onOpenSession: (sandboxId: string,
                   {t.board && <BoardPlace board={t.board} />}
                   {t.fix && <ChangeChecks fix={t.fix} />}
                   {t.state === "failed" && t.detail && <p className="truncate text-xs text-destructive">{t.detail}</p>}
-                  {t.state === "waiting" && t.detail && (
+                  {(t.state === "waiting" || t.state === "canceled") && t.detail && (
                     <p className="text-xs text-pretty text-muted-foreground first-letter:uppercase">{t.detail}</p>
                   )}
                 </TableCell>

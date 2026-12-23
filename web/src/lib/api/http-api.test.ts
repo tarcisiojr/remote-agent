@@ -360,7 +360,7 @@ describe("integrações, segredos e automação", () => {
       if (url.includes("/v1/secrets?")) return jsonResponse(200, list([{ name: "A" }, { name: "B" }]))
       if (url.includes("/v1/triggers?")) return jsonResponse(200, list([{ id: "trg-1" }]))
       if (url.includes("/v1/tasks?")) return jsonResponse(200, list([{ id: "tsk-1" }]))
-      if (url.includes("/v1/memories?")) return jsonResponse(200, list([]))
+      if (url.includes("/v1/memories?") || url.includes("/v1/queue?")) return jsonResponse(200, list([]))
       return jsonResponse(200, { ok: true })
     })
     const api = createHttpApi(fetcher)
@@ -395,6 +395,11 @@ describe("integrações, segredos e automação", () => {
     await api.deleteTrigger("trg-1")
     await expect(api.listTasks("abc")).resolves.toEqual({ items: [{ id: "tsk-1" }], nextCursor: null })
     await api.createMergeRequest("sbx-1", { sourceBranch: "a", targetBranch: "main", title: "t", description: "" })
+    await api.listQueue()
+    await api.cancelTask("tsk-1")
+    await api.confirmTask("tsk-1")
+    await api.cancelQueue("trg-1")
+    await api.confirmQueue("trg-1")
 
     const calls = fetcher.mock.calls.map((c) => `${c[1]?.method ?? "GET"} ${c[0]}`)
     expect(calls).toEqual([
@@ -430,6 +435,11 @@ describe("integrações, segredos e automação", () => {
       "DELETE /api/v1/triggers/trg-1",
       "GET /api/v1/tasks?_cursor=abc",
       "POST /api/v1/sandboxes/sbx-1/merge-requests",
+      "GET /api/v1/queue?_limit=200",
+      "POST /api/v1/tasks/tsk-1/cancel",
+      "POST /api/v1/tasks/tsk-1/confirm",
+      "POST /api/v1/triggers/trg-1/queue/cancel",
+      "POST /api/v1/triggers/trg-1/queue/confirm",
     ])
     for (const c of fetcher.mock.calls.filter((c) => c[1]?.method && c[1].method !== "GET")) {
       expect(c[1].headers["X-Requested-With"]).toBe("remote-agents")

@@ -1271,6 +1271,8 @@ export interface Trigger extends Owned, Permitted {
   review?: TriggerReview | null
   /** A correção do CI dos MRs e PRs das tarefas; nula, desligada. */
   fix?: TriggerFix | null
+  /** Por quantos dias uma tarefa dele espera na fila. */
+  waitDays?: number
   /** Só vem na criação e em `getTriggerWebhook`. */
   secret?: string
 }
@@ -1384,6 +1386,8 @@ export interface CreateTriggerRequest {
   teamId?: string
   review?: TriggerReview
   fix?: TriggerFix
+  /** De 1 a 90; ausente, 35. */
+  waitDays?: number
 }
 
 /** Algo de fora ligado ao trabalho de uma sandbox, de qualquer ferramenta. */
@@ -1479,9 +1483,9 @@ export interface Task extends Permitted {
   branch: string
   /**
    * "waiting": espera uma vaga da pessoa ou do time, ou a verba dele; `detail` diz qual. "done": o MR
-   * foi aceito. "stopped": a sandbox da tarefa foi apagada.
+   * foi aceito. "stopped": a sandbox da tarefa foi apagada. "canceled": saiu da fila sem começar.
    */
-  state: "waiting" | "starting" | "running" | "failed" | "stopped" | "done"
+  state: "waiting" | "starting" | "running" | "failed" | "stopped" | "canceled" | "done"
   detail?: string
   /** Onde ela está no quadro; ausente, nenhum a acompanha. */
   board?: TaskBoard
@@ -1489,6 +1493,31 @@ export interface Task extends Permitted {
   fix?: TaskFix
   createdAt: string
   updatedAt: string
+}
+
+/** Um trabalho que espera para começar. */
+export interface QueueItem extends Permitted {
+  id: string
+  /** "fix" é a correção do CI de um MR ou PR. */
+  kind: "task" | "review" | "fix"
+  triggerId: string
+  /** O nome do gatilho ou do agendamento ou, sem um, o repositório. */
+  triggerName: string
+  ownerId: string
+  ownerName: string
+  teamId?: string
+  title: string
+  /** A issue da tarefa, ou o MR ou PR do resto. */
+  number?: number
+  url?: string
+  /** "check": o servidor de código não respondeu. "restored": voltou de um backup e espera uma pessoa. */
+  reason: "limit" | "team_limit" | "team_budget" | "check" | "restored" | "other"
+  detail: string
+  since: string
+  /** Quando ela sai da fila sem começar; só nas tarefas. */
+  deadline?: string
+  /** O lugar entre as tarefas do mesmo gatilho; só nelas. */
+  position?: number
 }
 
 export interface TaskBoard {
@@ -2159,7 +2188,7 @@ export interface Page<T> {
 }
 
 export type TriggerPatch = Partial<
-  Pick<Trigger, "allowedUsers" | "instructions" | "listen" | "mention" | "agent" | "warm" | "connectionId">
+  Pick<Trigger, "allowedUsers" | "instructions" | "listen" | "mention" | "agent" | "warm" | "connectionId" | "waitDays">
 > & {
   review?: TriggerReview
   /** Desliga o revisor. */
@@ -2429,6 +2458,15 @@ export interface PlatformApi {
   applySandboxProfile(sandboxId: string): Promise<SandboxProfile>
   /** Mais recentes primeiro; sem cursor, começa do início. */
   listTasks(cursor?: string): Promise<Page<Task>>
+  /** O que espera para começar nos gatilhos que a pessoa pode parar. */
+  listQueue(): Promise<QueueItem[]>
+  /** Tira da fila uma tarefa que ainda não começou. */
+  cancelTask(id: string): Promise<void>
+  /** Todas as de um gatilho; devolve quantas saíram. */
+  cancelQueue(triggerId: string): Promise<{ count: number }>
+  /** Deixa começar uma tarefa que voltou de um backup. */
+  confirmTask(id: string): Promise<void>
+  confirmQueue(triggerId: string): Promise<{ count: number }>
   /** Vazio devolve a escolha do título ao agente. */
   renameSandbox(id: string, title: string): Promise<void>
   keepSandbox(id: string, change: SandboxKeeping): Promise<void>
