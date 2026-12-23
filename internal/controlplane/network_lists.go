@@ -12,9 +12,12 @@ const MaxNetworkHosts = 50
 // dos agentes. Só reduz: o que a organização não libera continua fechado.
 type NetworkList struct {
 	BlueprintID string
+	// Catalog diz, ao criar, que o blueprint vem do catálogo e não está no banco.
+	Catalog bool
 	// Hosts vazio é nenhum destino. Sem lista, o blueprint usa os da organização.
 	Hosts []string
-	// Revision muda a cada gravação: quem edita diz sobre qual está escrevendo.
+	// Revision muda a cada gravação e não se repete, nem numa lista refeita: quem edita diz
+	// sobre qual está escrevendo.
 	Revision  int
 	UpdatedBy string
 	UpdatedAt time.Time
@@ -40,8 +43,11 @@ type NetworkIdentity struct {
 type NetworkListStore interface {
 	// NetworkList devolve nil se o blueprint não tiver lista.
 	NetworkList(ctx context.Context, blueprintID string) (*NetworkList, error)
+	// NetworkLists traz as de todos os blueprints.
+	NetworkLists(ctx context.Context) ([]NetworkList, error)
 	// PutNetworkList troca a lista de revisão l.Revision, ou a cria se for 0, e
-	// devolve a gravada. ErrConflict diz que outra pessoa mudou antes.
+	// devolve a gravada. ErrConflict diz que outra pessoa mudou antes, e
+	// ErrNotFound, que o blueprint foi apagado.
 	PutNetworkList(ctx context.Context, l NetworkList) (NetworkList, error)
 	// DeleteNetworkList devolve ErrConflict se a lista não estiver nessa revisão.
 	DeleteNetworkList(ctx context.Context, blueprintID string, revision int) error

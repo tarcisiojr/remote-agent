@@ -103,16 +103,29 @@ func (s *Service) Identify(list func(ctx context.Context) ([]provider.Endpoint, 
 	s.directory = newDirectory(list)
 }
 
-func (s *Service) installation() []string {
+// ErrNotReady: o control plane acabou de iniciar, e os destinos da instalação só chegam com a
+// primeira sincronia do proxy. Calcular sem eles fecharia a rede de quem está de pé e faria
+// um blueprint restrito parecer igual aos outros.
+var ErrNotReady = &Refusal{"network_not_ready", "A plataforma acabou de iniciar e ainda não recebeu os destinos da rede. Tente de novo em alguns segundos."}
+
+// installation são os destinos da instalação, ou ErrNotReady antes da primeira sincronia.
+func (s *Service) installation() ([]string, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	return s.base
+	if s.base == nil {
+		return nil, ErrNotReady
+	}
+	return s.base, nil
 }
 
 // builtin são os destinos que valem sem regra do administrador, com a origem
 // de cada um: os da instalação e os dos agentes homologados.
 func (s *Service) builtin(ctx context.Context) ([]string, map[string]string, error) {
-	hosts := slices.Clone(s.installation())
+	installation, err := s.installation()
+	if err != nil {
+		return nil, nil, err
+	}
+	hosts := slices.Clone(installation)
 	source := map[string]string{}
 	for _, h := range hosts {
 		source[h] = SourceInstallation

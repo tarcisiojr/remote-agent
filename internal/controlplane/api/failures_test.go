@@ -112,7 +112,9 @@ func newFaultyHarness(t *testing.T) faultyHarness {
 		&NetworkRoutes{Network: testNetwork(db, svc, services.Blueprints.Library, log), Token: relayToken}, &ImageRoutes{Images: svc.Images().(*images.Service)})
 	ts := httptest.NewServer(handler(t, srv))
 	t.Cleanup(ts.Close)
-	return faultyHarness{harness: harness{ts: ts, svc: svc, blueprints: services.Blueprints, memories: services.Memories, store: store, authn: authn}, db: db, vault: vault, auto: auto, broken: relay, gl: glServer}
+	h := faultyHarness{harness: harness{ts: ts, svc: svc, blueprints: services.Blueprints, memories: services.Memories, store: store, authn: authn}, db: db, vault: vault, auto: auto, broken: relay, gl: glServer}
+	egressSync(t, h.harness, relayToken, `{"base":["pypi.org"],"identifies":true}`)
+	return h
 }
 
 func TestBancoForaDoArRespondeErroSemVazarDetalhes(t *testing.T) {

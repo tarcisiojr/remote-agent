@@ -186,13 +186,13 @@ func (s *Service) Requests(ctx context.Context, user cp.User) ([]Request, error)
 	if err != nil {
 		return nil, err
 	}
+	lists, err := s.lists(ctx)
+	if err != nil {
+		return nil, err
+	}
 	out := make([]Request, 0, len(list))
 	for _, q := range list {
-		r, err := s.listOf(ctx, q.BlueprintID)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, requestView(q, user, names.of(q.BlueprintID), r))
+		out = append(out, requestView(q, user, names.of(q.BlueprintID), lists[q.BlueprintID]))
 	}
 	return out, nil
 }
@@ -337,6 +337,9 @@ func (s *Service) answerCovered(ctx context.Context, by cp.User) error {
 		return err
 	}
 	org, err := s.organization(ctx)
+	if errors.Is(err, ErrNotReady) { // a próxima rodada responde
+		return nil
+	}
 	if err != nil {
 		return err
 	}
@@ -370,18 +373,18 @@ func (s *Service) Grants(ctx context.Context, user cp.User) ([]Grant, error) {
 	if err != nil {
 		return nil, err
 	}
+	lists, err := s.lists(ctx)
+	if err != nil {
+		return nil, err
+	}
 	out := make([]Grant, 0, len(list))
 	for _, g := range list {
 		if !g.Active(s.now()) {
 			continue
 		}
-		r, err := s.listOf(ctx, g.BlueprintID)
-		if err != nil {
-			return nil, err
-		}
 		out = append(out, Grant{
 			BlueprintID: g.BlueprintID, Blueprint: names.of(g.BlueprintID), Host: g.Host, Reason: g.Reason, AcceptsUploads: AcceptsUploads(g.Host),
-			OutsideList: !r.listed(g.Host), CreatedBy: g.CreatedBy, CreatedAt: g.CreatedAt, ExpiresAt: g.ExpiresAt,
+			OutsideList: !lists[g.BlueprintID].listed(g.Host), CreatedBy: g.CreatedBy, CreatedAt: g.CreatedAt, ExpiresAt: g.ExpiresAt,
 		})
 	}
 	return out, nil

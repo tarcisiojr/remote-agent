@@ -110,3 +110,29 @@ func TestCopiaLevaALista(t *testing.T) {
 		t.Fatalf("sem lista, a cópia também não tem: %v", err)
 	}
 }
+
+// Logo após um reinício não se sabe até onde a organização alcança, e o fechado pareceria
+// igual aos outros: o agente que tentasse nessa hora sairia do limite para sempre.
+func TestAgenteNaoAmpliaAposUmReinicio(t *testing.T) {
+	e, _ := narrowed(t)
+	ctx := t.Context()
+	sb, err := e.Svc.CreateSandbox(ctx, e.Ana, cp.CreateSandboxRequest{Blueprint: "fechado", RepoURL: autoRepo})
+	e.Svc.Wait()
+	if err != nil {
+		t.Fatal(err)
+	}
+	restarted := network.New(e.Store, e.Svc, cptest.QuietLog())
+	restarted.Agents, restarted.Blueprints = e.Svc.AgentHosts, e.Blueprints.UserBlueprint
+	e.Svc.UseNetwork(restarted)
+
+	if _, err := e.Blueprints.AgentUse(ctx, sb.ID, "linux-claude"); !errors.Is(err, network.ErrNotReady) {
+		t.Fatalf("AgentUse: %v", err)
+	}
+	if _, err := e.Svc.MoveSandbox(ctx, e.Ana, sb.ID, "linux-claude", true, nil); !errors.Is(err, network.ErrNotReady) {
+		t.Fatalf("troca: %v", err)
+	}
+	e.Svc.Wait()
+	if kept, err := e.Store.GetSandbox(ctx, sb.ID); err != nil || kept.Blueprint != "fechado" || kept.State != cp.StateRunning {
+		t.Fatalf("a sandbox segue como estava: %+v %v", kept, err)
+	}
+}

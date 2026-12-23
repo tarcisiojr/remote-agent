@@ -25,20 +25,38 @@ func (s *Store) NetworkList(ctx context.Context, blueprintID string) (*cp.Networ
 	return &l, err
 }
 
-func (s *Store) PutNetworkList(ctx context.Context, l cp.NetworkList) (cp.NetworkList, error) {
+func (s *Store) NetworkLists(ctx context.Context) ([]cp.NetworkList, error) {
+	rows, err := s.pool.Query(ctx, "SELECT "+networkListCols+" FROM network_lists WHERE scope = 'blueprint'")
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (cp.NetworkList, error) { return scanNetworkList(row) })
+}
+
+func (s *Store) PutNetworkList(ctx context.Context, l cp.NetworkList) (saved cp.NetworkList, err error) {
 	hosts := append([]string{}, l.Hosts...) // nil seria NULL
-	var row pgx.Row
-	if l.Revision == 0 {
-		row = s.pool.QueryRow(ctx, `INSERT INTO network_lists (scope, target_id, hosts, updated_by, updated_at) VALUES ('blueprint', $1, $2, $3, $4)
-			ON CONFLICT DO NOTHING RETURNING `+networkListCols, l.BlueprintID, hosts, l.UpdatedBy, l.UpdatedAt)
-	} else {
-		row = s.pool.QueryRow(ctx, `UPDATE network_lists SET hosts = $2, updated_by = $3, updated_at = $4, revision = revision + 1
-			WHERE scope = 'blueprint' AND target_id = $1 AND revision = $5 RETURNING `+networkListCols, l.BlueprintID, hosts, l.UpdatedBy, l.UpdatedAt, l.Revision)
-	}
-	saved, err := scanNetworkList(row)
-	if errors.Is(err, pgx.ErrNoRows) {
-		err = cp.ErrConflict
-	}
+	err = s.inTx(ctx, func(tx pgx.Tx) error {
+		var row pgx.Row
+		if l.Revision == 0 {
+			if !l.Catalog {
+				// A trava segura o blueprint: apagado no meio, a lista ficaria sem dono.
+				var one int
+				if err := tx.QueryRow(ctx, "SELECT 1 FROM blueprints WHERE id = $1 FOR KEY SHARE", l.BlueprintID).Scan(&one); err != nil {
+					return err
+				}
+			}
+			row = tx.QueryRow(ctx, `INSERT INTO network_lists (scope, target_id, hosts, updated_by, updated_at) VALUES ('blueprint', $1, $2, $3, $4)
+				ON CONFLICT DO NOTHING RETURNING `+networkListCols, l.BlueprintID, hosts, l.UpdatedBy, l.UpdatedAt)
+		} else {
+			row = tx.QueryRow(ctx, `UPDATE network_lists SET hosts = $2, updated_by = $3, updated_at = $4, revision = DEFAULT
+				WHERE scope = 'blueprint' AND target_id = $1 AND revision = $5 RETURNING `+networkListCols, l.BlueprintID, hosts, l.UpdatedBy, l.UpdatedAt, l.Revision)
+		}
+		var err error
+		if saved, err = scanNetworkList(row); errors.Is(err, pgx.ErrNoRows) {
+			return cp.ErrConflict
+		}
+		return err
+	})
 	return saved, mapErr(err)
 }
 

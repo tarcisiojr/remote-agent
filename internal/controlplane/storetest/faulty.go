@@ -750,6 +750,10 @@ func (f *Faulty) NetworkList(ctx context.Context, blueprintID string) (*cp.Netwo
 	return query(f, "NetworkList", func() (*cp.NetworkList, error) { return f.Store.NetworkList(ctx, blueprintID) })
 }
 
+func (f *Faulty) NetworkLists(ctx context.Context) ([]cp.NetworkList, error) {
+	return query(f, "NetworkLists", func() ([]cp.NetworkList, error) { return f.Store.NetworkLists(ctx) })
+}
+
 func (f *Faulty) PutNetworkList(ctx context.Context, l cp.NetworkList) (cp.NetworkList, error) {
 	return query(f, "PutNetworkList", func() (cp.NetworkList, error) { return f.Store.PutNetworkList(ctx, l) })
 }

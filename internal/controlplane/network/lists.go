@@ -238,7 +238,7 @@ func (s *Service) SetList(ctx context.Context, user cp.User, id string, req List
 	if err != nil {
 		return BlueprintNetwork{}, err
 	}
-	saved, err := s.store.PutNetworkList(ctx, cp.NetworkList{BlueprintID: id, Hosts: hosts, Revision: req.Revision, UpdatedBy: user.Name, UpdatedAt: s.now().UTC()})
+	saved, err := s.store.PutNetworkList(ctx, cp.NetworkList{BlueprintID: id, Catalog: b.Source == cp.BlueprintBuiltin, Hosts: hosts, Revision: req.Revision, UpdatedBy: user.Name, UpdatedAt: s.now().UTC()})
 	if errors.Is(err, cp.ErrConflict) {
 		return BlueprintNetwork{}, ErrListChanged
 	}

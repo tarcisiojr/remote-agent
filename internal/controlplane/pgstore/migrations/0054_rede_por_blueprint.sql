@@ -1,11 +1,15 @@
+-- Uma lista refeita não repete a revisão da anterior: quem ainda edita a antiga é recusado.
+CREATE SEQUENCE network_list_revisions;
+
 -- Destinos que uma lista mantém. Sem linha, vale a da organização: não ter lista e
 -- ter uma vazia são coisas diferentes. Sem chave para o blueprint, porque os do
--- catálogo não têm linha no banco.
+-- catálogo não têm linha no banco. Quantos cabem é conferido ao editar: a lista copiada
+-- do limite de uma sandbox pode ter mais.
 CREATE TABLE network_lists (
     scope       text NOT NULL CHECK (scope IN ('blueprint', 'team')),
     target_id   text NOT NULL,
-    hosts       text[] NOT NULL CHECK (cardinality(hosts) <= 50),
-    revision    integer NOT NULL DEFAULT 1,
+    hosts       text[] NOT NULL,
+    revision    bigint NOT NULL DEFAULT nextval('network_list_revisions'),
     updated_by  text NOT NULL DEFAULT '',
     updated_at  timestamptz NOT NULL DEFAULT now(),
     PRIMARY KEY (scope, target_id)

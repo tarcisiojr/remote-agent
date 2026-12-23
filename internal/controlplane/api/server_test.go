@@ -166,7 +166,9 @@ func newHarnessLive(t *testing.T, cfg Config, live cp.LiveSource) harness {
 	t.Cleanup(ts.Close)
 	cutOff := func(ctx context.Context, id string) { services.Sharing.Recheck(ctx); svc.CutOffPerson(ctx, id) }
 	logins.Logins.CutOff, services.Sessions.CutOff = cutOff, cutOff
-	return harness{sharing: services.Sharing, logins: logins, ts: ts, svc: svc, blueprints: services.Blueprints, memories: services.Memories, store: store, relay: relay, authn: authn}
+	h := harness{sharing: services.Sharing, logins: logins, ts: ts, svc: svc, blueprints: services.Blueprints, memories: services.Memories, store: store, relay: relay, authn: authn}
+	egressSync(t, h, relayToken, `{"base":["pypi.org"],"identifies":true}`)
+	return h
 }
 
 // testNetwork é a rede com as listas por blueprint ligadas e a identificação conferida.

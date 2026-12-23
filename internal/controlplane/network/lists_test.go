@@ -62,6 +62,11 @@ func newWorld(t *testing.T) *world {
 	if err := w.store.SetNetworkIdentity(t.Context(), cp.NetworkIdentity{State: cp.IdentityOK, CheckedAt: now}); err != nil {
 		t.Fatal(err)
 	}
+	for _, id := range []string{"bp-a", "bp-b", "bp-menor", "bp-docker", "bp-privado", "bp-api", "bp-web"} {
+		if err := w.store.CreateBlueprint(t.Context(), cp.Blueprint{ID: id, Name: id, Source: cp.BlueprintSnapshot, CreatedBy: dev.ID}); err != nil {
+			t.Fatal(err)
+		}
+	}
 	w.sync(t)
 	return w
 }

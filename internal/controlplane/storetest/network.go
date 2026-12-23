@@ -32,25 +32,26 @@ func testNetworkLists(t *testing.T, s cp.Store) {
 	}
 
 	// Uma lista vazia existe: é nenhum destino, e não os da organização.
-	saved, err := s.PutNetworkList(ctx, cp.NetworkList{BlueprintID: "linux", UpdatedBy: "Ana", UpdatedAt: at})
-	if err != nil || saved.Revision != 1 || saved.Hosts == nil {
+	saved, err := s.PutNetworkList(ctx, cp.NetworkList{BlueprintID: "linux", Catalog: true, UpdatedBy: "Ana", UpdatedAt: at})
+	if err != nil || saved.Revision == 0 || saved.Hosts == nil {
 		t.Fatalf("criar: %+v %v", saved, err)
 	}
 	narrowed(true)
 	if l, err := s.NetworkList(ctx, "linux"); err != nil || l == nil || l.Hosts == nil || len(l.Hosts) != 0 || l.UpdatedBy != "Ana" || !l.UpdatedAt.Equal(at) {
 		t.Fatalf("vazia: %+v %v", l, err)
 	}
-	if _, err := s.PutNetworkList(ctx, cp.NetworkList{BlueprintID: "linux"}); !errors.Is(err, cp.ErrConflict) {
+	if _, err := s.PutNetworkList(ctx, cp.NetworkList{BlueprintID: "linux", Catalog: true}); !errors.Is(err, cp.ErrConflict) {
 		t.Fatalf("criar a que já existe: %v", err)
 	}
+	first := saved.Revision
 	saved.Hosts = []string{"pypi.org", ".exemplo.com"}
-	if saved, err = s.PutNetworkList(ctx, saved); err != nil || saved.Revision != 2 || len(saved.Hosts) != 2 {
+	if saved, err = s.PutNetworkList(ctx, saved); err != nil || saved.Revision == first || len(saved.Hosts) != 2 {
 		t.Fatalf("mudar: %+v %v", saved, err)
 	}
-	if _, err := s.PutNetworkList(ctx, cp.NetworkList{BlueprintID: "linux", Revision: 1}); !errors.Is(err, cp.ErrConflict) {
+	if _, err := s.PutNetworkList(ctx, cp.NetworkList{BlueprintID: "linux", Revision: first}); !errors.Is(err, cp.ErrConflict) {
 		t.Fatalf("revisão velha: %v", err)
 	}
-	if err := s.DeleteNetworkList(ctx, "linux", 1); !errors.Is(err, cp.ErrConflict) {
+	if err := s.DeleteNetworkList(ctx, "linux", first); !errors.Is(err, cp.ErrConflict) {
 		t.Fatalf("apagar a revisão velha: %v", err)
 	}
 	// De várias gravações sobre a mesma revisão, só uma vale.
@@ -71,8 +72,25 @@ func testNetworkLists(t *testing.T, s cp.Store) {
 	if winners != 1 {
 		t.Fatalf("%d gravações valeram", winners)
 	}
-	if err := s.DeleteNetworkList(ctx, "linux", 3); err != nil {
+	lists, err := s.NetworkLists(ctx)
+	if err != nil || len(lists) != 1 || lists[0].BlueprintID != "linux" || len(lists[0].Hosts) != 2 {
+		t.Fatalf("todas as listas: %+v %v", lists, err)
+	}
+	if err := s.DeleteNetworkList(ctx, "linux", lists[0].Revision); err != nil {
 		t.Fatal(err)
+	}
+	narrowed(false)
+	// Refeita, a lista não repete uma revisão: quem ainda edita a antiga é recusado.
+	again, err := s.PutNetworkList(ctx, cp.NetworkList{BlueprintID: "linux", Catalog: true})
+	if err != nil || again.Revision == first || again.Revision == saved.Revision || again.Revision == lists[0].Revision {
+		t.Fatalf("refeita: %+v %v", again, err)
+	}
+	if err := s.DeleteNetworkList(ctx, "linux", again.Revision); err != nil {
+		t.Fatal(err)
+	}
+	// Só o do catálogo não está no banco: a lista de um apagado não teria quem a tirasse.
+	if _, err := s.PutNetworkList(ctx, cp.NetworkList{BlueprintID: "bp-apagado"}); !errors.Is(err, cp.ErrNotFound) {
+		t.Fatalf("lista sem blueprint: %v", err)
 	}
 	narrowed(false)
 
@@ -125,7 +143,7 @@ func testNetworkLimit(t *testing.T, s cp.Store, owner string) {
 			t.Fatal(err)
 		}
 	}
-	if l, err := s.NetworkList(ctx, "bp-lista"); err != nil || l == nil || l.Revision != 1 || !slices.Equal(l.Hosts, []string{".exemplo.com"}) {
+	if l, err := s.NetworkList(ctx, "bp-lista"); err != nil || l == nil || l.Revision == 0 || !slices.Equal(l.Hosts, []string{".exemplo.com"}) {
 		t.Fatalf("o blueprint nasce com a lista: %+v %v", l, err)
 	}
 	if l, err := s.NetworkList(ctx, "bp-vazia"); err != nil || l == nil || len(l.Hosts) != 0 {
@@ -133,6 +151,21 @@ func testNetworkLimit(t *testing.T, s cp.Store, owner string) {
 	}
 	if l, err := s.NetworkList(ctx, "bp-livre"); err != nil || l != nil {
 		t.Fatalf("ou sem nenhuma: %+v %v", l, err)
+	}
+
+	// Copiada do limite de uma sandbox, a lista pode ter mais do que se edita na tela.
+	long := make([]string, 3*cp.MaxNetworkHosts)
+	for i := range long {
+		long[i] = fmt.Sprintf("d%d.exemplo.com", i)
+	}
+	if err := s.CreateBlueprint(ctx, cp.Blueprint{ID: "bp-longa", Name: "d", CreatedBy: owner, Network: long}); err != nil {
+		t.Fatalf("lista longa: %v", err)
+	}
+	if l, err := s.NetworkList(ctx, "bp-longa"); err != nil || l == nil || !slices.Equal(l.Hosts, long) {
+		t.Fatalf("lista longa: %+v %v", l, err)
+	}
+	if err := s.DeleteBlueprint(ctx, "bp-longa"); err != nil {
+		t.Fatal(err)
 	}
 
 	create("sbx-rede-1", "bp-lista", nil)

@@ -32,6 +32,10 @@ func (o organization) all() []string {
 
 // organization lê os destinos da organização.
 func (s *Service) organization(ctx context.Context) (organization, error) {
+	installation, err := s.installation()
+	if err != nil {
+		return organization{}, err
+	}
 	rules, err := s.store.ListNetworkRules(ctx)
 	if err != nil {
 		return organization{}, err
@@ -55,7 +59,7 @@ func (s *Service) organization(ctx context.Context) (organization, error) {
 		return slices.DeleteFunc(slices.Clone(hosts), func(h string) bool { return off[h] })
 	}
 	return organization{
-		hosts:      slices.Concat(on(s.installation()), on(agents.Running), allowed),
+		hosts:      slices.Concat(on(installation), on(agents.Running), allowed),
 		agents:     on(agents.Running),
 		installing: on(agents.Installing),
 	}, nil
@@ -88,6 +92,16 @@ func (s *Service) listOf(ctx context.Context, blueprintID string) (r reach, err 
 		r.list = list.Hosts
 	}
 	return r, err
+}
+
+// lists traz as listas de todos os blueprints.
+func (s *Service) lists(ctx context.Context) (map[string]reach, error) {
+	all, err := s.store.NetworkLists(ctx)
+	out := make(map[string]reach, len(all))
+	for _, l := range all {
+		out[l.BlueprintID] = reach{list: l.Hosts}
+	}
+	return out, err
 }
 
 // blueprintReach é até onde vai uma sandbox nova do blueprint.

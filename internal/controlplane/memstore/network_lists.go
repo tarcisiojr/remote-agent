@@ -12,6 +12,7 @@ import (
 // networkState é o que se guarda da rede por blueprint.
 type networkState struct {
 	lists    map[string]cp.NetworkList // por blueprint
+	revision int                       // a última dada a uma lista
 	identity *cp.NetworkIdentity
 	requests map[string]cp.NetworkRequest
 	grants   map[grantKey]cp.NetworkGrant
@@ -24,7 +25,8 @@ func (n *networkState) putList(l cp.NetworkList) cp.NetworkList {
 		n.lists = map[string]cp.NetworkList{}
 	}
 	l.Hosts = append([]string{}, l.Hosts...)
-	l.Revision++
+	n.revision++
+	l.Revision = n.revision
 	n.lists[l.BlueprintID] = l
 	return l
 }
@@ -40,11 +42,25 @@ func (s *Store) NetworkList(_ context.Context, blueprintID string) (*cp.NetworkL
 	return &l, nil
 }
 
+func (s *Store) NetworkLists(context.Context) ([]cp.NetworkList, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := make([]cp.NetworkList, 0, len(s.network.lists))
+	for _, l := range s.network.lists {
+		l.Hosts = slices.Clone(l.Hosts)
+		out = append(out, l)
+	}
+	return out, nil
+}
+
 func (s *Store) PutNetworkList(_ context.Context, l cp.NetworkList) (cp.NetworkList, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.network.lists[l.BlueprintID].Revision != l.Revision {
 		return cp.NetworkList{}, cp.ErrConflict
+	}
+	if _, ok := s.blueprints[l.BlueprintID]; l.Revision == 0 && !l.Catalog && !ok {
+		return cp.NetworkList{}, cp.ErrNotFound
 	}
 	return s.network.putList(l), nil
 }

@@ -57,5 +57,6 @@ O proxy reconhece a sandbox pelo endereço de onde vem a conexão. No Docker, n�
 | "A plataforma não reconheceu esta conexão" no terminal | O control plane, o Docker ou a API do Kubernetes não responderam, ou há outro contêiner no mesmo endereço. Veja `remote_agents_egress_caller_lookups_total` em [observabilidade](observabilidade.md) |
 | "O proxy não reconhece as sandboxes pela rede" | NAT entre as sandboxes e o proxy, ou o proxy de uma versão anterior. As listas que já existem recusam tudo até resolver |
 | O control plane ficou fora | Com listas em uso, cada sandbox segue com os destinos que tinha por 5 minutos; depois, a internet dela para. Sem listas, nada muda |
+| "Ainda não recebeu os destinos da rede" | O control plane acabou de iniciar, e o proxy manda os destinos em até 15 segundos. Se continuar, o proxy está parado ou não alcança o control plane |
 | Liberei e continua recusado | Espere 20 segundos. Depois, veja se a lista do blueprint inclui o destino: a tela diz quando não inclui |
 | O programa ignora o proxy | A sandbox não tem outra saída. Configure-o para usar `HTTPS_PROXY` |

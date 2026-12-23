@@ -534,7 +534,8 @@ func TestPedidosComOBancoFora(t *testing.T) {
 		"prazos":    func() error { return o.Maintain(ctx) },
 	}
 	for method, names := range map[string][]string{
-		"NetworkList":          {"pedir", "listar", "aprovar", "recusar", "liberados", "sandbox", "blueprint", "origem"},
+		"NetworkList":          {"pedir", "aprovar", "recusar", "sandbox", "blueprint", "origem"},
+		"NetworkLists":         {"listar", "liberados"},
 		"NetworkGrants":        {"pedir", "aprovar", "liberados", "sandbox", "blueprint", "origem", "prazos"},
 		"NetworkRequests":      {"listar", "retirar", "aprovar", "recusar", "sandbox", "prazos"},
 		"ListNetworkRules":     {"pedir", "aprovar", "sandbox", "blueprint", "origem", "bloqueios", "prazos"},
