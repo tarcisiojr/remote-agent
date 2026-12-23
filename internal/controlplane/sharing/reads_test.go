@@ -270,7 +270,8 @@ func TestDownloadParadoAcaba(t *testing.T) {
 			t.Error("cortou por causa de quem baixa")
 		}
 		slow := newSteady(io.NopCloser(drip{2 * stallAfter}), stallAfter, func() { stopped = true })
-		if _, _ = slow.Read(make([]byte, 1)); !stopped {
+		_, _ = slow.Read(make([]byte, 1))
+		if synctest.Wait(); !stopped {
 			t.Error("uma leitura que não volta precisa acabar")
 		}
 	})
