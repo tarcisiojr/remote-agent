@@ -51,6 +51,8 @@
       "teamVariables": true
     },
     "sharing": {
+      "attachments": false,
+      "changes": true,
       "drive": false,
       "driveSeconds": 1800,
       "handoff": true,

@@ -190,6 +190,21 @@ export const POLICY_RULES: Record<string, PolicyRule> = {
     closing: "Os convites em vigor continuam, só para ver.",
     opening: "Quem é convidado poderá escrever sugestões. Nada chega ao agente sem o dono aceitar.",
   },
+  "sharing.changes": {
+    label: "Mostrar as mudanças a quem acompanha",
+    value: allowed,
+    closing: "Quem vê as mudanças perde o acesso na hora e continua vendo a tela. Permitir de novo não o devolve.",
+    opening:
+      "O dono poderá mostrar a quem convidou os commits e os diffs da sandbox inteira, também os das outras sessões dela.",
+  },
+  "sharing.attachments": {
+    label: "Mostrar os anexos a quem acompanha",
+    value: allowed,
+    closing:
+      "Quem vê os anexos perde o acesso na hora, até num download no meio. O que já foi baixado fica com a pessoa, e permitir de novo não devolve o acesso.",
+    opening:
+      "O dono poderá deixar quem convidou baixar os arquivos enviados na sessão. Eles podem ter senhas e chaves, e o que se baixa não volta.",
+  },
   "sharing.drive": {
     label: "Dar o controle de uma sessão",
     value: allowed,

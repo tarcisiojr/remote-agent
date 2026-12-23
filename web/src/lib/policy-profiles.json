@@ -49,6 +49,8 @@
       "teamVariables": true
     },
     "sharing": {
+      "attachments": false,
+      "changes": true,
       "drive": false,
       "driveSeconds": 1800,
       "handoff": true,
@@ -97,6 +99,8 @@
       "teamVariables": false
     },
     "sharing": {
+      "attachments": false,
+      "changes": false,
       "drive": false,
       "handoff": false,
       "outsideTeam": false,

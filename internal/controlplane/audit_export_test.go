@@ -128,6 +128,8 @@ func TestAuditoriaParaForaSemConteudo(t *testing.T) {
 		{"session.create", "corrigir-login", "", true},
 		{"session.kill", "corrigir-login", "", true},
 		{"session.control_give", "sessão=corrigir-login com=bia@example.com até=x", "sessão=oculta com=bia@example.com até=x", false},
+		{"session.access_on", "sessão=corrigir-login com=bia@example.com acesso=anexos", "sessão=oculta com=bia@example.com acesso=anexos", false},
+		{"session.attachment_download", `sessão=corrigir-login dono=ana@example.com arquivo="senhas.txt"`, "", true},
 	} {
 		got := cp.AuditEntry{Action: c.action, Detail: c.detail}.Outside()
 		if got.Detail != c.want || got.DetailHidden != c.hidden {

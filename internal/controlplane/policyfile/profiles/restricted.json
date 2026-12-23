@@ -39,6 +39,8 @@
       "teamVariables": false
     },
     "sharing": {
+      "attachments": false,
+      "changes": false,
       "drive": false,
       "handoff": false,
       "outsideTeam": false,

@@ -55,6 +55,7 @@ var closedDetails = []string{
 	"profile.personal_create", "profile.personal_delete", "profile.personal_restore", "profile.personal_state", "profile.personal_update",
 	"sandbox.connection", "sandbox.delete_cancel", "sandbox.lost", "sandbox.lost_all", "sandbox.pin", "sandbox.profile_failed", "sandbox.recover", "sandbox.rename", "sandbox.resume", "sandbox.stopped_outside", "sandbox.suspend", "sandbox.suspend_access", "sandbox.suspend_done", "sandbox.suspend_idle", "sandbox.unpin",
 	"secret.delete", "secret.put",
+	"session.attachment_download",
 	"session.suggest", "session.suggest_accept", "session.suggest_refuse", "session.suggest_withdraw",
 	"signing_key.rotate",
 	"task.comment", "task.instruction", "task.move",
