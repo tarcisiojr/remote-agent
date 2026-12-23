@@ -95,7 +95,9 @@ export function PolicyComparisonView({
         </Folded>
       )}
       {stricter.length > 0 && (
-        <Folded title={`Ficam como estão: ${rules(stricter.length)}, já mais ${stricter.length === 1 ? "fechada" : "fechadas"} que no ${name}`}>
+        <Folded
+          title={`Ficam como estão: ${rules(stricter.length)}, já mais ${stricter.length === 1 ? "fechada" : "fechadas"} que no ${name}`}
+        >
           <Values of={stricter} />
         </Folded>
       )}
