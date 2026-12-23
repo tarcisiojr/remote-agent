@@ -202,7 +202,7 @@ func (a *Service) answer(ctx context.Context, t cp.Trigger, task cp.Task, in Not
 		reply = "Recebido. O agente está cuidando disso."
 	}
 	if now, currentErr := a.currentTask(ctx, task); currentErr == nil && now.State == cp.TaskWaiting {
-		if in.IssueIID > 0 && task.State != cp.TaskWaiting && strings.HasPrefix(now.Detail, waitingBudget) {
+		if in.IssueIID > 0 && task.BudgetTold == nil && now.BudgetTold != nil {
 			return // foi este comentário que a pôs na fila, e tellNoBudget já contou na issue
 		}
 		reply = "Recebido. A tarefa está na fila, e o agente lê isto quando ela começar."
@@ -291,7 +291,7 @@ func (a *Service) deliver(ctx context.Context, owner cp.User, t cp.Trigger, task
 		return err
 	}
 	if task.State == cp.TaskWaiting {
-		return a.store.WaitTask(ctx, task.ID, prompt, task.Detail) // vai junto quando ela começar
+		return a.store.WaitTask(ctx, task.ID, cp.Wait{Pending: prompt, Detail: task.Detail}) // vai junto quando ela começar
 	}
 	if task.Session != "" {
 		a.setStage(ctx, task, cp.StageWorking) // antes: o agente pode responder em seguida

@@ -44,6 +44,9 @@ type Upkeep struct {
 	Responsible *Responsible `json:"responsible,omitempty"`
 	// Editable diz se quem pergunta pode mudar a manutenção.
 	Editable bool `json:"editable"`
+	// NoRoom diz a quem edita que o teste nunca abriria com a vaga dele, porque o limite é
+	// de uma sandbox ligada: "person", o de cada pessoa, ou "team", o do time.
+	NoRoom string `json:"noRoom,omitempty"`
 }
 
 // InForce são os arquivos que uma atualização roda. Digest é o resumo deles.
@@ -143,6 +146,9 @@ func (s *Service) viewUpkeep(ctx context.Context, user cp.User, b cp.Blueprint, 
 	out := Upkeep{Test: u.Test, Refresh: u.Refresh, Cron: u.Cron, TimeZone: u.TimeZone, NextRunAt: u.NextRunAt, OnFix: u.OnFix, Refreshable: err == nil, Checks: append([]string{}, b.Checks...), Editable: editable(b, user)}
 	if out.Editable { // o endereço pode ser de um repositório que os outros não veem
 		out.RepoURL, out.Branch = u.RepoURL, u.RepoBranch
+		if out.NoRoom, err = s.sandboxes.TrialNoRoom(ctx, user, b); err != nil {
+			return Upkeep{}, err
+		}
 	}
 	if out.Refreshable {
 		out.InForce = &InForce{Version: current.Version, Devcontainer: current.Devcontainer, Dockerfile: current.Dockerfile, Digest: sourceOf(current)}

@@ -73,8 +73,8 @@ func (s *Store) StartRun(ctx context.Context, r cp.BlueprintRun, v *cp.Blueprint
 }
 
 func (s *Store) MoveRun(ctx context.Context, r cp.BlueprintRun, from string) (bool, error) {
-	tag, err := s.pool.Exec(ctx, `UPDATE blueprint_runs SET state = $3, state_at = $4, sandbox_id = $5, attempts = $6, started_at = $7
-		WHERE id = $1 AND state = $2 AND finished_at IS NULL`, r.ID, from, r.State, r.StateAt, r.SandboxID, r.Attempts, r.StartedAt)
+	tag, err := s.pool.Exec(ctx, `UPDATE blueprint_runs SET state = $3, state_at = $4, sandbox_id = $5, attempts = $6, started_at = $7, error = $8
+		WHERE id = $1 AND state = $2 AND finished_at IS NULL`, r.ID, from, r.State, r.StateAt, r.SandboxID, r.Attempts, r.StartedAt, r.Error)
 	return err == nil && tag.RowsAffected() > 0, err
 }
 

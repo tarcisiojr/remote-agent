@@ -43,7 +43,7 @@ func TestAvisoEsperaOPrecoQueMuda(t *testing.T) {
 	month := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
 	wrong, right := cp.Price{Currency: "BRL", CPUHour: 100, TimeZone: "UTC"}, cp.Price{Currency: "BRL", CPUHour: 1, TimeZone: "UTC"}
 	b := cp.TeamBudget{TeamID: "t1", Amount: 5}
-	err := errors.Join(s.CreateTeam(ctx, cp.Team{ID: "t1", Name: "t1"}), s.SetUsagePrice(ctx, &wrong), s.SetTeamBudget(ctx, b))
+	err := errors.Join(s.CreateTeam(ctx, cp.Team{ID: "t1", Name: "t1"}), s.SetUsagePrice(ctx, &wrong), storetest.GiveBudget(s, b))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -208,7 +208,7 @@ func TestUsoComBancoForaDoAr(t *testing.T) {
 	_, markErr := s.MarkBudget(ctx, cp.TeamBudget{}, cp.Price{}, time.Now(), 80)
 	for name, err := range map[string]error{
 		"TeamsTime": teamsErr, "SandboxTime": sandboxErr, "UsagePrice": priceErr, "TeamBudgets": budgetsErr, "MarkBudget": markErr,
-		"SetUsagePrice": s.SetUsagePrice(ctx, &cp.Price{}), "SetTeamBudget": s.SetTeamBudget(ctx, cp.TeamBudget{Amount: 1}),
+		"SetUsagePrice": s.SetUsagePrice(ctx, &cp.Price{}), "SetTeamBudget": storetest.GiveBudget(s, cp.TeamBudget{TeamID: "t1", Amount: 1}),
 		"StartUsage": startErr, "Usage": usageErr, "SetSandboxResources": s.SetSandboxResources(ctx, "x", 1, 1),
 		"EndRun": s.EndRun(ctx, "x", time.Now()), "BeatUsage": s.BeatUsage(ctx), "PurgeUsage": s.PurgeUsage(ctx, time.Now(), 1),
 	} {

@@ -2,6 +2,7 @@ package storetest
 
 import (
 	"errors"
+	"slices"
 	"strconv"
 	"sync"
 	"sync/atomic"
@@ -18,6 +19,7 @@ func RunBudgets(t *testing.T, newBench func(t *testing.T) UsageBench) {
 		"verba":                      testBudgets,
 		"verba de um time apagado":   testBudgetOfDeletedTeam,
 		"quota sem verba":            testQuotaWithoutAmount,
+		"mudanças ao mesmo tempo":    testBudgetChanges,
 		"quota do time":              testTeamQuota,
 		"quota do time em disputa":   testTeamQuotaRace,
 		"avisos do mês":              testBudgetMarks,
@@ -59,6 +61,14 @@ func testPrice(u *usageTest) {
 	}
 }
 
+// GiveBudget troca tudo o que o time tem.
+func GiveBudget(s cp.Store, b cp.TeamBudget) error {
+	_, _, err := s.SetTeamBudget(ctx, b.TeamID, cp.TeamBudgetChange{Amount: &b.Amount, Block: &b.Block, Running: &b.Running})
+	return err
+}
+
+func (u *usageTest) give(b cp.TeamBudget) error { return GiveBudget(u.Store, b) }
+
 func (u *usageTest) budgets(want ...cp.TeamBudget) {
 	u.Helper()
 	got, err := u.TeamBudgets(ctx)
@@ -77,22 +87,35 @@ func testBudgets(u *usageTest) {
 	u.team("t1")
 	u.team("t2")
 	u.budgets()
-	u.must(u.SetTeamBudget(ctx, cp.TeamBudget{TeamID: "t2", Amount: 7}))
-	u.must(u.SetTeamBudget(ctx, cp.TeamBudget{TeamID: "t1", Amount: 5}))
-	u.must(u.SetTeamBudget(ctx, cp.TeamBudget{TeamID: "t1", Amount: 6}))
+	u.must(u.give(cp.TeamBudget{TeamID: "t2", Amount: 7}))
+	u.must(u.give(cp.TeamBudget{TeamID: "t1", Amount: 5}))
+	u.must(u.give(cp.TeamBudget{TeamID: "t1", Amount: 6}))
 	u.budgets(cp.TeamBudget{TeamID: "t1", Amount: 6}, cp.TeamBudget{TeamID: "t2", Amount: 7})
-	if err := u.SetTeamBudget(ctx, cp.TeamBudget{TeamID: "nenhum", Amount: 1}); !errors.Is(err, cp.ErrNotFound) {
+	if err := u.give(cp.TeamBudget{TeamID: "nenhum", Amount: 1}); !errors.Is(err, cp.ErrNotFound) {
 		u.Errorf("time inexistente: %v", err)
 	}
+	for _, c := range []cp.TeamBudgetChange{{Running: new(3)}, {Block: new(true)}, {Amount: new(int64(9))}} { // só muda o que vem
+		if _, _, err := u.SetTeamBudget(ctx, "t1", c); err != nil {
+			u.Fatal(err)
+		}
+	}
+	u.budgets(cp.TeamBudget{TeamID: "t1", Amount: 9, Block: true, Running: 3}, cp.TeamBudget{TeamID: "t2", Amount: 7})
+	before, after, err := u.SetTeamBudget(ctx, "t1", cp.TeamBudgetChange{Running: new(0)})
+	if err != nil || before != (cp.TeamBudget{TeamID: "t1", Amount: 9, Block: true, Running: 3}) || after != (cp.TeamBudget{TeamID: "t1", Amount: 9, Block: true}) {
+		u.Errorf("antes e depois: %+v %+v %v", before, after, err)
+	}
+	if _, _, err := u.SetTeamBudget(ctx, "t1", cp.TeamBudgetChange{Amount: new(int64)}); !errors.Is(err, cp.ErrInvalidInput) {
+		u.Errorf("impedir sem verba: %v", err)
+	}
 	for range 2 {
-		u.must(u.SetTeamBudget(ctx, cp.TeamBudget{TeamID: "t1"}))
+		u.must(u.give(cp.TeamBudget{TeamID: "t1"}))
 		u.budgets(cp.TeamBudget{TeamID: "t2", Amount: 7})
 	}
 }
 
 func testBudgetOfDeletedTeam(u *usageTest) {
 	u.team("t1")
-	u.must(u.SetTeamBudget(ctx, cp.TeamBudget{TeamID: "t1", Amount: 5}))
+	u.must(u.give(cp.TeamBudget{TeamID: "t1", Amount: 5}))
 	u.must(u.DeleteTeam(ctx, "t1"))
 	u.budgets()
 }
@@ -104,18 +127,30 @@ func testQuotaWithoutAmount(u *usageTest) {
 	for _, b := range []cp.TeamBudget{
 		{TeamID: "t1", Running: 3}, {TeamID: "t1", Amount: 5, Block: true, Running: 3}, {TeamID: "t1", Amount: 5, Block: true}, {TeamID: "t1", Amount: 5, Running: 1},
 	} {
-		u.must(u.SetTeamBudget(ctx, b))
+		u.must(u.give(b))
 		u.budgets(b)
 	}
 	marked, err := u.MarkBudget(ctx, cp.TeamBudget{TeamID: "t1", Amount: 5}, somePrice, november, 80)
 	if err != nil || !marked {
 		u.Fatalf("primeiro aviso: %v %v", marked, err)
 	}
-	u.must(u.SetTeamBudget(ctx, cp.TeamBudget{TeamID: "t1", Amount: 5, Block: true, Running: 9}))
-	if marked, err := u.MarkBudget(ctx, cp.TeamBudget{TeamID: "t1", Amount: 5}, somePrice, november, 80); err != nil || marked {
-		u.Errorf("mudar só a quota ou o bloqueio não avisa de novo: %v %v", marked, err)
+	u.must(u.give(cp.TeamBudget{TeamID: "t1", Amount: 5, Block: true, Running: 9}))
+	on := cp.TeamBudget{TeamID: "t1", Amount: 5, Block: true}
+	mark := func(what string, b cp.TeamBudget, level int, want bool) {
+		u.Helper()
+		if marked, err := u.MarkBudget(ctx, b, somePrice, november, level); err != nil || marked != want {
+			u.Errorf("%s: %v %v", what, marked, err)
+		}
 	}
-	u.must(u.SetTeamBudget(ctx, cp.TeamBudget{TeamID: "t1"}))
+	mark("mudar só a quota ou o bloqueio não repete o aviso de perto", on, 80, false)
+	mark("o aviso de antes da opção não vale", cp.TeamBudget{TeamID: "t1", Amount: 5}, 100, false)
+	mark("a verba acabou", on, 100, true)
+	u.must(u.give(cp.TeamBudget{TeamID: "t1", Amount: 5}))
+	mark("deixar de impedir não avisa de novo", cp.TeamBudget{TeamID: "t1", Amount: 5}, 100, false)
+	u.must(u.give(on))
+	mark("passar a impedir com a verba já atingida avisa", on, 100, true)
+	mark("uma vez", on, 100, false)
+	u.must(u.give(cp.TeamBudget{TeamID: "t1"}))
 	u.budgets()
 }
 
@@ -134,12 +169,12 @@ func testTeamQuota(u *usageTest) {
 	}
 	u.must(create("parada", u.ana, "t1", "", 0))
 	u.off("parada")
-	u.must(u.SetTeamBudget(ctx, cp.TeamBudget{TeamID: "t1", Running: 2}))
+	u.must(u.give(cp.TeamBudget{TeamID: "t1", Running: 2}))
 	u.must(create("a", u.ana, "t1", "", 0))
 	full("a reserva deixa uma vaga livre", create("r", u.bia, "t1", "trg", 0))
-	u.must(u.SetTeamBudget(ctx, cp.TeamBudget{TeamID: "t1", Running: 3}))
+	u.must(u.give(cp.TeamBudget{TeamID: "t1", Running: 3}))
 	u.must(create("r", u.bia, "t1", "trg", 0))
-	u.must(u.SetTeamBudget(ctx, cp.TeamBudget{TeamID: "t1", Running: 2}))
+	u.must(u.give(cp.TeamBudget{TeamID: "t1", Running: 2}))
 	u.must(create("b", u.bia, "t1", "", 0)) // a reserva não conta contra as pessoas
 	full("criar", create("c", u.ana, "t1", "", 0))
 	full("retomar", u.ResumeSandbox(ctx, "parada", cp.StateSuspended, 0))
@@ -153,7 +188,7 @@ func testTeamQuota(u *usageTest) {
 	u.off("b")
 	u.must(u.ResumeSandbox(ctx, "parada", cp.StateSuspended, 0))
 	// Diminuir não desliga nada; tirar a quota libera.
-	u.must(u.SetTeamBudget(ctx, cp.TeamBudget{TeamID: "t1"}))
+	u.must(u.give(cp.TeamBudget{TeamID: "t1"}))
 	if sb, err := u.ClaimWarmSandbox(ctx, "trg", "linux", "", 0); err != nil || sb.ID != "r" {
 		u.Errorf("sem quota: %+v %v", sb, err)
 	}
@@ -175,7 +210,7 @@ func testTeamQuotaRace(u *usageTest) {
 		u.must(u.CreateSandbox(ctx, sandbox("reserva", i, cp.StateSuspended, "trg"+strconv.Itoa(i)), cp.Quota{}))
 	}
 	quota := cp.TeamBudget{TeamID: "t1", Running: limit}
-	u.must(u.SetTeamBudget(ctx, quota))
+	u.must(u.give(quota))
 	var wg sync.WaitGroup
 	for i := range each {
 		for _, turnOn := range []func() error{
@@ -199,7 +234,7 @@ func testTeamQuotaRace(u *usageTest) {
 			})
 		}
 		wg.Go(func() {
-			if err := u.SetTeamBudget(ctx, quota); err != nil {
+			if err := u.give(quota); err != nil {
 				u.Errorf("regravar a quota: %v", err)
 			}
 		})
@@ -215,6 +250,29 @@ func testTeamQuotaRace(u *usageTest) {
 	}
 	if on != limit {
 		u.Errorf("ligadas no time: %d, esperado %d", on, limit)
+	}
+}
+
+// testBudgetChanges muda a verba, o bloqueio e a quota ao mesmo tempo, por pessoas
+// diferentes, num time que ainda não tem nada: nenhuma mudança se perde.
+func testBudgetChanges(u *usageTest) {
+	for i := range 20 {
+		id := "t" + strconv.Itoa(i)
+		u.team(id)
+		var wg sync.WaitGroup
+		for _, c := range []cp.TeamBudgetChange{{Amount: new(int64(5))}, {Running: new(3)}} {
+			wg.Go(func() {
+				if _, _, err := u.SetTeamBudget(ctx, id, c); err != nil {
+					u.Error(err)
+				}
+			})
+		}
+		wg.Wait()
+		all, err := u.TeamBudgets(ctx)
+		u.must(err)
+		if !slices.Contains(all, cp.TeamBudget{TeamID: id, Amount: 5, Running: 3}) {
+			u.Fatalf("uma mudança se perdeu: %+v", all)
+		}
 	}
 }
 
@@ -237,7 +295,7 @@ func testBudgetMarks(u *usageTest) {
 		}
 	}
 	mark("sem orçamento", b, november, 80, false)
-	u.must(u.SetTeamBudget(ctx, b))
+	u.must(u.give(b))
 	mark("o primeiro", b, november, 80, true)
 	mark("o mesmo", b, november, 80, false)
 	mark("valor que já mudou", cp.TeamBudget{TeamID: "t1", Amount: 4}, november, 100, false)
@@ -245,10 +303,10 @@ func testBudgetMarks(u *usageTest) {
 	mark("um menor", b, november, 80, false)
 	mark("outro mês", b, december, 80, true)
 	mark("o mês que voltou", b, november, 100, false)
-	u.must(u.SetTeamBudget(ctx, b))
+	u.must(u.give(b))
 	mark("gravar o mesmo valor não avisa de novo", b, december, 80, false)
 	b.Amount = 9
-	u.must(u.SetTeamBudget(ctx, b))
+	u.must(u.give(b))
 	mark("com outro valor, avisa", b, december, 80, true)
 }
 
@@ -266,7 +324,7 @@ func testPriceResetsMarks(u *usageTest) {
 	}
 	for _, b := range budgets {
 		u.team(b.TeamID)
-		u.must(u.SetTeamBudget(ctx, b))
+		u.must(u.give(b))
 	}
 	p := somePrice
 	mark("sem preço", p, false)
@@ -297,7 +355,7 @@ func testPriceResetsMarks(u *usageTest) {
 func testBudgetMarkPriceRace(u *usageTest) {
 	u.team("t1")
 	b := cp.TeamBudget{TeamID: "t1", Amount: 5}
-	u.must(u.SetTeamBudget(ctx, b))
+	u.must(u.give(b))
 	wrong, right := somePrice, somePrice
 	wrong.CPUHour *= 100
 	for range 20 {
@@ -325,7 +383,7 @@ func testBudgetMarkRace(u *usageTest) {
 	u.team("t1")
 	b := cp.TeamBudget{TeamID: "t1", Amount: 5}
 	u.must(u.SetUsagePrice(ctx, &somePrice))
-	u.must(u.SetTeamBudget(ctx, b))
+	u.must(u.give(b))
 	var won atomic.Int32
 	var wg sync.WaitGroup
 	for range 10 {

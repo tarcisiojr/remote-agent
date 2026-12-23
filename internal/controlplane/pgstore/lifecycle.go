@@ -204,7 +204,7 @@ func (s *Store) YieldReserve(ctx context.Context, id, pool string, from, to cp.S
 	})
 }
 
-func (s *Store) WaitTask(ctx context.Context, id, pending, detail string) error {
+func (s *Store) WaitTask(ctx context.Context, id string, w cp.Wait) error {
 	return s.inTx(ctx, func(tx pgx.Tx) error {
 		// Quem tenta e não acha vaga volta à fila: é a mesma espera, e um evento só.
 		var queued bool
@@ -212,15 +212,21 @@ func (s *Store) WaitTask(ctx context.Context, id, pending, detail string) error 
 			return mapErr(err)
 		}
 		t, err := scanTask(tx.QueryRow(ctx, `UPDATE tasks SET state = 'waiting', detail = $3, updated_at = now(), waiting_since = coalesce(waiting_since, now()),
-			pending = CASE WHEN pending = '' OR $2 = '' THEN pending || $2 ELSE pending || E'\n\n' || $2 END WHERE id = $1 RETURNING `+taskCols, id, pending, detail))
+			pending = CASE WHEN pending = '' OR $2 = '' THEN pending || $2 ELSE pending || E'\n\n' || $2 END WHERE id = $1 RETURNING `+taskCols, id, w.Pending, w.Detail))
 		if err == nil {
 			err = setTaskUsage(ctx, tx, id, t.State)
 		}
 		if err != nil || queued {
 			return err
 		}
-		return s.emit(ctx, tx, cp.SlotFacts(t))
+		return s.emit(ctx, tx, cp.SlotFacts(t, w.Reason))
 	})
+}
+
+// MarkBudgetTold registra o mês contado, se ele ainda não foi.
+func (s *Store) MarkBudgetTold(ctx context.Context, id string, month time.Time) (bool, error) {
+	tag, err := s.pool.Exec(ctx, "UPDATE tasks SET budget_told = $2 WHERE id = $1 AND state = 'waiting' AND (budget_told IS NULL OR budget_told < $2)", id, month)
+	return tag.RowsAffected() == 1, err
 }
 
 // SetWaitingDetail troca o que a tarefa espera, se ela ainda espera.

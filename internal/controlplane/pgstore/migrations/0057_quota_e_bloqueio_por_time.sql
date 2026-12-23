@@ -7,3 +7,6 @@ ALTER TABLE team_budgets
     ADD COLUMN running integer CHECK (running BETWEEN 1 AND 10000),
     ADD CONSTRAINT team_budgets_something CHECK (amount IS NOT NULL OR running IS NOT NULL),
     ADD CONSTRAINT team_budgets_block CHECK (NOT block OR amount IS NOT NULL);
+
+-- O mês da verba cuja falta já foi contada ao dono da tarefa e na issue dela.
+ALTER TABLE tasks ADD COLUMN budget_told date;

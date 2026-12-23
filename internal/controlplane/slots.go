@@ -1,6 +1,7 @@
 package controlplane
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -13,6 +14,16 @@ import (
 type OnSandbox struct {
 	ID    string `json:"id"`
 	Title string `json:"title,omitempty"`
+	// OwnerName é de quem ela é; ausente, de quem pediu.
+	OwnerName string `json:"ownerName,omitempty"`
+}
+
+// OnCount escreve quantas sandboxes ligadas: "1 sandbox ligada".
+func OnCount(n int) string {
+	if n == 1 {
+		return "1 sandbox ligada"
+	}
+	return fmt.Sprintf("%d sandboxes ligadas", n)
 }
 
 // RunningLimitError é a recusa de ligar além do limite da pessoa. É um
@@ -26,7 +37,7 @@ type RunningLimitError struct {
 // Error não diz quais são: o texto também chega a agentes, e o título é escrito
 // por outros.
 func (e *RunningLimitError) Error() string {
-	return fmt.Sprintf("o limite é de %d sandboxes ligadas ao mesmo tempo por pessoa; suspenda uma para continuar", e.Limit)
+	return fmt.Sprintf("o limite é de %s ao mesmo tempo por pessoa; suspenda uma para continuar", OnCount(e.Limit))
 }
 
 func (e *RunningLimitError) Unwrap() error { return ErrConflict }
@@ -74,7 +85,7 @@ func (s *Service) nameRunning(ctx context.Context, user User, ownerID, teamID st
 			s.log.WarnContext(ctx, "não foi possível listar as sandboxes ligadas do time", "erro", listErr)
 			return err
 		}
-		return &TeamRunningLimitError{TeamName: team.TeamName, Limit: team.Limit, Sandboxes: occupying(list, user, SuspendSandbox)}
+		return &TeamRunningLimitError{TeamName: team.TeamName, Limit: team.Limit, Sandboxes: s.occupying(ctx, list, user, SuspendSandbox)}
 	}
 	var full *RunningLimitError
 	if !errors.As(err, &full) {
@@ -85,17 +96,24 @@ func (s *Service) nameRunning(ctx context.Context, user User, ownerID, teamID st
 		s.log.WarnContext(ctx, "não foi possível listar as sandboxes ligadas", "erro", listErr)
 		return err
 	}
-	return &RunningLimitError{Limit: full.Limit, Sandboxes: occupying(list, user, ViewSandbox)}
+	return &RunningLimitError{Limit: full.Limit, Sandboxes: s.occupying(ctx, list, user, ViewSandbox)}
 }
 
-// occupying são as que ocupam vaga e em que a pessoa pode fazer a ação.
-func occupying(list []Sandbox, user User, action Action) (out []OnSandbox) {
+// occupying são as que ocupam vaga e em que a pessoa pode fazer a ação: as dela vêm
+// antes, e as outras dizem de quem são, para ninguém parar o trabalho alheio sem saber.
+func (s *Service) occupying(ctx context.Context, list []Sandbox, user User, action Action) []OnSandbox {
+	var mine, others []OnSandbox
+	names := s.OwnerNames(ctx)
 	for _, sb := range list {
-		if sb.State.On() && sb.Pool == "" && Can(user, action, sb.Resource()) {
-			out = append(out, OnSandbox{sb.ID, sb.Title})
+		switch {
+		case !sb.State.On() || sb.Pool != "" || !Can(user, action, sb.Resource()):
+		case sb.OwnerID == user.ID:
+			mine = append(mine, OnSandbox{ID: sb.ID, Title: sb.Title})
+		default:
+			others = append(others, OnSandbox{ID: sb.ID, Title: sb.Title, OwnerName: cmp.Or(names(sb.OwnerID), "outra pessoa")})
 		}
 	}
-	return out
+	return append(mine, others...)
 }
 
 // YieldReserves suspende as reservas prontas do dono que, com as sandboxes dele,
@@ -116,7 +134,7 @@ func (s *Service) YieldReserves(ctx context.Context, ownerID string) error {
 }
 
 // yieldOver cede as reservas prontas de list até sobrarem limit ligadas.
-func (s *Service) yieldOver(ctx context.Context, list []Sandbox, limit int) (err error) {
+func (s *Service) yieldOver(ctx context.Context, list []Sandbox, limit int) error {
 	slices.SortStableFunc(list, func(a, b Sandbox) int {
 		if a.Trial() == b.Trial() {
 			return 0
@@ -138,6 +156,7 @@ func (s *Service) yieldOver(ctx context.Context, list []Sandbox, limit int) (err
 		if sb.Pool == "" || sb.State != StateRunning {
 			continue
 		}
+		var err error
 		connected := false
 		if !sb.Trial() {
 			_, connected, err = s.Live(ctx, sb.ID)

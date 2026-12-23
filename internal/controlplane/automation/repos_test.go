@@ -266,7 +266,7 @@ func TestTarefaEmEsperaSobreviveAFalhaDaConferencia(t *testing.T) {
 	task := settled(t, a, tr, 7)
 	suspend(t, a, task.SandboxID)
 	a.Sessions.InputErr = errors.New("sandbox não conectada")
-	if err := a.Store.WaitTask(ctx, task.ID, "faltou um caso", ""); err != nil {
+	if err := a.Store.WaitTask(ctx, task.ID, cp.Wait{Pending: "faltou um caso", Detail: ""}); err != nil {
 		t.Fatal(err)
 	}
 	db.Fail("OrganizationRepos")

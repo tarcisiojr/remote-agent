@@ -159,6 +159,15 @@ type Expiry struct {
 	PinnedToo bool
 }
 
+// Wait é o que uma tarefa espera na fila.
+type Wait struct {
+	// Pending é o que falta dizer ao agente.
+	Pending string
+	// Detail é o que a tela mostra, e Reason, o motivo no evento de quem entra na fila
+	// agora; vazio, é o limite da pessoa.
+	Detail, Reason string
+}
+
 // Quota é quantas sandboxes uma pessoa pode ter e quantas ligadas; 0 não limita.
 type Quota struct {
 	Owned, Running int
@@ -383,10 +392,13 @@ type TaskStore interface {
 	TriggerTasksSince(ctx context.Context, triggerID string, since time.Time) ([]Task, error)
 	// StartingTasks traz as tarefas que ainda estão abrindo.
 	StartingTasks(ctx context.Context) ([]Task, error)
-	// WaitTask põe a tarefa à espera de uma vaga, com o que falta dizer ao
-	// agente. Quem já esperava mantém o lugar na fila, e o texto novo vai depois
-	// do que já estava guardado. Pending some quando ela começa ou falha.
-	WaitTask(ctx context.Context, id, pending, detail string) error
+	// WaitTask põe a tarefa na fila. Quem já esperava mantém o lugar, e o texto novo
+	// vai depois do que já estava guardado. Pending some quando ela começa ou falha.
+	WaitTask(ctx context.Context, id string, w Wait) error
+	// MarkBudgetTold registra que a falta da verba de month foi contada, se a tarefa
+	// ainda espera. Só devolve true a quem registrou, uma vez por mês; quando ela
+	// começa ou termina, a marca some.
+	MarkBudgetTold(ctx context.Context, id string, month time.Time) (bool, error)
 	// SetWaitingDetail troca o que a tarefa espera, de from para to, se ela ainda
 	// espera. Só devolve true a quem trocou.
 	SetWaitingDetail(ctx context.Context, id, from, to string) (bool, error)

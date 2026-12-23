@@ -320,7 +320,7 @@ func (s *Service) notifyMoveLost(old, moved Sandbox, now time.Time) {
 func (s *Service) NotifyMoveStuck(old Sandbox, noRoom error) {
 	why := "o time está no limite de sandboxes ligadas. Espere uma vaga"
 	if full, ok := errors.AsType[*RunningLimitError](noRoom); ok {
-		why = fmt.Sprintf("você já tem %d sandboxes ligadas, que é o limite. Suspenda uma", full.Limit)
+		why = fmt.Sprintf("você já tem %s, que é o limite. Suspenda uma", OnCount(full.Limit))
 	}
 	s.Notify(old.OwnerID, s.retentionText(old, "ficou suspensa: a troca por uma com mais recursos falhou, e "+why+" e retome esta para o agente continuar"))
 }
@@ -338,5 +338,5 @@ func (s *Service) NotifyTaskHeld(ownerID, title, detail string) {
 
 // NotifyTaskWaiting avisa o dono que uma tarefa espera uma sandbox dele parar.
 func (s *Service) NotifyTaskWaiting(ownerID, title string, limit int) {
-	s.Notify(ownerID, fmt.Sprintf("*Tarefa autônoma em espera* · %s: você já tem %d sandboxes ligadas, que é o limite. Ela começa sozinha quando uma for suspensa.", notify.Plain(title), limit))
+	s.Notify(ownerID, fmt.Sprintf("*Tarefa autônoma em espera* · %s: você já tem %s, que é o limite. Ela começa sozinha quando uma for suspensa.", notify.Plain(title), OnCount(limit)))
 }

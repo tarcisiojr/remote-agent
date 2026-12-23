@@ -731,7 +731,7 @@ func (s *Store) UpdateTask(_ context.Context, id, sandboxID, session, state, det
 	before := t.State
 	t.State, t.Detail, t.UpdatedAt = state, detail, time.Now().UTC()
 	if state != cp.TaskStarting && state != cp.TaskWaiting {
-		t.Pending = ""
+		t.Pending, t.BudgetTold = "", nil
 		delete(s.waiting, id)
 	}
 	s.tasks[id] = t

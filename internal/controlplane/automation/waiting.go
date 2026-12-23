@@ -13,9 +13,6 @@ import (
 // a tarefa espera a vez em vez de falhar. O que falta dizer ao agente fica no banco: um
 // reinício não perde a tarefa, nem o que chegou enquanto ela esperava.
 
-// waitingBudget começa o detalhe de quem espera a verba do time.
-const waitingBudget = "esperando o orçamento do time: "
-
 // waitDetail é o que a tarefa mostra enquanto espera pelo motivo err; vazio, ela não tem
 // o que esperar.
 func waitDetail(err error) string {
@@ -25,13 +22,13 @@ func waitDetail(err error) string {
 	var budget *cp.TeamBudgetError
 	switch {
 	case errors.As(err, &full):
-		return fmt.Sprintf("esperando uma vaga: o limite é de %d sandboxes ligadas ao mesmo tempo", full.Limit)
+		return fmt.Sprintf("esperando uma vaga: o limite é de %s ao mesmo tempo", cp.OnCount(full.Limit))
 	case errors.As(err, &total):
 		return fmt.Sprintf("esperando uma vaga: o limite é de %d sandboxes por pessoa, e é preciso remover uma", total.Limit)
 	case errors.As(err, &team):
-		return fmt.Sprintf("esperando uma vaga no time: o limite dele é de %d sandboxes ligadas ao mesmo tempo", team.Limit)
+		return fmt.Sprintf("esperando uma vaga no time: o limite dele é de %s ao mesmo tempo", cp.OnCount(team.Limit))
 	case errors.As(err, &budget):
-		return waitingBudget + "volta em " + budget.ReturnsText() + ", ou quando a administração aumentar"
+		return "esperando o orçamento do time: volta em " + budget.ReturnsText() + ", ou quando a administração aumentar"
 	}
 	return ""
 }
@@ -62,19 +59,20 @@ func (a *Service) waits(ctx context.Context, task cp.Task, prompt string, err er
 	if again {
 		prompt = "" // já está guardado
 	}
-	if err := a.store.WaitTask(ctx, task.ID, prompt, detail); err != nil {
+	reason, _ := cp.WaitReason(err)
+	if err := a.store.WaitTask(ctx, task.ID, cp.Wait{Pending: prompt, Detail: detail, Reason: reason}); err != nil {
 		a.log.Error("não foi possível pôr a tarefa em espera", "tarefa", task.ID, "erro", err)
 		return false
 	}
 	switch {
 	case errors.As(err, &budget): // também na volta à fila: a verba acabou depois que ela saiu
-		a.tellNoBudget(ctx, task, detail)
+		a.tellNoBudget(ctx, task, budget, detail)
 	case !again:
 		a.svc.Decided(ctx, cp.DecisionWait, "task.wait", task.ID, detail)
 	}
 	switch {
 	case total != nil:
-		a.tellQueue(task, detail)
+		a.tellQueue(task, err, detail)
 	case again || budget != nil:
 	case errors.As(err, &full):
 		a.svc.NotifyTaskWaiting(task.OwnerID, task.Title, full.Limit)
@@ -89,11 +87,22 @@ func (a *Service) waits(ctx context.Context, task cp.Task, prompt string, err er
 }
 
 // tellNoBudget conta que a tarefa passou a esperar a verba do time, o que pode levar
-// semanas: ao dono e, se ela veio de uma issue, nela.
-func (a *Service) tellNoBudget(ctx context.Context, task cp.Task, detail string) {
+// semanas: ao dono e, se ela veio de uma issue, nela. Uma vez por mês e por espera,
+// mesmo que ela saia da fila e volte.
+func (a *Service) tellNoBudget(ctx context.Context, task cp.Task, reached *cp.TeamBudgetError, detail string) {
+	if task.BudgetTold != nil && !task.BudgetTold.Before(reached.Month) {
+		return
+	}
+	first, err := a.store.MarkBudgetTold(ctx, task.ID, reached.Month)
+	if err != nil {
+		a.log.ErrorContext(ctx, "não foi possível registrar o aviso da espera pela verba", "tarefa", task.ID, "erro", err)
+	}
+	if !first { // na falha, a próxima rodada conta
+		return
+	}
 	a.svc.Decided(ctx, cp.DecisionBudgetBlock, "task.wait", task.ID, detail)
 	if _, ok := a.flowOf(ctx, task); ok {
-		a.tellQueue(task, detail)
+		a.tellQueue(task, reached, detail)
 	} else {
 		a.svc.NotifyTaskHeld(task.OwnerID, task.Title, detail)
 	}
@@ -129,9 +138,9 @@ func (a *Service) StartWaiting(ctx context.Context) error {
 	}
 	var errs []error
 	seen, rooms := map[string]bool{}, rooms{}
-	a.queueTold.Range(func(owner, _ any) bool {
-		if !slices.ContainsFunc(tasks, func(t cp.Task) bool { return t.OwnerID == owner }) {
-			a.queueTold.Delete(owner)
+	a.queueTold.Range(func(key, _ any) bool {
+		if !slices.ContainsFunc(tasks, func(t cp.Task) bool { return t.OwnerID == key.(queueNotice).owner }) {
+			a.queueTold.Delete(key)
 		}
 		return true
 	})
@@ -154,9 +163,14 @@ func (a *Service) StartWaiting(ctx context.Context) error {
 	return errors.Join(errs...)
 }
 
-// rooms guarda, por pessoa e time, a resposta de Room numa rodada: somar o gasto do time
-// para cada tarefa da fila custaria caro.
-type rooms map[[2]string]error
+// rooms guarda a resposta de Room numa rodada, também quando ela falha: somar o gasto do
+// time para cada tarefa da fila custaria caro.
+type rooms map[roomKey]error
+
+type roomKey struct {
+	owner, team string
+	sure        bool
+}
 
 // held diz o que ainda impede a tarefa de começar; nil, nada: há lugar, ou a sandbox dela
 // já está ligada porque alguém a retomou.
@@ -177,38 +191,40 @@ func (a *Service) held(ctx context.Context, task cp.Task, known rooms) (held, er
 		}
 		teamID = t.TeamID
 	}
-	key := [2]string{task.OwnerID, teamID}
-	held, ok := known[key]
+	// A que esperava a verba continua na fila se não dá para saber quanto foi gasto.
+	key := roomKey{task.OwnerID, teamID, task.BudgetTold != nil}
+	room, ok := known[key]
 	if !ok {
-		held = a.svc.Room(ctx, task.OwnerID, teamID)
-		if held != nil && !cp.NoRoom(held) {
-			return nil, held
-		}
-		known[key] = held
+		room = a.svc.Room(ctx, key.owner, key.team, key.sure)
+		known[key] = room
 	}
-	return held, nil
+	if room != nil && !cp.NoRoom(room) {
+		return nil, room
+	}
+	return room, nil
 }
 
 // keepWaiting deixa a tarefa na fila e troca o motivo que ela mostra, se ele mudou.
 func (a *Service) keepWaiting(ctx context.Context, task cp.Task, held error) error {
 	var full *cp.RunningLimitError
-	if task.Detail == queueDetail && errors.As(held, &full) {
-		a.tellQueue(task, "você já está no limite de sandboxes ligadas")
+	board := task.Detail == queueDetail
+	if board && errors.As(held, &full) {
+		a.tellQueue(task, held, "você já está no limite de sandboxes ligadas")
 		return nil
 	}
 	detail := waitDetail(held)
-	if detail == task.Detail {
-		return nil
-	}
-	changed, err := a.store.SetWaitingDetail(ctx, task.ID, task.Detail, detail)
-	if err != nil || !changed {
-		return err
+	changed := detail != task.Detail
+	if changed {
+		won, err := a.store.SetWaitingDetail(ctx, task.ID, task.Detail, detail)
+		if err != nil || !won {
+			return err
+		}
 	}
 	var budget *cp.TeamBudgetError
 	if errors.As(held, &budget) {
-		a.tellNoBudget(ctx, task, detail)
-	} else if task.Detail == queueDetail {
-		a.tellQueue(task, detail)
+		a.tellNoBudget(ctx, task, budget, detail)
+	} else if board && changed {
+		a.tellQueue(task, held, detail)
 	}
 	return nil
 }
@@ -233,7 +249,7 @@ func (a *Service) startWaiting(ctx context.Context, waiting cp.Task) {
 		return
 	} else if err != nil { // não deu para saber: tenta de novo na próxima rodada
 		a.log.Warn("não foi possível conferir o repositório da tarefa em espera", "tarefa", task.ID, "erro", err)
-		if err := a.store.WaitTask(ctx, task.ID, "", "esperando para conferir se o repositório está liberado"); err != nil {
+		if err := a.store.WaitTask(ctx, task.ID, cp.Wait{Detail: "esperando para conferir se o repositório está liberado"}); err != nil {
 			a.log.Error("não foi possível devolver a tarefa à espera", "tarefa", task.ID, "erro", err)
 		}
 		return

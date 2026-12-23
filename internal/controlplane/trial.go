@@ -51,12 +51,7 @@ func (s *Service) StartTrial(ctx context.Context, t Trial) (Sandbox, error) {
 	if !bp.UsableBy(t.User) {
 		return Sandbox{}, fmt.Errorf("%w: quem empresta a conta não alcança mais este blueprint", ErrForbidden)
 	}
-	// Quem administra a organização edita blueprints de times de que não faz parte: a
-	// sandbox é só dela, e as regras do time valem do mesmo jeito.
-	teamID := bp.TeamID
-	if CheckShare(t.User, teamID) != nil {
-		teamID = ""
-	}
+	teamID := trialTeam(t.User, bp)
 	if err := s.checkBlueprint(ctx, bp.TeamID, bp, ""); err != nil {
 		return Sandbox{}, err
 	}
@@ -83,6 +78,46 @@ func (s *Service) StartTrial(ctx context.Context, t Trial) (Sandbox, error) {
 	s.Audit(ctx, platformUser, "sandbox.create", sb.ID, "teste do blueprint="+bp.ID+", com a conta de "+t.User.Name)
 	s.async(ctx, func(ctx context.Context) { s.provision(ctx, t.User, sb, bp) })
 	return sb, nil
+}
+
+// trialTeam é o time em que a sandbox de teste conta. Quem administra a organização edita
+// blueprints de times de que não faz parte: a sandbox é só dela, e as regras do time
+// valem do mesmo jeito.
+func trialTeam(user User, bp Blueprint) string {
+	if CheckShare(user, bp.TeamID) != nil {
+		return ""
+	}
+	return bp.TeamID
+}
+
+// CheckTrialBudget devolve TeamBudgetError se o teste do blueprint, com a vaga de user,
+// esperaria a verba do time.
+func (s *Service) CheckTrialBudget(ctx context.Context, user User, bp Blueprint) error {
+	return s.CheckTeamBudget(ctx, trialTeam(user, bp))
+}
+
+// De quem é o limite em que um teste nunca cabe.
+const (
+	TrialNoRoomPerson = "person"
+	TrialNoRoomTeam   = "team"
+)
+
+// TrialNoRoom diz se o teste nunca abriria com a vaga de user, e por qual limite; vazio,
+// ele cabe quando houver folga. O teste só usa a vaga que sobra além dele: com um limite
+// de uma ligada, nenhuma sobra.
+func (s *Service) TrialNoRoom(ctx context.Context, user User, bp Blueprint) (string, error) {
+	limits, err := s.Limits(ctx)
+	if err != nil {
+		return "", err
+	}
+	if limits.RunningPerUser == 1 {
+		return TrialNoRoomPerson, nil
+	}
+	b, err := s.teamBudget(ctx, trialTeam(user, bp))
+	if err != nil || b.Running != 1 {
+		return "", err
+	}
+	return TrialNoRoomTeam, nil
 }
 
 // TrialConnection é a conta com que o teste lê o repositório: só uma da própria pessoa,

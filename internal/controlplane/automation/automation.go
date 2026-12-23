@@ -82,7 +82,7 @@ type Service struct {
 	taskLocks  sync.Map   // por tarefa: uma abertura ou entrega de cada vez
 	placing    sync.Mutex // uma rodada de movimentos atrasados por vez
 	boardTurns sync.Map   // boardTurn por gatilho
-	queueTold  sync.Map   // donos já avisados de que a fila do quadro espera
+	queueTold  sync.Map   // por queueNotice: o que já foi avisado da fila do quadro
 	warned     sync.Map   // por gatilho: a última parada avisada ao dono
 }
 

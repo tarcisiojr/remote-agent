@@ -126,7 +126,8 @@ type EventTask struct {
 type TaskEventData struct {
 	Task EventTask `json:"task"`
 	// Reason é o que a tarefa espera, em task.waiting: o mesmo de
-	// session.waiting ou limit, uma vaga entre as sandboxes ligadas da pessoa.
+	// session.waiting; limit, uma vaga entre as sandboxes da pessoa; team_limit, uma
+	// entre as ligadas do time; ou team_budget, a verba dele.
 	Reason string `json:"reason,omitempty"`
 	EventAbout
 }
@@ -270,12 +271,16 @@ func ExpiringFacts(before Retention, after Sandbox) []Fact {
 	return []Fact{{Type: EventSandboxExpiring, OwnerID: after.OwnerID, TeamID: after.TeamID, Sandbox: after}}
 }
 
-// ReasonLimit é a espera de uma vaga entre as sandboxes ligadas da pessoa.
-const ReasonLimit = "limit"
+// O que uma tarefa na fila espera.
+const (
+	ReasonLimit      = "limit"       // uma vaga entre as sandboxes da pessoa
+	ReasonTeamLimit  = "team_limit"  // uma vaga entre as ligadas do time
+	ReasonTeamBudget = "team_budget" // a verba do time
+)
 
-// SlotFacts é a tarefa que entrou na fila por falta de vaga.
-func SlotFacts(t Task) []Fact {
-	return []Fact{{Type: EventTaskWaiting, OwnerID: t.OwnerID, Task: t, Reason: ReasonLimit}}
+// SlotFacts é a tarefa que entrou na fila por falta de lugar; sem reason, o da pessoa.
+func SlotFacts(t Task, reason string) []Fact {
+	return []Fact{{Type: EventTaskWaiting, OwnerID: t.OwnerID, Task: t, Reason: cmp.Or(reason, ReasonLimit)}}
 }
 
 // taskEvent é o evento de a tarefa chegar a cada estado.

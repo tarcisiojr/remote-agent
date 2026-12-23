@@ -183,7 +183,7 @@ func TestAvisoDoOrcamentoComValorMudadoNoMeio(t *testing.T) {
 	b.set(t, 10)
 	b.db.hours["t1"] = 50
 	b.db.during = func() {
-		_ = b.Store.SetTeamBudget(context.Background(), cp.TeamBudget{TeamID: "t1", Amount: 1000 * unit})
+		_ = storetest.GiveBudget(b.Store, cp.TeamBudget{TeamID: "t1", Amount: 1000 * unit})
 	}
 	if got := b.round(t); len(got) != 0 {
 		t.Fatalf("avisou sobre o valor antigo: %q", got)
@@ -388,7 +388,7 @@ func TestOrcamentosComOBancoForaDoAr(t *testing.T) {
 	}
 	for op, methods := range map[string][]string{
 		"Budgets": {"UsagePrice", "TeamBudgets", "TeamsTime"}, "TeamBudget": {"UsagePrice"}, "SetPrice": {"UsagePrice", "TeamBudgets"},
-		"DeletePrice": {"UsagePrice", "SetUsagePrice"}, "SetTeamBudget": {"UsagePrice", "TeamBudgets", "SetTeamBudget"},
+		"DeletePrice": {"UsagePrice", "SetUsagePrice"}, "SetTeamBudget": {"UsagePrice", "SetTeamBudget"},
 		"DeleteTeamBudget": {"SetTeamBudget"}, "SandboxCost": {"UsagePrice", "SandboxTime"}, "Usage": {"UsagePrice"},
 	} {
 		for _, method := range methods {

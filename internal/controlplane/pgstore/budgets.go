@@ -57,15 +57,34 @@ func (s *Store) TeamBudgets(ctx context.Context) ([]cp.TeamBudget, error) {
 	return pgx.CollectRows(rows, pgx.RowToStructByPos[cp.TeamBudget])
 }
 
-// SetTeamBudget troca a verba e a quota do time.
-func (s *Store) SetTeamBudget(ctx context.Context, b cp.TeamBudget) error {
-	if b.Amount == 0 && b.Running == 0 {
-		_, err := s.pool.Exec(ctx, "DELETE FROM team_budgets WHERE team_id = $1", b.TeamID)
+// SetTeamBudget aplica a mudança. É a linha do time que se trava: a de team_budgets pode
+// não existir ainda. NO KEY não segura quem cria uma sandbox no time.
+func (s *Store) SetTeamBudget(ctx context.Context, teamID string, c cp.TeamBudgetChange) (before, after cp.TeamBudget, err error) {
+	err = s.inTx(ctx, func(tx pgx.Tx) error {
+		before = cp.TeamBudget{}
+		err := tx.QueryRow(ctx, "SELECT id FROM teams WHERE id = $1 FOR NO KEY UPDATE", teamID).Scan(&before.TeamID)
+		if err != nil {
+			return mapErr(err)
+		}
+		err = tx.QueryRow(ctx, "SELECT coalesce(amount, 0), block, coalesce(running, 0) FROM team_budgets WHERE team_id = $1", teamID).Scan(&before.Amount, &before.Block, &before.Running)
+		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+			return err
+		}
+		if after, err = c.Apply(before); err != nil || after == before {
+			return err
+		}
+		if after.Amount == 0 && after.Running == 0 {
+			_, err = tx.Exec(ctx, "DELETE FROM team_budgets WHERE team_id = $1", teamID)
+			return err
+		}
+		_, err = tx.Exec(ctx, `INSERT INTO team_budgets (team_id, amount, block, running) VALUES ($1, nullif($2::bigint, 0), $3, nullif($4::integer, 0))
+			ON CONFLICT (team_id) DO UPDATE SET amount = excluded.amount, block = excluded.block, running = excluded.running,
+				noticed_level = CASE WHEN team_budgets.amount IS DISTINCT FROM excluded.amount THEN 0
+					WHEN excluded.block AND NOT team_budgets.block THEN least(team_budgets.noticed_level, $5) ELSE team_budgets.noticed_level END`,
+			teamID, after.Amount, after.Block, after.Running, cp.NearBudget)
 		return err
-	}
-	return s.changeOne(ctx, `INSERT INTO team_budgets (team_id, amount, block, running) SELECT id, nullif($2::bigint, 0), $3, nullif($4::integer, 0) FROM teams WHERE id = $1
-		ON CONFLICT (team_id) DO UPDATE SET amount = excluded.amount, block = excluded.block, running = excluded.running,
-			noticed_level = CASE WHEN team_budgets.amount = excluded.amount THEN team_budgets.noticed_level ELSE 0 END`, b.TeamID, b.Amount, b.Block, b.Running)
+	})
+	return before, after, err
 }
 
 // MarkBudget registra o nível avisado, se ele ainda não foi. Um mês que volta, porque
@@ -74,8 +93,8 @@ func (s *Store) SetTeamBudget(ctx context.Context, b cp.TeamBudget) error {
 func (s *Store) MarkBudget(ctx context.Context, b cp.TeamBudget, p cp.Price, month time.Time, level int) (bool, error) {
 	tag, err := s.pool.Exec(ctx, `WITH price AS (SELECT 1 FROM usage_price
 			WHERE currency = $5 AND cpu_hour = $6 AND gb_hour = $7 AND time_zone = $8 FOR SHARE)
-		UPDATE team_budgets SET noticed_month = $3, noticed_level = $4 WHERE team_id = $1 AND amount = $2
+		UPDATE team_budgets SET noticed_month = $3, noticed_level = $4 WHERE team_id = $1 AND amount = $2 AND block = $9
 		AND (noticed_month IS NULL OR noticed_month < $3 OR noticed_month = $3 AND noticed_level < $4)
-		AND EXISTS (SELECT FROM price)`, b.TeamID, b.Amount, month, level, p.Currency, p.CPUHour, p.GBHour, p.TimeZone)
+		AND EXISTS (SELECT FROM price)`, b.TeamID, b.Amount, month, level, p.Currency, p.CPUHour, p.GBHour, p.TimeZone, b.Block)
 	return tag.RowsAffected() == 1, err
 }

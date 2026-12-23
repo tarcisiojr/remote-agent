@@ -10,9 +10,12 @@ import (
 	"remote-agents/internal/controlplane/notify"
 )
 
+// NearBudget é a parte da verba, em %, que avisa que ela está acabando.
+const NearBudget = 80
+
 // budgetLevels são as partes da verba, em %, que viram aviso, da maior para a menor:
 // uma para agir, outra para saber.
-var budgetLevels = []int{100, 80}
+var budgetLevels = []int{100, NearBudget}
 
 // budgetLevel é o maior nível que o gasto atingiu; 0, nenhum.
 func budgetLevel(spent, amount int64) int {
@@ -100,15 +103,17 @@ func monthOf(t time.Time) string { return monthNames[t.Month()-1] }
 func (s *Service) notifyBudget(people []User, team Team, price Price, b TeamBudget, month time.Time, spent int64, level int) {
 	name, when := notify.Plain(team.Name), monthOf(month)
 	values := fmt.Sprintf("%s de %s %s", money(cents(spent)), money(b.Amount), notify.Plain(price.Currency))
-	effect := "Nada foi interrompido."
+	effect, ahead := "Nada foi interrompido.", ""
 	if b.Block {
-		effect = fmt.Sprintf("O que está ligado continua, e as pessoas ainda retomam as suas; novas sandboxes esperam até 1º de %s.", monthOf(month.AddDate(0, 1, 0)))
+		returns := monthOf(month.AddDate(0, 1, 0))
+		effect = fmt.Sprintf("O que está ligado continua, e as pessoas ainda retomam as suas; novas sandboxes esperam até 1º de %s.", returns)
+		ahead = fmt.Sprintf(" Em 100%%, novas sandboxes esperam até 1º de %s.", returns)
 	}
 	for _, p := range budgetReaders(people, b.TeamID, level) {
 		var text string
 		switch {
 		case level < 100:
-			text = fmt.Sprintf("O time %s usou %d%% do orçamento de %s: %s. Nada foi interrompido. Veja em Configurações > Uso.", name, spent*100/b.Amount, when, values)
+			text = fmt.Sprintf("O time %s usou %d%% do orçamento de %s: %s. Nada foi interrompido.%s Veja em Configurações > Uso.", name, spent*100/b.Amount, when, values, ahead)
 		case Can(p, ManageBudgets, team.Resource()):
 			text = fmt.Sprintf("O time %s atingiu o orçamento de %s: %s. %s Você muda o valor em Configurações > Uso.", name, when, values, effect)
 		default:

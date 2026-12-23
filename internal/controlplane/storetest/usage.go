@@ -349,9 +349,9 @@ func testUsageTasks(u *usageTest) {
 		u.must(u.CreateTask(ctx, cp.Task{ID: id, TriggerID: "trg-1", OwnerID: u.ana, IssueIID: iid, State: state}))
 	}
 	task("tsk-1", 1, cp.TaskStarting)
-	u.must(u.WaitTask(ctx, "tsk-1", "", "sem vaga"))
+	u.must(u.WaitTask(ctx, "tsk-1", cp.Wait{Pending: "", Detail: "sem vaga"}))
 	u.tasks("esperando", map[string]int{cp.TaskWaiting: 1})
-	u.must(u.WaitTask(ctx, "tsk-1", "", "ainda sem vaga"))
+	u.must(u.WaitTask(ctx, "tsk-1", cp.Wait{Pending: "", Detail: "ainda sem vaga"}))
 	_, err := u.StartWaiting(ctx, "tsk-1")
 	u.must(err)
 	u.tasks("começando", map[string]int{cp.TaskStarting: 1})

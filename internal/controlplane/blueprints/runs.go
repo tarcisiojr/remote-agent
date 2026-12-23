@@ -7,6 +7,7 @@ import (
 	"regexp"
 	"slices"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -21,7 +22,7 @@ import (
 // Prazos de uma rodada. Os da preparação e dos comandos são do agentd.
 const (
 	trialLimit    = 40 * time.Minute // desde a criação da sandbox de teste
-	slotLimit     = 24 * time.Hour   // à espera de uma vaga
+	longWait      = 24 * time.Hour   // à espera de uma vaga, até avisar
 	maxAttempts   = 2                // sandboxes que caem antes de responder
 	activeEvery   = 5 * time.Second  // entre as passadas, com uma rodada andando
 	canceledNote  = "\nCancelada antes de valer.\n"
@@ -85,11 +86,7 @@ var platform = cp.User{ID: "platform", Name: "Plataforma"}
 type TrialRunningError struct{ Version int }
 
 func (e *TrialRunningError) Error() string {
-	version := "versão " + strconv.Itoa(e.Version)
-	if e.Version == 0 {
-		version = "versão original"
-	}
-	return "a " + version + " ainda está sendo testada; espere o resultado ou cancele o teste"
+	return "a " + versionText(e.Version) + " ainda está sendo testada; espere o resultado ou cancele o teste"
 }
 
 func (e *TrialRunningError) Unwrap() error { return cp.ErrConflict }
@@ -304,7 +301,7 @@ func (s *Service) move(ctx context.Context, run cp.BlueprintRun, state, sandboxI
 	}
 	from := run.State
 	if state != from {
-		run.State, run.StateAt = state, s.now().UTC()
+		run.State, run.StateAt, run.Error = state, s.now().UTC(), ""
 	}
 	run.SandboxID = sandboxID
 	_, err := s.store.MoveRun(ctx, run, from)
@@ -387,7 +384,7 @@ func (s *Service) openTrial(ctx context.Context, run cp.BlueprintRun, about subj
 		if err := s.move(ctx, run, cp.RunWaiting, ""); err != nil {
 			return err
 		}
-		run.State, run.StateAt, run.SandboxID = cp.RunWaiting, s.now().UTC(), ""
+		run.State, run.StateAt, run.SandboxID, run.Error = cp.RunWaiting, s.now().UTC(), "", ""
 	}
 	user, err := s.store.GetUser(ctx, run.ResponsibleID)
 	if errors.Is(err, cp.ErrNotFound) {
@@ -400,13 +397,7 @@ func (s *Service) openTrial(ctx context.Context, run cp.BlueprintRun, about subj
 	sb, err := s.sandboxes.StartTrial(ctx, req)
 	switch {
 	case cp.NoRoom(err):
-		if s.now().Sub(run.StateAt) <= slotLimit {
-			return nil // tenta de novo na próxima passada
-		}
-		if _, ok := errors.AsType[*cp.TeamBudgetError](err); ok {
-			return fail("o orçamento do time impediu a sandbox de teste por 24 horas", "")
-		}
-		return fail("não sobrou uma vaga entre as sandboxes em 24 horas", "")
+		return s.keepWaiting(ctx, run, about, err)
 	case refused(err): // o motivo pode citar o repositório, que só quem edita vê
 		return fail("a conta ou as regras não deixaram abrir a sandbox de teste", err.Error())
 	case err != nil:
@@ -417,6 +408,47 @@ func (s *Service) openTrial(ctx context.Context, run cp.BlueprintRun, about subj
 		run.StartedAt = &now
 	}
 	return s.move(ctx, run, cp.RunTesting, sb.ID)
+}
+
+// waitText diz o que o teste espera.
+func waitText(held error) string {
+	if budget, ok := errors.AsType[*cp.TeamBudgetError](held); ok {
+		return "o orçamento do time, que volta em " + budget.ReturnsText()
+	}
+	if _, ok := errors.AsType[*cp.TeamRunningLimitError](held); ok {
+		return "uma vaga entre as sandboxes ligadas do time"
+	}
+	return "uma vaga entre as sandboxes de quem empresta a conta"
+}
+
+const waitedLong = ", há mais de 24 horas"
+
+// keepWaiting guarda o que o teste espera. A falta de lugar não é uma falha da versão: ela
+// espera o tempo que for, e as pessoas ficam sabendo uma vez, depois de um dia.
+func (s *Service) keepWaiting(ctx context.Context, run cp.BlueprintRun, about subject, held error) error {
+	told := strings.HasSuffix(run.Error, waitedLong)
+	long := told || s.now().Sub(run.StateAt) > longWait
+	text := waitText(held)
+	if long {
+		text += waitedLong
+	}
+	if text == run.Error {
+		return nil
+	}
+	run.Error = text
+	moved, err := s.store.MoveRun(ctx, run, run.State)
+	if err != nil || !moved || told || !long {
+		return err
+	}
+	s.tell(s.ownerOf(ctx, run, about.blueprint), run.ResponsibleID, about.blueprint.Name, fmt.Sprintf("o teste da %s espera %s. Ele começa sozinho, e dá para cancelá-lo no blueprint.", versionText(run.Version), text))
+	return nil
+}
+
+func versionText(version int) string {
+	if version == 0 {
+		return "versão original"
+	}
+	return "versão " + strconv.Itoa(version)
 }
 
 // refused diz se tentar de novo daria no mesmo: quem empresta a conta, as regras ou o
@@ -520,10 +552,7 @@ func runFacts(run cp.BlueprintRun, b cp.Blueprint, owner, step string) []cp.Fact
 // tellFailure conta a falha a quem fez o blueprint e a quem empresta a conta, uma vez por
 // rodada. O aviso não leva a saída.
 func (s *Service) tellFailure(ctx context.Context, run cp.BlueprintRun, about subject, done outcome, owner string) {
-	version := "versão " + strconv.Itoa(run.Version)
-	if run.Version == 0 {
-		version = "versão original"
-	}
+	version := versionText(run.Version)
 	s.sandboxes.Audit(ctx, platform, "blueprint.test_failed", run.BlueprintID, version+": "+done.reason+s.lentBy(ctx, run.ResponsibleID))
 	text := fmt.Sprintf("a %s não passou no teste: %s.", version, done.reason)
 	switch done.step {

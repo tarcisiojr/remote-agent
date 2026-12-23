@@ -217,49 +217,55 @@ func (a *Service) enter(ctx context.Context, b boardAccess, card cp.FlowCard, by
 // vaga. Assim, muitos cartões de uma vez não disputam as sandboxes.
 func (a *Service) queueIssue(ctx context.Context, owner cp.User, t cp.Trigger, in IssueInput) (cp.Task, error) {
 	defer a.lockTask("fila:" + owner.ID)()
-	free, err := a.queueFree(ctx, owner.ID, t.TeamID)
+	busy, err := a.queueBusy(ctx, owner.ID, t.TeamID)
 	if err != nil {
 		return cp.Task{}, err
 	}
-	if free {
+	if busy == "" {
 		return a.startIssue(ctx, owner, t, in, "")
 	}
 	task, err := a.createIssueTask(ctx, owner, t, in)
 	if err != nil {
 		return cp.Task{}, err
 	}
-	if err := a.store.WaitTask(ctx, task.ID, startPrompt(t, task, in, ""), queueDetail); err != nil {
+	if err := a.store.WaitTask(ctx, task.ID, cp.Wait{Pending: startPrompt(t, task, in, ""), Detail: queueDetail, Reason: busy}); err != nil {
 		_ = a.store.UpdateTask(ctx, task.ID, "", "", cp.TaskFailed, "não foi possível pôr a tarefa na fila; acione de novo")
 		return cp.Task{}, err
 	}
 	return task, nil
 }
 
-// queueFree diz se a pessoa tem vaga no time e nenhuma outra tarefa dela a disputa.
-func (a *Service) queueFree(ctx context.Context, ownerID, teamID string) (bool, error) {
+// queueBusy diz o que segura uma tarefa nova da pessoa no time: a falta de lugar, ou
+// outra tarefa dela que o disputa; vazio, nada.
+func (a *Service) queueBusy(ctx context.Context, ownerID, teamID string) (reason string, err error) {
 	starting, err := a.store.StartingTasks(ctx)
 	if err != nil {
-		return false, err
+		return "", err
 	}
 	waiting, err := a.store.WaitingTasks(ctx)
 	if err != nil {
-		return false, err
+		return "", err
+	}
+	err = a.svc.Room(ctx, ownerID, teamID, false)
+	if cp.NoRoom(err) {
+		reason, _ = cp.WaitReason(err)
+		return reason, nil
 	}
 	if slices.ContainsFunc(slices.Concat(starting, waiting), func(t cp.Task) bool { return t.OwnerID == ownerID }) {
-		return false, nil
+		return cp.ReasonLimit, nil
 	}
-	err = a.svc.Room(ctx, ownerID, teamID)
-	if cp.NoRoom(err) {
-		return false, nil
-	}
-	return err == nil, err
+	return "", err
 }
 
-// tellQueue avisa o dono, uma vez até a fila andar, que as tarefas do quadro
-// esperam uma vaga.
-func (a *Service) tellQueue(task cp.Task, reason string) {
-	if _, told := a.queueTold.LoadOrStore(task.OwnerID, true); !told {
-		a.svc.NotifyQueueWaiting(task.OwnerID, task.Title, reason)
+// queueNotice é um aviso da fila do quadro: um motivo, ou um time, não cala o outro.
+type queueNotice struct{ owner, reason, team string }
+
+// tellQueue avisa o dono, uma vez até a fila dele esvaziar, que as tarefas do quadro
+// esperam por held; detail o diz por extenso.
+func (a *Service) tellQueue(task cp.Task, held error, detail string) {
+	reason, team := cp.WaitReason(held)
+	if _, told := a.queueTold.LoadOrStore(queueNotice{task.OwnerID, reason, team}, true); !told {
+		a.svc.NotifyQueueWaiting(task.OwnerID, task.Title, detail)
 	}
 }
 

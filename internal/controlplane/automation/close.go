@@ -90,7 +90,7 @@ func (a *Service) Reconcile(ctx context.Context) error {
 			continue
 		}
 		if task.Pending != "" { // esperava uma vaga: volta para a fila, no mesmo lugar
-			errs = append(errs, a.store.WaitTask(ctx, task.ID, "", "esperando uma vaga"))
+			errs = append(errs, a.store.WaitTask(ctx, task.ID, cp.Wait{Detail: "esperando uma vaga"}))
 			continue
 		}
 		errs = append(errs, a.store.UpdateTask(ctx, task.ID, "", "", cp.TaskFailed, "a plataforma reiniciou antes de o agente começar; acione de novo"))

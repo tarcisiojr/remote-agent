@@ -646,12 +646,12 @@ func (s *Store) DeleteTrigger(ctx context.Context, id string) error {
 }
 
 const taskCols = `id, trigger_id, owner_id::text, sandbox_id, session, project, issue_iid, issue_url, title,
-	branch, state, detail, created_at, updated_at, event_key, pending, requested_by`
+	branch, state, detail, created_at, updated_at, event_key, pending, requested_by, budget_told`
 
 func scanTask(row pgx.Row) (cp.Task, error) {
 	var t cp.Task
 	err := row.Scan(&t.ID, &t.TriggerID, &t.OwnerID, &t.SandboxID, &t.Session, &t.Project, &t.IssueIID, &t.IssueURL,
-		&t.Title, &t.Branch, &t.State, &t.Detail, &t.CreatedAt, &t.UpdatedAt, &t.EventKey, &t.Pending, &t.RequestedBy)
+		&t.Title, &t.Branch, &t.State, &t.Detail, &t.CreatedAt, &t.UpdatedAt, &t.EventKey, &t.Pending, &t.RequestedBy, &t.BudgetTold)
 	return t, mapErr(err)
 }
 
@@ -701,7 +701,8 @@ func (s *Store) UpdateTask(ctx context.Context, id, sandboxID, session, state, d
 			       sandbox_id = CASE WHEN $2 = '' THEN sandbox_id ELSE $2 END,
 			       session = CASE WHEN $3 = '' THEN session ELSE $3 END,
 			       pending = CASE WHEN $4 IN ('starting', 'waiting') THEN pending ELSE '' END,
-			       waiting_since = CASE WHEN $4 IN ('starting', 'waiting') THEN waiting_since END
+			       waiting_since = CASE WHEN $4 IN ('starting', 'waiting') THEN waiting_since END,
+			       budget_told = CASE WHEN $4 IN ('starting', 'waiting') THEN budget_told END
 			WHERE id = $1 RETURNING `+taskCols, id, sandboxID, session, state, detail))
 		if err != nil {
 			return err

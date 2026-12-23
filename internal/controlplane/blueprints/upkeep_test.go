@@ -447,10 +447,23 @@ func TestOTesteEsperaUmaVaga(t *testing.T) {
 	if run := e.last(t); run.State != cp.RunWaiting || len(e.trials(t)) != 0 || e.meter.waiting != 1 {
 		t.Fatalf("sem vaga, espera: %+v", run)
 	}
+	if run := e.last(t); run.Error != "uma vaga entre as sandboxes de quem empresta a conta" || len(e.told) != 0 {
+		t.Fatalf("e diz o que espera: %+v %q", run, e.told)
+	}
+	// A falta de vaga não é da versão: ela continua à espera, e a pessoa sabe uma vez.
 	e.clock = 25 * time.Hour
-	e.pass(t, 1)
-	if run := e.last(t); run.State != cp.RunFailed || !strings.Contains(run.Error, "não sobrou uma vaga") || e.detail(t).Versions[0].Status != cp.VersionRejected {
-		t.Fatalf("um dia depois, desiste: %+v", run)
+	e.pass(t, 3)
+	if run := e.last(t); run.State != cp.RunWaiting || e.detail(t).Versions[0].Status != cp.VersionTesting || len(e.told) != 1 || !strings.Contains(e.told[0], "há mais de 24 horas") {
+		t.Fatalf("um dia depois: %+v %q", run, e.told)
+	}
+	limits.RunningPerUser = 3
+	if err := e.Svc.SetLimits(t.Context(), e.Admin, &limits); err != nil {
+		t.Fatal(err)
+	}
+	e.clock = 0 // a sandbox nasce no relógio de verdade
+	e.pass(t, 2)
+	if run := e.last(t); run.State != cp.RunTesting || run.Error != "" {
+		t.Fatalf("com a vaga, começa: %+v", run)
 	}
 }
 
@@ -839,24 +852,4 @@ func TestAListaDizOQuePedeAtencao(t *testing.T) {
 		}
 	}
 	e.db.Fail()
-}
-
-// Sem vaga, o teste espera até 24 horas e então diz por quê.
-func TestTesteSemVagaDesisteEm24Horas(t *testing.T) {
-	e := upkeepSetup(t, nil)
-	l := e.Svc.DefaultLimits()
-	l.RunningPerUser = 1 // o teste só usa a vaga que sobra além dele
-	if err := e.Store.SetLimits(t.Context(), &l); err != nil {
-		t.Fatal(err)
-	}
-	e.save(t, e.Ana, 0, onlyFiles, "")
-	e.pass(t, 2)
-	if run := e.last(t); run.State != cp.RunWaiting || len(e.trials(t)) != 0 {
-		t.Fatalf("espera a vaga: %+v", run)
-	}
-	e.clock = 25 * time.Hour
-	e.pass(t, 1)
-	if run := e.last(t); run.State != cp.RunFailed || run.Error != "não sobrou uma vaga entre as sandboxes em 24 horas" {
-		t.Errorf("%+v", run)
-	}
 }

@@ -59,24 +59,31 @@ func (s *Store) TeamBudgets(context.Context) ([]cp.TeamBudget, error) {
 	return out, nil
 }
 
-// SetTeamBudget troca a verba e a quota do time.
-func (s *Store) SetTeamBudget(_ context.Context, b cp.TeamBudget) error {
+// SetTeamBudget aplica a mudança.
+func (s *Store) SetTeamBudget(_ context.Context, teamID string, c cp.TeamBudgetChange) (before, after cp.TeamBudget, err error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if b.Amount == 0 && b.Running == 0 {
-		delete(s.budgets, b.TeamID)
-		return nil
+	if _, ok := s.teams[teamID]; !ok {
+		return before, after, cp.ErrNotFound
 	}
-	if _, ok := s.teams[b.TeamID]; !ok {
-		return cp.ErrNotFound
+	saved := s.budgets[teamID]
+	before = cp.TeamBudget{TeamID: teamID, Amount: saved.amount, Block: saved.block, Running: saved.running}
+	if after, err = c.Apply(before); err != nil {
+		return before, after, err
 	}
-	saved := s.budgets[b.TeamID]
-	if saved.amount != b.Amount {
-		saved.amount, saved.noticedLevel = b.Amount, 0
+	if after.Amount == 0 && after.Running == 0 {
+		delete(s.budgets, teamID)
+		return before, after, nil
 	}
-	saved.block, saved.running = b.Block, b.Running
-	s.budgets[b.TeamID] = saved
-	return nil
+	switch {
+	case after.Amount != before.Amount:
+		saved.noticedLevel = 0
+	case after.Block && !before.Block:
+		saved.noticedLevel = min(saved.noticedLevel, cp.NearBudget)
+	}
+	saved.amount, saved.block, saved.running = after.Amount, after.Block, after.Running
+	s.budgets[teamID] = saved
+	return before, after, nil
 }
 
 // MarkBudget registra o nível avisado, se ele ainda não foi e o preço ainda é p.
@@ -84,7 +91,7 @@ func (s *Store) MarkBudget(_ context.Context, b cp.TeamBudget, p cp.Price, month
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	saved, ok := s.budgets[b.TeamID]
-	if !ok || s.price == nil || *s.price != p || saved.amount != b.Amount || month.Before(saved.noticedMonth) || month.Equal(saved.noticedMonth) && level <= saved.noticedLevel {
+	if !ok || s.price == nil || *s.price != p || saved.amount != b.Amount || saved.block != b.Block || month.Before(saved.noticedMonth) || month.Equal(saved.noticedMonth) && level <= saved.noticedLevel {
 		return false, nil
 	}
 	saved.noticedMonth, saved.noticedLevel = month, level

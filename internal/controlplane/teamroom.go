@@ -20,7 +20,7 @@ type TeamRunningLimitError struct {
 }
 
 func (e *TeamRunningLimitError) Error() string {
-	return fmt.Sprintf("o time %s está no limite de %d sandboxes ligadas ao mesmo tempo; suspenda uma sua que esteja nele, espere uma vaga ou fale com a administração", e.TeamName, e.Limit)
+	return fmt.Sprintf("o time %s está no limite de %s ao mesmo tempo; suspenda uma sua que esteja nele, espere uma vaga ou fale com a administração", e.TeamName, OnCount(e.Limit))
 }
 
 func (e *TeamRunningLimitError) Unwrap() error { return ErrConflict }
@@ -53,6 +53,20 @@ func NoRoom(err error) bool {
 	var team *TeamRunningLimitError
 	var budget *TeamBudgetError
 	return errors.As(err, &owned) || errors.As(err, &running) || errors.As(err, &team) || errors.As(err, &budget)
+}
+
+// WaitReason é o motivo, nos eventos, de uma tarefa esperar por err, e o time que a
+// segura; sem um, é o limite da pessoa.
+func WaitReason(err error) (reason, team string) {
+	var full *TeamRunningLimitError
+	var budget *TeamBudgetError
+	switch {
+	case errors.As(err, &full):
+		return ReasonTeamLimit, full.TeamName
+	case errors.As(err, &budget):
+		return ReasonTeamBudget, budget.TeamName
+	}
+	return ReasonLimit, ""
 }
 
 // CheckTeam é Check para a quota do time, com on sandboxes ligadas nele e mais warm
@@ -89,12 +103,19 @@ func (s *Service) teamBudget(ctx context.Context, teamID string) (TeamBudget, er
 // verba do mês. Não há trava: o gasto cresce sozinho enquanto algo está ligado. Uma
 // conta que falha deixa passar, porque não pode parar o trabalho.
 func (s *Service) CheckTeamBudget(ctx context.Context, teamID string) error {
+	return s.checkTeamBudget(ctx, teamID, false)
+}
+
+// checkTeamBudget é CheckTeamBudget; com sure, a conta que falha é um erro.
+func (s *Service) checkTeamBudget(ctx context.Context, teamID string, sure bool) error {
 	reached, err := s.budgetReached(ctx, teamID)
-	if err != nil {
+	switch {
+	case err != nil && sure:
+		return fmt.Errorf("conferindo o orçamento do time: %w", err)
+	case err != nil:
 		s.log.WarnContext(ctx, "não foi possível conferir o orçamento do time; seguindo sem impedir", "time", teamID, "erro", err)
 		return nil
-	}
-	if reached == nil {
+	case reached == nil:
 		return nil // um *TeamBudgetError nulo não é um erro nulo
 	}
 	return reached
@@ -129,9 +150,10 @@ func (s *Service) budgetReached(ctx context.Context, teamID string) (*TeamBudget
 
 // Room diz se cabe agora mais uma sandbox ligada da pessoa no time, que pode ser vazio:
 // nil, ou a recusa que ela teria. Quem decide é o banco, ao ligar: isto só evita a
-// tentativa que não daria certo.
-func (s *Service) Room(ctx context.Context, ownerID, teamID string) error {
-	if err := s.CheckTeamBudget(ctx, teamID); err != nil {
+// tentativa que não daria certo. Se a conta da verba falha, ela não impede, a não ser
+// com sure: quem já esperava por ela só sai da fila sabendo que há.
+func (s *Service) Room(ctx context.Context, ownerID, teamID string, sure bool) error {
+	if err := s.checkTeamBudget(ctx, teamID, sure); err != nil {
 		return err
 	}
 	limits, err := s.Limits(ctx)

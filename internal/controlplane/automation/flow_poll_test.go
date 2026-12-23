@@ -213,7 +213,7 @@ func TestConcluirEnquantoAbreSobreviveAFalhaEAoReinicio(t *testing.T) {
 				t.Fatal(err)
 			}
 			if pending != "" {
-				if err := f.Store.WaitTask(ctx, task.ID, pending, ""); err != nil {
+				if err := f.Store.WaitTask(ctx, task.ID, cp.Wait{Pending: pending, Detail: ""}); err != nil {
 					t.Fatal(err)
 				}
 				if _, err := f.Store.StartWaiting(ctx, task.ID); err != nil {

@@ -135,13 +135,15 @@ type BudgetStore interface {
 	UsagePrice(ctx context.Context) (*Price, error)
 	SetUsagePrice(ctx context.Context, p *Price) error
 	TeamBudgets(ctx context.Context) ([]TeamBudget, error)
-	// SetTeamBudget troca tudo o que o time tem. Se a verba muda, os avisos do mês
-	// podem se repetir. Devolve ErrNotFound se o time não existe.
-	SetTeamBudget(ctx context.Context, b TeamBudget) error
+	// SetTeamBudget aplica a mudança ao que o time tem, com ele travado, e devolve o de
+	// antes e o de depois: duas mudanças ao mesmo tempo não se perdem. Se a verba muda,
+	// os avisos do mês podem se repetir; se ela passa a impedir, só o de quem a atingiu.
+	// Devolve ErrNotFound se o time não existe.
+	SetTeamBudget(ctx context.Context, teamID string, c TeamBudgetChange) (before, after TeamBudget, err error)
 	// MarkBudget registra que o nível foi avisado no mês que começa em month. Só
 	// devolve true a quem registrou: false se este nível ou um maior já foi avisado,
 	// ou se a verba não é mais b.Amount ou o preço não é mais p: o gasto comparado já
-	// não vale.
+	// não vale. O mesmo se b.Block mudou: o aviso diria o efeito errado.
 	MarkBudget(ctx context.Context, b TeamBudget, p Price, month time.Time, level int) (bool, error)
 }
 
@@ -350,27 +352,33 @@ type TeamBudgetChange struct {
 	Running *int
 }
 
+// Apply é b com a mudança. Os stores a chamam com o time travado.
+func (c TeamBudgetChange) Apply(b TeamBudget) (TeamBudget, error) {
+	if c.Amount != nil {
+		b.Amount = *c.Amount
+	}
+	if c.Block != nil {
+		b.Block = *c.Block
+	}
+	if c.Running != nil {
+		b.Running = *c.Running
+	}
+	if b.Block && b.Amount == 0 {
+		return b, fmt.Errorf("%w: para impedir novas sandboxes, dê antes um orçamento ao time", ErrInvalidInput)
+	}
+	return b, nil
+}
+
 // SetTeamBudget troca a verba mensal do time, se ela impede e a quota de ligadas. Uma
 // quota menor que as ligadas não desliga nenhuma.
 func (s *Service) SetTeamBudget(ctx context.Context, user User, teamID string, c TeamBudgetChange) error {
-	return s.changeTeamBudget(ctx, user, teamID, func(b *TeamBudget, price *Price) error {
-		if c.Amount != nil {
-			b.Amount = *c.Amount
-		}
-		if c.Block != nil {
-			b.Block = *c.Block
-		}
-		if c.Running != nil {
-			b.Running = *c.Running
-		}
+	return s.changeTeamBudget(ctx, user, teamID, c, func(price *Price) error {
 		switch {
 		case c.Amount != nil && price == nil:
 			return fmt.Errorf("%w: defina antes o preço da vCPU·h e do GB·h", ErrInvalidInput)
-		case c.Amount != nil && (b.Amount < 1 || b.Amount > maxMoney):
+		case c.Amount != nil && (*c.Amount < 1 || *c.Amount > maxMoney):
 			return fmt.Errorf("%w: o orçamento é maior que zero e vai até um bilhão", ErrInvalidInput)
-		case b.Block && b.Amount == 0:
-			return fmt.Errorf("%w: para impedir novas sandboxes, dê antes um orçamento ao time", ErrInvalidInput)
-		case b.Running < 0 || b.Running > maxTeamRunning:
+		case c.Running != nil && (*c.Running < 0 || *c.Running > maxTeamRunning):
 			return fmt.Errorf("%w: o limite de ligadas do time vai de 1 a 10.000; 0 o remove", ErrInvalidInput)
 		}
 		return nil
@@ -380,13 +388,11 @@ func (s *Service) SetTeamBudget(ctx context.Context, user User, teamID string, c
 // DeleteTeamBudget deixa o time sem orçamento e, com isso, sem impedir nada. A quota de
 // ligadas fica.
 func (s *Service) DeleteTeamBudget(ctx context.Context, user User, teamID string) error {
-	return s.changeTeamBudget(ctx, user, teamID, func(b *TeamBudget, _ *Price) error {
-		b.Amount, b.Block = 0, false
-		return nil
-	})
+	none := TeamBudgetChange{Amount: new(int64), Block: new(bool)}
+	return s.changeTeamBudget(ctx, user, teamID, none, func(*Price) error { return nil })
 }
 
-func (s *Service) changeTeamBudget(ctx context.Context, user User, teamID string, change func(*TeamBudget, *Price) error) error {
+func (s *Service) changeTeamBudget(ctx context.Context, user User, teamID string, c TeamBudgetChange, check func(*Price) error) error {
 	if err := Authorize(user, ManageBudgets, Resource{TeamID: teamID}); err != nil {
 		return err
 	}
@@ -398,18 +404,14 @@ func (s *Service) changeTeamBudget(ctx context.Context, user User, teamID string
 	if err != nil {
 		return err
 	}
-	old, err := s.teamBudget(ctx, teamID)
-	if err != nil {
+	if err := check(price); err != nil {
 		return err
 	}
-	next := old
-	if err := change(&next, price); err != nil || next == old {
+	before, after, err := s.store.SetTeamBudget(ctx, teamID, c)
+	if err != nil || before == after {
 		return err
 	}
-	if err := s.store.SetTeamBudget(ctx, next); err != nil {
-		return err
-	}
-	s.Audit(ctx, user, "budget.team", teamID, team.Name+": de "+old.describe(price)+" para "+next.describe(price))
+	s.Audit(ctx, user, "budget.team", teamID, team.Name+": de "+before.describe(price)+" para "+after.describe(price))
 	return nil
 }
 
@@ -425,7 +427,7 @@ func (b TeamBudget) describe(price *Price) string {
 		out += ", impedindo novas"
 	}
 	if b.Running > 0 {
-		out += fmt.Sprintf(", até %d ligadas", b.Running)
+		out += ", até " + OnCount(b.Running)
 	}
 	return out
 }

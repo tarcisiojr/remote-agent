@@ -1,6 +1,7 @@
 package blueprints
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -76,7 +77,7 @@ func sourceOf(v cp.BlueprintVersion) string { return cp.ImageSource(v.Devcontain
 // refreshDue começa a atualização mais atrasada, se nenhuma outra está em curso na
 // instalação: elas constroem sem cache, e uma por vez não disputa a máquina.
 func (s *Service) refreshDue(ctx context.Context, active []cp.BlueprintRun) error {
-	// A que espera uma vaga já construiu, e pode esperar um dia inteiro: não segura as outras.
+	// A que espera uma vaga já construiu, e pode esperar dias: não segura as outras.
 	if slices.ContainsFunc(active, func(r cp.BlueprintRun) bool { return r.Kind == cp.RunImage && r.State != cp.RunWaiting }) {
 		return nil
 	}
@@ -157,6 +158,10 @@ func (s *Service) refresh(ctx context.Context, u cp.Upkeep, reason, digest strin
 	}
 	if editedAfter(versions, current.Version) {
 		return false, s.skip(ctx, u, b, reason, digest, "há uma versão que ainda não vale")
+	}
+	// Construir só para o teste esperar semanas não adianta nada.
+	if why, err := s.trialBlocked(ctx, user, b); err != nil || why != "" {
+		return false, cmp.Or(err, s.skipBlocked(ctx, u, b, reason, why))
 	}
 	run, err := s.rebuild(ctx, b, current, edition{
 		by: user, reason: reason, fixDigest: digest, repo: trialRepo{u.RepoURL, u.RepoBranch, u.ConnectionID}, after: versions[0].Version,
@@ -277,6 +282,39 @@ func (s *Service) pause(ctx context.Context, u cp.Upkeep, b cp.Blueprint, reason
 	s.tell(owner, u.ResponsibleID, b.Name, "as atualizações automáticas pararam: "+pausedText[reason]+". Abra o blueprint para retomá-las.")
 	return nil
 }
+
+// trialBlocked diz por que o teste da atualização ficaria à espera por tempo demais: a
+// verba do time acabou, ou o limite de ligadas não deixa nenhum abrir. Vazio, ele pode
+// começar.
+func (s *Service) trialBlocked(ctx context.Context, user cp.User, b cp.Blueprint) (string, error) {
+	var reached *cp.TeamBudgetError
+	if errors.As(s.sandboxes.CheckTrialBudget(ctx, user, b), &reached) {
+		return "o time atingiu o orçamento de " + reached.MonthText(), nil
+	}
+	whose, err := s.sandboxes.TrialNoRoom(ctx, user, b)
+	switch whose {
+	case cp.TrialNoRoomTeam:
+		return "o time só pode ter uma sandbox ligada, e o teste precisa de outra vaga", err
+	case cp.TrialNoRoomPerson:
+		return "cada pessoa só pode ter uma sandbox ligada, e o teste precisa de outra vaga", err
+	}
+	return "", err
+}
+
+// skipBlocked pula a atualização cujo teste não abriria. A correção fica sem a imagem que
+// a motivou, para ser tentada assim que ele puder abrir, e é contada uma vez só.
+func (s *Service) skipBlocked(ctx context.Context, u cp.Upkeep, b cp.Blueprint, reason, why string) error {
+	if reason == cp.RunByFix {
+		runs, err := s.store.ListRuns(ctx, b.ID)
+		if err != nil || len(runs) > 0 && blockedFix(runs[0]) {
+			return err
+		}
+	}
+	return s.skip(ctx, u, b, reason, "", why)
+}
+
+// blockedFix diz se a rodada é a de uma correção pulada porque o teste não abriria.
+func blockedFix(r cp.BlueprintRun) bool { return r.Reason == cp.RunByFix && r.FixDigest == "" }
 
 // skip deixa no histórico a atualização que não aconteceu.
 func (s *Service) skip(ctx context.Context, u cp.Upkeep, b cp.Blueprint, reason, digest, why string) error {

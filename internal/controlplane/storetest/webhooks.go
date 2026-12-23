@@ -251,10 +251,10 @@ func testTaskEvents(t *testing.T, s cp.Store) {
 	h.must(s.CreateTrigger(ctx, cp.Trigger{ID: "trg-w", OwnerID: h.ana.ID, TeamID: "team-w", Provider: "github", Blueprint: "b"}))
 	h.must(s.CreateTask(ctx, cp.Task{ID: "tsk-w", TriggerID: "trg-w", OwnerID: h.ana.ID, Project: "acme/api", IssueIID: 7, IssueURL: "https://u:senha@git.example.com/7", Title: "Título da issue", State: cp.TaskStarting}))
 	// Sem vaga, ela espera; tentar e não achar é a mesma espera.
-	h.must(s.WaitTask(ctx, "tsk-w", "faça", "sem vaga"))
+	h.must(s.WaitTask(ctx, "tsk-w", cp.Wait{Pending: "faça", Detail: "sem vaga"}))
 	_, err = s.StartWaiting(ctx, "tsk-w")
 	h.must(err)
-	h.must(s.WaitTask(ctx, "tsk-w", "", "sem vaga"))
+	h.must(s.WaitTask(ctx, "tsk-w", cp.Wait{Pending: "", Detail: "sem vaga"}))
 	h.check("a espera diz o motivo", strings.Contains(h.history("whk-time")[0].Body, `"reason":"limit"`))
 	for _, state := range []string{cp.TaskRunning, cp.TaskRunning, cp.TaskDone, cp.TaskRunning, cp.TaskFailed} {
 		h.must(s.UpdateTask(ctx, "tsk-w", "sbx-r", "issue-7", state, "motivo com token"))
@@ -280,6 +280,14 @@ func testTaskEvents(t *testing.T, s cp.Store) {
 	h.must(s.EmitEvents(ctx, alert("a", now)...))
 	h.must(s.EmitEvents(ctx, alert("b", now.Add(-time.Hour))...))
 	h.check("alerta repetido", len(h.history("whk-ana")) == before+1)
+
+	h.add("whk-bia", h.bia, cp.WebhookPersonal, "bia.example.com")
+	h.must(s.CreateTrigger(ctx, cp.Trigger{ID: "trg-b", OwnerID: h.bia.ID, Provider: "github", Blueprint: "b", SecretHash: "b"}))
+	for i, reason := range []string{cp.ReasonTeamLimit, cp.ReasonTeamBudget} {
+		h.must(s.CreateTask(ctx, cp.Task{ID: "tsk-" + reason, TriggerID: "trg-b", OwnerID: h.bia.ID, Project: "acme/api", IssueIID: 90 + i, Branch: reason, State: cp.TaskStarting}))
+		h.must(s.WaitTask(ctx, "tsk-"+reason, cp.Wait{Detail: "sem lugar", Reason: reason}))
+		h.check("o motivo "+reason, slices.ContainsFunc(h.history("whk-bia"), func(d cp.Delivery) bool { return strings.Contains(d.Body, `"reason":"`+reason+`"`) }))
+	}
 }
 
 // A fila: quem pega, o prazo, as cotas e o fim de cada tentativa.

@@ -427,7 +427,7 @@ const (
 
 // Estados de uma tarefa autônoma.
 const (
-	TaskWaiting  = "waiting"  // espera uma vaga entre as sandboxes ligadas do dono
+	TaskWaiting  = "waiting"  // espera uma vaga, do dono ou do time, ou a verba do time
 	TaskStarting = "starting" // criando a sandbox e a sessão
 	TaskRunning  = "running"  // o agente está trabalhando
 	TaskFailed   = "failed"
@@ -455,6 +455,9 @@ type Task struct {
 	// Pending é o que falta dizer ao agente, guardado enquanto a tarefa espera
 	// uma vaga.
 	Pending string `json:"-"`
+	// BudgetTold é o mês da verba do time cuja falta já foi contada, nesta espera, ao dono
+	// e na issue.
+	BudgetTold *time.Time `json:"-"`
 	// RequestedBy é o usuário do servidor de código que acionou a tarefa por
 	// último; vazio num agendamento ou evento, que ninguém pediu na hora.
 	RequestedBy string    `json:"-"`

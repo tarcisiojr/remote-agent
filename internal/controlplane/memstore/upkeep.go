@@ -104,7 +104,7 @@ func (s *Store) MoveRun(_ context.Context, r cp.BlueprintRun, from string) (bool
 	if run == nil || run.State != from {
 		return false, nil
 	}
-	run.State, run.StateAt, run.SandboxID, run.Attempts, run.StartedAt = r.State, r.StateAt, r.SandboxID, r.Attempts, r.StartedAt
+	run.State, run.StateAt, run.SandboxID, run.Attempts, run.StartedAt, run.Error = r.State, r.StateAt, r.SandboxID, r.Attempts, r.StartedAt, r.Error
 	return true, nil
 }
 

@@ -365,6 +365,10 @@ func (f *Faulty) SetTriggerWarm(ctx context.Context, id string, warm int) error 
 	return run(f, "SetTriggerWarm", func() error { return f.Store.SetTriggerWarm(ctx, id, warm) })
 }
 
+func (f *Faulty) MarkBudgetTold(ctx context.Context, id string, month time.Time) (bool, error) {
+	return query(f, "MarkBudgetTold", func() (bool, error) { return f.Store.MarkBudgetTold(ctx, id, month) })
+}
+
 func (f *Faulty) SetWaitingDetail(ctx context.Context, id, from, to string) (bool, error) {
 	var ok bool
 	err := run(f, "SetWaitingDetail", func() (err error) {
@@ -643,8 +647,12 @@ func (f *Faulty) TeamBudgets(ctx context.Context) ([]cp.TeamBudget, error) {
 	return query(f, "TeamBudgets", func() ([]cp.TeamBudget, error) { return f.Store.TeamBudgets(ctx) })
 }
 
-func (f *Faulty) SetTeamBudget(ctx context.Context, b cp.TeamBudget) error {
-	return run(f, "SetTeamBudget", func() error { return f.Store.SetTeamBudget(ctx, b) })
+func (f *Faulty) SetTeamBudget(ctx context.Context, teamID string, c cp.TeamBudgetChange) (before, after cp.TeamBudget, err error) {
+	err = run(f, "SetTeamBudget", func() (err error) {
+		before, after, err = f.Store.SetTeamBudget(ctx, teamID, c)
+		return err
+	})
+	return before, after, err
 }
 
 func (f *Faulty) MarkBudget(ctx context.Context, b cp.TeamBudget, p cp.Price, month time.Time, level int) (bool, error) {

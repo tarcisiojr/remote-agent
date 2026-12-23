@@ -241,9 +241,9 @@ func testWaitingTasks(t *testing.T, s cp.Store) {
 	for i, id := range []string{"tsk-e1", "tsk-e2"} {
 		must(s.CreateTask(ctx, cp.Task{ID: id, TriggerID: "trg-e", OwnerID: rui.ID, Project: "a/b", IssueIID: i + 1, Branch: id, State: cp.TaskStarting}))
 	}
-	must(s.WaitTask(ctx, "tsk-e2", "faça", "sem vaga"))
-	must(s.WaitTask(ctx, "tsk-e1", "comece", "sem vaga"))
-	must(s.WaitTask(ctx, "tsk-e2", "e mais isto", "sem vaga")) // não perde o lugar
+	must(s.WaitTask(ctx, "tsk-e2", cp.Wait{Pending: "faça", Detail: "sem vaga"}))
+	must(s.WaitTask(ctx, "tsk-e1", cp.Wait{Pending: "comece", Detail: "sem vaga"}))
+	must(s.WaitTask(ctx, "tsk-e2", cp.Wait{Pending: "e mais isto", Detail: "sem vaga"})) // não perde o lugar
 	list, err := s.WaitingTasks(ctx)
 	if err != nil || len(list) != 2 || list[0].ID != "tsk-e2" || list[0].Pending != "faça\n\ne mais isto" || list[0].Detail != "sem vaga" {
 		t.Fatalf("fila: %+v %v", list, err)
@@ -255,7 +255,7 @@ func testWaitingTasks(t *testing.T, s cp.Store) {
 	if _, err := s.StartWaiting(ctx, "tsk-e2"); !errors.Is(err, cp.ErrNotFound) {
 		t.Errorf("só um a leva: %v", err)
 	}
-	must(s.WaitTask(ctx, "tsk-e2", "", "sem vaga de novo")) // volta ao mesmo lugar
+	must(s.WaitTask(ctx, "tsk-e2", cp.Wait{Pending: "", Detail: "sem vaga de novo"})) // volta ao mesmo lugar
 	if list, _ := s.WaitingTasks(ctx); len(list) != 2 || list[0].ID != "tsk-e2" || list[0].Pending != "faça\n\ne mais isto" {
 		t.Errorf("de volta à fila: %+v", list)
 	}
@@ -277,7 +277,30 @@ func testWaitingTasks(t *testing.T, s cp.Store) {
 	if got, _ := s.FindTaskByIssue(ctx, "trg-e", 1); got.Detail != "sem verba" || got.State != cp.TaskWaiting || got.Pending != "comece" {
 		t.Errorf("só o motivo muda: %+v", got)
 	}
-	if err := s.WaitTask(ctx, "nao", "", ""); !errors.Is(err, cp.ErrNotFound) {
+	// O aviso da verba é um por mês e por espera: sair da fila e voltar não o apaga.
+	told := func(what string, month time.Time, want bool) {
+		t.Helper()
+		if ok, err := s.MarkBudgetTold(ctx, "tsk-e1", month); err != nil || ok != want {
+			t.Errorf("%s: %v %v", what, ok, err)
+		}
+	}
+	told("o primeiro", november, true)
+	told("o mesmo mês", november, false)
+	if _, err := s.StartWaiting(ctx, "tsk-e1"); err != nil {
+		t.Fatal(err)
+	}
+	told("fora da fila", december, false)
+	must(s.WaitTask(ctx, "tsk-e1", cp.Wait{Detail: "sem verba"}))
+	told("de volta, no mesmo mês", november, false)
+	if got, _ := s.FindTaskByIssue(ctx, "trg-e", 1); got.BudgetTold == nil || !got.BudgetTold.Equal(november) {
+		t.Errorf("a marca: %+v", got)
+	}
+	told("o mês seguinte", december, true)
+	must(s.UpdateTask(ctx, "tsk-e1", "", "s", cp.TaskRunning, ""))
+	if got, _ := s.FindTaskByIssue(ctx, "trg-e", 1); got.BudgetTold != nil {
+		t.Errorf("começou, a próxima espera é outra: %+v", got)
+	}
+	if err := s.WaitTask(ctx, "nao", cp.Wait{}); !errors.Is(err, cp.ErrNotFound) {
 		t.Errorf("tarefa que não existe: %v", err)
 	}
 }

@@ -23,6 +23,13 @@ func flaw(id, severity, fixed string) provider.Vulnerability {
 func fixSetup(t *testing.T, from cp.Severity, onFix bool) (e *upkeepEnv, found func(version int, list ...provider.Vulnerability), scan func()) {
 	t.Helper()
 	e = refreshSetup(t, func(r *blueprints.UpkeepRequest) { r.OnFix, r.Cron = onFix, "0 3 28 * *" })
+	found, scan = scanned(t, e, from)
+	return e, found, scan
+}
+
+// scanned faz o verificador achar em cada imagem de e o que found disser.
+func scanned(t *testing.T, e *upkeepEnv, from cp.Severity) (found func(version int, list ...provider.Vulnerability), scan func()) {
+	t.Helper()
 	org, _ := e.Store.Organization(t.Context())
 	org.Policy.Blueprints = cp.BlueprintRules{BlockFrom: &from}
 	if err := e.Store.SetOrganization(t.Context(), org); err != nil {
@@ -63,7 +70,7 @@ func fixSetup(t *testing.T, from cp.Severity, onFix bool) (e *upkeepEnv, found f
 		}
 	}
 	scan() // a primeira verificação não acha nada
-	return e, found, scan
+	return found, scan
 }
 
 func TestUmaCorrecaoNovaRefazAImagem(t *testing.T) {

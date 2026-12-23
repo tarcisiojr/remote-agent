@@ -194,26 +194,40 @@ func (s *Store) YieldReserve(_ context.Context, id, pool string, from, to cp.San
 }
 
 // WaitTask põe a tarefa à espera de uma vaga.
-func (s *Store) WaitTask(_ context.Context, id, pending, detail string) error {
+func (s *Store) WaitTask(_ context.Context, id string, w cp.Wait) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	t, ok := s.tasks[id]
 	if !ok {
 		return cp.ErrNotFound
 	}
+	pending := w.Pending
 	if t.Pending != "" && pending != "" {
 		pending = "\n\n" + pending
 	}
 	now := time.Now().UTC()
-	t.State, t.Detail, t.UpdatedAt = cp.TaskWaiting, detail, now
+	t.State, t.Detail, t.UpdatedAt = cp.TaskWaiting, w.Detail, now
 	t.Pending += pending
 	s.tasks[id] = t
 	s.setTaskUsage(id, t.State)
 	if _, ok := s.waiting[id]; !ok {
 		s.waiting[id] = now
-		s.emit(cp.SlotFacts(t))
+		s.emit(cp.SlotFacts(t, w.Reason))
 	}
 	return nil
+}
+
+// MarkBudgetTold registra o mês contado, se ele ainda não foi.
+func (s *Store) MarkBudgetTold(_ context.Context, id string, month time.Time) (bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	t, ok := s.tasks[id]
+	if !ok || t.State != cp.TaskWaiting || t.BudgetTold != nil && !t.BudgetTold.Before(month) {
+		return false, nil
+	}
+	t.BudgetTold = &month
+	s.tasks[id] = t
+	return true, nil
 }
 
 // SetWaitingDetail troca o que a tarefa espera.

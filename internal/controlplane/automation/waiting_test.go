@@ -116,7 +116,7 @@ func TestQuemEstaSemVagaNaoTravaOsOutros(t *testing.T) {
 	if err := a.Store.CreateTask(ctx, cp.Task{ID: "tsk-bia", TriggerID: theirs.ID, OwnerID: a.Bia.ID, Project: "grupo/api", IssueIID: 9, Branch: "agent/issue-9", State: cp.TaskStarting}); err != nil {
 		t.Fatal(err)
 	}
-	if err := a.Store.WaitTask(ctx, "tsk-bia", "faça", ""); err != nil {
+	if err := a.Store.WaitTask(ctx, "tsk-bia", cp.Wait{Pending: "faça", Detail: ""}); err != nil {
 		t.Fatal(err)
 	}
 	next(t, a)
@@ -187,7 +187,7 @@ func TestSandboxApagadaEnquantoATarefaEsperava(t *testing.T) {
 	a := cptest.SetupAuto(t, cptest.Accounts{Username: "ana"})
 	tr := cptest.StartedTask(t, a)
 	task := settled(t, a, tr, 7)
-	if err := a.Store.WaitTask(ctx, task.ID, "faltou um caso", ""); err != nil {
+	if err := a.Store.WaitTask(ctx, task.ID, cp.Wait{Pending: "faltou um caso", Detail: ""}); err != nil {
 		t.Fatal(err)
 	}
 	if err := a.Svc.Delete(ctx, a.Ana, task.SandboxID); err != nil {

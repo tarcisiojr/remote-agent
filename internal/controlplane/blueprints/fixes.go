@@ -33,7 +33,7 @@ func (s *Service) fixToApply(ctx context.Context, u cp.Upkeep) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	runs = slices.DeleteFunc(runs, func(r cp.BlueprintRun) bool { return r.Reason != cp.RunByFix })
+	runs = slices.DeleteFunc(runs, func(r cp.BlueprintRun) bool { return r.Reason != cp.RunByFix || blockedFix(r) })
 	if slices.ContainsFunc(runs, func(r cp.BlueprintRun) bool { return r.FixDigest == digest }) {
 		return "", nil
 	}

@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"remote-agents/internal/agenttoken"
 	cp "remote-agents/internal/controlplane"
 	"remote-agents/internal/controlplane/cptest"
 	"remote-agents/internal/controlplane/storetest"
@@ -53,7 +54,7 @@ func TestVerbaAtingidaImpedeSoOQueENovo(t *testing.T) {
 	if !errors.As(err, &reached) || !errors.Is(err, cp.ErrConflict) || err.Error() != "o time t1 atingiu o orçamento de dezembro; volta em 1º de janeiro, ou quando a administração aumentar o valor" {
 		t.Fatalf("criar: %v", err)
 	}
-	if err := b.Svc.Room(ctx, b.Ana.ID, "t1"); !errors.As(err, &reached) {
+	if err := b.Svc.Room(ctx, b.Ana.ID, "t1", false); !errors.As(err, &reached) {
 		t.Errorf("Room diz o mesmo: %v", err)
 	}
 	cptest.WaitState(t, b.Env, kept.ID, cp.StateRunning) // o que está ligado continua
@@ -129,7 +130,7 @@ func TestQuotaDoTime(t *testing.T) {
 	if _, err := b.create(b.leo, "t1"); !errors.As(err, &full) || len(full.Sandboxes) != 1 || full.Sandboxes[0].ID != first.ID {
 		t.Fatalf("a dona vê a sua: %+v %v", full, err)
 	}
-	if err := b.Svc.Room(ctx, b.Ana.ID, "t1"); !errors.As(err, &full) {
+	if err := b.Svc.Room(ctx, b.Ana.ID, "t1", false); !errors.As(err, &full) {
 		t.Errorf("Room: %v", err)
 	}
 	b.running(t, b.Ana, "") // fora do time não conta
@@ -148,7 +149,7 @@ func TestQuotaDoTime(t *testing.T) {
 	if _, err := b.Svc.Resume(ctx, b.leo, first.ID); err != nil {
 		t.Errorf("sem quota: %v", err)
 	}
-	if got := b.audited(t, "budget.team"); !slices.Equal(got, []string{"Ops|t1|t1: de nenhum para nenhum, até 1 ligadas", "Ops|t1|t1: de nenhum, até 1 ligadas para nenhum"}) {
+	if got := b.audited(t, "budget.team"); !slices.Equal(got, []string{"Ops|t1|t1: de nenhum para nenhum, até 1 sandbox ligada", "Ops|t1|t1: de nenhum, até 1 sandbox ligada para nenhum"}) {
 		t.Errorf("auditoria: %q", got)
 	}
 }
@@ -183,9 +184,9 @@ func TestMudancaDaVerbaEDaQuota(t *testing.T) {
 		t.Errorf("quota sem verba não avisa: %q", got)
 	}
 	want := []string{
-		"Ops|t1|t1: de nenhum para 10 BRL", "Ops|t1|t1: de 10 BRL para 10 BRL, impedindo novas, até 5 ligadas",
-		"Ops|t1|t1: de 10 BRL, impedindo novas, até 5 ligadas para 20 BRL, impedindo novas, até 5 ligadas",
-		"Ops|t1|t1: de 20 BRL, impedindo novas, até 5 ligadas para nenhum, até 5 ligadas",
+		"Ops|t1|t1: de nenhum para 10 BRL", "Ops|t1|t1: de 10 BRL para 10 BRL, impedindo novas, até 5 sandboxes ligadas",
+		"Ops|t1|t1: de 10 BRL, impedindo novas, até 5 sandboxes ligadas para 20 BRL, impedindo novas, até 5 sandboxes ligadas",
+		"Ops|t1|t1: de 20 BRL, impedindo novas, até 5 sandboxes ligadas para nenhum, até 5 sandboxes ligadas",
 	}
 	if got := b.audited(t, "budget.team"); !slices.Equal(got, want) {
 		t.Errorf("auditoria:\n%s", strings.Join(got, "\n"))
@@ -207,7 +208,7 @@ func TestRoomComOBancoForaDoAr(t *testing.T) {
 	b.quota(t, 3)
 	for _, method := range []string{"TeamBudgets", "ListSandboxes"} {
 		b.db.Fail(method)
-		if err := b.Svc.Room(context.Background(), b.Ana.ID, "t1"); !errors.Is(err, storetest.ErrInjected) || cp.NoRoom(err) {
+		if err := b.Svc.Room(context.Background(), b.Ana.ID, "t1", false); !errors.Is(err, storetest.ErrInjected) || cp.NoRoom(err) {
 			t.Errorf("%s: %v", method, err)
 		}
 	}
@@ -261,5 +262,97 @@ func TestAvisoDaTrocaPresaDizDeQuemEhOLimite(t *testing.T) {
 		if !strings.Contains(text, want) {
 			t.Errorf("falta %q em %q", want, text)
 		}
+	}
+}
+
+// Uma falha na soma deixa criar, mas quem já esperava a verba só anda sabendo que há.
+func TestRoomSabendoDaVerba(t *testing.T) {
+	b := blocking(t, 10)
+	b.db.Fail("TeamsTime")
+	if err := b.Svc.Room(context.Background(), b.Ana.ID, "t1", false); err != nil {
+		t.Errorf("sem saber, passa: %v", err)
+	}
+	if err := b.Svc.Room(context.Background(), b.Ana.ID, "t1", true); !errors.Is(err, storetest.ErrInjected) || cp.NoRoom(err) {
+		t.Errorf("quem espera a verba não passa: %v", err)
+	}
+}
+
+// Quem administra ou mantém o time vê de quem é cada uma, e as próprias antes.
+func TestRecusaDoTimeDizDeQuemEhCadaUma(t *testing.T) {
+	b := setupBudgets(t)
+	hers := b.running(t, b.Ana, "t1")
+	his := b.running(t, b.leo, "t1")
+	b.quota(t, 2)
+	_, err := b.create(b.leo, "t1")
+	var full *cp.TeamRunningLimitError
+	if !errors.As(err, &full) || !slices.Equal(full.Sandboxes, []cp.OnSandbox{{ID: his.ID, Title: his.Title}, {ID: hers.ID, Title: hers.Title, OwnerName: "Ana"}}) {
+		t.Errorf("%+v %v", full, err)
+	}
+}
+
+func TestAvisoDePertoDizQueVaiImpedir(t *testing.T) {
+	b := blocking(t, 8)
+	if got := b.round(t); len(got) != 1 || !strings.Contains(got[0], "Nada foi interrompido. Em 100%, novas sandboxes esperam até 1º de janeiro.") {
+		t.Errorf("%q", got)
+	}
+	b = setupBudgets(t)
+	b.set(t, 10)
+	b.db.hours["t1"] = 8
+	if got := b.round(t); len(got) != 1 || strings.Contains(got[0], "esperam") {
+		t.Errorf("sem impedir: %q", got)
+	}
+}
+
+func TestPassarAImpedirComAVerbaAtingidaAvisaUmaVez(t *testing.T) {
+	b := setupBudgets(t)
+	b.set(t, 10)
+	b.db.hours["t1"] = 12
+	if got := b.round(t); len(got) != 2 || strings.Contains(got[0], "esperam") {
+		t.Fatalf("só avisa: %q", got)
+	}
+	b.must(t, b.Svc.SetTeamBudget(context.Background(), b.Admin, "t1", cp.TeamBudgetChange{Block: new(true)}))
+	if got := b.round(t); len(got) != 2 || !strings.Contains(got[0], "novas sandboxes esperam até 1º de janeiro") {
+		t.Errorf("agora impede: %q", got)
+	}
+	if got := b.round(t); len(got) != 0 {
+		t.Errorf("uma vez só: %q", got)
+	}
+}
+
+func TestQuantasLigadas(t *testing.T) {
+	for n, want := range map[int]string{1: "1 sandbox ligada", 2: "2 sandboxes ligadas"} {
+		if got := cp.OnCount(n); got != want {
+			t.Errorf("%q", got)
+		}
+	}
+}
+
+// claimed recusa a primeira cessão, como se uma tarefa tivesse acabado de pegá-la.
+type claimed struct {
+	cp.Store
+	refused bool
+}
+
+func (c *claimed) YieldReserve(ctx context.Context, id, pool string, from, to cp.SandboxState) error {
+	if !c.refused {
+		c.refused = true
+		return cp.ErrConflict
+	}
+	return c.Store.YieldReserve(ctx, id, pool, from, to)
+}
+
+func TestReservaPegaNoMeioNaoSeguraAProxima(t *testing.T) {
+	ctx := context.Background()
+	b := setupBudgets(t)
+	b.Build(cp.Config{AgentKeys: agenttoken.Keys{Current: cptest.Key}}, &claimed{Store: b.Store}, b.Prov, nil, nil)
+	for _, id := range []string{"a", "b"} {
+		b.must(t, b.Store.CreateSandbox(ctx, cp.Sandbox{ID: "sbx-" + id, OwnerID: b.Ana.ID, TeamID: "t1", Pool: "test:" + id, Blueprint: "linux-claude", State: cp.StateRunning}, cp.Quota{}))
+	}
+	b.must(t, storetest.GiveBudget(b.Store, cp.TeamBudget{TeamID: "t1", Running: 1}))
+	b.must(t, b.Svc.YieldTeamReserves(ctx, "t1"))
+	b.Svc.Wait()
+	left, err := b.Store.ListSandboxes(ctx, cp.Everything)
+	if err != nil || len(left) != 1 {
+		t.Errorf("a segunda cede na mesma rodada: %+v %v", left, err)
 	}
 }

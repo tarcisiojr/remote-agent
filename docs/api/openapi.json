@@ -1542,6 +1542,9 @@
           },
           "editable": {
             "type": "boolean"
+          },
+          "noRoom": {
+            "type": "string"
           }
         },
         "required": [
@@ -4373,6 +4376,9 @@
             "type": "string"
           },
           "title": {
+            "type": "string"
+          },
+          "ownerName": {
             "type": "string"
           }
         },

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -12,6 +13,7 @@ import (
 	cp "remote-agents/internal/controlplane"
 	"remote-agents/internal/controlplane/automation"
 	"remote-agents/internal/controlplane/cptest"
+	"remote-agents/internal/controlplane/storetest"
 	"remote-agents/internal/controlplane/toolhook"
 )
 
@@ -19,9 +21,23 @@ import (
 type spent struct {
 	cp.Store
 	hours float64
+	fail  bool
+
+	mu      sync.Mutex
+	reasons []string // de cada espera
+}
+
+func (s *spent) WaitTask(ctx context.Context, id string, w cp.Wait) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.reasons = append(s.reasons, w.Reason)
+	return s.Store.WaitTask(ctx, id, w)
 }
 
 func (s *spent) TeamsTime(context.Context, time.Time, time.Time) (map[string]cp.UsageTime, error) {
+	if s.fail {
+		return nil, storetest.ErrInjected
+	}
 	return map[string]cp.UsageTime{"t1": {Seconds: s.hours * 3600, CPUSeconds: s.hours * 3600}}, nil
 }
 
@@ -57,7 +73,7 @@ func inTeam(t *testing.T, a cptest.AutoEnv, tr cp.Trigger) cp.Trigger {
 func give(t *testing.T, a cptest.AutoEnv, b cp.TeamBudget) {
 	t.Helper()
 	b.TeamID = "t1"
-	if err := a.Store.SetTeamBudget(context.Background(), b); err != nil {
+	if err := storetest.GiveBudget(a.Store, b); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -101,14 +117,14 @@ func TestTimeCheioNaoSeguraATarefaDeOutro(t *testing.T) {
 	give(t, a, cp.TeamBudget{Running: 1})
 	first := start(t, a, tr, 1)
 	held := start(t, a, tr, 2)
-	if held.State != cp.TaskWaiting || held.Detail != "esperando uma vaga no time: o limite dele é de 1 sandboxes ligadas ao mesmo tempo" {
+	if held.State != cp.TaskWaiting || held.Detail != "esperando uma vaga no time: o limite dele é de 1 sandbox ligada ao mesmo tempo" {
 		t.Fatalf("%+v", held)
 	}
 	mine, _ := cptest.NewTrigger(t, a)
 	if err := a.Store.CreateTask(context.Background(), cp.Task{ID: "tsk-minha", TriggerID: mine.ID, OwnerID: a.Ana.ID, Project: "grupo/api", IssueIID: 3, Branch: "b", State: cp.TaskStarting}); err != nil {
 		t.Fatal(err)
 	}
-	if err := a.Store.WaitTask(context.Background(), "tsk-minha", "faça", "sem vaga"); err != nil {
+	if err := a.Store.WaitTask(context.Background(), "tsk-minha", cp.Wait{Pending: "faça", Detail: "sem vaga"}); err != nil {
 		t.Fatal(err)
 	}
 	next(t, a) // a do time vem antes na fila, mas não a segura
@@ -284,5 +300,98 @@ func TestWebhookDeAlertaSemVerbaEhIgnorado(t *testing.T) {
 	out, err := a.Auto.ReceiveTool(context.Background(), tool.ID, body, secret, "")
 	if err != nil || out.TaskID != "" || out.Result != "ignorado: o time atingiu o orçamento de dezembro" {
 		t.Errorf("%+v %v", out, err)
+	}
+}
+
+// blind dá uma volta na fila sem conseguir somar o gasto.
+func blind(t *testing.T, a cptest.AutoEnv, db *spent) {
+	t.Helper()
+	db.fail = true
+	if err := a.Auto.StartWaiting(context.Background()); !errors.Is(err, storetest.ErrInjected) {
+		t.Errorf("a rotina diz que não conseguiu somar: %v", err)
+	}
+	a.Auto.Wait()
+	a.Svc.Wait()
+	db.fail = false
+}
+
+// Quem espera a verba não sai da fila só porque a soma falhou, e o aviso não se repete.
+func TestSomaQueFalhaNaoRepeteOAviso(t *testing.T) {
+	a, db, tr := teamAuto(t)
+	told := &notices{}
+	a.Svc.UseNotifier(told, "")
+	give(t, a, tenBlocking)
+	db.hours = 10
+	start(t, a, tr, 7)
+	for range 3 {
+		blind(t, a, db)
+		if got := settled(t, a, tr, 7); got.State != cp.TaskWaiting || got.Detail != noBudget {
+			t.Fatalf("fica na fila: %+v", got)
+		}
+		next(t, a)
+	}
+	if c, n := a.Commenter.Comments, told.about("em espera"); len(c) != 1 || n != 1 {
+		t.Errorf("um comentário e um aviso: %q e %d", c, n)
+	}
+}
+
+// Com o time também cheio, a verba que vai e volta não conta tudo de novo.
+func TestQuotaCheiaEVerbaAtingidaContamUmaVez(t *testing.T) {
+	a, db, tr := teamAuto(t)
+	give(t, a, cp.TeamBudget{Running: 1})
+	start(t, a, tr, 1)
+	start(t, a, tr, 2)
+	b := tenBlocking
+	b.Running = 1
+	give(t, a, b)
+	db.hours = 10
+	before := len(a.Commenter.Comments)
+	for range 3 {
+		next(t, a)
+		blind(t, a, db)
+		db.hours = 0
+		next(t, a) // a verba voltou, e falta a vaga
+		db.hours = 10
+	}
+	if got := a.Commenter.Comments; len(got) != before+1 {
+		t.Errorf("um só: %q", got[before:])
+	}
+	start(t, a, tr, 3)
+	if got := db.reasons; !slices.Equal(got, []string{cp.ReasonTeamLimit, cp.ReasonTeamBudget}) {
+		t.Errorf("o motivo de cada espera: %q", got)
+	}
+}
+
+// Um motivo, ou um time, não cala o outro na fila do quadro.
+func TestCadaMotivoDaFilaDoQuadroAvisa(t *testing.T) {
+	ctx := context.Background()
+	f := gitlabFlow(t)
+	f.Team(t, "t1", map[*cp.User]cp.TeamRole{&f.Ana: cp.TeamMaintainer})
+	inTeam(t, f.AutoEnv, f.trigger)
+	f.save(automation.FlowRequest{BoardID: "1", Stages: allStages})
+	told := &notices{}
+	f.Svc.UseNotifier(told, "")
+	oneRunning(t, f.AutoEnv)
+	cptest.RunningSandbox(t, f.Env)
+	f.drag(1, colQueue, "ana")
+	next(t, f.AutoEnv)
+	next(t, f.AutoEnv)
+	if n := told.about("em espera"); n != 1 {
+		t.Fatalf("o limite da pessoa, uma vez: %d", n)
+	}
+	l := f.Svc.DefaultLimits()
+	if err := f.Store.SetLimits(ctx, &l); err != nil {
+		t.Fatal(err)
+	}
+	sb, err := f.Svc.CreateSandbox(ctx, f.Ana, cp.CreateSandboxRequest{Blueprint: "linux-claude", TeamID: "t1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cptest.WaitState(t, f.Env, sb.ID, cp.StateRunning)
+	give(t, f.AutoEnv, cp.TeamBudget{Running: 1})
+	next(t, f.AutoEnv)
+	next(t, f.AutoEnv)
+	if n := told.about("em espera"); n != 2 {
+		t.Errorf("o do time também avisa, uma vez: %d", n)
 	}
 }

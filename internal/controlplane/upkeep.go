@@ -46,7 +46,7 @@ const (
 	RunQueued   = "queued"
 	RunBuilding = "building"
 	RunScanning = "scanning"
-	RunWaiting  = "waiting" // sem vaga entre as sandboxes da responsável
+	RunWaiting  = "waiting" // sem vaga para o teste, da responsável ou do time, ou sem a verba dele
 	RunTesting  = "testing"
 	RunDone     = "done"
 	RunFailed   = "failed"
@@ -86,7 +86,8 @@ type BlueprintRun struct {
 	// Attempts são as sandboxes de teste que caíram antes de responder.
 	Attempts int    `json:"-"`
 	Commit   string `json:"commit,omitempty"`
-	Error    string `json:"error,omitempty"`
+	// Error é por que ela falhou ou foi pulada ou, enquanto espera, o que o teste espera.
+	Error string `json:"error,omitempty"`
 	// Log é o fim da saída, que só quem edita o blueprint lê.
 	Log        string     `json:"log,omitempty"`
 	CreatedAt  time.Time  `json:"createdAt"`

@@ -14,7 +14,7 @@ func (a *Service) claimWarm(ctx context.Context, owner cp.User, t cp.Trigger, ta
 	if t.Warm == 0 {
 		return cp.Sandbox{}, false
 	}
-	if err := a.svc.Room(ctx, owner.ID, t.TeamID); err != nil {
+	if err := a.svc.Room(ctx, owner.ID, t.TeamID, false); err != nil {
 		return cp.Sandbox{}, false // a reserva fica para quando a tarefa tiver vaga
 	}
 	chosen, err := a.svc.ChooseBlueprint(ctx, owner, blueprint, t.RepoURL)
