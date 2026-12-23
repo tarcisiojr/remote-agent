@@ -281,7 +281,7 @@ class EstadoAntigo(Caso):
 
     def setUp(self):
         super().setUp()
-        self.addCleanup(sql, "origem", "DELETE FROM triggers; DELETE FROM repo_bases; DELETE FROM api_tokens; DELETE FROM webhooks; DELETE FROM webhook_policy; DELETE FROM sandboxes WHERE id <> 'sbx1'; DELETE FROM users WHERE subject = 'bia'")
+        self.addCleanup(sql, "origem", "DELETE FROM image_leftovers; DELETE FROM image_cleanup; INSERT INTO image_cleanup DEFAULT VALUES; DELETE FROM triggers; DELETE FROM repo_bases; DELETE FROM api_tokens; DELETE FROM webhooks; DELETE FROM webhook_policy; DELETE FROM sandboxes WHERE id <> 'sbx1'; DELETE FROM users WHERE subject = 'bia'")
         sql("origem", f"""
             INSERT INTO triggers (id, owner_id, repo_url, label, blueprint, permission_mode, secret_hash, provider, warm, next_run_at) VALUES
               ('trg-issue', '{ANA}', 'https://git.example.com/acme/api', 'agent', 'linux', 'plan', 'h', 'github', 1, NULL),
