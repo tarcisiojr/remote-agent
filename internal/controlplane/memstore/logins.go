@@ -138,5 +138,6 @@ func (s *Store) DeleteLoginProvider(_ context.Context, id string) error {
 	if len(s.logins) == n {
 		return cp.ErrNotFound
 	}
+	delete(s.loginGroups, id)
 	return nil
 }

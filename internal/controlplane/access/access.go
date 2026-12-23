@@ -42,6 +42,7 @@ type Secrets interface {
 type Store interface {
 	cp.UserStore
 	cp.LoginStore
+	cp.LoginGroupStore
 }
 
 // Service administra as formas de entrar na plataforma e quem tem acesso.
@@ -422,6 +423,8 @@ func (l *Service) SaveProvider(ctx context.Context, actor cp.User, p cp.LoginPro
 			return p, fmt.Errorf("%w: informe o segredo do client", cp.ErrInvalidInput)
 		}
 		p.ID, action = ids.New(cp.LoginProviderPrefix), "login.provider_create"
+	} else if err := l.newIssuer(ctx, p); err != nil {
+		return p, err
 	}
 	if secret != "" {
 		if err := l.secrets.SetLoginSecret(ctx, p.ID, secret); err != nil {
@@ -433,6 +436,16 @@ func (l *Service) SaveProvider(ctx context.Context, actor cp.User, p cp.LoginPro
 	}
 	l.audit.Audit(ctx, actor, action, p.Name, p.IssuerURL)
 	return p, nil
+}
+
+// newIssuer faz os grupos deixarem de valer se o provedor passa a ser outro: um grupo de
+// mesmo nome lá não é o que alguém ligou a um time. As ligações ficam, para conferir.
+func (l *Service) newIssuer(ctx context.Context, p cp.LoginProvider) error {
+	old, err := l.Provider(ctx, p.ID)
+	if err != nil || old.IssuerURL == p.IssuerURL {
+		return err
+	}
+	return l.store.PauseLoginGroups(ctx, p.ID)
 }
 
 // DeleteProvider remove um provedor. As contas que entraram por ele continuam

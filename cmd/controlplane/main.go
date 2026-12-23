@@ -344,7 +344,7 @@ func run(log *slog.Logger) error {
 		AllowedOrigins: split(os.Getenv("CP_ALLOWED_ORIGINS")),
 		SecureCookies:  os.Getenv("CP_SECURE_COOKIES") == "true",
 		Preview:        previews,
-	}, api.Services{Sandboxes: svc, Blueprints: blueprints, Memories: memory.New(store, svc), Profiles: profiles, Sessions: sessions, Themes: themes.New(store, svc, log), Teams: people, Sharing: shares, Tokens: tokens.New(store, svc, log), Webhooks: hooks}, authn, relay, log,
+	}, api.Services{Sandboxes: svc, Blueprints: blueprints, Memories: memory.New(store, svc), Profiles: profiles, Sessions: sessions, Groups: access.NewGroups(store, svc, people), Themes: themes.New(store, svc, log), Teams: people, Sharing: shares, Tokens: tokens.New(store, svc, log), Webhooks: hooks}, authn, relay, log,
 		api.HealthRoutes{Checker: sources.Health},
 		&api.Integrations{Secrets: userSecrets, Connections: accounts},
 		&api.VariableRoutes{Variables: vars},

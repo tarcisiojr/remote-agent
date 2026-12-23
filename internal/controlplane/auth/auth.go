@@ -23,6 +23,8 @@ type Identity struct {
 	// EmailVerified e HostedDomain (Google) servem para decidir quem pode entrar.
 	EmailVerified bool
 	HostedDomain  string
+	// Claims são todos os campos do token do provedor, já conferido.
+	Claims map[string]any
 }
 
 // Authenticator conduz o fluxo de login.

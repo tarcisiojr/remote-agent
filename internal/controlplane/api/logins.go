@@ -45,6 +45,15 @@ func (l *LoginRoutes) Register(mux *http.ServeMux, s *Server) {
 			pattern: "PUT /api/v1/access/providers/{id}", summary: "Altera um provedor de login", handler: l.handleSaveProvider(http.StatusOK), action: cp.ManageAccess,
 			body: providerBody{}, needs: []string{"name", "kind", "clientId"}, out: cp.LoginProvider{},
 		},
+		route{
+			pattern: "GET /api/v1/access/groups/{provider}", summary: "Mostra que grupos de um provedor de login dão que times", handler: s.handleLoginGroups, action: cp.ManageAccess, out: cp.LoginGroups{},
+			note: "`provider` é o ID do provedor, ou `sso` para o da instalação.",
+		},
+		route{
+			pattern: "PUT /api/v1/access/groups/{provider}", summary: "Liga os grupos de um provedor de login a times", handler: s.handleSetLoginGroups, action: cp.ManageAccess,
+			note: "Vale a partir do próximo login de cada pessoa. Com `claim` vazio, os grupos deixam de valer e as ligações ficam guardadas.",
+			body: loginGroupsBody{}, needs: []string{"claim", "links"}, out: cp.LoginGroups{},
+		},
 		route{pattern: "DELETE /api/v1/access/providers/{id}", summary: "Apaga um provedor de login", handler: l.handleDeleteProvider, action: cp.ManageAccess},
 		route{
 			pattern: "POST /api/v1/access/people", summary: "Cria uma conta com senha provisória", handler: l.handleCreatePerson, action: cp.ManageAccess,
@@ -104,6 +113,13 @@ type (
 	}
 	newPassword struct {
 		Password string `json:"password"`
+	}
+	loginGroupsBody struct {
+		// Claim é o campo do id_token que traz os grupos.
+		Claim string `json:"claim"`
+		// AdminGroup é o grupo que dá o papel de administrador; ausente ou vazio, nenhum dá.
+		AdminGroup string         `json:"adminGroup"`
+		Links      []cp.GroupLink `json:"links"`
 	}
 )
 
@@ -335,6 +351,18 @@ func (l *LoginRoutes) handleDeleteProvider(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
+}
+
+func (s *Server) handleLoginGroups(w http.ResponseWriter, r *http.Request) {
+	respond(w, http.StatusOK)(s.groups.Rules(r.Context(), r.PathValue("provider")))
+}
+
+func (s *Server) handleSetLoginGroups(w http.ResponseWriter, r *http.Request) {
+	var req loginGroupsBody
+	if !DecodeJSON(w, r, &req) {
+		return
+	}
+	respond(w, http.StatusOK)(s.groups.SetRules(r.Context(), UserFrom(r), cp.LoginGroups{Provider: r.PathValue("provider"), Claim: req.Claim, AdminGroup: req.AdminGroup, Links: req.Links}))
 }
 
 func (l *LoginRoutes) handleCreatePerson(w http.ResponseWriter, r *http.Request) {

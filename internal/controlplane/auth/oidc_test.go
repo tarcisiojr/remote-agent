@@ -44,6 +44,10 @@ func TestOIDCLoginCompleto(t *testing.T) {
 		t.Fatalf("Exchange = %+v, %v", id, err)
 	}
 
+	if id.Claims["preferred_username"] != "ana" || id.Claims["sub"] != "kc-1" {
+		t.Fatalf("os campos do token: %v", id.Claims)
+	}
+
 	f.Claims["roles"] = []string{"outro", "admin"}
 	delete(f.Claims, "name")
 	id, err = o.Exchange(context.Background(), "bom", "n1")

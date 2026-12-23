@@ -399,6 +399,8 @@ var organizationRoutes = map[string]struct {
 	"PATCH /access":                           {"{}", []string{"admin"}},
 	"GET /access/providers":                   {"", []string{"admin"}},
 	"POST /access/providers":                  {"{}", []string{"admin"}},
+	"GET /access/groups/{provider}":           {"", []string{"admin"}},
+	"PUT /access/groups/{provider}":           {"{}", []string{"admin"}},
 	"GET /access/people":                      {"", []string{"admin"}},
 	"GET /code-apps":                          {"", []string{"admin"}},
 	"POST /code-apps":                         {"{}", []string{"admin"}},
@@ -561,6 +563,7 @@ func checkRoutes(t *testing.T, edit bool) {
 	}
 	for name, rule := range organizationRoutes {
 		_, path, _ := strings.Cut(name, " ")
+		path = strings.ReplaceAll(path, "{provider}", cp.SSOProvider)
 		if strings.HasPrefix(rule.body, "?") {
 			path, rule.body = path+rule.body, "" // o que a leitura exige vai no endereço
 		}

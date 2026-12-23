@@ -60,11 +60,30 @@ type TeamStore interface {
 	ListMembers(ctx context.Context, teamID string) ([]Member, error)
 	// AddMember põe a pessoa no time; ErrConflict se ela já está nele.
 	AddMember(ctx context.Context, teamID, userID string, role TeamRole) error
-	// SetMemberRole muda o papel de quem está no time; ErrNotFound se já saiu.
+	// SetMemberRole muda o papel de quem está no time; ErrNotFound se já saiu. Quem veio de
+	// um grupo passa a ser como quem foi incluído à mão.
 	SetMemberRole(ctx context.Context, teamID, userID string, role TeamRole) error
 	// RemoveMember tira a pessoa do time; os recursos dela que estavam nele
 	// voltam a ser pessoais.
 	RemoveMember(ctx context.Context, teamID, userID string) error
+	// PutGroupMember põe no time, ou muda o papel de, quem um grupo do provedor de login
+	// colocou. ErrConflict se a pessoa foi incluída à mão: ela não muda.
+	PutGroupMember(ctx context.Context, teamID, userID, provider string, role TeamRole) error
+	// UnsureGroups anota que o último login da pessoa não trouxe os grupos do provedor.
+	UnsureGroups(ctx context.Context, userID, provider string) error
+}
+
+// LoginGroupStore guarda que grupo de cada provedor de login dá que time.
+type LoginGroupStore interface {
+	// LoginGroups devolve as regras do provedor; quem nunca as teve recebe as vazias.
+	LoginGroups(ctx context.Context, provider string) (LoginGroups, error)
+	// PutLoginGroups as troca e apaga o problema anotado. ErrNotFound se um time não existe.
+	PutLoginGroups(ctx context.Context, g LoginGroups) error
+	// PauseLoginGroups esvazia o campo e o grupo de administradores; as ligações ficam.
+	PauseLoginGroups(ctx context.Context, provider string) error
+	// NoteGroupsProblem anota por que os grupos não foram lidos, a não ser que já haja uma
+	// anotação de depois de since. Diz se anotou.
+	NoteGroupsProblem(ctx context.Context, provider, problem string, at, since time.Time) (bool, error)
 }
 
 // LoginStore guarda as formas de entrar na plataforma.
@@ -73,6 +92,7 @@ type LoginStore interface {
 	SetLocalLogin(ctx context.Context, on bool) error
 	PutLoginProvider(ctx context.Context, p LoginProvider) error
 	ListLoginProviders(ctx context.Context) ([]LoginProvider, error)
+	// DeleteLoginProvider apaga também as regras dos grupos dele.
 	DeleteLoginProvider(ctx context.Context, id string) error
 }
 
@@ -492,6 +512,7 @@ type Store interface {
 	TeamStore
 	RepoRuleStore
 	LoginStore
+	LoginGroupStore
 	WebSessionStore
 	APITokenStore
 	SandboxStore

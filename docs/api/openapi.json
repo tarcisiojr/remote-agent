@@ -3794,6 +3794,48 @@
         },
         "additionalProperties": false
       },
+      "GroupLink": {
+        "type": "object",
+        "properties": {
+          "group": {
+            "type": "string"
+          },
+          "teamId": {
+            "type": "string"
+          },
+          "role": {
+            "type": "string",
+            "enum": [
+              "maintainer",
+              "member"
+            ]
+          }
+        },
+        "required": [
+          "group",
+          "teamId",
+          "role"
+        ]
+      },
+      "GroupLinkInput": {
+        "type": "object",
+        "properties": {
+          "group": {
+            "type": "string"
+          },
+          "teamId": {
+            "type": "string"
+          },
+          "role": {
+            "type": "string",
+            "enum": [
+              "maintainer",
+              "member"
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
       "HostBodyInput": {
         "type": "object",
         "properties": {
@@ -4546,6 +4588,60 @@
           "logoutUrl"
         ]
       },
+      "LoginGroups": {
+        "type": "object",
+        "properties": {
+          "provider": {
+            "type": "string"
+          },
+          "claim": {
+            "type": "string"
+          },
+          "adminGroup": {
+            "type": "string"
+          },
+          "links": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/GroupLink"
+            }
+          },
+          "problem": {
+            "type": "string"
+          },
+          "problemAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "provider",
+          "claim",
+          "adminGroup",
+          "links"
+        ]
+      },
+      "LoginGroupsBodyInput": {
+        "type": "object",
+        "properties": {
+          "claim": {
+            "type": "string"
+          },
+          "adminGroup": {
+            "type": "string"
+          },
+          "links": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/GroupLinkInput"
+            }
+          }
+        },
+        "additionalProperties": false
+      },
       "LoginPolicy": {
         "type": "object",
         "properties": {
@@ -5018,13 +5114,21 @@
               "maintainer",
               "member"
             ]
+          },
+          "fromGroup": {
+            "type": "boolean"
+          },
+          "fixed": {
+            "type": "boolean"
           }
         },
         "required": [
           "userId",
           "name",
           "email",
-          "role"
+          "role",
+          "fromGroup",
+          "fixed"
         ]
       },
       "MemberRoleInput": {
@@ -11836,6 +11940,110 @@
           }
         ],
         "summary": "Liga ou desliga o login com senha",
+        "tags": [
+          "access"
+        ]
+      }
+    },
+    "/api/v1/access/groups/{provider}": {
+      "get": {
+        "description": "`provider` é o ID do provedor, ou `sso` para o da instalação.\n\nSó pelo navegador: não aceita token de API.",
+        "operationId": "getAccessGroupsByProvider",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "provider",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LoginGroups"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Mostra que grupos de um provedor de login dão que times",
+        "tags": [
+          "access"
+        ]
+      },
+      "put": {
+        "description": "Vale a partir do próximo login de cada pessoa. Com `claim` vazio, os grupos deixam de valer e as ligações ficam guardadas.\n\nSó pelo navegador: não aceita token de API.",
+        "operationId": "putAccessGroupsByProvider",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "provider",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "allOf": [
+                  {
+                    "$ref": "#/components/schemas/LoginGroupsBodyInput"
+                  },
+                  {
+                    "required": [
+                      "claim",
+                      "links"
+                    ]
+                  }
+                ]
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LoginGroups"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Liga os grupos de um provedor de login a times",
         "tags": [
           "access"
         ]

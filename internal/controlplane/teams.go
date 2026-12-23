@@ -106,15 +106,22 @@ type Member struct {
 	Name   string   `json:"name"`
 	Email  string   `json:"email"`
 	Role   TeamRole `json:"role"`
+	// FromGroup diz que um grupo do provedor de login a pôs no time, e Fixed, que ele ainda
+	// responde por ela: só se muda lá. Ela deixa de ser fixa se a ligação acabou, se o
+	// provedor foi desligado ou se o último login não trouxe os grupos.
+	FromGroup bool `json:"fromGroup"`
+	Fixed     bool `json:"fixed"`
 }
 
 // Membership é o time visto da pessoa, com o que a autorização precisa saber.
 type Membership struct {
-	TeamID string     `json:"teamId"`
-	Name   string     `json:"name"`
-	Role   TeamRole   `json:"role"`
-	Org    TeamPolicy `json:"org"`
-	Team   TeamPolicy `json:"team"`
+	TeamID string   `json:"teamId"`
+	Name   string   `json:"name"`
+	Role   TeamRole `json:"role"`
+	// FromGroup é o provedor de login cujo grupo a pôs no time; vazio, foi alguém.
+	FromGroup string     `json:"fromGroup"`
+	Org       TeamPolicy `json:"org"`
+	Team      TeamPolicy `json:"team"`
 }
 
 func (u User) membership(teamID string) (Membership, bool) {

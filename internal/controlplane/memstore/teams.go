@@ -18,9 +18,9 @@ import (
 func (s *Store) withTeams(u cp.User) cp.User {
 	u.Teams = []cp.Membership{}
 	for id, members := range s.members {
-		if role, ok := members[u.ID]; ok {
+		if m, ok := members[u.ID]; ok {
 			t := s.teams[id]
-			u.Teams = append(u.Teams, cp.Membership{TeamID: id, Name: t.Name, Role: role, Org: s.org.Policy, Team: t.Policy})
+			u.Teams = append(u.Teams, cp.Membership{TeamID: id, Name: t.Name, Role: m.role, FromGroup: m.provider, Org: s.org.Policy, Team: t.Policy})
 		}
 	}
 	slices.SortFunc(u.Teams, func(a, b cp.Membership) int { return cmp.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name)) })
@@ -139,7 +139,7 @@ func (s *Store) CreateTeam(_ context.Context, t cp.Team) error {
 		return cp.ErrConflict
 	}
 	t.CreatedAt = time.Now().UTC()
-	s.teams[t.ID], s.members[t.ID], s.teamRepos[t.ID] = t, map[string]cp.TeamRole{}, cp.AllRepos
+	s.teams[t.ID], s.members[t.ID], s.teamRepos[t.ID] = t, map[string]member{}, cp.AllRepos
 	return nil
 }
 
@@ -196,6 +196,7 @@ func (s *Store) DeleteTeam(_ context.Context, id string) error {
 	}
 	delete(s.teams, id)
 	delete(s.members, id)
+	s.unlinkTeam(id)
 	delete(s.teamRepos, id)
 	delete(s.budgets, id)
 	maps.DeleteFunc(s.connections, func(_ string, c cp.Connection) bool { return c.TeamID == id })
@@ -211,9 +212,9 @@ func (s *Store) ListMembers(_ context.Context, teamID string) ([]cp.Member, erro
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	out := []cp.Member{}
-	for id, role := range s.members[teamID] {
+	for id, m := range s.members[teamID] {
 		u := s.users[id]
-		out = append(out, cp.Member{UserID: id, Name: u.Name, Email: u.Email, Role: role})
+		out = append(out, cp.Member{UserID: id, Name: u.Name, Email: u.Email, Role: m.role, FromGroup: m.provider != "", Fixed: s.groupHolds(teamID, m)})
 	}
 	slices.SortFunc(out, func(a, b cp.Member) int {
 		return cmp.Or(cmp.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name)), cmp.Compare(a.UserID, b.UserID))
@@ -232,7 +233,7 @@ func (s *Store) AddMember(_ context.Context, teamID, userID string, role cp.Team
 	if _, in := s.members[teamID][userID]; in {
 		return cp.ErrConflict
 	}
-	s.members[teamID][userID] = role
+	s.members[teamID][userID] = member{role: role}
 	return nil
 }
 
@@ -243,7 +244,7 @@ func (s *Store) SetMemberRole(_ context.Context, teamID, userID string, role cp.
 	if _, in := s.members[teamID][userID]; !in {
 		return cp.ErrNotFound
 	}
-	s.members[teamID][userID] = role
+	s.members[teamID][userID] = member{role: role}
 	return nil
 }
 

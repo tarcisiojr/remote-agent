@@ -100,7 +100,11 @@ func (o *OIDC) Exchange(ctx context.Context, code, nonce string) (Identity, erro
 	if err := idToken.Claims(&claims); err != nil {
 		return Identity{}, fmt.Errorf("%w: claims: %v", ErrAuth, err)
 	}
-	id := Identity{Subject: idToken.Subject, Email: claims.Email, Name: claims.Name, Role: cp.RoleDev,
+	var all map[string]any
+	if err := idToken.Claims(&all); err != nil {
+		return Identity{}, fmt.Errorf("%w: claims: %v", ErrAuth, err)
+	}
+	id := Identity{Claims: all, Subject: idToken.Subject, Email: claims.Email, Name: claims.Name, Role: cp.RoleDev,
 		EmailVerified: claims.Verified == true || claims.Verified == "true", HostedDomain: claims.Hosted}
 	if id.Name == "" {
 		id.Name = claims.Username

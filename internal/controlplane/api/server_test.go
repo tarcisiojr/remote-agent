@@ -157,7 +157,7 @@ func testServicesOn(prov provider.Provider, cfg cp.Config, db cp.Store, live cp.
 	return Services{
 		Sharing:   shares,
 		Sandboxes: svc, Blueprints: blueprints.New(cfg, library, db, prov, svc, users, log),
-		Memories: memory.New(db, svc), Profiles: profiles.New(db, svc, library, nopApplier{}, log), Sessions: access.NewSessions(db, svc, log), Themes: themes.New(db, svc, log), Teams: groups, Tokens: tokens.New(db, svc, log),
+		Memories: memory.New(db, svc), Profiles: profiles.New(db, svc, library, nopApplier{}, log), Sessions: access.NewSessions(db, svc, log), Groups: access.NewGroups(db, svc, groups), Themes: themes.New(db, svc, log), Teams: groups, Tokens: tokens.New(db, svc, log),
 		Webhooks: webhooks.New(db, secrets.NewStore(secrets.NewMemory()), svc, sender, nil, log),
 	}
 }

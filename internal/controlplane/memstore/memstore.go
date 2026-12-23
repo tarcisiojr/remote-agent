@@ -64,7 +64,8 @@ type Store struct {
 	orgRepos       cp.RepoRule
 	teamRepos      map[string]cp.RepoRule
 	teams          map[string]cp.Team
-	members        map[string]map[string]cp.TeamRole // time → pessoa
+	members        map[string]map[string]member // time → pessoa
+	loginGroups    map[string]cp.LoginGroups    // por provedor
 	apiTokens      []apiToken
 	tokenPolicy    cp.APITokenPolicy
 	webhookPolicy  cp.WebhookPolicy
@@ -125,7 +126,7 @@ func New() *Store {
 		orgRepos:      cp.AllRepos,
 		teamRepos:     map[string]cp.RepoRule{},
 		teams:         map[string]cp.Team{},
-		members:       map[string]map[string]cp.TeamRole{},
+		members:       map[string]map[string]member{},
 		tokenPolicy:   cp.DefaultAPITokenPolicy,
 		webhooks:      map[string]cp.Webhook{},
 		briefs:        map[string]cp.SandboxBrief{},
@@ -135,6 +136,7 @@ func New() *Store {
 		budgets:       map[string]teamBudget{},
 		variables:     map[string]cp.Variable{},
 		mcpServers:    map[string]cp.MCPServer{},
+		loginGroups:   map[string]cp.LoginGroups{},
 	}
 }
 

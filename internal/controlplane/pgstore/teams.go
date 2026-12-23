@@ -163,7 +163,7 @@ func (s *Store) DeleteTeam(ctx context.Context, id string) error {
 
 // ListMembers traz os membros por nome.
 func (s *Store) ListMembers(ctx context.Context, teamID string) ([]cp.Member, error) {
-	rows, err := s.pool.Query(ctx, `SELECT u.id::text, u.name, u.email, m.role FROM team_members m JOIN users u ON u.id = m.user_id
+	rows, err := s.pool.Query(ctx, `SELECT u.id::text, u.name, u.email, m.role, m.from_group <> '', `+groupHolds+` FROM team_members m JOIN users u ON u.id = m.user_id
 		WHERE m.team_id = $1 ORDER BY lower(u.name), u.id`, teamID)
 	if err != nil {
 		return nil, err
@@ -179,7 +179,7 @@ func (s *Store) AddMember(ctx context.Context, teamID, userID string, role cp.Te
 
 // SetMemberRole muda o papel de quem está no time. Não readmite quem acabou de sair.
 func (s *Store) SetMemberRole(ctx context.Context, teamID, userID string, role cp.TeamRole) error {
-	return s.changeOne(ctx, "UPDATE team_members SET role = $3 WHERE team_id = $1 AND user_id::text = $2", teamID, userID, string(role))
+	return s.changeOne(ctx, "UPDATE team_members SET role = $3, from_group = '', group_unsure = false WHERE team_id = $1 AND user_id::text = $2", teamID, userID, string(role))
 }
 
 // RemoveMember tira a pessoa do time e devolve a ela o que era dela.

@@ -460,11 +460,14 @@ func (s *Service) SetRole(ctx context.Context, user cp.User, teamID, userID stri
 	if err := checkRole(role); err != nil {
 		return cp.Member{}, err
 	}
+	if m.Fixed {
+		return cp.Member{}, errFixed
+	}
 	if err := s.store.SetMemberRole(ctx, teamID, userID, role); err != nil {
 		return cp.Member{}, err
 	}
 	s.audit.Audit(ctx, user, "team.member_role", teamID, m.Email+", "+string(role))
-	m.Role = role
+	m.Role, m.FromGroup = role, false
 	return m, nil
 }
 
@@ -474,6 +477,15 @@ func (s *Service) Remove(ctx context.Context, user cp.User, teamID, userID strin
 	if err != nil {
 		return err
 	}
+	if m.Fixed {
+		return errFixed
+	}
+	return s.remove(ctx, user, teamID, userID, m.Email)
+}
+
+// remove tira a pessoa do time e acaba com o que ela tinha por ele. detail vai para a
+// auditoria.
+func (s *Service) remove(ctx context.Context, by cp.User, teamID, userID, detail string) error {
 	left, variables := s.leaving(ctx, teamID, userID), s.audit.TeamVariablesHeld(ctx, teamID, userID)
 	if err := s.store.RemoveMember(ctx, teamID, userID); err != nil {
 		return err
@@ -481,6 +493,6 @@ func (s *Service) Remove(ctx context.Context, user cp.User, teamID, userID strin
 	left(ctx)
 	variables()
 	s.accessChanged(ctx)
-	s.audit.Audit(ctx, user, "team.member_remove", teamID, m.Email)
+	s.audit.Audit(ctx, by, "team.member_remove", teamID, detail)
 	return nil
 }

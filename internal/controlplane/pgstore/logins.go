@@ -126,5 +126,5 @@ func (s *Store) ListLoginProviders(ctx context.Context) ([]cp.LoginProvider, err
 }
 
 func (s *Store) DeleteLoginProvider(ctx context.Context, id string) error {
-	return s.changeOne(ctx, "DELETE FROM login_providers WHERE id = $1", id)
+	return s.changeOne(ctx, "WITH groups AS (DELETE FROM login_groups WHERE provider = $1) DELETE FROM login_providers WHERE id = $1", id)
 }

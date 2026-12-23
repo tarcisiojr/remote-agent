@@ -2,6 +2,7 @@
 package api
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -76,11 +77,13 @@ type Services struct {
 	Memories   *memory.Service
 	Profiles   *profiles.Service
 	Sessions   *access.Sessions
-	Themes     *themes.Service
-	Teams      *teams.Service
-	Tokens     *tokens.Service
-	Webhooks   *webhooks.Service
-	Sharing    *sharing.Service
+	// Groups liga os grupos dos provedores de login aos times.
+	Groups   *access.Groups
+	Themes   *themes.Service
+	Teams    *teams.Service
+	Tokens   *tokens.Service
+	Webhooks *webhooks.Service
+	Sharing  *sharing.Service
 }
 
 // Server agrupa as dependências dos handlers.
@@ -91,6 +94,7 @@ type Server struct {
 	memories   *memory.Service
 	profiles   *profiles.Service
 	sessions   *access.Sessions
+	groups     *access.Groups
 	themes     *themes.Service
 	teams      *teams.Service
 	tokens     *tokens.Service
@@ -115,7 +119,7 @@ type Extension interface {
 
 // New cria o servidor da API.
 func New(cfg Config, services Services, authn auth.Authenticator, relay Relay, log *slog.Logger, ext ...Extension) *Server {
-	s := &Server{cfg: cfg, svc: services.Sandboxes, blueprints: services.Blueprints, memories: services.Memories, profiles: services.Profiles, sessions: services.Sessions, themes: services.Themes, teams: services.Teams, tokens: services.Tokens, webhooks: services.Webhooks, sharing: services.Sharing, auth: authn, relay: relay, ext: ext, log: log, now: time.Now}
+	s := &Server{cfg: cfg, svc: services.Sandboxes, blueprints: services.Blueprints, memories: services.Memories, profiles: services.Profiles, sessions: services.Sessions, groups: services.Groups, themes: services.Themes, teams: services.Teams, tokens: services.Tokens, webhooks: services.Webhooks, sharing: services.Sharing, auth: authn, relay: relay, ext: ext, log: log, now: time.Now}
 	if cfg.Preview != nil {
 		cfg.Preview.UseGuests(s.previewGuest)
 	}
@@ -331,7 +335,16 @@ func (s *Server) handleCallback(w http.ResponseWriter, r *http.Request) {
 		s.loginFailed(w, r, code)
 		return
 	}
-	user, err := s.sessions.SignIn(r.Context(), id.Subject, id.Email, id.Name, id.Role)
+	groups, err := s.groups.Read(r.Context(), cmp.Or(parts[2], cp.SSOProvider), id.Claims)
+	if err != nil {
+		writeDomainError(w, err)
+		return
+	}
+	user, err := s.sessions.SignIn(r.Context(), id.Subject, id.Email, id.Name, groups.Role(id.Role))
+	if err == nil {
+		// Antes de o login valer: quem saiu de um grupo não entra ainda com o time dele.
+		err = s.groups.Follow(r.Context(), user, groups)
+	}
 	if errors.Is(err, cp.ErrForbidden) {
 		s.loginFailed(w, r, "not_allowed")
 		return

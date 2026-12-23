@@ -236,7 +236,7 @@ func hashToken(token string) string {
 }
 
 const userCols = `id::text, subject, email, name, role, created_at, external_role, disabled, must_change_password, last_login_at,
-	(SELECT coalesce(jsonb_agg(jsonb_build_object('teamId', t.id, 'name', t.name, 'role', m.role, 'org', o.policy, 'team', t.policy) ORDER BY lower(t.name)), '[]')
+	(SELECT coalesce(jsonb_agg(jsonb_build_object('teamId', t.id, 'name', t.name, 'role', m.role, 'fromGroup', m.from_group, 'org', o.policy, 'team', t.policy) ORDER BY lower(t.name)), '[]')
 	 FROM team_members m JOIN teams t ON t.id = m.team_id CROSS JOIN organization o WHERE m.user_id = users.id)`
 
 func scanUser(row pgx.Row) (cp.User, error) {

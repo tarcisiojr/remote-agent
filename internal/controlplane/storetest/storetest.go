@@ -21,6 +21,7 @@ func Run(t *testing.T, newStore func(t *testing.T) cp.Store) {
 	t.Run("usuarios", func(t *testing.T) { testUsers(t, newStore(t)) })
 	t.Run("times", func(t *testing.T) { testTeams(t, newStore(t)) })
 	t.Run("formas de login", func(t *testing.T) { testLogins(t, newStore(t)) })
+	t.Run("grupos do login", func(t *testing.T) { testLoginGroups(t, newStore(t)) })
 	t.Run("sessoes web", func(t *testing.T) { testWebLogins(t, newStore(t)) })
 	t.Run("tokens de api", func(t *testing.T) { testAPITokens(t, newStore(t)) })
 	t.Run("sandboxes", func(t *testing.T) { testSandboxes(t, newStore(t)) })
