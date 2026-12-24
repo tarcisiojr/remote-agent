@@ -865,6 +865,8 @@ export interface SplitPart {
   /** Onde o branch ficou; ausente numa parte pronta, ela não mudou nada. */
   commit?: string
   changeUrl?: string
+  /** Os MRs ou PRs das tentativas anteriores: refazer não os fecha. */
+  pastChanges?: string[]
   startedAt?: string
   openedAt?: string
   endedAt?: string
@@ -895,6 +897,8 @@ export interface Split {
   variables: VariableChoice
   parts: SplitPart[]
   join?: SplitPart
+  /** Os branches prontos que ficaram sem MR porque a sandbox foi apagada: a plataforma não os abre. */
+  leftOut?: string[]
   /** Terminou, e ainda há sandbox desligando. */
   stopping?: boolean
   /** Só vem na tarefa aberta, e se há preço. */
@@ -904,6 +908,19 @@ export interface Split {
 }
 
 /** O que a pessoa escreve ao dividir uma tarefa ou ao confirmar a proposta de um agente. */
+/** A conta das sandboxes da pessoa para uma divisão nova. */
+export interface SplitRoom {
+  /** As que ela vai criar, com a da etapa final. */
+  need: number
+  /** As que a pessoa já tem, também as suspensas. */
+  have: number
+  /** As que as outras divisões em andamento ainda vão criar. */
+  reserved: number
+  limit: number
+  /** Quantas faltam; zero, cabe. */
+  missing: number
+}
+
 export interface SplitRequest {
   title: string
   goal?: string
@@ -3518,6 +3535,7 @@ export interface PlatformApi {
   /** As tarefas divididas da pessoa, da mais nova à mais antiga. */
   listSplits(): Promise<Split[]>
   getSplit(id: string): Promise<Split>
+  splitRoom(parts: number, separate: boolean): Promise<SplitRoom>
   createSplit(req: SplitRequest): Promise<Split>
   confirmSplit(id: string, req: SplitRequest): Promise<Split>
   continueSplit(id: string): Promise<void>

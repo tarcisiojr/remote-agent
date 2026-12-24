@@ -640,6 +640,7 @@ export function createHttpApi(fetcher: typeof fetch = fetch): PlatformApi {
     cancelHandoff: (sandboxId) => mutate(handoff(sandboxId), "DELETE", undefined, fetcher),
     listSplits: () => listAll<Split>("/v1/splits", fetcher),
     getSplit: (id) => request(split(id), undefined, fetcher),
+    splitRoom: (parts, separate) => request(`/v1/splits/room?parts=${parts}&separate=${separate}`, undefined, fetcher),
     createSplit: (req) => mutate("/v1/splits", "POST", req, fetcher),
     confirmSplit: (id, req) => mutate(`${split(id)}/confirm`, "POST", req, fetcher),
     continueSplit: (id) => mutate(`${split(id)}/continue`, "POST", undefined, fetcher),

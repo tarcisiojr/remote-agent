@@ -153,6 +153,26 @@ function Progress({ split, onOpenSession, onShowSandbox, onGone }: { split: Spli
         </section>
       )}
 
+      {!!split.leftOut?.length && (
+        <section aria-labelledby="split-left-out" className="flex flex-col gap-1">
+          <h3 id="split-left-out" className="text-sm font-medium">
+            {split.leftOut.length === 1 ? "Um branch ficou" : `${split.leftOut.length} branches ficaram`} sem{" "}
+            {scm.short}
+          </h3>
+          <p className="max-w-prose text-sm text-pretty text-muted-foreground">
+            A sandbox foi apagada, e a plataforma não abre o {scm.short} sem ela. O trabalho está no {scm.name}: abra-o
+            por lá.
+          </p>
+          <ul className="flex flex-col gap-0.5">
+            {split.leftOut.map((branch) => (
+              <li key={branch} className="font-mono text-xs break-all">
+                {branch}
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
       <section aria-label="Partes">
         <ul className="flex flex-col divide-y divide-border border-y border-border">
           {allParts(split).map((p) => (
@@ -184,7 +204,7 @@ function Progress({ split, onOpenSession, onShowSandbox, onGone }: { split: Spli
             className="border border-border"
             disabled={pending}
             title={`Ficar com um ${scm.short} por parte?`}
-            description={`A etapa final não roda. A plataforma abre em seu nome, como rascunho, o ${scm.short} de cada parte pronta que ainda não tem um. Não dá para voltar atrás.`}
+            description={`A etapa final não roda. A plataforma abre, como rascunho, o ${scm.short} de cada parte pronta que ainda não tem um, com o texto do agente e a nota de que você pediu. Não dá para voltar atrás.`}
             confirmLabel="Ficar com separados"
             onConfirm={() => apart.mutate()}
           />
@@ -296,6 +316,19 @@ function PartRow({
             {part.commit && ` · ${part.commit.slice(0, 7)}`}
           </p>
         )}
+        {part.pastChanges?.map((url, i) => (
+          <a
+            key={url}
+            href={url}
+            target="_blank"
+            rel="noreferrer"
+            className="inline-flex max-w-full items-center gap-1.5 self-start text-xs underline underline-offset-4 pointer-coarse:min-h-11"
+          >
+            {request} de uma tentativa anterior
+            {part.pastChanges!.length > 1 && ` (${i + 1})`}
+            <ExternalLinkIcon aria-hidden className="size-3 shrink-0" />
+          </a>
+        ))}
         {part.text && <LongText label="O que foi pedido" text={part.text} />}
         {part.summary && <LongText label="O que o agente disse que fez" text={part.summary} />}
         <div className={cn("flex flex-wrap items-center gap-1.5 pt-1 empty:hidden", !framed && "-ml-2")}>
@@ -340,7 +373,11 @@ function PartRow({
               size="sm"
               className="pointer-coarse:h-11"
               aria-label={`Dar por concluída: ${name}`}
-              title="Para o agente que não avisa sozinho. O branch da parte precisa ter sido enviado."
+              title={
+                part.state === "failed"
+                  ? "Para o trabalho que você terminou na sandbox. O branch da parte precisa ter sido enviado."
+                  : "Para o agente que não avisa sozinho. O branch da parte precisa ter sido enviado."
+              }
               disabled={move.isPending}
               onClick={() => run("finish")}
             >
@@ -349,7 +386,7 @@ function PartRow({
             </Button>
           )}
           {moves.retry &&
-            (part.sandboxState ? (
+            (part.sandboxState || part.changeUrl ? (
               <ConfirmDeleteButton
                 label={`Refazer: ${name}`}
                 text="Refazer"
@@ -357,8 +394,14 @@ function PartRow({
                 className=""
                 disabled={move.isPending}
                 title={`Refazer “${name}”?`}
-                description="A sandbox desta tentativa é apagada, com o que não foi enviado. Outro agente recomeça do zero, em outro branch, e as outras partes seguem."
-                confirmLabel="Apagar e refazer"
+                description={[
+                  part.sandboxState && "A sandbox desta tentativa é apagada, com o que não foi enviado.",
+                  part.changeUrl && `O ${request} já aberto continua aberto: feche-o se não servir mais.`,
+                  "Outro agente recomeça do zero, em outro branch, e as outras partes seguem.",
+                ]
+                  .filter(Boolean)
+                  .join(" ")}
+                confirmLabel={part.sandboxState ? "Apagar e refazer" : "Refazer"}
                 onConfirm={() => run("retry")}
               />
             ) : (

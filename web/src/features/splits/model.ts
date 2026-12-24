@@ -1,4 +1,4 @@
-import type { PartState, Split, SplitPart, SplitRequest, SplitState, VariableChoice } from "@/lib/api/types"
+import type { PartState, Split, SplitPart, SplitRequest, SplitRoom, SplitState, VariableChoice } from "@/lib/api/types"
 import { NO_VARIABLES } from "@/lib/own-variables"
 import { ALERT_LABEL, toAlertView } from "@/lib/session-alert"
 
@@ -92,7 +92,8 @@ export function partMoves(s: Split, p: SplitPart): { retry: boolean; skip: boole
   return {
     retry: p.state !== "waiting" && !late,
     skip: !join && !late && p.state !== "skipped",
-    finish: p.state === "running",
+    // A que falhou também: a pessoa pode ter terminado o trabalho na sandbox, que precisa estar ligada.
+    finish: p.state === "running" || (p.state === "failed" && !late && p.sandboxState === "running"),
   }
 }
 
@@ -100,7 +101,16 @@ export function partMoves(s: Split, p: SplitPart): { retry: boolean; skip: boole
 export function maySeparate(s: Split): "switch" | "missing" | undefined {
   if (s.held || s.state === "proposed" || s.state === "canceled") return undefined
   if (!s.separate) return isActive(s) && !s.join?.changeUrl ? "switch" : undefined
-  return s.parts.some((p) => p.state === "done" && p.commit && !p.changeUrl) ? "missing" : undefined
+  const opens = (p: SplitPart) => p.state === "done" && p.commit && !p.changeUrl && !s.leftOut?.includes(p.branch ?? "")
+  return s.parts.some(opens) ? "missing" : undefined
+}
+
+/** O que dizer antes de confirmar uma divisão que não cabe nas sandboxes da pessoa. */
+export function roomWarning(r: SplitRoom | undefined): string | undefined {
+  if (!r || r.missing === 0) return undefined
+  const lacks = r.missing === 1 ? "Falta lugar para 1 sandbox" : `Falta lugar para ${r.missing} sandboxes`
+  const others = r.reserved > 0 ? `, e as outras tarefas divididas ainda vão criar ${r.reserved}` : ""
+  return `${lacks}: esta tarefa precisa de ${r.need}, e você tem ${r.have} de ${r.limit}${others}. Apague as que não usa ou divida em menos partes.`
 }
 
 export interface Draft {

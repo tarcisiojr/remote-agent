@@ -125,6 +125,7 @@ export const queryKeys = {
   /** Alcança a lista e cada uma. */
   splits: ["splits"],
   split: (id: string) => ["splits", id],
+  splitRoom: (parts: number, separate: boolean) => ["splits", "room", parts, separate],
   receivedHandoffs: ["received-handoffs"],
   sandboxPrompt: (sandboxId: string) => ["sandbox-prompt", sandboxId],
   sandboxBrief: (sandboxId: string) => ["sandbox-brief", sandboxId],

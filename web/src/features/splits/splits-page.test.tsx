@@ -11,6 +11,7 @@ const { api, toast } = vi.hoisted(() => ({
   api: {
     listSplits: vi.fn(),
     getSplit: vi.fn(),
+    splitRoom: vi.fn(),
     createSplit: vi.fn(),
     confirmSplit: vi.fn(),
     continueSplit: vi.fn(),
@@ -87,6 +88,7 @@ const press = (name: string | RegExp) => userEvent.click(screen.getByRole("butto
 beforeEach(() => {
   vi.resetAllMocks()
   api.listSplits.mockResolvedValue([])
+  api.splitRoom.mockResolvedValue({ need: 3, have: 1, reserved: 0, limit: 20, missing: 0 })
   api.listBlueprints.mockResolvedValue([{ id: "linux", name: "Linux", source: "builtin" }])
   api.listAgents.mockResolvedValue([{ id: "claude", name: "Claude Code", enabled: true, default: true, prompt: "arg" }])
   api.listConnections.mockResolvedValue([account({ provider: "github", baseUrl: "https://git.example.com" })])
@@ -331,4 +333,53 @@ it("a recusa da API aparece no formulário", async () => {
   open(split({ state: "proposed" }))
   await userEvent.click(await screen.findByRole("button", { name: "Confirmar e começar" }))
   expect(await screen.findByText(/o repositório saiu da lista/)).toBeTruthy()
+})
+
+it("avisa antes de confirmar que falta sandbox, e refaz a conta quando a divisão muda", async () => {
+  api.splitRoom.mockImplementation(async (parts: number, separate: boolean) =>
+    separate
+      ? { need: parts, have: 18, reserved: 0, limit: 20, missing: 0 }
+      : { need: parts + 1, have: 18, reserved: 1, limit: 20, missing: 2 }
+  )
+  open(split({ state: "proposed", base: "main" }))
+  expect(
+    await screen.findByText(/Falta lugar para 2 sandboxes: esta tarefa precisa de 3, e você tem 18 de 20/)
+  ).toBeTruthy()
+  await userEvent.click(screen.getByRole("checkbox", { name: /por parte/ }))
+  await waitFor(() => expect(screen.queryByText(/Falta lugar/)).toBeNull())
+  expect(api.splitRoom).toHaveBeenLastCalledWith(2, true)
+
+  // O branch apagado segue vazio: vale o padrão do repositório.
+  await userEvent.clear(screen.getByLabelText("Branch de onde partem"))
+  api.confirmSplit.mockResolvedValue(split())
+  await press("Confirmar e começar")
+  await waitFor(() => expect(api.confirmSplit).toHaveBeenCalled())
+  expect(api.confirmSplit.mock.calls[0][1].base).toBeUndefined()
+})
+
+it("refazer diz que o MR aberto continua aberto, e o da tentativa anterior aparece", async () => {
+  const changeUrl = "https://git.example.com/acme/api/pull/9"
+  const past = "https://git.example.com/acme/api/pull/4"
+  open(split({ separate: true, parts: [part("p1", { state: "failed", changeUrl, pastChanges: [past] }), part("p2")] }))
+  await screen.findByRole("article", { name: "API" })
+  expect(row("API").getByRole("link", { name: /tentativa anterior/ })).toHaveAttribute("href", past)
+  await press("Refazer: API")
+  expect(await screen.findByText(/continua aberto/)).toBeTruthy()
+  expect(api.movePart).not.toHaveBeenCalled()
+  await press("Refazer")
+  await waitFor(() => expect(api.movePart).toHaveBeenCalledWith("spl-1", "p1", "retry"))
+})
+
+it("a que falhou com a sandbox ligada pode ser concluída", async () => {
+  open(split({ parts: [part("p1", { state: "failed", sandboxId: "sbx-1", sandboxState: "running" }), part("p2")] }))
+  await userEvent.click(await screen.findByRole("button", { name: "Dar por concluída: API" }))
+  await waitFor(() => expect(api.movePart).toHaveBeenCalledWith("spl-1", "p1", "finish"))
+})
+
+it("diz que branches ficaram sem MR, sem oferecer o que não consegue fazer", async () => {
+  const left = "agent/spl-1/p1-1"
+  open(split({ state: "done", separate: true, leftOut: [left], parts: [part("p1", { state: "done", commit: "a" })] }))
+  expect(await screen.findByRole("heading", { name: /Um branch ficou sem/ })).toBeTruthy()
+  expect(screen.getAllByText(new RegExp(left)).length).toBeGreaterThan(1)
+  expect(screen.queryByRole("button", { name: /que faltam/ })).toBeNull()
 })

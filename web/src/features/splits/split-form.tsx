@@ -28,8 +28,18 @@ import { validateRepoUrl } from "@/lib/repo-url"
 import { runningLimit } from "@/lib/running-limit"
 import { repoProvider, SCM } from "@/lib/scm"
 import { SPLIT_FACTORY } from "@/lib/security"
-import { draftOf, draftReady, emptyPart, MAX_GOAL, MAX_PART_TEXT, MIN_PARTS, requestOf, type Draft } from "./model"
-import { useSplitAction } from "./use-splits"
+import {
+  draftOf,
+  draftReady,
+  emptyPart,
+  MAX_GOAL,
+  MAX_PART_TEXT,
+  MIN_PARTS,
+  requestOf,
+  roomWarning,
+  type Draft,
+} from "./model"
+import { useSplitAction, useSplitRoom } from "./use-splits"
 
 /** Uma divisão que a pessoa escreve do zero. */
 export function NewSplitForm({ onCreated, onCancel }: { onCreated: (id: string) => void; onCancel: () => void }) {
@@ -191,6 +201,7 @@ function SplitForm(props: SplitFormProps) {
     },
   })
   const running = runningLimit(start.error)
+  const full = roomWarning(useSplitRoom(draft.parts.length, draft.separate).data)
   const ready = props.ready && !off && draftReady(draft, max) && validChoice(draft.variables)
   const setPart = (id: number, change: Partial<Draft["parts"][number]>) =>
     set({ parts: draft.parts.map((p) => (p.id === id ? { ...p, ...change } : p)) })
@@ -365,6 +376,9 @@ function SplitForm(props: SplitFormProps) {
         <p className="text-sm text-pretty text-muted-foreground">
           Cada parte conta nos seus limites e no orçamento
           {rules && `, e até ${rules.parallel.value} trabalham ao mesmo tempo`}. As outras esperam a vez.
+        </p>
+        <p role="status" className="text-sm font-medium text-pretty empty:hidden">
+          {full}
         </p>
         {running && <RunningLimitNote limit={running} pending={start.isPending} onFreed={() => start.mutate()} />}
         {start.error && !running && (

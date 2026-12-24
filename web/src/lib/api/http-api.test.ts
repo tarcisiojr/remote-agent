@@ -1144,6 +1144,7 @@ it("cuida das tarefas divididas", async () => {
   const req = { title: "t", parts: [{ title: "a", text: "b" }] }
   await expect(api.listSplits()).resolves.toEqual([{ id: "spl-1" }])
   await api.getSplit("spl-1")
+  await api.splitRoom(3, true)
   await api.createSplit(req)
   await api.confirmSplit("spl-1", req)
   await api.continueSplit("spl-1")
@@ -1154,6 +1155,7 @@ it("cuida das tarefas divididas", async () => {
   expect(fetcher.mock.calls.map(([url, init]) => `${init?.method ?? "GET"} ${String(url)}`)).toEqual([
     "GET /api/v1/splits?_limit=200",
     "GET /api/v1/splits/spl-1",
+    "GET /api/v1/splits/room?parts=3&separate=true",
     "POST /api/v1/splits",
     "POST /api/v1/splits/spl-1/confirm",
     "POST /api/v1/splits/spl-1/continue",

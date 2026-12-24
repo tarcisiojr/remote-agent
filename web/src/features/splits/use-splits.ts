@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 
 import { api, type Split } from "@/lib/api"
 import { queryKeys } from "@/lib/query-keys"
@@ -11,6 +11,16 @@ export function useSplits() {
 
 export function useSplit(id: string) {
   return useQuery({ queryKey: queryKeys.split(id), queryFn: () => api.getSplit(id), refetchInterval: 5_000 })
+}
+
+/** Se uma divisão com tantas partes cabe agora nas sandboxes da pessoa. */
+export function useSplitRoom(parts: number, separate: boolean) {
+  return useQuery({
+    queryKey: queryKeys.splitRoom(parts, separate),
+    queryFn: () => api.splitRoom(parts, separate),
+    placeholderData: keepPreviousData,
+    refetchInterval: 15_000,
+  })
 }
 
 /** Faz algo com uma tarefa dividida e a mostra como ficou. */

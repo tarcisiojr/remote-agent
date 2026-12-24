@@ -1,4 +1,4 @@
-import { ApiError, type PartAction, type Split, type SplitPart, type SplitRequest } from "./types"
+import { ApiError, type PartAction, type Split, type SplitPart, type SplitRequest, type SplitRoom } from "./types"
 
 const MINUTE = 60_000
 
@@ -79,6 +79,7 @@ export function demoSplits(now: () => number) {
             attempt: 2,
             text: "Exportar só as linhas que a busca mostra.",
             detail: "a sandbox da parte foi apagada antes de o agente terminar",
+            pastChanges: ["https://github.com/empresa/web/pull/58"],
           }),
           part("spl-8d20ab", "p4", {
             title: "Testes de ponta a ponta",
@@ -87,6 +88,29 @@ export function demoSplits(now: () => number) {
             detail: "esperando a vez: até 2 partes trabalham ao mesmo tempo",
           }),
         ],
+      },
+      {
+        ...base("spl-93b5d1", 60 * 5),
+        state: "done" as const,
+        separate: true,
+        title: "Tirar os avisos do compilador",
+        repoUrl: "https://gitlab.com/empresa/api.git",
+        parts: [
+          part("spl-93b5d1", "p1", {
+            title: "Pacote de cobrança",
+            state: "done",
+            commit: "52aa0d91c3",
+            summary: "Tirei os 14 avisos do pacote.",
+            changeUrl: "https://gitlab.com/empresa/api/-/merge_requests/212",
+          }),
+          part("spl-93b5d1", "p2", {
+            title: "Pacote de entrega",
+            state: "done",
+            commit: "b7310ce84f",
+            summary: "Tirei os 9 avisos do pacote.",
+          }),
+        ],
+        leftOut: ["agent/spl-93b5d1/p2-1"],
       },
       {
         ...base("spl-1f77c3", 60 * 26),
@@ -132,7 +156,7 @@ export function demoSplits(now: () => number) {
     }
   }
   const write = (s: Split, req: SplitRequest) => {
-    Object.assign(s, { title: req.title, goal: req.goal, separate: req.separate, base: req.base || s.base })
+    Object.assign(s, { title: req.title, goal: req.goal, separate: req.separate, base: req.base })
     s.state = "running"
     s.parts = req.parts.map((p, i) =>
       part(s.id, `p${i + 1}`, {
@@ -150,6 +174,13 @@ export function demoSplits(now: () => number) {
     },
     async getSplit(id: string) {
       return structuredClone(find(id))
+    },
+    async splitRoom(parts: number, separate: boolean): Promise<SplitRoom> {
+      const need = parts + (separate ? 0 : 1)
+      const reserved = [...splits.values()]
+        .filter((s) => s.state === "running")
+        .reduce((n, s) => n + s.parts.filter((p) => p.state === "waiting").length + (s.separate || s.join ? 0 : 1), 0)
+      return { need, have: 5, reserved, limit: 11, missing: Math.max(0, 5 + reserved + need - 11) }
     },
     async createSplit(req: SplitRequest) {
       counter += 1
@@ -203,6 +234,8 @@ export function demoSplits(now: () => number) {
           branch: `agent/${id}/${key}-${attempt}`,
           commit: undefined,
           summary: undefined,
+          changeUrl: undefined,
+          pastChanges: p.changeUrl ? [...(p.pastChanges ?? []), p.changeUrl] : p.pastChanges,
         })
       } else if (action === "skip") {
         Object.assign(p, cleared, { state: "skipped" })
