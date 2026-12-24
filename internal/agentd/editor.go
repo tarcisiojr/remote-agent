@@ -32,10 +32,11 @@ const (
 	editorHandshake = 15 * time.Second
 	// maxEditorChannels é quantos comandos e portas uma conexão tem abertos ao mesmo tempo.
 	maxEditorChannels = 64
-	// editorExitGrace é quanto se espera a saída de um comando que já acabou, e o fim do que
-	// recebeu o aviso de que a pessoa saiu.
-	editorExitGrace = 2 * time.Second
 )
+
+// editorExitGrace é o silêncio que encerra a saída de um comando que já acabou, quando um filho
+// ainda a segura, e quanto se espera o fim do que recebeu o aviso de que a pessoa saiu.
+var editorExitGrace = 2 * time.Second
 
 // sftpServers são os lugares do sftp-server. Sem ele, o editor não copia arquivos por SFTP.
 var sftpServers = []string{"/usr/lib/openssh/sftp-server", "/usr/libexec/openssh/sftp-server", "/usr/libexec/sftp-server"}
@@ -47,9 +48,11 @@ type EditorServer struct {
 	Env *EnvFile
 	// Variables confere as variáveis antes de cada conexão (Variables.BeforeSession); nil, nada.
 	Variables func(ctx context.Context) (missing bool, err error)
-	// LocalPort é a do acesso às ferramentas, que o editor não alcança.
-	LocalPort int
 	Log       *slog.Logger
+
+	// blocked é a porta do acesso às ferramentas, que o editor não alcança. Vem de
+	// Config.LocalPort.
+	blocked int
 
 	once   sync.Once
 	config *ssh.ServerConfig
@@ -91,7 +94,9 @@ func (a *Agent) serveEditor(ctx context.Context, msg protocol.ControlMessage) er
 	return a.cfg.Editor.Serve(ctx, stream)
 }
 
-// Serve atende uma conexão até ela acabar, e encerra o que ela deixou rodando.
+// Serve atende uma conexão até ela acabar. O que ainda roda nela recebe o aviso de que o
+// terminal fechou (SIGHUP). Como num sshd, o que o ignora continua: é assim que a parte do
+// editor que roda aqui sobrevive a uma queda da rede.
 func (e *EditorServer) Serve(ctx context.Context, stream net.Conn) error {
 	config, err := e.serverConfig()
 	if err != nil {
@@ -161,7 +166,7 @@ func (e *EditorServer) servePort(ctx context.Context, asked ssh.NewChannel) {
 		_ = asked.Reject(ssh.ConnectionFailed, "pedido inválido")
 		return
 	}
-	if !slices.Contains([]string{"localhost", "127.0.0.1", "::1"}, to.Host) || to.Port > 65535 || !protocol.ValidPort(int(to.Port)) || int(to.Port) == e.LocalPort {
+	if !slices.Contains([]string{"localhost", "127.0.0.1", "::1"}, to.Host) || to.Port > 65535 || !protocol.ValidPort(int(to.Port)) || int(to.Port) == e.blocked {
 		_ = asked.Reject(ssh.Prohibited, "só as portas do localhost da sandbox")
 		return
 	}
@@ -290,54 +295,55 @@ func (e *EditorServer) start(ctx context.Context, p *editorProcess, channel ssh.
 		return nil, err
 	}
 	cmd := exec.CommandContext(ctx, argv[0], argv[1:]...)
-	cmd.Env, cmd.WaitDelay = p.env, editorExitGrace
+	cmd.Env, cmd.WaitDelay = p.env, editorExitGrace  // depois do aviso, o programa principal é encerrado
 	if cmd.Dir, err = os.UserHomeDir(); err != nil { // é de onde o SSH começa, e o scp conta com isso
 		return nil, err
 	}
 	// O grupo inteiro recebe o aviso, como quando um terminal fecha.
 	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGHUP) }
 	if p.size != nil {
-		return p.startTerminal(cmd, channel)
+		return p.startTerminal(ctx, cmd, channel)
 	}
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
-	cmd.Stdout, cmd.Stderr = channel, channel.Stderr()
-	// Fora de cmd.Stdin: Wait esperaria a pessoa fechar a entrada.
-	stdin, err := cmd.StdinPipe()
+	// A saída não passa por cmd: Wait a cortaria num prazo fixo, com a pessoa ainda lendo.
+	out, toOut, err := os.Pipe()
 	if err != nil {
 		return nil, err
 	}
-	if err := cmd.Start(); err != nil {
+	errs, toErrs, err := os.Pipe()
+	if err != nil {
+		return nil, errors.Join(err, out.Close(), toOut.Close())
+	}
+	cmd.Stdout, cmd.Stderr = toOut, toErrs
+	discard := func() { _, _, _, _ = out.Close(), errs.Close(), toOut.Close(), toErrs.Close() }
+	// Fora de cmd.Stdin: Wait esperaria a pessoa fechar a entrada.
+	stdin, err := cmd.StdinPipe()
+	if err == nil {
+		err = cmd.Start()
+	}
+	if err != nil {
+		discard()
 		return nil, err
 	}
+	_, _ = toOut.Close(), toErrs.Close() // agora são só do programa
 	p.cmd = cmd
 	go func() {
 		_, _ = io.Copy(stdin, channel)
 		_ = stdin.Close()
 	}()
-	return func() uint32 { return editorExit(cmd) }, nil
+	output := follow(ctx, stream{channel, out}, stream{channel.Stderr(), errs})
+	return func() uint32 { return output.finish(editorExit(cmd)) }, nil
 }
 
-func (p *editorProcess) startTerminal(cmd *exec.Cmd, channel ssh.Channel) (wait func() uint32, err error) {
+func (p *editorProcess) startTerminal(ctx context.Context, cmd *exec.Cmd, channel ssh.Channel) (wait func() uint32, err error) {
 	term, err := pty.StartWithSize(cmd, p.size)
 	if err != nil {
 		return nil, err
 	}
 	p.cmd, p.term = cmd, term
 	go func() { _, _ = io.Copy(term, channel) }()
-	shown := make(chan struct{})
-	go func() {
-		defer close(shown)
-		_, _ = io.Copy(channel, term)
-	}()
-	return func() uint32 {
-		code := editorExit(cmd)
-		select {
-		case <-shown:
-		case <-time.After(editorExitGrace): // um filho ainda segura o terminal
-		}
-		_ = term.Close()
-		return code
-	}, nil
+	output := follow(ctx, stream{channel, term})
+	return func() uint32 { return output.finish(editorExit(cmd)) }, nil
 }
 
 // editorExit espera o programa e devolve o código dele; 255 é o de quem não saiu sozinho.

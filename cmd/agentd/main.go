@@ -232,7 +232,7 @@ func run(log *slog.Logger) error {
 		config.RefreshEnv = variables.Refresh
 		variables.Start(ctx)
 		sessions.Variables = variables.BeforeSession
-		config.Editor = &agentd.EditorServer{Env: env, Variables: variables.BeforeSession, LocalPort: local.Port(), Log: log}
+		config.Editor = &agentd.EditorServer{Env: env, Variables: variables.BeforeSession, Log: log}
 	}
 	if web.Installed() {
 		config.Browser = web.Answer

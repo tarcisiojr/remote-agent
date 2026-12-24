@@ -98,6 +98,9 @@ func (c Config) Validate() error {
 	if c.AttachmentsDir == "" {
 		return errors.New("agentd: diretório de anexos não configurado")
 	}
+	if c.Editor != nil && c.LocalPort == 0 {
+		return errors.New("agentd: o editor precisa saber qual é a porta das ferramentas, para não a entregar")
+	}
 	return nil
 }
 
@@ -129,6 +132,9 @@ func New(cfg Config, sessions SessionManager, spawner Spawner, log *slog.Logger)
 	}
 	if cfg.Ports == nil {
 		cfg.Ports = func() []int { return ListeningPorts("/proc") }
+	}
+	if cfg.Editor != nil {
+		cfg.Editor.blocked = cfg.LocalPort
 	}
 	transport, err := tlsconf.Transport(cfg.RelayCA)
 	if err != nil {

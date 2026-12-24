@@ -11,8 +11,11 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"syscall"
 	"testing"
+	"time"
 
 	"github.com/coder/websocket"
 	"golang.org/x/crypto/ssh"
@@ -29,6 +32,12 @@ type editorScene struct {
 
 func startEditor(t *testing.T, e *EditorServer) editorScene {
 	t.Helper()
+	return startEditorBeside(t, e, 1)
+}
+
+// startEditorBeside é startEditor com tools como a porta das ferramentas do agente.
+func startEditorBeside(t *testing.T, e *EditorServer, tools int) editorScene {
+	t.Helper()
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("BASH_ENV", "")
@@ -36,7 +45,7 @@ func startEditor(t *testing.T, e *EditorServer) editorScene {
 	cfg := testConfig(t, ts)
 	if e != nil {
 		e.Log = discardLog
-		cfg.Editor = e
+		cfg.Editor, cfg.LocalPort = e, tools
 	}
 	startAgentWith(t, srv, cfg, newFakeSessions("s1"), newFakeSpawner())
 	return editorScene{srv, wsBase(ts) + "/v1/sandboxes/sbx-1/editor"}
@@ -158,7 +167,7 @@ func TestEditorAbreUmTerminal(t *testing.T) {
 // dela, menos a porta das ferramentas do agente, e nada no sentido contrário.
 func TestEditorSoAlcancaOLocalhostDaSandbox(t *testing.T) {
 	port, tools := echoServer(t, "tcp4", "127.0.0.1:0"), echoServer(t, "tcp4", "127.0.0.1:0")
-	c := startEditor(t, &EditorServer{LocalPort: tools}).dial(t)
+	c := startEditorBeside(t, &EditorServer{}, tools).dial(t)
 
 	conn, err := c.Dial("tcp", net.JoinHostPort("localhost", strconv.Itoa(port)))
 	if err != nil {
@@ -231,7 +240,7 @@ func TestEditorAcabaComAConexao(t *testing.T) {
 	}
 	s := session(t, c)
 	out, _ := s.StdoutPipe()
-	if err := s.Start("echo $$; exec sleep 600"); err != nil {
+	if err := s.Start("sleep 600 & echo $!; wait"); err != nil { // o aviso chega ao grupo, e não só ao bash
 		t.Fatal(err)
 	}
 	line := make([]byte, 16)
@@ -328,5 +337,87 @@ func TestEditorRecusaPedidosInvalidos(t *testing.T) {
 	go func() { _, _ = io.WriteString(b, "GET / HTTP/1.1\r\n\r\n"); b.Close() }()
 	if err := (&EditorServer{Log: discardLog}).Serve(testCtx(t), a); err == nil {
 		t.Error("não era SSH")
+	}
+}
+
+// quick encurta a espera pela saída, para o teste não a viver.
+func quick(t *testing.T) {
+	real := editorExitGrace
+	t.Cleanup(func() { editorExitGrace = real })
+	editorExitGrace = 50 * time.Millisecond
+}
+
+// slowly lê só depois de o programa ter acabado há várias esperas.
+type slowly struct {
+	once sync.Once
+	n    atomic.Int64
+}
+
+func (s *slowly) Write(p []byte) (int, error) {
+	s.once.Do(func() { time.Sleep(10 * editorExitGrace) })
+	s.n.Add(int64(len(p)))
+	return len(p), nil
+}
+
+// Quem lê devagar recebe tudo: um tar cortado com código 0 pareceria uma cópia boa.
+func TestEditorNaoCortaASaidaDeQuemLeDevagar(t *testing.T) {
+	quick(t)
+	c := startEditor(t, &EditorServer{}).dial(t)
+	const size = 2<<20 + 90_000 // a janela do canal e um pouco mais, que fica no pipe
+	for name, terminal := range map[string]bool{"comando": false, "terminal": true} {
+		t.Run(name, func(t *testing.T) {
+			s := session(t, c)
+			if terminal {
+				if err := s.RequestPty("xterm", 24, 80, ssh.TerminalModes{}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			var got slowly
+			s.Stdout = &got
+			if err := s.Run("head -c " + strconv.Itoa(size) + " /dev/zero"); err != nil || got.n.Load() != size {
+				t.Errorf("chegaram %d de %d: %v", got.n.Load(), size, err)
+			}
+		})
+	}
+}
+
+// Um processo deixado para trás segura a saída sem escrever: o comando acaba assim mesmo.
+func TestEditorNaoEsperaQuemFicouParaTras(t *testing.T) {
+	quick(t)
+	c := startEditor(t, &EditorServer{}).dial(t)
+	out, err := session(t, c).Output("sleep 600 & echo $!; exit 4")
+	pid, _ := strconv.Atoi(strings.TrimSpace(string(out)))
+	if pid == 0 {
+		t.Fatalf("%q %v", out, err)
+	}
+	defer func() { _ = syscall.Kill(pid, syscall.SIGKILL) }()
+	if exit, ok := errors.AsType[*ssh.ExitError](err); !ok || exit.ExitStatus() != 4 {
+		t.Errorf("%v", err)
+	}
+}
+
+// O que não chegou não sai com o código do sucesso.
+func TestSaidaCortadaNaoEhSucesso(t *testing.T) {
+	from, to := io.Pipe()
+	go func() { _, _ = io.WriteString(to, "oi"); to.Close() }()
+	closed, reader := net.Pipe()
+	reader.Close()
+	if code := follow(t.Context(), stream{closed, from}).finish(0); code != 255 {
+		t.Errorf("a escrita falhou: %d", code)
+	}
+	ended, cancel := context.WithCancel(t.Context())
+	cancel()
+	silent, _ := io.Pipe()
+	if code := follow(ended, stream{io.Discard, silent}).finish(0); code != 255 {
+		t.Errorf("a conexão acabou: %d", code)
+	}
+}
+
+func TestEditorExigeAPortaDasFerramentas(t *testing.T) {
+	_, ts := startRelay(t)
+	cfg := testConfig(t, ts)
+	cfg.Editor = &EditorServer{}
+	if cfg.Validate() == nil {
+		t.Error("sem ela, o editor a alcançaria")
 	}
 }
