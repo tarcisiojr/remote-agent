@@ -35,6 +35,7 @@ test("a pessoa liga o segundo fator, entra com o código e, sem o celular, com u
 
   await test.step("a senha certa não basta: sem o código, nada abre", async () => {
     await page.getByRole("button", { name: "Sair" }).click()
+    await expect(page.getByLabel("E-mail")).toBeVisible() // recarregar antes cancelaria a saída
     await signIn(page, ana)
     await expect(page.getByLabel("Código do aplicativo")).toBeFocused()
     expect((await page.request.get("/api/v1/me")).status()).toBe(401)
@@ -60,6 +61,7 @@ test("a pessoa liga o segundo fator, entra com o código e, sem o celular, com u
 
   await test.step("sem o celular, um código de recuperação entra uma vez", async () => {
     await page.getByRole("button", { name: "Sair" }).click()
+    await expect(page.getByLabel("E-mail")).toBeVisible() // recarregar antes cancelaria a saída
     await signIn(page, ana)
     await page.getByRole("button", { name: /usar um código de recuperação/ }).click()
     await page.getByLabel("Código de recuperação").fill(recovery[0])
