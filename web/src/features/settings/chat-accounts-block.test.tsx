@@ -33,9 +33,12 @@ it("mostra o código e percebe sozinha quando a conta é ligada", async () => {
   await user().click(await screen.findByRole("button", { name: "Ligar conta" }))
   expect(await screen.findByText("K7QFM-2XWPA")).toBeVisible()
   expect(document.activeElement).toHaveTextContent("K7QFM-2XWPA")
-  api.listChatAccounts.mockResolvedValue({ items: [{ ...account, linked: true, as: "Ana" }], content: true })
+  api.listChatAccounts.mockResolvedValue({
+    items: [{ ...account, linked: true, as: "Ana", id: "U02ABC" }],
+    content: true,
+  })
   await act(() => vi.advanceTimersByTimeAsync(3_100))
-  expect(await screen.findByText("Conta ligada: Ana")).toBeVisible()
+  expect((await screen.findByText(/Conta ligada: Ana/)).textContent).toBe("Conta ligada: Ana (ID U02ABC)")
   expect(screen.queryByText("K7QFM-2XWPA")).toBeNull()
 })
 

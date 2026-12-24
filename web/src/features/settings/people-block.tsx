@@ -194,7 +194,7 @@ function PersonRow({
           open={promoting}
           onOpenChange={setPromoting}
           title={`Tornar ${person.name} administrador?`}
-          description="A organização exige o segundo fator de quem administra, e esta pessoa ainda não tem um. Ela sai na hora de todos os navegadores e liga o dela ao entrar. Até lá, os tokens de API dela não funcionam."
+          description="A organização exige o segundo fator de quem administra, e esta pessoa ainda não tem um. Ela sai na hora de todos os navegadores e liga o dela ao entrar. Até lá, os tokens de API e a conversa pelo chat dela não funcionam."
           confirmLabel="Tornar administrador"
           onConfirm={() => change.mutate({ role: "admin" })}
         />
@@ -202,7 +202,7 @@ function PersonRow({
           <ConfirmDeleteButton
             label={`Encerrar os logins de ${person.name}`}
             title={`Encerrar os logins de ${person.name}?`}
-            description="A pessoa sai na hora de todos os navegadores, com os terminais e previews abertos neles, e pode entrar de novo. Os agentes continuam nas sandboxes, e os tokens de API continuam valendo. Para impedir que ela volte, bloqueie."
+            description="A pessoa sai na hora de todos os navegadores, com os terminais e previews abertos neles, e pode entrar de novo. Os agentes continuam nas sandboxes, e os tokens de API e as contas de chat ligadas continuam valendo. Para impedir que ela volte, bloqueie."
             confirmLabel="Encerrar logins"
             icon={<LogOutIcon />}
             className=""
@@ -214,7 +214,7 @@ function PersonRow({
           <ConfirmDeleteButton
             label={`Gerar nova senha para ${person.name}`}
             title={`Gerar nova senha para ${person.name}?`}
-            description="A senha atual deixa de valer e a pessoa sai de todos os navegadores. Os tokens de API dela são apagados: os scripts que os usam param. A nova senha aparece uma vez, para você enviar, e a pessoa é avisada."
+            description="A senha atual deixa de valer e a pessoa sai de todos os navegadores. Os tokens de API dela são apagados, e as contas de chat, desligadas: os scripts param, e ela liga o chat de novo. A nova senha aparece uma vez, para você enviar, e a pessoa é avisada."
             confirmLabel="Gerar senha"
             icon={<KeyRoundIcon />}
             className=""
@@ -228,7 +228,7 @@ function PersonRow({
             title={`Zerar o segundo fator de ${person.name}?`}
             description={`Use quando a pessoa perdeu o celular e os códigos de recuperação. Confirme antes, por outro canal, que o pedido é dela. Ela é avisada e sai de todos os navegadores. ${
               demanded
-                ? "A organização o exige dela: ela liga outro ao entrar e, até lá, os tokens de API dela não funcionam."
+                ? "A organização o exige dela: ela liga outro ao entrar e, até lá, os tokens de API e a conversa pelo chat dela não funcionam."
                 : "Depois, ela entra só com a senha."
             }`}
             confirmLabel="Zerar segundo fator"

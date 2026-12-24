@@ -383,7 +383,9 @@ export function EditableRules({
     enabled: !team,
   })
   const { enabled: tokensOn, loginDays = 0 } = tokens.data ?? {}
-  const tokensStop = tokensOn && loginDays > 0 && policy.login.maxSeconds.value >= loginDays * DAY
+  const chat = useQuery({ queryKey: queryKeys.chatAccounts, queryFn: () => api.listChatAccounts(), enabled: !team })
+  const chatOn = !!chat.data?.items.length
+  const accessStops = (tokensOn || chatOn) && loginDays > 0 && policy.login.maxSeconds.value >= loginDays * DAY
   const publishPrints = switchRule(PUBLISH_PRINTS, {
     rule: "sandbox.publishPrints",
     above: team ? base.sandbox.publishPrints.value : FACTORY.publishPrints,
@@ -502,8 +504,8 @@ export function EditableRules({
               help="Passado esse tempo desde que entrou, a pessoa entra de novo, mesmo que esteja usando. Ela é avisada antes, e o que roda nas sandboxes continua."
               {...loginRule("maxSeconds", formatDuration, LOGIN_MAX)}
               note={
-                tokensStop
-                  ? `Os tokens de API de quem usa um provedor param ${formatDuration(loginDays * DAY)} depois da última entrada, mesmo com a pessoa conectada. O prazo deles fica em Acesso.`
+                accessStops
+                  ? `${!chatOn ? "Os tokens de API" : tokensOn ? "Os tokens de API e a conversa pelo chat" : "A conversa pelo chat"} de quem usa um provedor ${tokensOn ? "param" : "para"} ${formatDuration(loginDays * DAY)} depois da última entrada, mesmo com a pessoa conectada. O prazo fica em Acesso.`
                   : undefined
               }
             />

@@ -1506,6 +1506,8 @@ export interface ChatAccount {
   app: string
   linked: boolean
   as?: string
+  /** O identificador da conta no serviço: o nome quem escolhe é o dono dela. */
+  id?: string
   linkedAt?: string
 }
 
@@ -2751,7 +2753,7 @@ export interface PlatformApi {
   /** Os de antes deixam de valer. */
   renewRecoveryCodes(password: string, code: string): Promise<RecoveryCodesIssued>
   disableSecondFactor(password: string, code: string): Promise<void>
-  /** Troca a própria senha e encerra as outras sessões abertas; `revokeTokens` apaga também os tokens de API. */
+  /** Troca a própria senha e encerra as outras sessões abertas; `revokeTokens` apaga também os tokens de API e desliga as contas de chat. */
   changePassword(current: string, next: string, revokeTokens?: boolean): Promise<void>
   /** Só consulta: perguntar não conta como uso. */
   getLoginTime(): Promise<LoginTime>

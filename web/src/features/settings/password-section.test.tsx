@@ -6,7 +6,7 @@ import { renderWithQuery } from "@/test/render"
 import { PasswordSection } from "./password-section"
 
 const { api, toast } = vi.hoisted(() => ({
-  api: { changePassword: vi.fn(), listApiTokens: vi.fn(), getSecondFactor: vi.fn() },
+  api: { changePassword: vi.fn(), listApiTokens: vi.fn(), listChatAccounts: vi.fn(), getSecondFactor: vi.fn() },
   toast: { success: vi.fn(), error: vi.fn() },
 }))
 vi.mock("@/lib/api", () => ({ api }))
@@ -15,6 +15,7 @@ vi.mock("sonner", () => ({ toast }))
 beforeEach(() => {
   vi.clearAllMocks()
   api.listApiTokens.mockResolvedValue([])
+  api.listChatAccounts.mockResolvedValue({ items: [{ service: "slack", linked: false }], content: true })
   api.getSecondFactor.mockResolvedValue({ enabled: false, recoveryLeft: 0, required: false })
 })
 
@@ -61,4 +62,29 @@ it("oferece apagar os tokens mesmo sem conseguir listá-los", async () => {
   api.listApiTokens.mockRejectedValue(new Error("fora do ar"))
   renderWithQuery(<PasswordSection />)
   expect(await screen.findByRole("checkbox")).toBeTruthy()
+})
+
+it("oferece desligar as contas de chat a quem ligou alguma", async () => {
+  api.changePassword.mockResolvedValue(undefined)
+  api.listChatAccounts.mockResolvedValue({ items: [{ service: "slack", linked: true }], content: true })
+  renderWithQuery(<PasswordSection />)
+  await userEvent.click(await screen.findByRole("checkbox", { name: "Desligar também as minhas contas de chat" }))
+  expect(screen.getByText(/ligado a conta de chat dela/).textContent).not.toMatch(/scripts/)
+  await userEvent.type(screen.getByLabelText("Senha atual"), "velha")
+  await userEvent.type(screen.getByLabelText("Nova senha"), "uma-senha-bem-longa{Enter}")
+  await waitFor(() => expect(api.changePassword).toHaveBeenCalledWith("velha", "uma-senha-bem-longa", true))
+  expect(toast.success).toHaveBeenCalledWith("Senha trocada", {
+    description: "Os outros navegadores foram desconectados, e as suas contas de chat, desligadas.",
+  })
+})
+
+it("diz que os dois saem, a quem tem os dois", async () => {
+  api.listApiTokens.mockResolvedValue([{ id: "tok-1" }])
+  api.listChatAccounts.mockResolvedValue({ items: [{ service: "slack", linked: true }], content: true })
+  renderWithQuery(<PasswordSection />)
+  expect(
+    await screen.findByRole("checkbox", {
+      name: "Apagar também os meus tokens de API e desligar as minhas contas de chat",
+    })
+  ).toBeTruthy()
 })

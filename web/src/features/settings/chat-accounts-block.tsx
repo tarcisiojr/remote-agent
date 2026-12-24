@@ -88,6 +88,12 @@ function Account({ account, onWaiting }: { account: ChatAccount; onWaiting: (on:
           )}
           <span className="min-w-0 break-words">
             {account.linked ? `Conta ligada${account.as ? `: ${account.as}` : ""}` : "Conta não ligada"}
+            {account.linked && account.id && (
+              <span className="text-muted-foreground">
+                {" "}
+                (ID <span className="font-mono">{account.id}</span>)
+              </span>
+            )}
           </span>
         </span>
         {account.linked ? (

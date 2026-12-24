@@ -4,11 +4,11 @@ import { ShieldCheckIcon, ShieldOffIcon } from "lucide-react"
 import { toast } from "sonner"
 
 import { Button } from "@/components/ui/button"
-import { Checkbox } from "@/components/ui/checkbox"
-import { Field, FieldContent, FieldDescription, FieldError, FieldGroup, FieldLabel } from "@/components/ui/field"
+import { Field, FieldError, FieldGroup, FieldLabel } from "@/components/ui/field"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Spinner } from "@/components/ui/spinner"
 import { CodeField, codeReady, isCodeError } from "@/features/auth/code-field"
+import { DropAccessField, type StandingAccess } from "./drop-access-field"
 import { FactorSetup } from "@/features/auth/factor-setup"
 import { PasswordInput } from "@/features/auth/password-input"
 import { RecoveryCodes } from "@/features/auth/recovery-codes"
@@ -34,7 +34,7 @@ const TASKS: Record<Task, { about: string; confirm: string; destructive?: boolea
 const DATE = new Intl.DateTimeFormat("pt-BR", { dateStyle: "long" })
 
 /** O segundo fator da própria conta: ligar, trocar de aplicativo, códigos novos e desligar. */
-export function SecondFactorBlock({ hasTokens }: { hasTokens: boolean }) {
+export function SecondFactorBlock({ access }: { access: StandingAccess }) {
   const queryClient = useQueryClient()
   const { data, error, refetch } = useQuery({ queryKey: queryKeys.secondFactor, queryFn: () => api.getSecondFactor() })
   const [task, setTask] = useState<Task>()
@@ -61,7 +61,7 @@ export function SecondFactorBlock({ hasTokens }: { hasTokens: boolean }) {
         factor={factor}
         again={keyShown}
         replacing={!!data?.enabled}
-        hasTokens={hasTokens}
+        access={access}
         onCancel={close}
         onDone={(recoveryCodes) => {
           setKeyShown(false)
@@ -244,24 +244,27 @@ function ConfirmFactor({
   factor,
   again,
   replacing,
-  hasTokens,
+  access,
   onDone,
   onCancel,
 }: {
   factor: NewFactor
   again: boolean
   replacing: boolean
-  hasTokens: boolean
+  access: StandingAccess
   onDone: (recoveryCodes: string[]) => void
   onCancel: () => void
 }) {
   const queryClient = useQueryClient()
-  const [revokeTokens, setRevokeTokens] = useState(false)
+  const [dropAccess, setDropAccess] = useState(false)
   const confirm = useMutation({
-    mutationFn: (code: string) => api.confirmSecondFactor(code, revokeTokens),
+    mutationFn: (code: string) => api.confirmSecondFactor(code, dropAccess),
     gcTime: 0, // a resposta traz os códigos de recuperação
     onSuccess: ({ recoveryCodes }) => {
-      if (revokeTokens) void queryClient.invalidateQueries({ queryKey: queryKeys.apiTokens })
+      if (dropAccess) {
+        void queryClient.invalidateQueries({ queryKey: queryKeys.apiTokens })
+        void queryClient.invalidateQueries({ queryKey: queryKeys.chatAccounts })
+      }
       toast.success(replacing ? "Segundo fator trocado" : "Segundo fator ligado", {
         description: "Os outros navegadores em que você entrou foram desconectados.",
       })
@@ -278,18 +281,13 @@ function ConfirmFactor({
       onConfirm={confirm.mutate}
       onCancel={onCancel}
     >
-      {hasTokens && (
-        <Field orientation="horizontal">
-          <Checkbox id="factor-revoke-tokens" checked={revokeTokens} onCheckedChange={setRevokeTokens} />
-          <FieldContent>
-            <FieldLabel htmlFor="factor-revoke-tokens">Apagar também os meus tokens de API</FieldLabel>
-            <FieldDescription>
-              Um token criado antes continua valendo sem código. Marque se outra pessoa pode ter criado um com a sua
-              senha.
-            </FieldDescription>
-          </FieldContent>
-        </Field>
-      )}
+      <DropAccessField
+        id="factor-drop-access"
+        access={access}
+        checked={dropAccess}
+        onChange={setDropAccess}
+        why="O que você já tinha continua valendo sem código."
+      />
     </FactorSetup>
   )
 }

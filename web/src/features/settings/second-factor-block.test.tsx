@@ -31,14 +31,14 @@ beforeEach(() => {
 const click = async (name: string) => userEvent.click(await screen.findByRole("button", { name }))
 
 it("liga: senha, chave, código e, uma vez só, os códigos de recuperação", async () => {
-  renderWithQuery(<SecondFactorBlock hasTokens />)
+  renderWithQuery(<SecondFactorBlock access={{ tokens: true, chats: true }} />)
   await click("Ligar segundo fator")
   expect(screen.queryByLabelText("Código do aplicativo")).toBeNull()
   await userEvent.type(screen.getByLabelText("Sua senha"), "minha-senha{Enter}")
   expect(await screen.findByRole("img", { name: /QR code/ })).toBeTruthy()
   expect(api.startSecondFactor).toHaveBeenCalledWith("minha-senha", "")
 
-  await userEvent.click(screen.getByRole("checkbox", { name: /tokens de API/ }))
+  await userEvent.click(screen.getByRole("checkbox", { name: /tokens de API e desligar as minhas contas de chat/ }))
   api.getSecondFactor.mockResolvedValue(on)
   await userEvent.type(screen.getByLabelText("Código do aplicativo"), "123456{Enter}")
   expect(await screen.findByText("aaaa-1111")).toBeTruthy()
@@ -50,7 +50,7 @@ it("liga: senha, chave, código e, uma vez só, os códigos de recuperação", a
 
 it("mostra o erro do código sem perder a chave, e deixa desistir", async () => {
   api.confirmSecondFactor.mockRejectedValue(new Error("código incorreto"))
-  renderWithQuery(<SecondFactorBlock hasTokens={false} />)
+  renderWithQuery(<SecondFactorBlock access={{ tokens: false, chats: false }} />)
   await click("Ligar segundo fator")
   await userEvent.type(screen.getByLabelText("Sua senha"), "s{Enter}")
   await userEvent.type(await screen.findByLabelText("Código do aplicativo"), "123456{Enter}")
@@ -65,7 +65,7 @@ it("para mudar o que já está ligado, pede a senha e o código atual", async ()
   api.getSecondFactor.mockResolvedValue({ ...on, recoveryLeft: 1 })
   api.renewRecoveryCodes.mockRejectedValueOnce(new Error("senha atual incorreta"))
   api.renewRecoveryCodes.mockResolvedValue({ recoveryCodes: ["cccc-3333"] })
-  renderWithQuery(<SecondFactorBlock hasTokens={false} />)
+  renderWithQuery(<SecondFactorBlock access={{ tokens: false, chats: false }} />)
   expect(await screen.findByText(/Resta 1 código de recuperação. Gere outros/)).toBeTruthy()
   await click("Gerar códigos de recuperação")
   const submit = screen.getByRole("button", { name: "Gerar códigos novos" })
@@ -82,7 +82,7 @@ it("para mudar o que já está ligado, pede a senha e o código atual", async ()
 it("desliga", async () => {
   api.getSecondFactor.mockResolvedValue({ ...on, recoveryLeft: 0 })
   api.disableSecondFactor.mockResolvedValue(undefined)
-  renderWithQuery(<SecondFactorBlock hasTokens={false} />)
+  renderWithQuery(<SecondFactorBlock access={{ tokens: false, chats: false }} />)
   expect(await screen.findByText(/Você não tem mais códigos/)).toBeTruthy()
   await click("Desligar")
   await userEvent.type(screen.getByLabelText("Sua senha"), "s")
@@ -93,7 +93,7 @@ it("desliga", async () => {
 
 it("não oferece desligar quando a organização exige", async () => {
   api.getSecondFactor.mockResolvedValue({ ...on, required: true })
-  renderWithQuery(<SecondFactorBlock hasTokens={false} />)
+  renderWithQuery(<SecondFactorBlock access={{ tokens: false, chats: false }} />)
   expect(await screen.findByText(/A organização o exige/)).toBeTruthy()
   expect(screen.queryByRole("button", { name: "Desligar" })).toBeNull()
   expect(screen.getByRole("button", { name: "Trocar de aplicativo" })).toBeTruthy()
@@ -101,20 +101,20 @@ it("não oferece desligar quando a organização exige", async () => {
 
 it("avisa quando não consegue ler, e tenta de novo", async () => {
   api.getSecondFactor.mockRejectedValueOnce(new Error("fora do ar"))
-  renderWithQuery(<SecondFactorBlock hasTokens={false} />)
+  renderWithQuery(<SecondFactorBlock access={{ tokens: false, chats: false }} />)
   expect(await screen.findByText("fora do ar")).toBeTruthy()
   await click("Tentar de novo")
   expect(await screen.findByText("Desligado")).toBeTruthy()
 })
 
 it("ligar e trocar dizem antes o que deixa de valer", async () => {
-  const view = renderWithQuery(<SecondFactorBlock hasTokens={false} />)
+  const view = renderWithQuery(<SecondFactorBlock access={{ tokens: false, chats: false }} />)
   await click("Ligar segundo fator")
   expect(screen.getByText(/Os outros navegadores em que você entrou serão desconectados/)).toBeTruthy()
   expect(screen.queryByText(/códigos de recuperação que você tem hoje/)).toBeNull()
   view.unmount()
   api.getSecondFactor.mockResolvedValue(on)
-  renderWithQuery(<SecondFactorBlock hasTokens={false} />)
+  renderWithQuery(<SecondFactorBlock access={{ tokens: false, chats: false }} />)
   expect(await screen.findByText("Restam 9 códigos de recuperação. Não guardou? Gere outros.")).toBeTruthy()
   await click("Trocar de aplicativo")
   expect(
@@ -125,7 +125,7 @@ it("ligar e trocar dizem antes o que deixa de valer", async () => {
 it("trocar de tipo de código limpa o erro do outro, e cada um tem a sua mensagem", async () => {
   api.getSecondFactor.mockResolvedValue(on)
   api.disableSecondFactor.mockRejectedValue(new ApiError(422, "wrong_code", "código incorreto"))
-  renderWithQuery(<SecondFactorBlock hasTokens={false} />)
+  renderWithQuery(<SecondFactorBlock access={{ tokens: false, chats: false }} />)
   await click("Desligar")
   await userEvent.type(screen.getByLabelText("Sua senha"), "s")
   await userEvent.type(screen.getByLabelText("Código do aplicativo"), "123456{Enter}")
@@ -141,7 +141,7 @@ it("trocar de tipo de código limpa o erro do outro, e cada um tem a sua mensage
 it("o limite de tentativas, que também é da senha, não culpa o código", async () => {
   api.getSecondFactor.mockResolvedValue(on)
   api.disableSecondFactor.mockRejectedValue(new ApiError(429, "too_many_attempts", "muitas tentativas"))
-  renderWithQuery(<SecondFactorBlock hasTokens={false} />)
+  renderWithQuery(<SecondFactorBlock access={{ tokens: false, chats: false }} />)
   await click("Desligar")
   await userEvent.type(screen.getByLabelText("Sua senha"), "s")
   await userEvent.type(screen.getByLabelText("Código do aplicativo"), "123456{Enter}")
@@ -150,7 +150,7 @@ it("o limite de tentativas, que também é da senha, não culpa o código", asyn
 })
 
 it("quem recomeça a ligar apaga a chave anterior do aplicativo", async () => {
-  renderWithQuery(<SecondFactorBlock hasTokens={false} />)
+  renderWithQuery(<SecondFactorBlock access={{ tokens: false, chats: false }} />)
   const begin = async () => {
     await click("Ligar segundo fator")
     await userEvent.type(screen.getByLabelText("Sua senha"), "s{Enter}")
@@ -164,7 +164,7 @@ it("quem recomeça a ligar apaga a chave anterior do aplicativo", async () => {
 })
 
 it("os códigos de recuperação não ficam na memória depois de guardados", async () => {
-  const { client } = renderWithQuery(<SecondFactorBlock hasTokens={false} />)
+  const { client } = renderWithQuery(<SecondFactorBlock access={{ tokens: false, chats: false }} />)
   await click("Ligar segundo fator")
   await userEvent.type(screen.getByLabelText("Sua senha"), "s{Enter}")
   await userEvent.type(await screen.findByLabelText("Código do aplicativo"), "123456{Enter}")

@@ -44,7 +44,7 @@ const REFUSED = "são recusadas na hora, também por gatilho e agendamento. As q
 const NEXT_IMAGE = `Sandboxes novas de um blueprint cuja imagem não passa na regra ${REFUSED}`
 /** Continuar conectado não conta como entrar. */
 const TOKENS_COUNT_LOGINS =
-  "Os tokens de API de quem usa um provedor contam os dias desde a última entrada, e podem parar com a pessoa ainda conectada."
+  "Os tokens de API e a conversa pelo chat de quem usa um provedor contam os dias desde a última entrada, e podem parar com a pessoa ainda conectada."
 const NEXT_SAVE = "O que já existe fica guardado."
 
 const protectDefaultRisk = (to: Level) =>
@@ -366,13 +366,13 @@ export const POLICY_RULES: Record<string, PolicyRule> = {
     opening: "Um token que vazar poderá ser usado por mais tempo.",
   },
   "apiTokens.loginDays": {
-    label: "Entrar de novo para o token valer",
+    label: "Entrar de novo para os tokens e o chat valerem",
     value: (n: number) => (n === 0 ? "Não exige" : `A cada ${days(n)}`),
-    closing: `Vale também para os tokens que já existem. ${TOKENS_COUNT_LOGINS}`,
+    closing: `Vale também para os tokens e as contas de chat que já existem. ${TOKENS_COUNT_LOGINS}`,
     opening: (to: number) =>
       to === 0
-        ? "Um token continua valendo mesmo que a pessoa nunca mais entre na plataforma."
-        : "Um token valerá por mais tempo sem a pessoa entrar na plataforma.",
+        ? "Um token ou uma conta de chat continua valendo mesmo que a pessoa nunca mais entre na plataforma."
+        : "Um token ou uma conta de chat valerá por mais tempo sem a pessoa entrar na plataforma.",
   },
   "profiles.personalSkills": {
     label: "Skills pessoais",

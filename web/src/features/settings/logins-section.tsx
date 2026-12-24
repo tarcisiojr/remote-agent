@@ -77,7 +77,7 @@ export function LoginsSection() {
           </ul>
           <p className="max-w-[65ch] text-sm text-pretty text-muted-foreground">
             Ao sair de um navegador, os terminais e previews abertos nele fecham. Os agentes continuam nas sandboxes, e
-            os seus tokens de API continuam valendo.
+            os seus tokens de API e as contas de chat ligadas continuam valendo.
           </p>
           <ConfirmDeleteButton
             label="Sair de todos os navegadores"

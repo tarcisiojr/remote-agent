@@ -317,7 +317,7 @@ it("zera o segundo fator de quem perdeu o celular, e não o próprio", async () 
 it.each([
   ["optional", /Depois, ela entra só com a senha/],
   ["admins", /Depois, ela entra só com a senha/],
-  ["everyone", /ela liga outro ao entrar e, até lá, os tokens de API dela não funcionam/],
+  ["everyone", /ela liga outro ao entrar e, até lá, os tokens de API e a conversa pelo chat dela não funcionam/],
 ])("zerar com a regra %s diz como a pessoa entra depois", async (rule, text) => {
   demand(rule)
   api.getAccess.mockResolvedValue(
@@ -340,7 +340,9 @@ it("promover quem não tem o segundo fator exigido diz o que para, antes de muda
   await waitFor(() => expect(api.getOrganization).toHaveBeenCalled())
   await promote("Ana")
   expect(
-    await screen.findByText(/Ela sai na hora de todos os navegadores.*os tokens de API dela não funcionam/)
+    await screen.findByText(
+      /Ela sai na hora de todos os navegadores.*os tokens de API e a conversa pelo chat dela não funcionam/
+    )
   ).toBeTruthy()
   expect(api.setPersonAccess).not.toHaveBeenCalled()
   await answer("Tornar administrador")

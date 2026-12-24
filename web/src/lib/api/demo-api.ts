@@ -697,6 +697,10 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
     sentAt: new Date(now() - 3 * 60_000).toISOString(),
   })
   const chatLinks = new Map<ChatServiceId, string>()
+  const dropAccess = () => {
+    apiTokens = apiTokens.filter((t) => t.ownerId !== "demo")
+    chatLinks.clear()
+  }
   const chatChannel = (service: ChatServiceId) => chatChannels.find((c) => c.service === service)!
   /** As da pessoa ou, com `teamId`, as do time. */
   const connectionsAt = (repoUrl: string, teamId?: string) =>
@@ -1686,7 +1690,7 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
     },
     async confirmSecondFactor(code, revokeTokens) {
       if (!/^\d{6}$/.test(code)) throw new ApiError(422, "wrong_code", "código errado ou vencido")
-      if (revokeTokens) apiTokens = apiTokens.filter((t) => t.ownerId !== "demo")
+      if (revokeTokens) dropAccess()
       secondFactor = { since: new Date(now()).toISOString(), recoveryLeft: 0 }
       return demoCodes()
     },
@@ -1714,7 +1718,7 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
       return { logoutUrl: "" }
     },
     async changePassword(_current, _next, revokeTokens) {
-      if (revokeTokens) apiTokens = apiTokens.filter((t) => t.ownerId !== "demo")
+      if (revokeTokens) dropAccess()
     },
     async getLimits() {
       const usage = demoUsage([...sandboxes.values()], policyOf, now())
@@ -2888,6 +2892,7 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
             app,
             linked: chatLinks.has(service),
             linkedAt: chatLinks.get(service),
+            ...(chatLinks.has(service) && (service === "slack" ? { id: "U0DEMO123" } : { id: "104729", as: "Você" })),
           })),
       }
     },

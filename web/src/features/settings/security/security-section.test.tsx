@@ -20,6 +20,7 @@ const { api, toast } = vi.hoisted(() => ({
     getImageSecurity: vi.fn(),
     getImageCleanup: vi.fn(),
     getApiTokenPolicy: vi.fn(),
+    listChatAccounts: vi.fn(),
   },
   toast: { error: vi.fn() },
 }))
@@ -51,6 +52,7 @@ beforeEach(() => {
   }))
   api.countDockerSandboxes.mockResolvedValue(0)
   api.getApiTokenPolicy.mockResolvedValue({ enabled: true, maxDays: 90, loginDays: 30 })
+  api.listChatAccounts.mockResolvedValue({ items: [], content: false })
   api.listImageExceptions.mockResolvedValue([])
   api.listBlueprints.mockResolvedValue([])
   api.getImageSecurity.mockRejectedValue(new Error("fora do ar"))
@@ -376,6 +378,20 @@ it("diz que um login longo não mantém os tokens de API valendo", async () => {
   expect(within(risk).getByText(/perder o papel no provedor de login/).textContent).toMatch(/podem parar com a pessoa/)
   await userEvent.click(within(risk).getAllByRole("button").at(-1)!)
   expect(await screen.findByText(stop)).toBeTruthy()
+})
+
+it("com os tokens desligados, o login recente ainda vale para o chat", async () => {
+  api.getApiTokenPolicy.mockResolvedValue({ enabled: false, maxDays: 90, loginDays: 7 })
+  api.listChatAccounts.mockResolvedValue({ items: [{ service: "slack", name: "Slack", linked: false }], content: true })
+  open(admin)
+  await screen.findByLabelText("Validade do login")
+  await choose("Validade do login", "30 dias")
+  await userEvent.click(
+    within(await screen.findByRole("alertdialog"))
+      .getAllByRole("button")
+      .at(-1)!
+  )
+  expect(await screen.findByText(/^A conversa pelo chat de quem usa um provedor para 7 dias depois/)).toBeTruthy()
 })
 
 it("os prazos do login não são regra de time", async () => {
