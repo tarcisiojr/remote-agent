@@ -130,6 +130,7 @@ Em `result`, `refused` é a recusa esperada (o token da pessoa não pode, a issu
 | `prints` | Apaga os [prints do navegador](navegador.md) que passaram do prazo |
 | `alerts` | Avisa a pessoa, e os webhooks, de que uma sessão precisa dela |
 | `webhooks` | Tira da fila as entregas dos webhooks e apaga o histórico velho |
+| `splits` | Leva adiante as [tarefas divididas](tarefas-divididas.md): cria a sandbox de cada parte, abre o agente e desliga a de quem terminou. Falhando, elas ficam onde estão e seguem na rodada seguinte |
 | `schedules`, `done_tasks` | Começa as tarefas agendadas e encerra as concluídas; medem a leitura do banco que abre cada rodada |
 | `network_policy` | O proxy de saída busca a lista de rede no control plane |
 

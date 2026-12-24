@@ -33,11 +33,14 @@ O que os agentes podem fazer é decidido pela organização. Cada time pode fech
 | Prazo das gravações, em dias | `recording.keepDays` | 1 a 365 | 30 | 30 |
 | Tamanho de cada gravação, em MB | `recording.sessionMB` | 1 a 100 | 20 | 20 |
 | Espaço das gravações de cada pessoa, em MB | `recording.personMB` | 10 a 2000 | 200 | 200 |
+| Deixar [dividir uma tarefa](tarefas-divididas.md) entre agentes | `split.enabled` | `true`, `false` | `true` | `true` |
+| Partes por tarefa | `split.maxParts` | 2 a 12 | 4 | 4 |
+| Partes ao mesmo tempo | `split.parallel` | 1 a 12 | 2 | 2 |
 | Validade do [login no navegador](login.md), em segundos | `login.maxSeconds` | 3600 (1 hora) a 2592000 (30 dias) | 43200 (12 horas) | 43200 |
 | Tempo sem uso até o login acabar, em segundos | `login.idleSeconds` | 300 (5 minutos) a 2592000; `0` não limita | 0 | 0 |
 | Exigir o [segundo fator](segundo-fator.md) de quem entra com senha | `login.secondFactor` | `optional`, `admins`, `everyone` | `optional` | `optional` |
 
-As três de `login` são só da organização: um login não é de um time. As cinco de `review` são do [revisor de código](revisor-de-codigo.md), que cada gatilho liga; as quatro de `fix` são da [correção do CI](correcao-do-ci.md), que também se liga no gatilho; as quatro de `recording` são da [gravação de sessões](gravar-sessoes.md); as três de `blueprints` valem para as imagens dos blueprints e dos agentes cadastrados: [segurança dos blueprints](seguranca-blueprints.md).
+As três de `login` são só da organização: um login não é de um time. As cinco de `review` são do [revisor de código](revisor-de-codigo.md), que cada gatilho liga; as quatro de `fix` são da [correção do CI](correcao-do-ci.md), que também se liga no gatilho; as três de `split` são das [tarefas divididas](tarefas-divididas.md), que só começam com a confirmação da pessoa; as quatro de `recording` são da [gravação de sessões](gravar-sessoes.md); as três de `blueprints` valem para as imagens dos blueprints e dos agentes cadastrados: [segurança dos blueprints](seguranca-blueprints.md).
 
 `tasks` são as sandboxes abertas por gatilho ou agendamento; `all`, todas, inclusive as que a pessoa abre.
 
@@ -64,7 +67,7 @@ Em **Configurações → Segurança**, com a organização em **Regras de**, que
 | Perfil | O que traz |
 |---|---|
 | **Padrão** | O valor de uma instalação nova em todas as regras |
-| **Restrito** | Fecha Docker, preview, navegador, prints publicados pelo agente, editor na máquina da pessoa, variáveis de time, variáveis da pessoa nas tarefas, revisor, correção do CI, gravação de sessões, convites, com as mudanças, os anexos e o preview que eles mostram, controle, passar o trabalho adiante, webhooks do que é dos times, contas de time, quadro, skills, playbooks e [servidores MCP](servidores-mcp.md) pessoais, servidores MCP com o login de cada pessoa e tokens de API; limita o [login no navegador](login.md) a 8 horas, e a 30 minutos sem uso; exige o [segundo fator](segundo-fator.md) de quem entra com senha; espera só 3 minutos pelo dono ausente no controle de uma sessão; protege o branch padrão e recusa as opções de push em todas as sandboxes; impede imagens com falhas médias ou piores e as não verificadas |
+| **Restrito** | Fecha Docker, preview, navegador, prints publicados pelo agente, editor na máquina da pessoa, variáveis de time, variáveis da pessoa nas tarefas, revisor, correção do CI, tarefas divididas, gravação de sessões, convites, com as mudanças, os anexos e o preview que eles mostram, controle, passar o trabalho adiante, webhooks do que é dos times, contas de time, quadro, skills, playbooks e [servidores MCP](servidores-mcp.md) pessoais, servidores MCP com o login de cada pessoa e tokens de API; limita o [login no navegador](login.md) a 8 horas, e a 30 minutos sem uso; exige o [segundo fator](segundo-fator.md) de quem entra com senha; espera só 3 minutos pelo dono ausente no controle de uma sessão; protege o branch padrão e recusa as opções de push em todas as sandboxes; impede imagens com falhas médias ou piores e as não verificadas |
 
 O nome do perfil não garante nada: leia a comparação. O Restrito não traz valor para os branches protegidos por nome, a contagem das falhas sem correção, a label dos MRs, a recusa de [tokens pessoais](conectar-por-oauth.md#exigir-a-aplicação), que antes precisa da aplicação de cada servidor, e os outros prazos, quantidades e tamanhos, que ficam como estão. Ele só fecha: um prazo de login menor que o dele, já escolhido pela organização, também fica.
 

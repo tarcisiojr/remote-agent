@@ -46,6 +46,7 @@ Plataforma para provisionar ambientes remotos (VMs e pods) e operar **clients de
 | [Revisor de código](operations/revisor-de-codigo.md) | Pôr um agente para comentar MRs e PRs: ligar, pedir uma revisão, forks, limites e o que ele não garante |
 | [Correção do CI](operations/correcao-do-ci.md) | O agente corrige o CI que falhou no próprio MR ou PR: ligar, permissões do token, tentativas e quando ele para |
 | [Tarefas em espera](operations/tarefas-em-espera.md) | Por que uma tarefa espera, quem começa primeiro, o que é conferido, como tirar da fila e o prazo |
+| [Tarefas divididas](operations/tarefas-divididas.md) | Dividir uma tarefa entre agentes paralelos: criar ou confirmar, acompanhar, o que fazer quando uma parte falha e como tudo vira um MR |
 | [Identificação do agente no git](operations/autoria-no-git.md) | O que aparece em commits, MRs e comentários, como ligar e desligar, e até onde confiar |
 | [Painel de uso](operations/uso.md) | Pessoas, sessões, tarefas, tempo e recursos por período: quem vê o quê, o que cada número conta e como exportar |
 | [Compartilhar uma sessão](operations/compartilhar-sessao.md) | Deixar alguém ver uma sessão ao vivo, mostrar as mudanças e os anexos, sugerir textos ao agente, digitar por alguns minutos ou continuar o trabalho numa sandbox própria: convidar, aceitar, parar, o que a pessoa vê e as regras |
@@ -132,7 +133,11 @@ Plataforma para provisionar ambientes remotos (VMs e pods) e operar **clients de
 | [0061](adr/0061-login-de-cada-pessoa-nos-servidores-mcp.md) | Login de cada pessoa nos servidores MCP: o token na plataforma, o endereço de login aprovado e só o dono | Aceito |
 | [0062](adr/0062-reserva-do-relay.md) | Um Relay de reserva: a vez pelo control plane, o tráfego levado por ele, e os acessos cortados entregues junto | Aceito |
 | [0063](adr/0063-grupos-por-scim.md) | Grupos por SCIM: uma origem só por provedor, a ligação ao grupo escolhido e não ao nome, e um freio para o grupo esvaziado por engano | Aceito |
+<<<<<<< HEAD
 | [0064](adr/0064-gravar-sessoes.md) | Gravar sessões: só a saída, com aviso a quem acompanha, cifrada no Postgres, e só quem gravou abre | Aceito |
 | [0065](adr/0065-editor-na-maquina-da-pessoa.md) | Editor na máquina da pessoa por SSH, sem porta na sandbox: código de uso único, acesso que acaba com o login e desligado de fábrica | Aceito |
+=======
+| [0066](adr/0066-tarefas-divididas.md) | Tarefa dividida entre agentes: a pessoa confirma, cada parte tem sandbox e branch, e uma etapa final junta tudo num MR | Aceito |
+>>>>>>> 3c69fe17 (docs(tarefas): guia, decisão e cenário e2e das divididas)
 
 Modelo de ADR: [adr/template.md](adr/template.md).

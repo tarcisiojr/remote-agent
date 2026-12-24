@@ -329,6 +329,9 @@ class EstadoAntigo(Caso):
             INSERT INTO change_fixes (id, task_id, iid, branch, state, attempts, check_at, version, data) VALUES
               ('fix-1', 'pronta', 1, 'b', 'sending', 1, {VELHO}, 3, '{{"undo": {{}}, "url": "https://git.example.com/1"}}'),
               ('fix-2', 'pronta', 2, 'b', 'done', 2, NULL, 5, '{{"detail": "fechado"}}');
+            INSERT INTO splits (id, owner_id, state, open, version, data) VALUES
+              ('spl-1', '{ANA}', 'running', true, 3, '{{"variables": {{"mode": "all"}}, "parts": [{{"key": "p1", "state": "running"}}, {{"key": "p2", "state": "done"}}], "join": {{"key": "join", "state": "waiting"}}}}'),
+              ('spl-2', '{ANA}', 'proposed', false, 1, '{{"variables": {{"mode": "none"}}, "parts": []}}'), ('spl-3', '{ANA}', 'canceled', true, 4, '{{"parts": []}}');
             UPDATE sandboxes SET work = 'clean', agreed_keep = 604800, keep_on_since = {VELHO}, suspended_at = {VELHO}, delete_at = {VELHO}, notice_at = {VELHO}, notice_sent = true, pinned = true WHERE id = 'suspensa';
             INSERT INTO repo_bases VALUES ('ra-base-1', '{ANA}', 'git.example.com/acme/api', 'linux', {VELHO}, {VELHO});
             INSERT INTO code_apps (id, provider, base_url, client_id) VALUES ('app-1', 'gitlab', 'https://git.example.com', 'id');
@@ -443,6 +446,9 @@ class EstadoAntigo(Caso):
         self.assertEqual(sql("destino", "SELECT id, state, attempts, check_at IS NULL, data ? 'undo', data->>'url' <> '', data->>'detail' LIKE '%restaurada%' FROM change_fixes ORDER BY id"),
                          ["fix-1|stopped|1|t|f|t|t", "fix-2|done|2|t|f||f"])
         self.assertEqual([sql(b, "SELECT count(*) FROM triggers WHERE fix IS NOT NULL") for b in ("origem", "destino")], [["1"], ["0"]])
+        # A tarefa dividida espera a pessoa, e as partes não levam as variáveis dela.
+        self.assertEqual(sql("destino", "SELECT id, state, open, held, version, data->'variables'->>'mode', data->'parts'->0->>'state' FROM splits ORDER BY id"),
+                         ["spl-1|running|t|t|4|none|running", "spl-2|proposed|f|f|2|none|", "spl-3|canceled|f|f|5|none|"])
         self.assertEqual(sql("destino", "SELECT count(*) FROM repo_bases"), ["0"])
         # A renovação guardada na cópia já foi gasta: a conta fica, e pede outra autorização.
         # A de um App instalado também espera alguém confirmar: a cópia não age por ela.
@@ -540,6 +546,8 @@ class EstadoAntigo(Caso):
         self.assertEqual(sql("destino", "SELECT count(*) FROM triggers WHERE id = 'trg-issue'"), ["0"])
         self.assertEqual(sql("destino", "SELECT k.id, t.provider FROM tasks k JOIN triggers t ON t.id = k.trigger_id ORDER BY k.id"),
                          ["abrindo|github", "agendada|schedule", "na-fila|github", "na-fila-antes|github", "pronta|github"])
+        self.assertEqual(sql("destino", "SELECT id, state, open, held, data->'parts'->0->>'state', data->'parts'->1->>'state', data->'join'->>'state' FROM splits ORDER BY id"),
+                         ["spl-1|canceled|f|f|canceled|done|canceled", "spl-2|canceled|f|f|||", "spl-3|canceled|f|f|||"])
         # A cópia para testes não trabalha no repositório de verdade.
         self.assertEqual(sql("destino", "SELECT count(*) FROM tasks WHERE state = 'waiting' OR restored OR pending <> ''"), ["0"])
 

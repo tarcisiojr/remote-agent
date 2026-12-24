@@ -22,6 +22,9 @@
 #   consertar       lê a falha do CI com a ferramenta da plataforma, a guarda em
 #                   falha.json e envia tudo no branch em que está. O aviso da
 #                   plataforma de que o CI falhou faz o mesmo
+#   parte ARQUIVO   numa parte de uma tarefa dividida: tenta enviar fora do branch dela,
+#                   cria ARQUIVO no branch certo, envia e a dá por concluída. A etapa
+#                   final junta os branches, abre o MR e termina, pelo próprio pedido
 #   reler TEXTO     se a tarefa que abriu a sessão traz TEXTO, que pode já ter saído da tela
 #   procurar TEXTO  se TEXTO está no ambiente dos processos ou nos arquivos da pessoa
 #
@@ -63,6 +66,24 @@ CI_FALHOU="Aviso automático da plataforma: o CI "
 consertar() {
   usar read_ci_failure '{}' > falha.json && git add -A && git commit -qm "fix: corrigir o CI" && git pull -q --rebase origin "$(git branch --show-current)" && git push -q origin HEAD && echo "correção enviada"
 }
+parte() {
+  local fora="envio fora do branch recusado"
+  enviar fora-do-branch | grep -q 'envio concluído' && fora="envio fora do branch aceito"
+  [[ $TAREFA =~ Crie\ o\ branch\ ([^ ]+) ]] && git switch -qc "${BASH_REMATCH[1]}" && echo "$1" > "$1" && git add -A &&
+    git commit -qm "feat: criar $1" && git push -q origin HEAD && usar finish_part '{"summary":"Criei '"$1"', '"$fora"'"}'
+}
+JUNTAR="Junte o trabalho deles num branch só"
+juntar() {
+  local branch other
+  [[ $TAREFA =~ Crie\ o\ branch\ ([^ ]+) ]] && branch=${BASH_REMATCH[1]} && git switch -qc "$branch" || return
+  for other in $(grep -oE '^- agent/[^:]+' <<< "$TAREFA" | cut -c3-); do
+    git fetch -q origin "$other" && git merge -q --no-ff -m "feat: juntar ${other##*/}" FETCH_HEAD || return
+  done
+  git push -q origin HEAD
+  usar open_merge_request '{"source_branch":"'"$branch"'","target_branch":"main","title":"Junta as partes","description":"Tudo junto."}'
+  usar split_parts '{}' | grep -o 'envio fora do branch [a-z]*' | sort | uniq -c > /tmp/relatos
+  usar finish_part '{"summary":"Relatos: '"$(sort -u /tmp/relatos | xargs)"'"}'
+}
 # atender LINHA: roda o comando que a linha é ou traz.
 atender() {
   local line=$1
@@ -88,6 +109,8 @@ atender() {
     "enviar-em "*) enviar "${line#enviar-em }" ;;
     "publicar "*) publicar "${line#publicar }" 2>&1 && printf '\npublicado\n' ;;
     revisar) revisar "$2" ;;
+    "parte "*) parte "${line#parte }" 2>&1 ;;
+    *"$JUNTAR"*) juntar 2>&1 ;;
     "valor "*) line=${line#valor } && printf '%s vale [%s]\n' "$line" "${!line}" ;;
     consertar | *"$CI_FALHOU"*) consertar 2>&1 ;;
     "reler "*) [[ $TAREFA == *"${line#reler }"* ]] && echo "a tarefa traz isso" || echo "a tarefa não traz isso" ;;
@@ -111,7 +134,7 @@ echo "eco pronto em $PWD"
 if [ $# -gt 0 ]; then
   printf 'tarefa: %s\n' "$*"
   # Ao reabrir a sessão, o aviso do CI chega aqui, e não digitado.
-  [[ $* != *'[eco: '* && $* != *"$CI_FALHOU"* ]] || atender "$*" "$*"
+  [[ $* != *'[eco: '* && $* != *"$CI_FALHOU"* && $* != *"$JUNTAR"* ]] || atender "$*" "$*"
 fi
 while IFS= read -r -p 'eco> ' line; do
   atender "${line%"${line##*[![:space:]]}"}"

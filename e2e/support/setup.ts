@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs"
 import { join } from "node:path"
+import { gzipSync } from "node:zlib"
 import { expect } from "@playwright/test"
 
 import { Api } from "./api.ts"
@@ -20,9 +21,9 @@ export default async function setup() {
   const admin = await Api.login(platform.admin.email, platform.admin.firstPassword, adminPassword)
   const install = (name: string) => {
     const source = readFileSync(join(import.meta.dirname, `../platform/${name}.sh`), "utf8")
-    // Sem os comentários: a instalação de um agente tem até 8000 caracteres.
-    const script = Buffer.from(source.replace(/^ *#(?!!).*\n/gm, "")).toString("base64")
-    return `RUN echo ${script} | base64 -d > $AGENT_HOME/bin/${name} && chmod 755 $AGENT_HOME/bin/${name}`
+    // Comprimido e sem os comentários: a instalação de um agente tem até 8000 caracteres.
+    const script = gzipSync(source.replace(/^ *#(?!!).*\n/gm, "")).toString("base64")
+    return `RUN echo ${script} | base64 -d | gunzip > $AGENT_HOME/bin/${name} && chmod 755 $AGENT_HOME/bin/${name}`
   }
   await admin.send("POST", "/api/v1/agents/custom", {
     id: "eco",

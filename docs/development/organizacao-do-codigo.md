@@ -23,10 +23,10 @@ Só `metrics` conhece a biblioteca do Prometheus. No control plane, `telemetry` 
 ```mermaid
 flowchart TB
     main[cmd/controlplane] --> api
-    api[api<br/>HTTP e ferramentas MCP] --> automation & blueprints & connections & memory & profiles & mcpservers & access & scim & teams & sharing & recordings & editor & tokens & themes & webhooks & chat & cp
-    automation --> blueprints
+    api[api<br/>HTTP e ferramentas MCP] --> automation & blueprints & connections & memory & profiles & mcpservers & access & scim & teams & sharing & recordings & editor & splits & tokens & themes & webhooks & chat & cp
+    automation & splits --> blueprints
     teams --> policyfile --> cp
-    automation & blueprints & connections & memory & profiles & mcpservers & access & scim & teams & sharing & recordings & editor & tokens & themes & webhooks & chat --> cp
+    automation & blueprints & connections & memory & profiles & mcpservers & access & scim & teams & sharing & recordings & editor & splits & tokens & themes & webhooks & chat --> cp
     mcpservers --> mcpauth
     mcpauth & mcpservers & webhooks & chat --> outbound
     cp[controlplane<br/>domínio comum e ciclo de vida das sandboxes] --> scm & provider
@@ -56,6 +56,7 @@ As dependências seguem as setas, nunca o contrário. `controlplane` não conhec
 | `connections` | Contas de código, da pessoa e do time: conectar por token ou pela aplicação do servidor, renovar e revogar o acesso, apagar, onde são usadas e a importação do formato antigo |
 | `variables` | Variáveis de um time e as da pessoa num repositório: guardar, trocar e apagar. Quais uma sandbox recebe é de `controlplane` (`variables.go`) |
 | `automation` | Gatilhos, webhooks, tarefas, agendamentos e comentários |
+| `splits` | As [tarefas divididas](../operations/tarefas-divididas.md): a divisão, a confirmação, a rotina que leva as partes e a etapa final. O estado, os branches de cada parte e as vagas são de `controlplane` (`splits.go`) |
 | `recurrence` | A periodicidade que uma pessoa escolhe (cron e fuso), dos agendamentos e da manutenção dos blueprints |
 | `blueprints` | Catálogo, versões, imagens e propostas |
 | `images` | Verificação, assinatura e exceções das imagens; o que está em uso e a limpeza do que não está |

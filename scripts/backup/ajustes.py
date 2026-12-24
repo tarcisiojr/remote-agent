@@ -49,6 +49,10 @@ SEMPRE = [
     ("change_fixes", "check_at", """UPDATE public.change_fixes SET state = 'stopped', check_at = NULL, updated_at = now(),
         data = (data - 'undo') || '{"detail": "a plataforma foi restaurada de um backup; comente no MR ou PR para o agente continuar"}'
         WHERE state NOT IN ('done', 'stopped') OR check_at IS NOT NULL"""),
+    # A tarefa dividida pode ter terminado depois da cópia, e as partes trabalhariam de novo:
+    # fica parada até a pessoa confirmar, e sem as variáveis dela, como as outras tarefas.
+    ("splits", "held", """UPDATE public.splits SET held = state IN ('running', 'joining'), open = state IN ('running', 'joining'),
+        version = version + 1, updated_at = now(), data = data || '{"variables": {"mode": "none"}}'"""),
     # A reserva pode já ter dono: seria entregue a outra tarefa, ou apagada.
     ("sandboxes", "pool", "UPDATE public.sandboxes SET pool = '' WHERE pool <> ''"),
     # Sem a referência, retomar criaria a sandbox de novo e copiaria o blueprint
@@ -182,6 +186,11 @@ SEM_AUTOMACAO = [
     # Quem espera trabalharia no repositório de verdade, a partir de uma cópia para testes.
     ("tasks", "restored", """UPDATE public.tasks SET state = 'failed', restored = false, pending = '', waiting_since = NULL,
         detail = 'esta plataforma foi restaurada sem automação' WHERE state = 'waiting'"""),
+    ("splits", "held", """UPDATE public.splits SET state = 'canceled', held = false, open = false, version = version + 1, updated_at = now(),
+        data = jsonb_set(data, '{parts}', (SELECT coalesce(jsonb_agg(CASE WHEN p ->> 'state' IN ('waiting', 'starting', 'running') THEN p || '{"state": "canceled"}' ELSE p END ORDER BY n), '[]')
+          FROM jsonb_array_elements(data -> 'parts') WITH ORDINALITY AS t(p, n)))
+          || CASE WHEN data -> 'join' ->> 'state' IN ('waiting', 'starting', 'running') THEN jsonb_build_object('join', data -> 'join' || '{"state": "canceled"}') ELSE '{}' END
+        WHERE state NOT IN ('done', 'canceled')"""),
     ("triggers", "warm", "UPDATE public.triggers SET warm = 0"),
     ("triggers", "next_run_at", "UPDATE public.triggers SET next_run_at = NULL"),
     # O endereço e o segredo do webhook vêm do id: com outro, o antigo é recusado.

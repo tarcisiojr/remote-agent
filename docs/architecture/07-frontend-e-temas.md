@@ -128,6 +128,14 @@ As telas ficam em `web/src/features/handoff`. A oferta recebida abre por cima da
 - A confirmação do que não foi enviado vale para o que a pessoa leu: se a sandbox responder outra coisa depois, a marca cai.
 - Um erro ao oferecer mantém o texto escrito.
 
+## Tarefas divididas
+
+As telas ficam em `web/src/features/splits`, no lugar da sessão, com o endereço `#/dividida/<id>`. O link na barra lateral conta as tarefas que esperam a pessoa.
+
+- A proposta de um agente abre como um formulário: a pessoa lê e muda cada texto, e é isso que os agentes recebem. **Confirmar e começar** não recebe o foco sozinho.
+- O texto pedido, a pergunta e o relato de um agente são texto puro, sem links nem Markdown.
+- Só a parte que espera a pessoa tem o botão principal, **Responder**. O que apaga uma sandbox ou dispensa trabalho pede confirmação antes.
+
 ## Digitar antes de o terminal abrir
 
 O que a pessoa digita enquanto a sessão conecta fica guardado e é enviado, na ordem, quando o terminal abre (`web/src/lib/early-input.ts`).

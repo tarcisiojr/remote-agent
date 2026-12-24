@@ -30,7 +30,7 @@ Agent-Task: tsk-4f2a
 Authorized-By: Ana Lima
 ```
 
-`Agent-Trigger` é `issue`, `schedule` ou `event`. As três últimas linhas são só do modo autônomo. Com a conta do time, uma tarefa de issue tem mais uma, `Requested-By`, com o usuário de quem a acionou quando a sessão abriu. Se outra pessoa conduziu a sandbox, há uma linha `Driven-By` com o nome dela, a partir da primeira tecla e até a sandbox acabar; acima de duas, a segunda linha diz quantas faltam. Cada linha tem até 100 caracteres, para passar no commitlint com as regras comuns, e nenhuma leva e-mail, endereço da plataforma ou título de issue. Um `Co-Authored-By` que o agente escreva continua lá. Quem refaz o commit de outra sessão com `--amend` troca a marca dela pela sua.
+`Agent-Trigger` é `issue`, `schedule`, `event` ou, numa parte de uma [tarefa dividida](tarefas-divididas.md), `split`; nela, `Agent-Task` traz a tarefa, a parte e a tentativa. As três últimas linhas são só do modo autônomo. Com a conta do time, uma tarefa de issue tem mais uma, `Requested-By`, com o usuário de quem a acionou quando a sessão abriu. Se outra pessoa conduziu a sandbox, há uma linha `Driven-By` com o nome dela, a partir da primeira tecla e até a sandbox acabar; acima de duas, a segunda linha diz quantas faltam. Cada linha tem até 100 caracteres, para passar no commitlint com as regras comuns, e nenhuma leva e-mail, endereço da plataforma ou título de issue. Um `Co-Authored-By` que o agente escreva continua lá. Quem refaz o commit de outra sessão com `--amend` troca a marca dela pela sua.
 
 A marca não muda o que o git faria: uma mensagem vazia, um editor fechado sem escrever ou um modelo intocado continuam cancelando o commit.
 

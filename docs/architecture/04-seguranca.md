@@ -478,6 +478,25 @@ O dono oferece o trabalho de uma sandbox, e a outra pessoa continua numa sandbox
 
 **O que não dá para garantir:** que o código e o resumo sejam bons. Os scripts do branch rodam com as contas de quem aceitou, como ao clonar qualquer repositório, e um resumo pode pedir algo hostil ao agente. Por isso a pessoa lê tudo antes, e o resumo só entra se ela quiser. Um segredo já commitado vai com o branch.
 
+### Dividir uma tarefa entre agentes
+
+Uma tarefa vira partes, cada uma com agente, sandbox e branch, e uma etapa final as junta ([ADR 0066](../adr/0066-tarefas-divididas.md), [guia](../operations/tarefas-divididas.md)).
+
+| Regra | Onde é imposta |
+|---|---|
+| Nada começa sem a pessoa | O agente só grava uma proposta (`propose_split`), com texto e nada mais. Só quem é dono a confirma, e pelo navegador: tokens de API são recusados |
+| Um agente não multiplica agentes | A sandbox de uma parte não propõe divisão, não é dividida nem trocada por outra. A organização limita as partes, e o time só diminui |
+| Uma parte não pode mais que a origem | O teto da sandbox de origem (variáveis, rede e times) fica gravado e vale em cada parte |
+| Vale a permissão de agora | Conta bloqueada, time, repositório, blueprint, limites e orçamento são conferidos em `CreateSandbox` quando cada parte nasce, e não só na confirmação |
+| Uma parte só escreve no branch dela | O proxy do git recusa outro branch, tag ou exclusão, e o MR só sai do próprio branch |
+| Uma parte não lê as outras | O proxy do git esconde os branches das outras e recusa pedir um commit deles. A etapa final lê os das partes que terminaram |
+| O relato de um agente é dado | Tem tamanho limitado, passa pela recusa de segredos e de caracteres invisíveis, e só chega à etapa final por uma ferramenta de leitura, marcado como não confiável. Nunca entra na primeira mensagem |
+| Nenhuma parte nasce duas vezes | A parte e a sandbox dela são gravadas na mesma transação, com a versão da divisão |
+| Cancelar alcança o que está nascendo | A mesma versão: a parte que ainda não nasceu não nasce, e a sandbox que estava subindo é desligada |
+| As partes não tomam todas as vagas | Elas deixam sempre uma livre no limite da pessoa e no do time |
+
+**O que não dá para garantir:** que o código das partes seja bom. A etapa final roda o código delas com a conta da pessoa, como ao juntar o branch de qualquer colega, e por isso o MR é revisado como os outros. Num repositório público, uma parte pode ler os branches das outras direto do servidor de código, sem credencial, se a rede da sandbox o alcançar.
+
 ### Réplica de reserva (T7)
 
 Com a [reserva](../operations/alta-disponibilidade.md) ligada, uma réplica do control plane ou do Relay que perdeu a vez poderia continuar mostrando uma sessão a quem já não tem acesso, ou gravar por cima da outra:
