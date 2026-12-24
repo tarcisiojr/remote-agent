@@ -1,6 +1,9 @@
 """Derruba a réplica ativa do Relay de vários jeitos, e o nó com ela e a do control plane
 juntas, e mede quanto os terminais ficam parados. Partes: before (na versão publicada),
 upgrade (durante a troca para este código), during (com a reserva) e after."""
+import base64
+import hashlib
+import hmac
 import http.cookiejar
 import json
 import os
@@ -10,7 +13,7 @@ import time
 import urllib.request
 
 import kube
-from kube import call, fail, kubectl, sandbox, wait
+from kube import call, fail, in_state, kubectl, sandbox, wait
 from standby import (NS, PASSWORD, RESULTS, STATE, Downtime, TerminalDowntime, active, alive, before, check, enter, epoch,
                      evict, on_node, pods, ready, screen_closes, settled, take_over, terminal)
 from ws import Terminal
@@ -93,6 +96,21 @@ def lost_node(state):
     alive(state, what)
 
 
+def sandbox_token(sid):
+    """O token que o control plane daria à sandbox agora."""
+    key = base64.b64decode(kubectl(*NS, "get", "secret", "remote-agents", "-o", "jsonpath={.data.AGENT_KEY}").stdout)
+    kid = hashlib.sha256(b"remote-agents key id\n" + key).hexdigest()[:8]
+    payload = f"v2.a.{kid}.{sid}.{int(time.time() * 1000)}.{int(time.time()) + 1800}"
+    return payload + "." + base64.urlsafe_b64encode(hmac.new(key, payload.encode(), hashlib.sha256).digest()).decode().rstrip("=")
+
+
+def relay_says(state, token):
+    """O que o Relay na vez responde a este token, pelo caminho das sandboxes: 426 é aceito, sem
+    o WebSocket, e 401, recusado."""
+    ask = """curl -sk --noproxy '*' -m 5 -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $0" "$(echo "$AGENTD_RELAY_URL" | sed s/^ws/http/)/v1/agent/connect" """
+    return kubectl("-n", "ra-exec", "exec", state["pod"], "--", "sh", "-c", ask, token).stdout
+
+
 def during():
     state = state_now()
     sid = state["sandbox"]
@@ -125,7 +143,20 @@ def during():
 
     turn = epoch()
     freeze = lambda old: on_node(old, "kill -STOP $PID", "relay")
-    take_over("Relay congelado (SIGSTOP)", freeze, 40, undo=thaw, during=revoke, **relay)
+    # Outra sandbox perde o acesso com o Relay congelado: ele não fica sabendo, e quem assume, sim.
+    lost = call("POST", "/api/v1/sandboxes", {"blueprint": "linux-claude"})["id"]
+    wait("a outra sandbox está rodando", lambda: in_state(lost, "running"))
+    token = sandbox_token(lost)
+    check("o token dela vale", relay_says(state, token) == "426", relay_says(state, token))
+
+    def freeze_and_cut(old):
+        freeze(old)
+        call("DELETE", f"/api/v1/sandboxes/{lost}")
+
+    take_over("Relay congelado (SIGSTOP)", freeze_and_cut, 40, undo=thaw, during=revoke, **relay)
+    said = wait("o Relay que assumiu responde às sandboxes", lambda: (code := relay_says(state, token)) in ("401", "426") and code, timeout=60)
+    check("quem assumiu recusa o acesso cortado antes dele", said == "401", said)
+    check("e aceita os outros", relay_says(state, sandbox_token(state["sandbox"])) == "426")
     alive(state, "Relay congelado")
     take_over("Relay morto sem aviso (SIGKILL)", lambda old: on_node(old, "kill -KILL $PID", "relay"), 40, **relay)
     alive(state, "Relay morto sem aviso")

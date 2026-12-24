@@ -57,6 +57,10 @@ web_beside() {
   forward_web
   WEB_TARGET=
 }
+new_web() {
+  kubectl -n ra-control rollout status deploy/web --timeout 180s
+  web_beside nenhum
+}
 export RA_TEST_COOKIES="${RA_TEST_COOKIES:-$DIR/cookies}" RA_TEST_STATE="${RA_TEST_STATE:-$DIR/state.json}"
 if [ "$PART" = relay ]; then
   export RA_TEST_LOST_NODE="$worker"
@@ -74,7 +78,7 @@ if [ "$PART" = relay ]; then
   python3 $test upgrade
   python3 $test during
   current
-  forward_web
+  new_web
   python3 $test after
   exit
 fi
@@ -85,11 +89,11 @@ python3 deploy/k8s/test-standby.py before
 # antigo, com o rótulo posto antes, continua recebendo o tráfego.
 kubectl -n ra-control label pod -l "app in (controlplane, relay)" remote-agents.active=true
 (WAIT=""; current --set highAvailability.enabled=true --set images.controlplane=nao-existe.invalid/x:1 --set images.relay=nao-existe.invalid/x:1)
-forward_web
+new_web
 python3 deploy/k8s/test-standby.py stuck
 current --set highAvailability.enabled=true
-forward_web
+new_web
 python3 deploy/k8s/test-standby.py during
 current
-forward_web
+new_web
 python3 deploy/k8s/test-standby.py after

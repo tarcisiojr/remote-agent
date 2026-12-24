@@ -135,11 +135,13 @@ def during():
     # O banco cai por mais que o prazo e volta: ninguém fica na vez sem ele. Derruba o processo
     # principal, e o Service fica sem destino até a hora de voltar.
     mine, turn = active(), epoch()
+    restarts = lambda: pods()[mine]["status"]["containerStatuses"][0]["restartCount"]
+    started = restarts()
     route = lambda app: kubectl("-n", "ra-test", "patch", "service", "postgres", "-p", json.dumps({"spec": {"selector": {"app": app}}}))
     with Downtime() as down:
         route("ninguem")
         kubectl("-n", "ra-test", "exec", "deploy/postgres", "--", "sh", "-c", "kill -INT 1")
-        wait("sem o banco, a ativa sai da vez", lambda: "perdeu a vez" in kubectl(*NS, "logs", mine, "--previous", "--tail", "5").stdout, timeout=60)
+        wait("sem o banco, a ativa sai da vez", lambda: restarts() > started, timeout=60)
         time.sleep(10)
         kubectl("-n", "ra-test", "rollout", "status", "deploy/postgres", "--timeout", "60s")
         check("sem o banco, ninguém troca de vez", epoch() == turn, epoch())
