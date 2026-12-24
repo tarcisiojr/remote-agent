@@ -109,6 +109,7 @@ spec:
             - { name: CP_WEBHOOK_PROXY, value: {{ .Values.webhooks.proxy | quote }} }
             - { name: CP_MCP_ALLOWED_CIDRS, value: {{ join "," .Values.mcpServers.allowedCIDRs | quote }} }
             - { name: CP_MCP_PROXY, value: {{ .Values.mcpServers.proxy | quote }} }
+            - { name: CP_MCP_CLIENT_METADATA, value: {{ .Values.mcpServers.clientMetadata | quote }} }
             - { name: CP_PROVIDER, value: kubernetes }
             - { name: CP_KUBE_NAMESPACE, value: {{ .Values.sandboxes.namespace | quote }} }
             - { name: CP_KUBE_RUNTIME_CLASS, value: {{ .Values.sandboxes.runtimeClass | quote }} }

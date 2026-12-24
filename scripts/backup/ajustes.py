@@ -118,6 +118,9 @@ SEMPRE = [
     # E um servidor MCP, que pode ter sido apagado, desligado ou trocado de credencial. O cadastro
     # fica, desligado e sem os cabeçalhos, que não estão no pacote: quem cuida dele o salva de novo.
     ("mcp_servers", "ready", "UPDATE public.mcp_servers SET ready = false, enabled = false, unattended = false"),
+    # E a conexão de uma pessoa a um deles, que pode ter sido desfeita. Os tokens não estão no
+    # pacote: ela autoriza de novo.
+    ("mcp_logins", "issuer", "DELETE FROM public.mcp_logins"),
     # E um canal de chat, com as contas ligadas a ele: uma pode ter sido desfeita, e duas cópias
     # da plataforma responderiam pelo mesmo app. Os segredos não estão no pacote.
     ("chat_channels", "service", "DELETE FROM public.chat_channels"),

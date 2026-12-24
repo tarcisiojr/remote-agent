@@ -89,6 +89,9 @@ mcpServers:
   # Proxy HTTP de saída destes pedidos. Com ele, é o proxy quem precisa recusar os
   # endereços internos.
   proxy: ""
+  # true se os servidores de login da internet alcançam o endereço público da plataforma: os
+  # que aceitam o documento dela como client não precisam de cadastro.
+  clientMetadata: false
 
 audit:
   # O menor prazo, em dias, que Configurações > Retenção de dados aceita para a

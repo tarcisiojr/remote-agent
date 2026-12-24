@@ -377,6 +377,7 @@ class EstadoAntigo(Caso):
               ('var-1', '{ANA}', NULL, 'git.example.com/acme/api', 'CHAVE'), ('var-2', NULL, 'time-rede', '', 'CHAVE');
             INSERT INTO mcp_servers (id, level, owner_id, team_id, name, description, url, enabled, unattended, ready, saved_by, created_at, updated_at) VALUES
               ('mcp-1', 'organization', NULL, NULL, 'docs', 'Documentação.', 'https://mcp.example.com/v1', true, true, true, '{ANA}', {VELHO}, {VELHO});
+            INSERT INTO mcp_logins (id, server_id, user_id, url, issuer) VALUES ('mcl-1', 'mcp-1', '{ANA}', 'https://mcp.example.com/v1', 'https://login.example.com');
             INSERT INTO chat_channels (service, enabled, account, name, updated_at) VALUES ('slack', true, 'T1/U0', 'agentes', {VELHO});
             INSERT INTO chat_links (user_id, service, account, name, channel, created_at) VALUES ('{ANA}', 'slack', 'T1/U1', '', 'D1', {VELHO});
             INSERT INTO chat_messages (service, id, account, channel, thread, received_at) VALUES ('slack', 'Ev1', 'T1/U1', 'D1', '', {VELHO});
@@ -485,6 +486,8 @@ class EstadoAntigo(Caso):
         self.assertEqual([sql(b, "SELECT count(*) FROM variables") for b in ("origem", "destino")], [["2"], ["0"]])
         # Nem um servidor MCP: volta desligado, e quem cuida dele informa a credencial de novo.
         self.assertEqual([sql(b, "SELECT enabled, unattended, ready FROM mcp_servers") for b in ("origem", "destino")], [["t|t|t"], ["f|f|f"]])
+        # Nem a conexão de uma pessoa a ele, que ela pode ter desfeito.
+        self.assertEqual([sql(b, "SELECT count(*) FROM mcp_logins") for b in ("origem", "destino")], [["1"], ["0"]])
         # Nem um canal de chat, nem as contas ligadas a ele.
         chat = "SELECT (SELECT count(*) FROM chat_channels), (SELECT count(*) FROM chat_links), (SELECT count(*) FROM chat_messages)"
         self.assertEqual([sql(b, chat) for b in ("origem", "destino")], [["1|1|1"], ["0|0|0"]])
