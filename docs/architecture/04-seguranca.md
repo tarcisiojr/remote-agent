@@ -444,7 +444,7 @@ A pessoa grava a saída do próprio terminal para rever depois ([ADR 0064](../ad
 | Só a dona grava, abre, baixa e apaga | `RecordSession`, `ReadRecording` e `DeleteRecording`, em `authz.go`, sem exceção para administrador ou maintainer. Para os demais, a gravação é 404 |
 | Quem administra vê só que ela existe | `Stored` não traz a sandbox, a sessão nem os títulos |
 | Token de API e agente não gravam nem leem | Nenhuma das ações está em `scopes.go` |
-| Ninguém é gravado sem aviso | O aviso vai a quem acompanha antes de o gravador ligar, e quem entra o recebe antes da primeira tela. Quem não o recebe tem a tela fechada |
+| Ninguém é gravado sem aviso | O aviso vai a quem acompanha antes de o gravador ligar, e quem entra o recebe antes da primeira tela. Quem não o recebe tem a tela fechada, e também quem tem uma página de antes do aviso, que não declara mostrá-lo |
 | As teclas não são gravadas | O gravador só lê o canal da tela, o mesmo de quem acompanha |
 | Segredos conhecidos não são guardados | Apagados antes de cifrar, também partidos em pedaços. A sandbox só recebe um valor depois de o filtro conhecê-lo |
 | A gravação não age em quem a revê | Só ficam texto, cor, cursor e apagar. Link, título e área de transferência saem ao gravar, e o reprodutor não obedece a eles nem envia nada |
@@ -454,7 +454,7 @@ A pessoa grava a saída do próprio terminal para rever depois ([ADR 0064](../ad
 | Apagada, não volta | O backup não leva gravações nem a chave |
 | A auditoria não conta o que a tela mostrou | Começar, parar, ver, baixar, apagar e vencer, só com quem e onde |
 
-**O que não dá para garantir:** um segredo que a plataforma não conhece, curto, codificado ou desenhado aos pedaços fica na gravação. Quem opera a instalação e tem o banco e o cofre consegue ler. E a gravação não prova nada: a sandbox controla a própria tela.
+**O que não dá para garantir:** um segredo que a plataforma não conhece, curto, cortado, codificado de outro jeito ou com algo desenhado no meio fica na gravação. Quem opera a instalação e tem o banco e o cofre consegue ler. E a gravação não prova nada: a sandbox controla a própria tela.
 
 ### Passar o trabalho adiante
 

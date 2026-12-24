@@ -11,7 +11,7 @@ Uma gravação guarda o que apareceu no terminal de uma sessão, com o tempo, pa
 
 Enquanto grava, uma faixa acima do terminal diz **Gravando esta sessão**, com o botão **Parar de gravar**. Só uma gravação por sessão acontece de cada vez.
 
-**Quem acompanha a sessão é avisado**, na mesma hora: a tela da pessoa diz que você está gravando, do começo ao fim. Quem entra no meio lê o aviso antes de ver a tela. Se não der para avisar alguém, a tela dessa pessoa fecha e abre de novo, já com o aviso.
+**Quem acompanha a sessão é avisado**, na mesma hora: a tela da pessoa diz que você está gravando, do começo ao fim. Quem entra no meio lê o aviso antes de ver a tela. Se não der para avisar alguém, a tela dessa pessoa fecha e abre de novo, já com o aviso. Quem está com a página aberta desde antes de a plataforma ter este recurso não veria o aviso: a tela fecha e pede para recarregar a página.
 
 ## O que entra na gravação
 
@@ -21,19 +21,21 @@ Enquanto grava, uma faixa acima do terminal diz **Gravando esta sessão**, com o
 
 ### Senhas e chaves
 
-Antes de gravar, a plataforma troca por `*` os valores que ela conhece: as variáveis que a sandbox recebeu, as suas, as dos seus times que parecem segredo, e os tokens com formato conhecido, como os do GitLab, do GitHub e das chaves de API. Funciona também quando o valor chega em pedaços.
+Antes de gravar, a plataforma troca por `*` os valores que ela conhece: as variáveis que a sandbox recebeu, as suas, as dos seus times que parecem segredo, e os tokens com formato conhecido, como os do GitLab, do GitHub e das chaves de API. Funciona também quando o valor chega em pedaços, com uma cor no meio, em base64 ou quebrado em várias linhas.
 
 **Isso não pega tudo.** Podem ficar na gravação:
 
 - uma senha ou chave que a plataforma não conhece e que não tem um formato conhecido, como a de um banco de dados lida de um arquivo;
 - um valor com menos de 6 letras;
-- um valor codificado de outro jeito, como em base64;
-- um valor que o programa desenha com cores, molduras ou o cursor no meio dele;
+- um valor cortado: `S3nha-do-Banc`, sem o fim, fica legível, e de um valor longo podem sobrar até 15 letras de cada ponta;
+- um valor codificado de outro jeito, como em hexadecimal, invertido, comprimido ou em base64 junto com outro texto;
+- um valor ou token com outra coisa desenhada no meio dele, como a borda de uma moldura;
+- `password=…` ou `senha: …`, com um valor que a plataforma não conhece: só nomes em maiúsculas seguidos de `=`, como `DB_PASSWORD=`, são tratados como segredo;
 - o tamanho do valor: a quantidade de `*` é a mesma.
 
 Trate a gravação como a própria tela. Se um segredo apareceu nela, troque-o e apague a gravação.
 
-Um valor comum de uma variável, como `production`, também vira `*`: na dúvida, a plataforma apaga.
+**Na dúvida, a plataforma apaga a mais.** Um valor comum de uma variável, como `production`, também vira `*`. A primeira palavra da linha seguinte à de um token pode sumir junto, porque poderia ser a continuação dele. E, se você grava mais de uma sandbox, cada gravação apaga os valores das outras.
 
 ## Rever, baixar e apagar
 
@@ -56,8 +58,9 @@ O reprodutor não abre links, não muda o título da janela nem a área de trans
 | A gravação chega ao tamanho máximo | O que foi gravado. Dá para começar outra |
 | Suas gravações somam o limite por pessoa | O que foi gravado. Para gravar de novo, apague alguma |
 | O espaço da plataforma acaba | O que foi gravado. Fale com quem administra |
+| Os valores das variáveis passam do que dá para procurar | O que foi gravado antes. Sem procurá-los, a plataforma não grava |
 | A organização ou o time desliga a regra, ou a sandbox muda de time | O que foi gravado, até o prazo |
-| A plataforma perde o contato com a sessão, com o cofre ou com o banco por tempo demais | O que chegou antes |
+| A plataforma perde o contato com a sessão, com o cofre ou com o banco por tempo demais, ou não consegue guardar um trecho | O que chegou antes. Ela não continua depois de um trecho perdido |
 
 Um aviso diz o motivo. A gravação nunca atrasa nem fecha o terminal: ela lê uma cópia da tela, como quem acompanha. Se a sessão mostra coisa demais por muito tempo, é a gravação que perde trechos e volta com a tela do momento.
 
@@ -80,9 +83,11 @@ Em **Configurações → Segurança**, na organização. O time só pode desliga
 
 ## Para quem administra
 
-Em **Configurações → Retenção de dados**, a lista **Gravações de sessões** diz de quem é cada uma, quando começou, quanto dura e ocupa e quando some. **Não diz de que sandbox nem de que sessão é**, e não há como abri-la, nem pela API. Para apagar antes, diminua o prazo.
+Em **Configurações → Retenção de dados**, a lista **Gravações de sessões** diz de quem é cada uma, quando começou, quanto dura e ocupa e quando some. A lista **não diz de que sandbox nem de que sessão é**, e não há como abrir uma gravação, nem pela API. Para apagar antes, diminua o prazo. A [auditoria](#auditoria) diz a sandbox e a sessão, como já diz de quem começa uma.
 
 **Precisa do cofre de segredos.** Sem o OpenBao configurado, ninguém grava, e o painel diz o motivo.
+
+**Variáveis demais.** A procura dos valores usa até 64 MB de memória por pessoa que grava e 96 MB no total. O máximo de variáveis de uma pessoa e de três times, com 8 KB cada, usa menos de 30 MB. Quem passar disso não consegue gravar, com o motivo na tela.
 
 **O espaço total** é da instalação: `CP_RECORDINGS_MAX_MB` (`recordings.maxMB` no Helm), 10240 (10 GB) de fábrica, e `0` não limita. As gravações ficam no Postgres: conte com esse espaço no disco dele.
 
@@ -103,7 +108,7 @@ O conteúdo fica no Postgres, comprimido e cifrado com AES-256-GCM. Cada gravaç
 
 ### Auditoria
 
-`recording.start`, `recording.stop`, `recording.view`, `recording.download`, `recording.delete` e `recording.expire`, com a pessoa e a sandbox, e sem nada do que a tela mostrou.
+`recording.start`, `recording.stop`, `recording.view`, `recording.download`, `recording.delete` e `recording.expire`. Cada registro traz a pessoa, a sandbox, o nome da sessão e o id da gravação; o de parar, também o motivo, a duração e o tamanho. **Quem lê a auditoria sabe, então, em que sandbox e sessão cada pessoa gravou, e quando.** Nada diz o que a tela mostrou.
 
 ## O que ainda não foi testado
 
