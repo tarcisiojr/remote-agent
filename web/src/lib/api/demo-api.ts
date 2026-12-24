@@ -1272,7 +1272,7 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
         ...newDirectory(SSO_PROVIDER),
         enabled: true,
         total: 24,
-        off: 1,
+        off: 2,
         lastChangeAt: new Date(t0 - 7_200_000).toISOString(),
         problem:
           "o freio segurou o desligamento de davi@example.com: já foram muitos na última hora. Se estiver certo, aumente o limite",
@@ -1286,10 +1286,11 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
           },
         ],
         attention: [
+          { problem: "lost", name: "Bia Campos", email: "bia@example.com", userId: "bia" },
           { problem: "waiting", name: "Elisa Nunes", email: "elisa@example.com" },
           { problem: "other_account", name: "Caio Prado", email: "caio@example.com", userId: "caio-senha" },
         ],
-        pending: { waiting: 1, other_account: 1 },
+        pending: { lost: 1, waiting: 1, other_account: 1 },
       },
     ],
   ])

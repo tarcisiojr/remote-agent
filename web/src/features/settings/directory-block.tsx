@@ -51,6 +51,8 @@ export function DirectoryBlock({ access }: { access: Access }) {
 
 function Source({ id, name }: { id: string; name: string }) {
   const [editing, setEditing] = useState(false)
+  // Aqui, e não em Tokens: editar antes de copiar não pode perder o que só aparece uma vez.
+  const [created, setCreated] = useState<CreatedToken>()
   const directory = useQuery({ queryKey: queryKeys.directory(id), queryFn: () => api.getDirectory(id) })
   if (directory.isError) {
     return <LoadError what={`o SCIM de ${name}`} error={directory.error} onRetry={() => void directory.refetch()} />
@@ -69,6 +71,7 @@ function Source({ id, name }: { id: string; name: string }) {
           <span className="truncate text-sm font-medium">{name}</span>
           <span className="text-xs text-pretty text-muted-foreground">{summary(d)}</span>
           {d.enabled && d.stopped && <Warning>{STOPPED[d.stopped]}</Warning>}
+          {d.enabled && !d.stopped && <TokenWarning tokens={d.tokens} />}
           {d.enabled && d.problem && (
             <Warning>
               Último problema{d.problemAt && `, em ${WHEN.format(new Date(d.problemAt))}`}: {d.problem}.
@@ -86,12 +89,8 @@ function Source({ id, name }: { id: string; name: string }) {
           <PencilIcon />
         </Button>
       </div>
-      {d.enabled && !d.stopped && (
-        <>
-          <Tokens name={name} directory={d} />
-          <Attention directory={d} />
-        </>
-      )}
+      <Tokens name={name} directory={d} created={created} onCreated={setCreated} />
+      {d.enabled && !d.stopped && <Attention directory={d} />}
     </div>
   )
 }
@@ -120,6 +119,23 @@ function Warning({ children }: { children: ReactNode }) {
   )
 }
 
+/** Sem um token que valha, o provedor não chama, e a plataforma não fica sabendo quem saiu. */
+function TokenWarning({ tokens }: { tokens: DirectoryToken[] }) {
+  if (tokens.length === 0) {
+    return <Warning>Nenhum token vale: o provedor não consegue avisar quem saiu. Crie um e cole-o nele.</Warning>
+  }
+  const ends = tokens.map((t) => t.expiresAt ?? "").sort()
+  const last = tokenExpiry({ expiresAt: ends.at(-1)!, expired: false })
+  if (ends[0] === "" || last.state === "valid") return null
+  return (
+    <Warning>
+      O último token {last.text}. Depois disso, o provedor não consegue avisar quem saiu: crie outro e cole-o nele.
+    </Warning>
+  )
+}
+
+type CreatedToken = Awaited<ReturnType<typeof api.createDirectoryToken>>
+
 const VALIDITIES = [
   { value: "0", label: "Sem prazo" },
   { value: "90", label: "90 dias" },
@@ -127,31 +143,52 @@ const VALIDITIES = [
   { value: "365", label: "1 ano" },
 ]
 
-function Tokens({ name, directory }: { name: string; directory: Directory }) {
+function Tokens({
+  name,
+  directory,
+  created,
+  onCreated,
+}: {
+  name: string
+  directory: Directory
+  created?: CreatedToken
+  onCreated: (token?: CreatedToken) => void
+}) {
   const queryClient = useQueryClient()
   const { provider, tokens } = directory
+  const receiving = directory.enabled && !directory.stopped
   const [days, setDays] = useState("0")
-  const [secret, setSecret] = useState("")
   const refresh = () => queryClient.invalidateQueries({ queryKey: queryKeys.directory(provider) })
   const create = useMutation({
     mutationFn: () => api.createDirectoryToken(provider, Number(days)),
-    onSuccess: (token) => setSecret(token.secret),
+    onSuccess: onCreated,
     onError: toastError("Não foi possível criar o token"),
     onSettled: refresh,
   })
   const revoke = useMutation({
     mutationFn: (id: string) => api.revokeDirectoryToken(provider, id),
-    onSuccess: () => toast.success("Token revogado"),
+    onSuccess: (_, id) => {
+      toast.success("Token revogado")
+      if (id === created?.id) onCreated(undefined)
+    },
     onError: toastError("Não foi possível revogar o token"),
     onSettled: refresh,
   })
+  if (!receiving && tokens.length === 0) return null
   return (
     <div role="group" aria-label={`Conexão de ${name}`} className="flex max-w-2xl flex-col gap-2">
-      <CopyRow label="Endereço" value={directory.url} />
+      {receiving ? (
+        <CopyRow label="Endereço" value={directory.url} />
+      ) : (
+        <p className="text-xs text-pretty text-muted-foreground">
+          {tokens.length === 1 ? "Este token não recebe" : "Estes tokens não recebem"} ninguém enquanto o SCIM não vale.
+          Revogue o que o provedor não vai mais usar.
+        </p>
+      )}
       {tokens.map((t) => (
         <TokenRow key={t.id} token={t} busy={revoke.isPending} onRevoke={() => revoke.mutate(t.id)} />
       ))}
-      {secret && (
+      {receiving && created && (
         <Alert ref={focusOnce} tabIndex={-1} className="outline-none">
           <KeyRoundIcon />
           <AlertTitle>Token criado</AlertTitle>
@@ -160,19 +197,19 @@ function Tokens({ name, directory }: { name: string; directory: Directory }) {
               Cole-o agora no provedor. Ele não aparece de novo.
               {tokens.length > 1 && " O anterior ainda vale por até 7 dias, para dar tempo da troca."}
             </p>
-            <CopyRow label="Token" value={secret} />
+            <CopyRow label="Token" value={created.secret} />
             <Button
               variant="outline"
               size="sm"
               className="self-start pointer-coarse:h-11"
-              onClick={() => setSecret("")}
+              onClick={() => onCreated(undefined)}
             >
               Já copiei
             </Button>
           </AlertDescription>
         </Alert>
       )}
-      {tokens.length < MAX_TOKENS ? (
+      {!receiving ? null : tokens.length < MAX_TOKENS ? (
         <div className="flex flex-wrap items-center gap-2">
           <div className="w-32">
             <OptionSelect
@@ -240,10 +277,16 @@ const PROBLEMS: { id: DirectoryProblem; title: string; about: string }[] = [
       "O provedor desligou alguém com este e-mail, e esta conta entra de outro jeito. Se for a mesma pessoa, bloqueie-a em Pessoas.",
   },
   {
+    id: "lost",
+    title: "Desligada no provedor, conta não achada",
+    about:
+      "O provedor desligou, mas a plataforma não sabe qual é a conta, e nenhuma foi bloqueada. Se a pessoa tem uma, bloqueie-a em Pessoas. Se ela ainda não tem, nada a fazer: o login dela será recusado.",
+  },
+  {
     id: "conflict",
     title: "Mais de uma conta",
     about:
-      "O identificador serve para mais de uma conta, e nenhuma foi ligada. O provedor não as desliga: confira o campo do token de login.",
+      "Mais de uma conta tem este identificador, e o provedor não alcança todas. Confira o campo do token de login: ele precisa ser único por pessoa.",
   },
   {
     id: "restored",
@@ -286,6 +329,7 @@ function Attention({ directory: { attention, pending } }: { directory: Directory
                   <li key={i} className="wrap-anywhere">
                     {a.name}
                     {a.email !== a.name && <span className="text-muted-foreground"> · {a.email}</span>}
+                    {p.id === "lost" && a.userId && " · há uma conta ativa com este e-mail"}
                   </li>
                 ))}
               </ul>

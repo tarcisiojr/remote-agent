@@ -1006,7 +1006,7 @@ export interface LoginGroups extends LoginGroupsInput {
 }
 
 /** Por que uma pessoa do SCIM pede a atenção de quem administra. */
-export type DirectoryProblem = "waiting" | "conflict" | "restored" | "unmanaged" | "other_account"
+export type DirectoryProblem = "waiting" | "conflict" | "lost" | "restored" | "unmanaged" | "other_account"
 
 /** Token com que o provedor de login manda pessoas. */
 export interface DirectoryToken {

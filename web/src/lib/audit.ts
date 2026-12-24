@@ -22,6 +22,7 @@ const ACTIONS: Record<string, string> = {
   "directory.user_update": "mudou, pelo provedor, a pessoa",
   "directory.user_link": "achou a conta de quem o provedor mandou,",
   "directory.user_off": "bloqueou, pelo provedor, a conta de",
+  "directory.user_lost": "não achou a conta de quem o provedor desligou,",
   "directory.user_on": "liberou, pelo provedor, a conta de",
   "directory.user_delete": "apagou, pelo provedor, a pessoa",
   "directory.refused": "teve um pedido recusado no SCIM de",
