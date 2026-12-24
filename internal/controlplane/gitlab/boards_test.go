@@ -113,7 +113,7 @@ func TestMoveIssueNoGitLab(t *testing.T) {
 }
 
 func TestPermissoesNoGitLab(t *testing.T) {
-	scopes := map[string]string{"todos": `["api","read_user"]`, "repo": `["write_repository"]`, "leitura": `["read_api"]`}
+	scopes := map[string]string{"todos": `["api","read_user"]`, "repo": `["write_repository"]`, "leitura": `["read_api"]`, "granular": `[],"granular_scopes":[{"access":"personal_projects"}]`}
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		token := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
 		switch {
@@ -134,6 +134,8 @@ func TestPermissoesNoGitLab(t *testing.T) {
 		"repo":    "contents=granted merge_requests=missing issues=missing boards=missing",
 		"leitura": "contents=missing merge_requests=missing issues=missing boards=missing",
 		"antigo":  "contents=unknown merge_requests=unknown issues=unknown boards=unknown",
+		// As permissões do granular não estão em scopes: vazio não quer dizer que faltam.
+		"granular": "contents=unknown merge_requests=unknown issues=unknown boards=unknown",
 	}
 	for token, w := range want {
 		r, err := c.Permissions(ctx, ts.URL, token, nil)
