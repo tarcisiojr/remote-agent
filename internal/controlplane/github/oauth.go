@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 
 	"remote-agents/internal/controlplane/scm"
@@ -60,7 +61,25 @@ func (c *Client) appReport(ctx context.Context, base, token string, repos []stri
 	if err != nil {
 		return scm.TokenReport{}, err
 	}
-	return reportOf(installations, c.outside(ctx, base, token, repos)), nil
+	return reportOf(owning(installations, repos), c.outside(ctx, base, token, repos)), nil
+}
+
+// owning são as instalações nas contas donas dos repositórios: o que falta em outra não
+// atrapalha. Se nenhuma é de um dono, valem todas.
+func owning(installations []scm.Installation, repos []string) []scm.Installation {
+	var out []scm.Installation
+	for _, in := range installations {
+		if slices.ContainsFunc(repos, func(project string) bool {
+			owner, _, _ := strings.Cut(project, "/")
+			return strings.EqualFold(owner, in.Account)
+		}) {
+			out = append(out, in)
+		}
+	}
+	if len(out) == 0 {
+		return installations
+	}
+	return out
 }
 
 // reportOf junta o que o App pode em cada instalação.

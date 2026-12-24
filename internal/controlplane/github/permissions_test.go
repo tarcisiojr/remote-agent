@@ -108,6 +108,23 @@ func TestPermissoesDeTokenFineGrained(t *testing.T) {
 	}
 }
 
+// O limite de uso é um 403 como o da permissão que falta, e não diz nada dela.
+func TestLimiteDeUsoNaoEFaltaDePermissao(t *testing.T) {
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/api/v3/user" {
+			_, _ = w.Write([]byte(`{"login":"ana"}`))
+			return
+		}
+		w.WriteHeader(http.StatusForbidden)
+		_, _ = w.Write([]byte(`{"message":"You have exceeded a secondary rate limit"}`))
+	}))
+	defer ts.Close()
+	r, err := NewWithHTTP(ts.Client()).Permissions(context.Background(), ts.URL, "github_pat_x", []string{"dono/api"})
+	if err != nil || strings.Contains(states(r), "missing") {
+		t.Errorf("%s %v", states(r), err)
+	}
+}
+
 func TestPermissoesComTokenRecusado(t *testing.T) {
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusUnauthorized)

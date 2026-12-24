@@ -17,7 +17,7 @@ func TestPermissoesDoApp(t *testing.T) {
 			w.WriteHeader(http.StatusUnauthorized)
 		case r.URL.Path == "/api/v3/user/installations":
 			_, _ = w.Write([]byte(`{"installations":[` + installations + `]}`))
-		case r.URL.Path == "/api/v3/repos/acme/api":
+		case strings.EqualFold(r.URL.Path, "/api/v3/repos/acme/api"):
 			_, _ = w.Write([]byte(`{}`))
 		default:
 			w.WriteHeader(http.StatusNotFound)
@@ -38,6 +38,7 @@ func TestPermissoesDoApp(t *testing.T) {
 		"organização e conta pessoal": {full + "," + personal, nil, "granted granted granted granted granted granted", "Projects"},
 		"só conta pessoal":            {personal, nil, "granted granted granted missing granted granted", "token clássico"},
 		"permissão a menos":           {full + "," + some, nil, "granted missing missing missing missing missing", "escrita em ana"},
+		"falta só em outra conta":     {full + "," + some, []string{"Acme/api"}, "granted granted granted granted granted granted", "Contents"},
 	} {
 		installations = c.installations
 		report, err := NewWithHTTP(ts.Client()).Permissions(context.Background(), ts.URL, "ghu_ana", c.repos)

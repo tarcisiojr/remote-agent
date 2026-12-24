@@ -2,6 +2,7 @@ package github
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"slices"
@@ -102,7 +103,7 @@ func (c *Client) fineGrainedReport(ctx context.Context, base, token string, repo
 // probe sonda a permissão de escrita com um pedido incompleto.
 func (c *Client) probe(ctx context.Context, base, token, key, path string, repos []string) scm.Permission {
 	return probeEach(key, "leitura e escrita", repos, func(repo string) int {
-		return scm.StatusOf(c.do(ctx, base, token, http.MethodPost, repo+path, struct{}{}, nil))
+		return probed(c.do(ctx, base, token, http.MethodPost, repo+path, struct{}{}, nil))
 	})
 }
 
@@ -113,8 +114,16 @@ func (c *Client) probeActions(ctx context.Context, base, token string, repos []s
 		if err == nil {
 			return http.StatusUnprocessableEntity // o que as outras sondas recebem com a permissão
 		}
-		return scm.StatusOf(err)
+		return probed(err)
 	})
+}
+
+// probed é o status que diz se há a permissão. O limite de uso também é um 403, e não diz.
+func probed(err error) int {
+	if errors.Is(err, scm.ErrRateLimited) {
+		return 0
+	}
+	return scm.StatusOf(err)
 }
 
 // probeEach sonda uma permissão em cada repositório: falta se faltar em algum.
