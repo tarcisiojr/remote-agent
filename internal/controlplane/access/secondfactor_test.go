@@ -74,8 +74,17 @@ func withFactors(t *testing.T, test func(e factorEnv)) {
 		kv := &faultyKV{KV: secrets.NewMemory()}
 		vault := secrets.NewStore(kv)
 		e := factorEnv{Service: access.New(a.Svc, db, vault), t: t, a: a, db: db, vault: vault, kv: kv, sessions: access.NewSessions(db, a.Svc, cptest.QuietLog()), notices: new([]string), ended: new(int)}
-		e.LoginsEnded = func(context.Context) { *e.ended++ }
-		e.Notify = func(userID, text string) { *e.notices = append(*e.notices, userID+": "+text) }
+		var mu sync.Mutex // pedidos simultâneos avisam ao mesmo tempo
+		e.LoginsEnded = func(context.Context) {
+			mu.Lock()
+			defer mu.Unlock()
+			*e.ended++
+		}
+		e.Notify = func(userID, text string) {
+			mu.Lock()
+			defer mu.Unlock()
+			*e.notices = append(*e.notices, userID+": "+text)
+		}
 		if err := e.SetLocalEnabled(t.Context(), a.Admin, true); err != nil {
 			t.Fatal(err)
 		}
