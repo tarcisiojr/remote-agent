@@ -44,6 +44,7 @@ func (openCode) LoginEnv() []string { return nil }
 
 // LoginFile é vazia: o OpenCode guarda o login na home do container, que nenhuma outra
 // sandbox recebe (Env não a leva ao volume).
-func (openCode) LoginFile() string                  { return "" }
-func (openCode) LoginAccount([]byte) (string, bool) { return "", false }
-func (openCode) AccountHint() string                { return "" }
+func (openCode) LoginFile() string                             { return "" }
+func (openCode) LoginAccount([]byte) (string, bool)            { return "", false }
+func (openCode) SameAccount(known, seen string) (string, bool) { return known, known == seen }
+func (openCode) AccountHint() string                           { return "" }

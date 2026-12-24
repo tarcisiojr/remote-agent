@@ -69,6 +69,9 @@ func TestClaudeCode(t *testing.T) {
 	if _, found := c.LoginAccount([]byte(`{}`)); found {
 		t.Fatal("arquivo sem login")
 	}
+	if full, same := c.SameAccount("org", "org/ana"); full != "org/ana" || !same {
+		t.Fatalf("a mesma conta: %q %v", full, same)
+	}
 	if !ValidPermissionMode(ModeAutonomous) || ValidPermissionMode("tudo") {
 		t.Fatal("modos de permissão")
 	}
@@ -85,6 +88,9 @@ func TestAgentesQueSoAbrem(t *testing.T) {
 		}
 		if _, found := a.LoginAccount([]byte("x")); found || a.LoginFile() != "" || a.AccountHint() != "" {
 			t.Errorf("%T não divide o login entre as sandboxes", a)
+		}
+		if _, same := a.SameAccount("org", "org/ana"); same {
+			t.Errorf("%T: sem saber a forma do id, só o igual é o mesmo", a)
 		}
 	}
 	if open.PromptFlag() != "--prompt" || (generic{}).ID() != "" || (generic{}).Name() != "" || (generic{}).Binary() != "" ||

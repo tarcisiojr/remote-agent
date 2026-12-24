@@ -4,8 +4,10 @@
 package claudecode
 
 import (
+	"bytes"
 	"encoding/json"
 	"regexp"
+	"slices"
 	"strings"
 
 	"remote-agents/internal/shell"
@@ -32,44 +34,99 @@ var uuid = regexp.MustCompile(`^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{1
 // não os diz. Sem a organização, o Claude Code não reconhece uma conta Team ou Enterprise e,
 // a cada configuração nova, para e pede que alguém aprove as regras que ela distribui.
 func Account(login []byte) map[string]string {
-	var file struct {
-		OAuth struct {
-			Account      string `json:"accountUuid"`
-			Organization string `json:"organizationUuid"`
-		} `json:"claudeAiOauth"`
-	}
-	if json.Unmarshal(login, &file) != nil || !uuid.MatchString(file.OAuth.Organization) {
-		return nil
-	}
-	out := map[string]string{"organizationUuid": file.OAuth.Organization}
-	if uuid.MatchString(file.OAuth.Account) {
-		out["accountUuid"] = file.OAuth.Account
-	}
-	return out
+	ids, _ := readLogin(login)
+	return ids
 }
 
-// LoginAccount é a conta do arquivo de login, "organização" ou "organização/conta"; vazia, ele
+// LoginAccount é a conta do arquivo de login, "organização" ou "organização/pessoa"; vazia, ele
 // não a diz. found é falso se ninguém entrou. O id não é prova: quem escreve o arquivo escolhe
 // o que ele diz, e o token pode ser de outra conta.
 func LoginAccount(login []byte) (account string, found bool) {
-	var file struct {
-		OAuth json.RawMessage `json:"claudeAiOauth"`
-	}
-	if json.Unmarshal(login, &file) != nil {
-		return "", true // há algo ali, e não se sabe o quê
-	}
-	if len(file.OAuth) == 0 || string(file.OAuth) == "null" {
-		return "", false
-	}
-	ids := Account(login)
+	ids, found := readLogin(login)
 	if ids == nil {
-		return "", true
+		return "", found
 	}
 	account = ids["organizationUuid"]
 	if person := ids["accountUuid"]; person != "" {
 		account += "/" + person
 	}
 	return strings.ToLower(account), true
+}
+
+// SameAccount diz se duas contas de LoginAccount são a mesma, e devolve a que diz mais. Uma
+// versão do Claude Code pode passar a gravar a pessoa, ou deixar de gravá-la: na mesma
+// organização, quem não diz a pessoa não é outra conta. Duas pessoas diferentes são.
+func SameAccount(known, seen string) (account string, same bool) {
+	if known == seen {
+		return known, true
+	}
+	org, person, _ := strings.Cut(known, "/")
+	seenOrg, seenPerson, _ := strings.Cut(seen, "/")
+	if org == "" || org != seenOrg || person != "" && seenPerson != "" {
+		return "", false
+	}
+	return max(known, seen), true // a que traz a pessoa começa igual e é mais longa
+}
+
+// readLogin lê os ids do arquivo de login. Sem ids e com found, há algo ali e não se sabe de
+// quem é.
+//
+// O arquivo é de quem o escreveu, e o Claude Code precisa ler nele o mesmo que se lê aqui. O
+// encoding/json ignora a caixa das chaves, e o JavaScript não: por isso o nome é exato, e uma
+// chave repetida, ou que só muda na caixa, torna o login não identificado.
+func readLogin(file []byte) (ids map[string]string, found bool) {
+	top, ok := object(file)
+	if !ok {
+		return nil, true
+	}
+	login, there := top["claudeAiOauth"]
+	if !there || string(login) == "null" {
+		return nil, false
+	}
+	oauth, ok := object(login)
+	if !ok {
+		return nil, true
+	}
+	ids = map[string]string{}
+	for _, name := range []string{"organizationUuid", "accountUuid"} {
+		var id string
+		if json.Unmarshal(oauth[name], &id) == nil && uuid.MatchString(id) {
+			ids[name] = id
+		}
+	}
+	if ids["organizationUuid"] == "" {
+		return nil, true
+	}
+	return ids, true
+}
+
+// loginKeys são os nomes que se leem no arquivo de login.
+var loginKeys = []string{"claudeAiOauth", "organizationUuid", "accountUuid"}
+
+// object lê um objeto JSON; ok é falso se não é um, ou se alguma chave deixa dúvida.
+func object(data []byte) (out map[string]json.RawMessage, ok bool) {
+	if !json.Valid(data) {
+		return nil, false
+	}
+	dec := json.NewDecoder(bytes.NewReader(data))
+	if start, err := dec.Token(); err != nil || start != json.Delim('{') {
+		return nil, false
+	}
+	out, seen := map[string]json.RawMessage{}, map[string]bool{}
+	for dec.More() {
+		token, err := dec.Token()
+		key, isKey := token.(string)
+		var value json.RawMessage
+		if err != nil || !isKey || dec.Decode(&value) != nil {
+			return nil, false
+		}
+		lower := strings.ToLower(key)
+		if seen[lower] || slices.ContainsFunc(loginKeys, func(name string) bool { return key != name && strings.EqualFold(key, name) }) {
+			return nil, false
+		}
+		out[key], seen[lower] = value, true
+	}
+	return out, true
 }
 
 // Modos de permissão.

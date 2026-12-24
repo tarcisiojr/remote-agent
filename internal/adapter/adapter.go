@@ -67,6 +67,9 @@ type Adapter interface {
 	// LoginAccount lê o LoginFile. account é o id da conta, sem token nem senha; vazio, o
 	// arquivo não diz de quem é o login. found é falso se não há login nele.
 	LoginAccount(file []byte) (account string, found bool)
+	// SameAccount diz se duas contas de LoginAccount são a mesma e devolve a mais completa: um
+	// client pode passar a informar mais, ou menos, sem que a conta mude.
+	SameAccount(known, seen string) (account string, same bool)
 	// AccountHint diz à pessoa como ver, no agente, o id que LoginAccount devolve.
 	AccountHint() string
 }
@@ -164,3 +167,6 @@ func (generic) LoginEnv() []string                      { return nil }
 func (generic) LoginFile() string                       { return "" }
 func (generic) LoginAccount([]byte) (string, bool)      { return "", false }
 func (generic) AccountHint() string                     { return "" }
+
+// SameAccount: sem saber como o client forma o id, só o igual é o mesmo.
+func (generic) SameAccount(known, seen string) (string, bool) { return known, known == seen }

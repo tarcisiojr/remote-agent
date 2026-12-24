@@ -92,6 +92,11 @@ func (claude) LoginEnv() []string { return []string{"ANTHROPIC_API_KEY", "ANTHRO
 // LoginFile é o arquivo que o Claude Code grava na pasta de Env.
 func (claude) LoginFile() string { return "claude/" + claudecode.LoginFile }
 
+// SameAccount junta a organização com e sem a pessoa.
+func (claude) SameAccount(known, seen string) (string, bool) {
+	return claudecode.SameAccount(known, seen)
+}
+
 func (claude) LoginAccount(file []byte) (string, bool) { return claudecode.LoginAccount(file) }
 
 func (claude) AccountHint() string {
