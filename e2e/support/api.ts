@@ -9,7 +9,8 @@ export interface Sandbox {
   connected: boolean
   /** O que se perdeu, se o ambiente dela sumiu por fora. */
   loss?: string
-  sessions: { name: string; createdAt: string }[]
+  /** `input` diz se o agente aceita uma instrução; ausente quando ele não informa. */
+  sessions: { name: string; createdAt: string; input?: string }[]
   /** O que a plataforma fará com ela sozinha. */
   lifecycle?: { awake?: string; suspendAt?: string; hold?: string }
 }

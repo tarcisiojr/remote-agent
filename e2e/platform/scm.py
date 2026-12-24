@@ -11,7 +11,7 @@ em /leituras, para o teste conferir.
 
 Também recebe webhooks de saída, em /hooks/<nome>, e os lista em /entregas. A
 primeira entrega de um nome que começa com "instavel" é recusada com 500. Os servidores
-MCP dos cenários estão em mcp.py.
+MCP dos cenários estão em mcp.py, e os de chat, em conversas.py.
 """
 import base64
 import email
@@ -23,6 +23,7 @@ import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, unquote, urlsplit
 
+import conversas
 import identidades
 import instalacoes
 import mcp
@@ -214,6 +215,12 @@ class Handler(BaseHTTPRequestHandler):
             self.reply(200, instalacoes.act(url.path.removeprefix("/instalacoes/"), json.loads(body)))
         elif self.command == "POST" and url.path.startswith("/identidades/"):
             self.reply(200, identidades.act(url.path.removeprefix("/identidades/"), json.loads(body)))
+        elif url.path == "/conversas":
+            self.reply(200, conversas.seen())
+        elif self.command == "POST" and url.path == "/conversas/chave":
+            self.reply(200, conversas.add_key(json.loads(body)))
+        elif answer := conversas.server(self.command, url.path, self.headers, body):
+            self.reply(*answer)
         elif answer := identidades.server(self.command, url.path, self.headers, body):
             self.reply(*answer)
         elif answer := instalacoes.server(self.command, self.headers.get("Host", ""), url.path, self.headers, body):

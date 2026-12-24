@@ -3,7 +3,8 @@
 # para o agentd retomá-la depois de uma suspensão, e emite os avisos (hooks) que o
 # agentd pede em --settings: abriu, recebeu uma instrução, pede permissão, terminou.
 #
-#   pedir   pede permissão e só termina depois da resposta
+#   pedir          pede permissão e só termina depois da resposta
+#   contar TEXTO   termina com TEXTO como resposta, também no meio da linha
 for option; do
   case $option in
     --session-id=* | --resume=*) conversation=${option#*=} ;;
@@ -27,5 +28,7 @@ while IFS= read -r -p 'claude> ' line; do
     echo "respondido: $answer"
   fi
   printf '%s\n' "${line%"${line##*[![:space:]]}"}" >> "$file" && echo "anotado"
-  avisar Stop
+  fim=
+  [[ $line != *"contar "* ]] || fim=",\"last_assistant_message\":\"${line#*contar }\""
+  avisar Stop "$fim"
 done

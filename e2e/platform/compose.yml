@@ -70,6 +70,8 @@ services:
       CP_PREVIEW_DOMAIN: preview.localhost:${WEB_PORT}
       CP_GITLAB_URL: https://git.example.com
       CP_GITHUB_URL: https://github.example.com
+      CP_SLACK_URL: https://git.example.com/slack
+      CP_GOOGLE_CHAT_URL: https://git.example.com/google-chat
       CP_MAX_SANDBOXES_PER_USER: "5"
       # A menor validade aceita: toda sandbox dos cenários renova o acesso várias vezes.
       CP_AGENT_TOKEN_TTL: 1m
@@ -111,6 +113,7 @@ services:
       - ../../e2e/platform/scm.py:/scm/server.py:ro
       - ../../e2e/platform/oauth.py:/scm/oauth.py:ro
       - ../../e2e/platform/mcp.py:/scm/mcp.py:ro
+      - ../../e2e/platform/conversas.py:/scm/conversas.py:ro
       - ../../e2e/platform/identidades.py:/scm/identidades.py:ro
       - ../../e2e/platform/instalacoes.py:/scm/instalacoes.py:ro
       - ../../e2e/platform/quadros.py:/scm/quadros.py:ro
