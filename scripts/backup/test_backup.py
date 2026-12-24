@@ -513,6 +513,17 @@ class EstadoAntigo(Caso):
         # Sem a opção, a automação continua como estava.
         self.assertEqual(sql("destino", "SELECT id, warm, next_run_at IS NULL FROM triggers ORDER BY id"), ["trg-agenda|0|f", "trg-issue|1|t"])
 
+    def test_a_restauracao_nao_tira_o_ultimo_administrador_que_entra(self):
+        """Com o login por senha desligado, a conta própria não entra: só conta com ele ligado."""
+        for ligado, papel in (("false", "admin|idp-a"), ("true", "dev|")):
+            with self.subTest(senha=ligado):
+                sql("origem", f"UPDATE users SET subject = 'local|ana' WHERE id = '{ANA}'; UPDATE login_settings SET local_enabled = {ligado}")
+                self.addCleanup(sql, "origem", f"UPDATE users SET subject = 'ana' WHERE id = '{ANA}'; UPDATE login_settings SET local_enabled = false")
+                arquivo = self.criar()
+                self.restaurar(arquivo, "--substituir")
+                arquivo.unlink()
+                self.assertEqual(sql("destino", f"SELECT role, admin_group FROM users WHERE id = '{BIA}'"), [papel])
+
     def test_sem_automacao(self):
         self.assertIn("agendamentos pausados", self.restaurar(self.criar(), "--sem-automacao"))
         self.assertEqual(sql("destino", "SELECT test, refresh, on_fix, workspace FROM blueprint_upkeep"), ["t|f|f|f"])

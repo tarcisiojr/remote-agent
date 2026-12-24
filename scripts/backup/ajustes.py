@@ -91,9 +91,11 @@ SEMPRE = [
         UPDATE public.login_groups SET source = 'login', admin_directory_group = '';
         UPDATE public.login_group_links SET directory_group = ''"""),
     ("directory_groups", "name", "DELETE FROM public.directory_groups"),
-    # Pela mesma razão, o papel de administrador que um deles deu, se outra pessoa ainda administra.
+    # Pela mesma razão, o papel de administrador que um deles deu, se sobra outro que consegue entrar:
+    # com o login por senha desligado, uma conta própria não entra. É a regra de lockAdmins.
     ("users", "admin_group", """UPDATE public.users SET role = 'dev', external_role = false, admin_group = '' WHERE admin_group <> '' AND role = 'admin'
-        AND EXISTS (SELECT 1 FROM public.users WHERE role = 'admin' AND admin_group = '' AND NOT disabled)"""),
+        AND EXISTS (SELECT 1 FROM public.users WHERE role = 'admin' AND admin_group = '' AND NOT disabled
+          AND (NOT starts_with(subject, 'local|') OR (SELECT local_enabled FROM public.login_settings)))"""),
     # E a ligação de um grupo do provedor de login a um time, ou ao papel de administrador, que
     # pode ter sido desfeita depois. Ficam para conferir, e nada vale até alguém dar o nome do campo.
     ("login_groups", "claim", "UPDATE public.login_groups SET claim = '', admin_group = '', problem = '', problem_at = NULL, notified_at = NULL"),
