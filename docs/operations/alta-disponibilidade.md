@@ -61,12 +61,12 @@ Quando é o Relay que cai, a interface e a API continuam, e o que para são os t
 
 | O que acontece com o Relay | Terminais parados |
 |---|---|
-| Morre, trava, congela ou perde a rede | 17 a 21 s |
+| Morre, trava, congela ou perde a rede | 17 a 23 s |
 | Atualização, pod apagado, nó esvaziado | 3 a 7 s |
 
 São os 15 segundos do prazo mais o que as sandboxes levam para reconectar.
 
-**Se cai o nó com os dois ativos**, as esperas correm juntas: 15 s sem interface e 20 s sem terminal. Na atualização da 0.9.0 para uma versão com a reserva do Relay, os terminais ficaram parados por 18 a 19 s.
+**Se cai o nó com os dois ativos**, as esperas correm juntas: 15 a 17 s sem interface e 18 a 20 s sem terminal. Na atualização da 0.9.0 para uma versão com a reserva do Relay, os terminais ficaram parados por 7 a 19 s.
 
 As medidas são de um cluster de teste com dois nós numa máquina só, com uma sandbox. O nó perdido foi simulado: congelado e sem rede. A volta de muitas sandboxes juntas foi testada só no limite que o Relay impõe, e não com centenas de sandboxes de verdade.
 
