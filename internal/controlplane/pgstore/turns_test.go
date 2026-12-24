@@ -478,3 +478,39 @@ func TestVezSemBanco(t *testing.T) {
 		t.Errorf("Release sem banco: %v", err)
 	}
 }
+
+// Um comando no servidor, como o que zera o segundo fator, roda com a plataforma no ar.
+func TestComandoNaoMexeNaVez(t *testing.T) {
+	url := storetest.NewDatabase(t)
+	if _, err := OpenBeside(t.Context(), url); err == nil {
+		t.Fatal("abriu um banco que ainda não está nesta versão")
+	}
+	var migrated bool
+	turns := openTurns(t, url)
+	if err := turns.pool.QueryRow(t.Context(), "SELECT to_regclass('schema_migrations') IS NOT NULL").Scan(&migrated); err != nil || migrated {
+		t.Fatalf("a recusa alterou o banco: %v %v", migrated, err)
+	}
+	a := take(t, turns, "a")
+	active(t, url, a.Epoch)
+
+	beside, err := OpenBeside(t.Context(), url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(beside.Close)
+	if err := beside.Ping(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := turns.Renew(t.Context(), a); err != nil {
+		t.Errorf("o comando tirou a vez de quem atende: %v", err)
+	}
+	if turn, _ := watch(t, turns, "b"); turn.Blocked != "" || turn.Epoch != a.Epoch {
+		t.Errorf("o comando mudou o que a reserva vê: %+v", turn)
+	}
+	if err := turns.Fence(t.Context(), a.Epoch+1); err != nil {
+		t.Fatal(err)
+	}
+	if err := beside.Ping(t.Context()); err != nil {
+		t.Errorf("a troca encerrou o comando: %v", err)
+	}
+}

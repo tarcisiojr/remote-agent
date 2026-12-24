@@ -32,6 +32,7 @@ const (
 	// conhece ficam com o nome que CP_DATABASE_URL der, em geral nenhum.
 	turnsApp  = "remote-agents-turns"
 	activeApp = "remote-agents-active"
+	besideApp = "remote-agents-command"
 )
 
 const turnTables = `

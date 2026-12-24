@@ -51,10 +51,10 @@ Vale também para quem vira administrador com a regra em `admins`, e para quem j
 docker compose exec controlplane /app second-factor-reset ana@example.com
 
 # Kubernetes
-kubectl -n remote-agents exec deploy/controlplane -- /app second-factor-reset ana@example.com
+kubectl -n ra-control exec deploy/controlplane -- /app second-factor-reset ana@example.com
 ```
 
-O comando não muda a senha. Na auditoria, aparece como `person.second_factor_reset`, feito pela plataforma "pelo servidor".
+O comando não muda a senha nem para a plataforma, também com a [reserva](alta-disponibilidade.md) ligada. Durante uma atualização, ele pode cair no pod novo, que o recusa sem alterar nada: espere ela terminar. Na auditoria, aparece como `person.second_factor_reset`, feito pela plataforma "pelo servidor".
 
 ## Exigir do provedor (SSO)
 

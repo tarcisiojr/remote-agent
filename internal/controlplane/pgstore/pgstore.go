@@ -59,6 +59,52 @@ func Open(ctx context.Context, url string) (*Store, error) {
 	return s, nil
 }
 
+// OpenBeside abre o banco para um comando que roda ao lado da plataforma no ar. Não migra o
+// banco nem mexe na vez de quem atende: Open a tomaria, e a plataforma pararia.
+func OpenBeside(ctx context.Context, url string) (*Store, error) {
+	cfg, err := pgxpool.ParseConfig(url)
+	if err != nil {
+		return nil, fmt.Errorf("conectando ao Postgres: %w", err)
+	}
+	cfg.ConnConfig.RuntimeParams["application_name"] = besideApp
+	pool, err := pgxpool.NewWithConfig(ctx, cfg)
+	if err != nil {
+		return nil, fmt.Errorf("conectando ao Postgres: %w", err)
+	}
+	if err := checkCurrent(ctx, pool); err != nil {
+		pool.Close()
+		return nil, err
+	}
+	return &Store{pool: pool}, nil
+}
+
+// checkCurrent recusa um banco que não está na versão deste código, sem alterá-lo.
+func checkCurrent(ctx context.Context, pool *pgxpool.Pool) error {
+	known, err := embeddedSums()
+	if err != nil {
+		return err
+	}
+	return pgx.BeginTxFunc(ctx, pool, pgx.TxOptions{AccessMode: pgx.ReadOnly}, func(tx pgx.Tx) error {
+		var migrated bool
+		if err := tx.QueryRow(ctx, "SELECT to_regclass('schema_migrations') IS NOT NULL").Scan(&migrated); err != nil {
+			return fmt.Errorf("conectando ao Postgres: %w", err)
+		}
+		applied := map[string]string{}
+		if migrated {
+			if applied, err = readSums(ctx, tx); err != nil {
+				return fmt.Errorf("lendo as migrações do banco: %w", err)
+			}
+		}
+		if err := checkApplied(applied, known); err != nil {
+			return err
+		}
+		if len(applied) < len(known) {
+			return errors.New("o banco ainda não está nesta versão da plataforma; rode o comando no control plane que está atendendo")
+		}
+		return nil
+	})
+}
+
 func openPool(ctx context.Context, cfg *pgxpool.Config) (*Store, error) {
 	pool, err := pgxpool.NewWithConfig(ctx, cfg)
 	if err != nil {

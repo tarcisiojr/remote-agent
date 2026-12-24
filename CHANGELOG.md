@@ -4,6 +4,10 @@ O que muda para quem instala e usa o Remote Agents. O formato segue o [Keep a Ch
 
 ## [Não lançado]
 
+Uma segunda réplica do control plane pode ficar de reserva e assumir sozinha quando a primeira cai.
+
+**A troca foi ensaiada** num cluster descartável de dois nós, e ainda não com a queda de um nó de verdade.
+
 ### Adicionado
 
 - **Segundo fator para quem entra com senha**, com um aplicativo de códigos e códigos de recuperação. Cada pessoa liga o seu em **Configurações → Senha e segundo fator**, e é avisada quando alguém que sabe a senha dela erra o código 5 vezes: [como usar](docs/operations/segundo-fator.md).
@@ -11,7 +15,6 @@ O que muda para quem instala e usa o Remote Agents. O formato segue o [Keep a Ch
 - **Um provedor de login pode ter de provar o segundo fator**, pelos campos `acr` ou `amr` do token. Vale também para o SSO da instalação, por `CP_OIDC_REQUIRE_ACR` e `CP_OIDC_REQUIRE_AMR`.
 - **Quem administra zera o segundo fator** de quem perdeu o celular. Para o único administrador, há o comando `second-factor-reset` no servidor.
 - **A pessoa é avisada quando quem administra gera uma senha nova para a conta dela.**
-- **Reserva do control plane**, com `highAvailability.enabled` no chart. A segunda réplica assume cerca de 16 segundos depois de a primeira cair, travar ou perder a rede, e em cerca de 1 numa parada pedida sem nada no meio. Nunca há duas trabalhando, e o que foi revogado durante a troca continua revogado. As sandboxes continuam, e as telas reconectam: [como ligar e o que não cobre](docs/operations/alta-disponibilidade.md).
 - **Reserva do control plane**, com `highAvailability.enabled` no chart. A segunda réplica assume cerca de 16 segundos depois de a primeira cair, travar ou perder a rede, e em 1 a 2 numa parada pedida sem nada no meio. Nunca há duas trabalhando, e o que foi revogado durante a troca continua revogado. As sandboxes continuam, e as telas reconectam: [como ligar e o que não cobre](docs/operations/alta-disponibilidade.md).
 - Com a reserva ligada, a interface também roda em duas réplicas.
 - `GET /api/readyz` diz o papel da réplica, e há métricas e alertas para quando não há reserva ou ninguém assumiu.
@@ -22,18 +25,11 @@ O que muda para quem instala e usa o Remote Agents. O formato segue o [Keep a Ch
 
 ### O que muda ao atualizar
 
-<<<<<<< HEAD
 - **Nada muda no login até alguém ligar o segundo fator.**
 - **O perfil Restrito passa a exigir o segundo fator.** Quem já o aplicou continua como está. Para aplicá-lo de novo, ligue antes o seu.
 - **Restaurar um backup** também apaga os códigos de recuperação do segundo fator, que cada pessoa gera de novo.
-- **Nada, até você ligar a opção.** Ela pede Kubernetes 1.30 ou mais novo, dois nós, OpenBao e uma conexão direta com o Postgres, sem PgBouncer. O Docker Compose continua com uma réplica.
-=======
-- **Nada, até você ligar a opção.** Antes de ligá-la, [marque o pod que está no ar](docs/operations/alta-disponibilidade.md#ligar): sem isso, uma réplica nova que não sobe tira a plataforma do ar. Ela pede Kubernetes 1.30 ou mais novo, dois nós, OpenBao e uma conexão direta com o Postgres, sem PgBouncer. O Docker Compose continua com uma réplica.
->>>>>>> 1263ff56 (docs: corrigir os guias da reserva depois da revisão)
+- **A reserva não muda nada até você ligá-la.** Antes de ligar, [marque o pod que está no ar](docs/operations/alta-disponibilidade.md#ligar): sem isso, uma réplica nova que não sobe tira a plataforma do ar. Ela pede Kubernetes 1.30 ou mais novo, dois nós, OpenBao e uma conexão direta com o Postgres, sem PgBouncer. O Docker Compose continua com uma réplica.
 - **O Relay continua com uma réplica.** Se o nó dele cai, os terminais ficam fora até o Kubernetes o refazer.
-
-Uma segunda réplica do control plane pode ficar de reserva e assumir sozinha quando a primeira cai.
-**A troca foi ensaiada** num cluster descartável de dois nós, e ainda não com a queda de um nó de verdade.
 
 ## [0.8.0] - 2026-12-23
 
