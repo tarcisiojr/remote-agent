@@ -22,14 +22,15 @@ Só `metrics` conhece a biblioteca do Prometheus. No control plane, `telemetry` 
 ```mermaid
 flowchart TB
     main[cmd/controlplane] --> api
-    api[api<br/>HTTP e ferramentas MCP] --> automation & blueprints & connections & memory & profiles & mcpservers & access & scim & teams & sharing & tokens & themes & webhooks & cp
+    api[api<br/>HTTP e ferramentas MCP] --> automation & blueprints & connections & memory & profiles & mcpservers & access & scim & teams & sharing & tokens & themes & webhooks & chat & cp
     automation --> blueprints
     teams --> policyfile --> cp
-    automation & blueprints & connections & memory & profiles & mcpservers & access & scim & teams & sharing & tokens & themes & webhooks --> cp
-    mcpservers & webhooks --> outbound
+    automation & blueprints & connections & memory & profiles & mcpservers & access & scim & teams & sharing & tokens & themes & webhooks & chat --> cp
+    mcpservers & webhooks & chat --> outbound
     cp[controlplane<br/>domínio comum e ciclo de vida das sandboxes] --> scm & provider
     pgstore & relayclient & secrets --> cp
     gitlab & github --> scm
+    slack & googlechat --> chat
 ```
 
 As dependências seguem as setas, nunca o contrário. `controlplane` não conhece os pacotes de cima.
@@ -46,6 +47,8 @@ As dependências seguem as setas, nunca o contrário. `controlplane` não conhec
 | `sharing` | Convites para acompanhar uma sessão: quem recebe, quando acabam e quem está vendo. Também as sugestões que o dono aceita, o controle que ele dá e os trabalhos passados adiante |
 | `tokens` | Tokens de API e as regras deles |
 | `webhooks` | Webhooks de saída: quem cria, a assinatura, a conferência do destino e a entrega. Quem põe os eventos na fila é o store |
+| `chat` | A [conversa pelo chat](../operations/conversa-pelo-chat.md): canais, contas ligadas, fios, comandos e entregas. Não conhece nenhum serviço |
+| `slack`, `googlechat` | Um serviço de chat cada: a assinatura, a leitura dos pedidos e o envio |
 | `connections` | Contas de código, da pessoa e do time: conectar por token ou pela aplicação do servidor, renovar e revogar o acesso, apagar, onde são usadas e a importação do formato antigo |
 | `variables` | Variáveis de um time e as da pessoa num repositório: guardar, trocar e apagar. Quais uma sandbox recebe é de `controlplane` (`variables.go`) |
 | `automation` | Gatilhos, webhooks, tarefas, agendamentos e comentários |
@@ -77,6 +80,7 @@ As dependências seguem as setas, nunca o contrário. `controlplane` não conhec
 | O que | Onde |
 |---|---|
 | Servidor de código | Um pacote que devolva `scm.Provider` e uma linha no registro de `cmd/controlplane`. Na interface, `web/src/lib/scm.ts` e `web/src/features/settings/connections` |
+| Serviço de chat | Um pacote que devolva `chat.Provider` e uma linha em `cmd/controlplane`. Na interface, `web/src/lib/chat.ts` |
 | Operação no banco | A interface do assunto em `store.go`, `pgstore`, `memstore`, `storetest` (a suíte roda nos dois) e, para simular falhas, `storetest/faulty.go` |
 | Tabela ou coluna | Uma [migração](#migrações-do-banco) nova |
 | Evento de webhook | Em `events.go`: o nome, o tipo do corpo e, se vier do banco, a função que o descobre comparando o antes e o depois; em `api/eventhooks.go`, o resumo; em [Webhooks](webhooks.md), uma linha; na interface, `web/src/lib/webhooks.ts`. Depois, `make openapi` |

@@ -48,6 +48,7 @@ Plataforma para provisionar ambientes remotos (VMs e pods) e operar **clients de
 | [Identificação do agente no git](operations/autoria-no-git.md) | O que aparece em commits, MRs e comentários, como ligar e desligar, e até onde confiar |
 | [Painel de uso](operations/uso.md) | Pessoas, sessões, tarefas, tempo e recursos por período: quem vê o quê, o que cada número conta e como exportar |
 | [Compartilhar uma sessão](operations/compartilhar-sessao.md) | Deixar alguém ver uma sessão ao vivo, mostrar as mudanças e os anexos, sugerir textos ao agente, digitar por alguns minutos ou continuar o trabalho numa sandbox própria: convidar, aceitar, parar, o que a pessoa vê e as regras |
+| [Conversar pelo chat](operations/conversa-pelo-chat.md) | Responder ao agente pelo Slack ou pelo Google Chat: ligar o canal e a conta, a regra do conteúdo, quando a mensagem não chega e o que ainda não foi provado |
 | [Auditoria e retenção](operations/auditoria.md) | Exportar a auditoria, entregá-la a um SIEM, o formato dos registros e por quanto tempo cada um fica guardado |
 | [Preço e orçamento](operations/orcamento.md) | Dar preço ao recurso reservado, a verba mensal de cada time e os avisos |
 | [Segurança dos blueprints](operations/seguranca-blueprints.md) | Falhas das imagens, exceções, base de falhas com e sem internet, assinatura e digest exigido no cluster |
@@ -124,5 +125,6 @@ Plataforma para provisionar ambientes remotos (VMs e pods) e operar **clients de
 | [0056](adr/0056-aproveitar-a-aprovacao-do-ci.md) | A versão aproveita o CI que já aprovou o mesmo commit | Aceito |
 | [0057](adr/0057-segundo-fator.md) | Segundo fator nas contas com senha: códigos por tempo, um login à espera que não é login, e a prova do provedor no SSO | Aceito |
 | [0059](adr/0059-contas-pelo-provedor.md) | Contas criadas e desligadas pelo provedor, por SCIM: o login prova de quem é a conta, o bloqueio tem dois donos, e um freio segura o engano | Aceito |
+| [0060](adr/0060-conversa-pelo-chat.md) | Conversar com a sessão pelo chat: só mensagem direta, a conta ligada por código, o texto pelo caminho das sugestões e o conteúdo fechado de fábrica | Aceito |
 
 Modelo de ADR: [adr/template.md](adr/template.md).

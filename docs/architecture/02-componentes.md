@@ -71,7 +71,7 @@ flowchart TB
 | **SCM Connectors** | GitHub App e integração GitLab: clone, branch, MR/PR, comentários, pipelines |
 | **Webhook Ingress** | Recebe webhooks, verifica assinatura, normaliza o evento |
 | **Trigger Engine** | Avalia regras (fonte, filtro, ação) e cria ou retoma sessões |
-| **Channel Connectors** (futuro) | Canais de conversa com as sessões: Google Chat primeiro. Entregam mensagens ao agente e respostas/avisos ao dev |
+| **Channel Connectors** | [Conversa com as sessões pelo chat](../operations/conversa-pelo-chat.md): Slack e Google Chat, um adaptador cada. Conferem a assinatura, levam a mensagem da pessoa ao agente e a resposta dele ao fio |
 | **Theme Service** | Instala, valida, versiona e serve temas ([07 — Frontend e temas](07-frontend-e-temas.md)) |
 | **Relay Gateway** | Termina o TLS dos `agentd` e confere o token de cada um; multiplexa PTY, eventos e chamadas MCP |
 | **Audit Service** | Registro imutável de ações, gravações de sessão, exportação para o SIEM |

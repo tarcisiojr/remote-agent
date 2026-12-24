@@ -34,7 +34,7 @@ A plataforma completa roda no ambiente local com Docker Compose e, pelo chart He
 | Memória dos agentes | ✅ Por pessoa, geral e por repositório, editável na interface | Ver o uso com agente real; memória de time |
 | Perfis e skills | ✅ Instruções e skills da organização, do time e da pessoa, com versões, importação e regras, entregues a qualquer agente ([uso](../operations/perfis-e-skills.md)); playbooks, os pedidos prontos com campos, para sandboxes, sessões, gatilhos e agendamentos ([uso](../operations/playbooks.md), ADR 0048); leitura conferida com o Claude Code 2.1.352 e o OpenCode 2.6.6 | Importar de um repositório, com aprovação |
 | Servidores MCP | ✅ Servidores remotos por HTTPS da organização, do time e da pessoa, atendidos pela plataforma, que não entrega a credencial à sandbox. Com teste, ferramentas permitidas, opção para as tarefas sem ninguém por perto e auditoria do uso ([guia](../operations/servidores-mcp.md), [ADR 0051](../adr/0051-servidores-mcp-pela-plataforma.md)). Testado com servidor simulado | Testar com servidores reais; login de cada pessoa (OAuth) |
-| Alertas | ✅ A sessão avisa quando pede permissão, pergunta, falha ou termina; testado com o Claude Code 2.1.352 e um modelo simulado. Com a plataforma fechada, o aviso vai para o espaço do Google Chat da pessoa (pedido do agente com link da sessão, MR ou PR aberto, tarefa autônoma que falhou) | Responder pelo chat (Fase 4) |
+| Alertas | ✅ A sessão avisa quando pede permissão, pergunta, falha ou termina; testado com o Claude Code 2.1.352 e um modelo simulado. Com a plataforma fechada, o aviso vai para o espaço do Google Chat da pessoa (link da sessão, MR ou PR aberto, tarefa autônoma que falhou). Pelo Slack ou pelo Google Chat, a pessoa também responde ao agente num fio da mensagem direta, se a organização permitir; testado com serviços simulados ([guia](../operations/conversa-pelo-chat.md), [ADR 0060](../adr/0060-conversa-pelo-chat.md)) | Slack e Google Chat de verdade; Teams |
 | Temas | ✅ Cores, cantos e nome do produto | Logo, favicon e fontes no pacote; tema por time |
 | Auditoria | 🟡 Registro e consulta na interface; exportação em CSV e JSON Lines, entrega contínua pelos webhooks da organização e prazo para auditoria, tarefas, revisões e registros de execução ([guia](../operations/auditoria.md), [ADR 0038](../adr/0038-auditoria-para-fora.md)) | Gravação de sessões |
 | Painel de uso | ✅ Pessoas ativas, sessões, tarefas, tempo ligada e recursos reservados, por pessoa, time e organização, em totais que não dizem de quem é o uso, com CSV e API ([guia](../operations/uso.md), ADR 0024). Com um preço da organização, o custo estimado do que foi reservado, também por sandbox ([guia](../operations/orcamento.md), ADR 0028) | Conferir os números com o piloto |
@@ -47,7 +47,7 @@ Na ordem prevista, que pode mudar. O que já entrou está na tabela acima e no [
 - Uma réplica de reserva também para o Relay.
 - Grupos por SCIM, para uma mudança de time valer sem esperar o próximo login.
 - Gravação de sessões, com as regras de privacidade definidas antes.
-- Conversar com a sessão pelo chat.
+- Conversar com a sessão pelo Microsoft Teams.
 - Servidores MCP com o login de cada pessoa (OAuth).
 - Editor no navegador, conexão pelo editor local e tarefas divididas entre agentes paralelos.
 
@@ -155,7 +155,7 @@ Objetivo explícito do produto: além do uso interativo, os agentes trabalham de
 
 ### Fase 4 — Canais de interação (chat)
 
-- Conector de chat (Google Chat primeiro; Slack/Teams depois): conversar com uma sessão pelo chat e aprovar ações. Os avisos de saída ("o agente precisa de você", "MR aberto", "tarefa falhou") já chegam por webhook do Google Chat (Configurações → Avisos).
+- ✅ Conversar com uma sessão pelo Slack e pelo Google Chat (ADR 0060). Falta o Teams, e aprovar ações pelo chat fica de fora por segurança. Os avisos de saída ("o agente precisa de você", "MR aberto", "tarefa falhou") já chegam por webhook do Google Chat (Configurações → Avisos).
 - Mesmo modelo dos webhooks: o chat é mais um canal de entrada e saída do Trigger Engine e do Platform MCP (`ask_human` responde por onde o dev estiver).
 
 ### Fase 5 — macOS e escala
