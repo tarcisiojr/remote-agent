@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -94,6 +93,7 @@ func TestLigarEDesligar(t *testing.T) {
 	a, out := newProgram(t)
 	ssh := filepath.Join(a.store.home, ".ssh", "config")
 	_ = os.MkdirAll(filepath.Dir(ssh), 0o700)
+	_ = os.MkdirAll(a.store.dir(), 0o755) // já existia, mais aberta
 	if err := os.WriteFile(ssh, []byte("Host *\n  ForwardAgent yes\n  UserKnownHostsFile ~/.ssh/known_hosts\n"), 0o640); err != nil {
 		t.Fatal(err)
 	}
@@ -126,7 +126,7 @@ func TestLigarEDesligar(t *testing.T) {
 	if last := s.seen[len(s.seen)-1]; last != "DELETE /api/v1/editor/access Bearer rae_segredo" {
 		t.Errorf("a plataforma soube: %s", last)
 	}
-	if generated, _ := os.ReadFile(a.store.sshConfig()); strings.Contains(string(generated), "Host ") {
+	if generated, _ := os.ReadFile(a.store.sshConfig()); strings.Contains(string(generated), "a5vl") {
 		t.Errorf("sobrou: %s", generated)
 	}
 	out.Reset()
@@ -147,7 +147,7 @@ func TestOSSHLeAConfiguracao(t *testing.T) {
 	a, _ := newProgram(t)
 	path := filepath.Join(a.store.home, ".ssh", "config")
 	_ = os.MkdirAll(filepath.Dir(path), 0o700)
-	_ = os.WriteFile(path, []byte("Host *\n  ForwardAgent yes\n  ForwardX11 yes\n  PubkeyAuthentication yes\n  StrictHostKeyChecking yes\n"), 0o600)
+	_ = os.WriteFile(path, []byte("Host *\n  ForwardAgent yes\n  ForwardX11 yes\n  PubkeyAuthentication yes\n  StrictHostKeyChecking yes\n  HostbasedAuthentication yes\n  GSSAPIAuthentication yes\n  UpdateHostKeys yes\n  LogLevel DEBUG\n  ControlMaster auto\n  ControlPath /tmp/x\n  ControlPersist yes\n  CanonicalizeHostname always\n  CanonicalDomains example.com\n  Tunnel yes\n  User eu\n"), 0o600)
 	run(t, a, "connect", s.URL)
 	out, err := exec.CommandContext(t.Context(), ssh, "-G", "-F", path, "ra-sbx-a5vl").CombinedOutput()
 	if err != nil {
@@ -157,11 +157,16 @@ func TestOSSHLeAConfiguracao(t *testing.T) {
 	for _, want := range []string{
 		"\nforwardagent no\n", "\nforwardx11 no\n", "\npubkeyauthentication false\n", "\npasswordauthentication no\n", "\nkbdinteractiveauthentication no\n",
 		"\nidentityagent none\n", "\nuserknownhostsfile /dev/null\n", "\npermitlocalcommand no\n", "\ntunnel false\n", "\nstricthostkeychecking false\n",
+		"\npreferredauthentications none\n", "\nidentitiesonly yes\n", "\nupdatehostkeys false\n", "\nglobalknownhostsfile /dev/null\n", "\nloglevel ERROR\n",
+		"\nhostbasedauthentication no\n", "\ngssapiauthentication no\n", "\ncontrolmaster false\n", "\ncontrolpersist no\n", "\ncanonicalizehostname false\n", "\nuser dev\n", "\nserveraliveinterval 15\n", "\nserveralivecountmax 3\n",
 		"\nproxycommand '/opt/com espaço/100%%/ra-editor' proxy ra-sbx-a5vl\n",
 	} {
 		if !strings.Contains(got, want) {
 			t.Errorf("faltou %q em %s", want, got)
 		}
+	}
+	if strings.Contains(got, "\ncontrolpath ") {
+		t.Errorf("uma conexão compartilhada segura a sandbox ligada: %s", got)
 	}
 	if out, _ := exec.CommandContext(t.Context(), ssh, "-G", "-F", path, "outro").CombinedOutput(); !strings.Contains(string(out), "forwardagent yes") {
 		t.Errorf("os outros endereços da pessoa mudaram: %s", out)
@@ -172,6 +177,7 @@ func TestLigarRecusa(t *testing.T) {
 	s := newServer(t)
 	a, _ := newProgram(t)
 	refused(t, a, "https://", "connect", "http://agentes.example.com")
+	refused(t, a, "https://", "connect", "http://nome.localhost") // iria ao DNS ou a um proxy, sem TLS
 	refused(t, a, "inválido", "connect", "agentes")
 	refused(t, a, "inválido", "connect", "https://u:s@agentes.example.com")
 	refused(t, a, "uso:")
@@ -266,16 +272,26 @@ func TestProxyComCredencialMorta(t *testing.T) {
 
 func TestArquivosEstragados(t *testing.T) {
 	s := newServer(t)
-	a, _ := newProgram(t)
+	a, out := newProgram(t)
 	run(t, a, "connect", s.URL)
 	refused(t, a, "não há acesso", "disconnect", "../../etc/passwd")
-	refused(t, a, "não há acesso", "disconnect", "ra-outra")
+	refused(t, a, "não há acesso", "disconnect", "ra-sbx-outra")
 	file := a.store.file("ra-sbx-a5vl")
 	_ = os.WriteFile(file, []byte(`{"name":"ra-sbx-a5vl","url":"http://agentes.example.com","token":"x"}`), 0o600)
 	refused(t, a, "https://", "proxy", "ra-sbx-a5vl")
 	_ = os.WriteFile(file, []byte("{"), 0o600)
-	refused(t, a, "estragado", "list")
 	refused(t, a, "estragado", "proxy", "ra-sbx-a5vl")
+
+	// Os outros continuam funcionando.
+	s.reply = strings.Replace(s.reply, "sbx-a5vl", "sbx-b6wm", 1)
+	a.in = strings.NewReader("rac_certo\n")
+	run(t, a, "connect", s.URL)
+	out.Reset()
+	run(t, a, "list")
+	if !strings.Contains(out.String(), "estragado") || !strings.Contains(out.String(), "ra-sbx-b6wm") {
+		t.Errorf("%s", out)
+	}
+	run(t, a, "disconnect", "ra-sbx-b6wm")
 }
 
 // Quem guarda a configuração num repositório de dotfiles continua com o link.
@@ -316,17 +332,19 @@ func TestDiscoQueRecusa(t *testing.T) {
 		"a configuração da pessoa é uma pasta": func(a *App) error {
 			return os.MkdirAll(filepath.Join(a.store.home, ".ssh", "config"), 0o700)
 		},
-		"outra credencial está estragada": func(a *App) error {
-			return errors.Join(os.MkdirAll(a.store.dir(), 0o700), os.WriteFile(a.store.file("ra-outra"), []byte("{"), 0o600))
-		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			a, out := newProgram(t)
+			s.seen = nil
 			if err := spoil(a); err != nil {
 				t.Fatal(err)
 			}
 			if err := a.Run(t.Context(), []string{"connect", s.URL}); err == nil {
 				t.Error("aceitou")
+			}
+			// Ou o código não foi gasto, ou a credencial que ninguém guardou foi encerrada.
+			if n := len(s.seen); n != 0 && !strings.HasPrefix(s.seen[n-1], "DELETE") {
+				t.Errorf("sobrou um acesso na plataforma: %q", s.seen)
 			}
 			if strings.Contains(out.String(), "Pronto") {
 				t.Errorf("%s", out)

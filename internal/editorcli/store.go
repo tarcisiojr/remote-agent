@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"syscall"
 	"time"
 )
 
@@ -23,7 +24,7 @@ type access struct {
 // store guarda os acessos, um arquivo cada, e a configuração do ssh que os usa.
 type store struct{ home string }
 
-var namePattern = regexp.MustCompile(`^ra-[a-z0-9][a-z0-9-]{0,62}$`)
+var namePattern = regexp.MustCompile(`^ra-sbx-[a-z0-9][a-z0-9-]{0,58}$`)
 
 // validName também impede que o nome, que vem da plataforma, saia da pasta ou da linha do
 // arquivo do ssh.
@@ -57,58 +58,82 @@ func (s store) get(name string) (access, error) {
 	return a, nil
 }
 
-// all são os acessos guardados, por nome.
-func (s store) all() ([]access, error) {
-	files, err := filepath.Glob(filepath.Join(s.dir(), "ra-*.json"))
-	if err != nil {
-		return nil, err
-	}
-	var out []access
+// all são os acessos guardados, por nome, e o que impediu de ler os outros: um arquivo ruim não
+// trava os demais.
+func (s store) all() (good []access, bad []error) {
+	files, _ := filepath.Glob(filepath.Join(s.dir(), "ra-*.json")) // o padrão é fixo
 	for _, file := range files {
-		a, err := s.get(strings.TrimSuffix(filepath.Base(file), ".json"))
-		if err != nil {
-			return nil, err
+		if a, err := s.get(strings.TrimSuffix(filepath.Base(file), ".json")); err != nil {
+			bad = append(bad, err)
+		} else {
+			good = append(good, a)
 		}
-		out = append(out, a)
 	}
-	return out, nil
+	return good, bad
 }
 
-func (s store) put(a access, exe string) error {
+// locked faz change com a pasta só deste programa: outro ra-editor espera, para nenhum
+// regravar a configuração sem o acesso que o outro acabou de guardar.
+func (s store) locked(change func() error) error {
 	if err := os.MkdirAll(s.dir(), 0o700); err != nil {
 		return err
 	}
 	if err := os.Chmod(s.dir(), 0o700); err != nil { // já podia existir, mais aberta
 		return err
 	}
-	data, err := json.Marshal(a)
+	lock, err := os.OpenFile(filepath.Join(s.dir(), ".lock"), os.O_CREATE|os.O_RDWR, 0o600)
 	if err != nil {
 		return err
 	}
-	if err := replace(s.file(a.Name), data, 0o600); err != nil {
+	defer lock.Close() // solta a trava
+	if err := syscall.Flock(int(lock.Fd()), syscall.LOCK_EX); err != nil {
 		return err
 	}
-	if err := s.writeSSH(exe); err != nil {
-		return err
-	}
-	return s.include()
+	return change()
 }
 
-func (s store) remove(name, exe string) error {
-	if err := os.Remove(s.file(name)); err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return err
-	}
-	return s.writeSSH(exe)
+// prepare grava tudo o que não depende do acesso novo, para o código não ser gasto à toa.
+func (s store) prepare(exe string) error {
+	return s.locked(func() error { return errors.Join(s.writeSSH(exe), s.include()) })
+}
+
+func (s store) put(a access, exe string) error {
+	return s.locked(func() error {
+		data, err := json.Marshal(a)
+		if err != nil {
+			return err
+		}
+		if err := replace(s.file(a.Name), data, 0o600); err != nil {
+			return err
+		}
+		return s.writeSSH(exe)
+	})
+}
+
+// remove apaga o acesso, a não ser que outro tenha entrado no lugar dele.
+func (s store) remove(old access, exe string) error {
+	return s.locked(func() error {
+		if now, err := s.get(old.Name); err == nil && now.Token != old.Token {
+			return nil
+		}
+		if err := os.Remove(s.file(old.Name)); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return err
+		}
+		return s.writeSSH(exe)
+	})
 }
 
 // hostConfig é o que o ssh usa em cada sandbox. Ela é hostil: não recebe chave, senha, agente
 // de chaves nem a tela da pessoa, e não vai ao known_hosts, porque a chave dela não prova nada.
 // Quem diz com qual sandbox se fala é a plataforma, pelo TLS. Este arquivo vem antes do resto
-// da configuração da pessoa, e no ssh vale o primeiro valor.
-const hostConfig = `Host %s
-  HostName %s
+// da configuração da pessoa, e no ssh vale o primeiro valor. As opções que se somam não têm
+// como ser desfeitas daqui: quem as recusa é config.go.
+//
+// O bloco vale para toda sandbox, ligada ou não: sem ele, o ssh procuraria no DNS o nome da que
+// acabou, com as opções que a pessoa usa para os outros endereços.
+const protections = `Host ra-sbx-*
   User dev
-  ProxyCommand %s proxy %s
+  ProxyCommand %s proxy
   PreferredAuthentications none
   PubkeyAuthentication no
   PasswordAuthentication no
@@ -119,6 +144,13 @@ const hostConfig = `Host %s
   ForwardX11 no
   Tunnel no
   PermitLocalCommand no
+  RemoteCommand none
+  GSSAPIAuthentication no
+  HostbasedAuthentication no
+  CanonicalizeHostname no
+  ControlMaster no
+  ControlPath none
+  ControlPersist no
   UpdateHostKeys no
   StrictHostKeyChecking no
   UserKnownHostsFile /dev/null
@@ -126,19 +158,26 @@ const hostConfig = `Host %s
   LogLevel ERROR
   ServerAliveInterval 15
   ServerAliveCountMax 3
+`
+
+// hostConfig é o que cada acesso acrescenta, antes de protections.
+const hostConfig = `Host %s
+  HostName %s
+  ProxyCommand %s
 
 `
 
+// proxyCommand é a linha com que o ssh chama este programa.
+func proxyCommand(exe, name string) string { return proxyWord(exe) + " proxy " + name }
+
 func (s store) writeSSH(exe string) error {
-	all, err := s.all()
-	if err != nil {
-		return err
-	}
+	all, _ := s.all()
 	var b strings.Builder
 	b.WriteString("# Gerado pelo ra-editor, que o reescreve a cada mudança.\n\n")
 	for _, a := range all {
-		fmt.Fprintf(&b, hostConfig, a.Name, a.Name, proxyWord(exe), a.Name)
+		fmt.Fprintf(&b, hostConfig, a.Name, a.Name, proxyCommand(exe, a.Name))
 	}
+	fmt.Fprintf(&b, protections, proxyWord(exe))
 	return replace(s.sshConfig(), []byte(b.String()), 0o600)
 }
 
@@ -147,10 +186,13 @@ func proxyWord(path string) string {
 	return "'" + strings.ReplaceAll(strings.ReplaceAll(path, "%", "%%"), "'", `'\''`) + "'"
 }
 
+// personal é a configuração do ssh da pessoa.
+func (s store) personal() string { return filepath.Join(s.home, ".ssh", "config") }
+
 // include faz o ssh ler a configuração daqui, com uma linha no começo da configuração da
 // pessoa: depois de um Host, ela só valeria nele.
 func (s store) include() error {
-	path := filepath.Join(s.home, ".ssh", "config")
+	path := s.personal()
 	if real, err := filepath.EvalSymlinks(path); err == nil {
 		path = real // muda o arquivo, e não troca o link
 	}

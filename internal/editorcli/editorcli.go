@@ -70,6 +70,8 @@ func (a *App) Run(ctx context.Context, args []string) error {
 		return a.disconnect(ctx, args[1])
 	case len(args) == 2 && args[0] == "proxy":
 		return a.proxy(ctx, args[1])
+	case len(args) == 1 && args[0] == "proxy": // o ssh, num nome que não tem acesso aqui
+		return errors.New("não há acesso a esta sandbox nesta máquina, ou ele acabou.\nCrie outro código na página da sessão e rode: ra-editor connect ENDEREÇO")
 	case len(args) == 1 && args[0] == "version":
 		fmt.Fprintln(a.out, a.version)
 		return nil
@@ -86,7 +88,8 @@ func platformURL(raw string) (string, error) {
 	}
 	host := u.Hostname()
 	ip := net.ParseIP(host)
-	local := host == "localhost" || strings.HasSuffix(host, ".localhost") || ip != nil && ip.IsLoopback()
+	// Um nome.localhost poderia ir ao DNS ou a um proxy, com a credencial aberta.
+	local := host == "localhost" || ip != nil && ip.IsLoopback()
 	if u.Scheme != "https" && (u.Scheme != "http" || !local) {
 		return "", errors.New("o endereço da plataforma precisa ser https://")
 	}
@@ -97,6 +100,9 @@ func (a *App) connect(ctx context.Context, raw string) error {
 	platform, err := platformURL(raw)
 	if err != nil {
 		return err
+	}
+	if err := a.store.prepare(a.exe); err != nil {
+		return fmt.Errorf("sem poder gravar nesta máquina, o código não foi usado: %w", err)
 	}
 	code, err := a.readCode(ctx)
 	if err != nil {
@@ -115,6 +121,10 @@ func (a *App) connect(ctx context.Context, raw string) error {
 		return errors.New("a plataforma respondeu algo que este programa não entende; baixe a versão atual dele")
 	}
 	if err := a.store.put(access{Name: name, URL: platform, Token: got.Token, ExpiresAt: got.ExpiresAt}, a.exe); err != nil {
+		// Ninguém mais tem a credencial: ela não fica valendo na plataforma.
+		return errors.Join(err, a.call(ctx, http.MethodDelete, platform, got.Token, nil, nil))
+	}
+	if err := a.checkConfig(ctx, name); err != nil {
 		return err
 	}
 	fmt.Fprintf(a.out, "Pronto. Até %s, abra no editor o host SSH %s\n\n  VS Code   code --remote ssh-remote+%s /home/dev/workspace\n  Zed       zed ssh://%s/home/dev/workspace\n  Terminal  ssh %s\n",
@@ -222,11 +232,11 @@ func (a *App) call(ctx context.Context, method, platform, token string, in, out 
 }
 
 func (a *App) list() error {
-	all, err := a.store.all()
-	if err != nil {
-		return err
+	all, bad := a.store.all()
+	for _, err := range bad {
+		fmt.Fprintln(a.err, "ra-editor:", err)
 	}
-	if len(all) == 0 {
+	if len(all)+len(bad) == 0 {
 		fmt.Fprintln(a.out, "Nenhum acesso nesta máquina.")
 	}
 	for _, one := range all {
@@ -250,7 +260,7 @@ func (a *App) disconnect(ctx context.Context, name string) error {
 	if err != nil && !ended(err) {
 		return fmt.Errorf("o acesso continua valendo: %w", err)
 	}
-	return a.store.remove(name, a.exe)
+	return a.store.remove(one, a.exe)
 }
 
 // ended diz se a plataforma não reconhece mais a credencial.
@@ -268,7 +278,10 @@ func (a *App) proxy(ctx context.Context, name string) error {
 	}
 	again := "\nCrie outro código na página da sessão e rode: ra-editor connect " + one.URL
 	if !a.now().Before(one.ExpiresAt) {
-		return errors.Join(errors.New("o acesso venceu."+again), a.store.remove(name, a.exe))
+		return errors.Join(errors.New("o acesso venceu."+again), a.store.remove(one, a.exe))
+	}
+	if err := a.checkConfig(ctx, name); err != nil { // ela pode ter mudado desde o connect
+		return err
 	}
 	dial, cancel := context.WithTimeout(ctx, callTimeout)
 	defer cancel()
@@ -280,7 +293,7 @@ func (a *App) proxy(ctx context.Context, name string) error {
 			return fmt.Errorf("sem resposta da plataforma: %w", err)
 		}
 		if err = newRefusal(resp); ended(err) {
-			return errors.Join(errors.New(err.Error()+again), a.store.remove(name, a.exe))
+			return errors.Join(errors.New(err.Error()+again), a.store.remove(one, a.exe))
 		}
 		return err
 	}
