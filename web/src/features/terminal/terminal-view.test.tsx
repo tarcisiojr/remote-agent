@@ -159,7 +159,7 @@ it("guarda a digitação só na primeira conexão, e diz quando não guarda", as
   act(() => opened[0].handlers.onInputDiscarded())
   expect(screen.getByText(/Conectando ao terminal….*não será enviado/)).toBeTruthy()
 
-  act(() => opened[0].handlers.onClose(1006, ""))
+  act(() => opened[0].handlers.onClose(1006, "", false))
   expect(screen.getByText(/Conexão perdida.*não será enviado/)).toBeTruthy()
   await waitFor(() => expect(opened).toHaveLength(2))
   expect(opened[1].target.holdInput).toBe(false)
@@ -180,7 +180,7 @@ it("não confirma com Enter um texto recusado, nem em outra conexão", async () 
   opened[0].send.mockReturnValue(true)
   vi.useRealTimers()
   expect(ref.current!.submit("rode")).toBe(true)
-  act(() => opened[0].handlers.onClose(1006, ""))
+  act(() => opened[0].handlers.onClose(1006, "", false))
   await userEvent.click(screen.getByRole("button", { name: "Reconectar agora" }))
   await waitFor(() => expect(opened).toHaveLength(2))
   await waitFor(() => expect(opened[0].send).toHaveBeenLastCalledWith("\r"))
@@ -230,24 +230,43 @@ it("rola o histórico, ou manda a roda ao agente que pediu o mouse", async () =>
 
 it("reconecta sozinho, sob pedido, e reabre o terminal fechado", async () => {
   const { opened, view } = await mount()
-  act(() => opened[0].handlers.onClose(1006, ""))
+  act(() => opened[0].handlers.onClose(1006, "", false))
   expect(screen.getByText(/Tentando de novo em 1 s/)).toBeTruthy()
   await userEvent.click(screen.getByRole("button", { name: "Reconectar agora" }))
   await waitFor(() => expect(opened).toHaveLength(2))
   expect(opened[1].target.holdInput).toBe(false)
   expect(opened[0].close).toHaveBeenCalled()
 
-  act(() => opened[1].handlers.onClose(1013, ""))
+  act(() => opened[1].handlers.onClose(1013, "", false))
   expect(screen.getByText(/Tentando de novo em 2 s/)).toBeTruthy()
   await waitFor(() => expect(opened).toHaveLength(3))
 
-  act(() => opened[2].handlers.onClose(1000, ""))
+  act(() => opened[2].handlers.onClose(1000, "", false))
   expect(screen.getByText("O terminal foi fechado.")).toBeTruthy()
   await userEvent.click(screen.getByRole("button", { name: "Abrir de novo" }))
   await waitFor(() => expect(opened).toHaveLength(4))
   view.unmount()
-  opened[3].handlers.onClose(1006, "")
+  opened[3].handlers.onClose(1006, "", false)
   expect(terms.at(-1)!.dispose).toHaveBeenCalled()
+})
+
+it("avisa que as últimas teclas podem não ter chegado, até o terminal voltar", async () => {
+  const notice = /A última digitação pode não ter chegado/
+  const { opened } = await mount()
+  act(() => opened[0].handlers.onOpen())
+  act(() => opened[0].handlers.onClose(1006, "", true))
+  expect(screen.getByText(notice)).toBeTruthy()
+  await waitFor(() => expect(opened).toHaveLength(2))
+
+  // Outra tentativa que falha não responde à dúvida.
+  act(() => opened[1].handlers.onClose(1006, "", false))
+  expect(screen.getByText(notice)).toBeTruthy()
+  await userEvent.click(screen.getByRole("button", { name: "Reconectar agora" }))
+  await waitFor(() => expect(opened).toHaveLength(3))
+  act(() => opened[2].handlers.onOpen())
+  act(() => opened[2].handlers.onClose(1006, "", false))
+  expect(screen.getByText(/Conexão perdida/)).toBeTruthy()
+  expect(screen.queryByText(notice)).toBeNull()
 })
 
 it("não tira o foco de um painel aberto enquanto carregava", async () => {

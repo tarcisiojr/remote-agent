@@ -21,7 +21,8 @@ export interface TransportHandlers {
   /** O que estava guardado foi jogado fora, e nada mais é aceito até abrir. */
   onInputDiscarded(): void
   onOutput(data: Uint8Array | string): void
-  onClose(code: number, reason: string): void
+  /** `unanswered`: algo foi enviado e nada voltou depois, então pode não ter chegado ao agente. */
+  onClose(code: number, reason: string, unanswered: boolean): void
 }
 
 /** Canal bidirecional com o terminal de uma sessão. */
@@ -45,7 +46,11 @@ export function createWebSocketTransport(
 ): TerminalTransport {
   const ws = new WS(terminalUrl(location, target.sandboxId, target.session, target.cols, target.rows))
   ws.binaryType = "arraybuffer"
-  const input = createEarlyInput((data) => ws.send(encoder.encode(data)), handlers.onInputDiscarded)
+  let unanswered = false
+  const input = createEarlyInput((data) => {
+    unanswered = true
+    ws.send(encoder.encode(data))
+  }, handlers.onInputDiscarded)
   if (!target.holdInput) {
     input.discard()
   }
@@ -55,6 +60,7 @@ export function createWebSocketTransport(
   // saída é o sinal de que ele assumiu.
   let open = false
   ws.onmessage = (event: MessageEvent<ArrayBuffer | string>) => {
+    unanswered = false
     if (!open) {
       open = true
       handlers.onOpen()
@@ -64,7 +70,7 @@ export function createWebSocketTransport(
   }
   ws.onclose = (event) => {
     input.discard()
-    handlers.onClose(event.code, event.reason)
+    handlers.onClose(event.code, event.reason, unanswered)
   }
 
   return {

@@ -65,6 +65,40 @@ test("numa reconexão, o Enter dado às cegas não chega ao agente", async ({ ap
   expect((await terminal.text()).match(/eco:/g)).toHaveLength(1)
 })
 
+test("o que foi digitado sem resposta antes da queda é avisado, e não chega depois", async ({ app, person }) => {
+  await person.createSandbox({ title: "Emudece" })
+  await expectConnected(app, "Emudece")
+  await openSession(app, "Emudece", "muda")
+
+  // Um Relay que trava: a conexão segue aberta, e nada mais passa por ela.
+  let mute = false
+  let typed = 0
+  let drop = () => Promise.resolve()
+  await app.routeWebSocket(/\/sessions\/[^/]+\/terminal/, (ws) => {
+    const server = ws.connectToServer()
+    ws.onMessage((data) => void (mute ? typed++ : server.send(data)))
+    server.onMessage((data) => void (mute || ws.send(data)))
+    drop = () => ws.close({ code: 1012, reason: "teste" })
+  })
+  await app.reload()
+  const terminal = new TerminalPage(app)
+  await terminal.type("antes")
+  await terminal.expectText("eco: antes")
+
+  mute = true
+  await app.keyboard.type("perdida")
+  await app.keyboard.press("Enter")
+  await expect.poll(() => typed).toBeGreaterThan(0)
+  await drop()
+  await expect(app.getByText(/Conexão perdida.*A última digitação pode não ter chegado/)).toBeVisible()
+  mute = false
+
+  await expect(app.getByText(/Conexão perdida|Conectando ao terminal/)).toHaveCount(0, { timeout: 30_000 })
+  await terminal.type("depois")
+  await terminal.expectText("eco: depois")
+  expect(await terminal.text()).not.toContain("perdida")
+})
+
 test("a lista que vem sem a sessão por um instante não fecha o terminal", async ({ app, person }) => {
   await person.createSandbox({ title: "Oscila" })
   await expectConnected(app, "Oscila")

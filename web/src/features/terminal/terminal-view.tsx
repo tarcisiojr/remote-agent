@@ -40,7 +40,8 @@ type ConnectionState =
   /** `accepts`: o que for digitado agora é enviado quando o terminal abrir. */
   | { kind: "connecting"; accepts: boolean }
   | { kind: "open" }
-  | { kind: "reconnecting"; seconds: number }
+  /** `unsure`: as últimas teclas ficaram sem resposta. */
+  | { kind: "reconnecting"; seconds: number; unsure: boolean }
   | { kind: "ended" }
 
 const isTouch = () => window.matchMedia("(pointer: coarse)").matches
@@ -144,6 +145,7 @@ export function TerminalView({ sandboxId, session, transportFactory, loginNotice
     }
     let disposed = false
     let attempt = 0
+    let unsure = false
     let retryTimer: number | undefined
     let countdown: number | undefined
     const term = new Terminal(terminalOptions(isTouch(), readTerminalTheme()))
@@ -181,11 +183,12 @@ export function TerminalView({ sandboxId, session, transportFactory, loginNotice
         {
           onOpen: () => {
             attempt = 0
+            unsure = false
             setState({ kind: "open" })
           },
           onInputDiscarded: () => setState({ kind: "connecting", accepts: false }),
           onOutput: (data) => term.write(data),
-          onClose: (code) => {
+          onClose: (code, _reason, unanswered) => {
             if (disposed) {
               return
             }
@@ -193,20 +196,22 @@ export function TerminalView({ sandboxId, session, transportFactory, loginNotice
               setState({ kind: "ended" })
               return
             }
-            scheduleReconnect(code === CLOSE_TRY_AGAIN_LATER ? attempt + 1 : attempt)
+            scheduleReconnect(code === CLOSE_TRY_AGAIN_LATER ? attempt + 1 : attempt, unanswered)
           },
         }
       )
     }
 
-    const scheduleReconnect = (nextAttempt: number) => {
+    const scheduleReconnect = (nextAttempt: number, unanswered: boolean) => {
+      // O aviso fica até o terminal abrir: tentar de novo não responde à dúvida.
+      unsure ||= unanswered
       const delay = reconnectDelay(nextAttempt)
       attempt = nextAttempt + 1
       let seconds = Math.ceil(delay / 1000)
-      setState({ kind: "reconnecting", seconds })
+      setState({ kind: "reconnecting", seconds, unsure })
       countdown = window.setInterval(() => {
         seconds = Math.max(1, seconds - 1)
-        setState({ kind: "reconnecting", seconds })
+        setState({ kind: "reconnecting", seconds, unsure })
       }, 1000)
       retryTimer = window.setTimeout(() => {
         window.clearInterval(countdown)
@@ -293,7 +298,10 @@ function ConnectionStrip({ state, onReconnect }: { state: ConnectionState; onRec
       {state.kind === "reconnecting" && (
         <>
           <Spinner />
-          Conexão perdida. Tentando de novo em {state.seconds} s. {INPUT_NOT_SENT}
+          <span>
+            Conexão perdida. {state.unsure && "A última digitação pode não ter chegado. "}
+            Tentando de novo em {state.seconds} s. {INPUT_NOT_SENT}
+          </span>
           <Button size="xs" variant="ghost" onClick={onReconnect}>
             <RotateCwIcon data-icon="inline-start" />
             Reconectar agora

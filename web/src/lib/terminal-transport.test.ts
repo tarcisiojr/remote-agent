@@ -55,6 +55,22 @@ function open(holdInput: boolean) {
 }
 
 describe("createWebSocketTransport", () => {
+  it("diz se a última tecla ficou sem resposta quando a conexão cai", () => {
+    for (const [answered, typed] of [
+      [false, true],
+      [true, true],
+      [false, false],
+    ]) {
+      const { h, t, ws } = open(false)
+      ws.readyState = FakeWebSocket.OPEN
+      ws.onmessage?.({ data: "$ " })
+      if (typed) t.send("ls")
+      if (answered) ws.onmessage?.({ data: "ls" })
+      ws.onclose?.({ code: 1006, reason: "" })
+      expect(h.onClose).toHaveBeenCalledWith(1006, "", typed && !answered)
+    }
+  })
+
   it("conecta na URL da sessão e repassa eventos", () => {
     const h = handlers()
     const t = createWebSocketTransport(
@@ -88,7 +104,7 @@ describe("createWebSocketTransport", () => {
     expect(h.onOutput).toHaveBeenNthCalledWith(2, "texto")
 
     ws.onclose?.({ code: 1013, reason: "tarde" })
-    expect(h.onClose).toHaveBeenCalledWith(1013, "tarde")
+    expect(h.onClose).toHaveBeenCalledWith(1013, "tarde", false)
 
     t.close()
     expect(ws.closedWith).toBe(1000)
