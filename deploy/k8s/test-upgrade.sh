@@ -9,7 +9,7 @@
 set -eu
 # A versão publicada de onde a atualização parte. Só aqui: troque-a depois de
 # publicar uma versão (docs/operations/versoes.md).
-FROM=0.9.0
+FROM=0.10.0
 CHART=oci://ghcr.io/tarcisiojr/charts/remote-agents
 REGISTRY=10.96.250.250:5000 # registry.clusterIP de test-upgrade-values.yaml
 CLUSTER=remote-agents-upgrade

@@ -4,6 +4,12 @@ O que muda para quem instala e usa o Remote Agents. O formato segue o [Keep a Ch
 
 ## [Não lançado]
 
+## [0.11.0] - 2026-12-24
+
+Uma tarefa grande pode ser dividida entre vários agentes, com o resultado reunido num MR ou PR só. Dá para gravar uma sessão e rever depois, e abrir a sandbox no editor da sua máquina. E o Relay também passa a ter uma réplica de reserva.
+
+**Gravar e abrir no editor vêm desligados.** Dividir tarefas vem ligado, e nada começa sem a sua confirmação; para fechá-lo, desligue `split.enabled`.
+
 ### Adicionado
 
 - **Reserva também para o Relay**, com a mesma opção `highAvailability.enabled`, que continua desligada de fábrica. Uma segunda réplica assume sozinha quando a primeira cai, trava ou perde a rede, e nunca há duas atendendo. A queda do control plane não tira o Relay do ar, nem o contrário, e a de um nó com os dois custa uma espera só: [quanto leva e o que não cobre](docs/operations/alta-disponibilidade.md).
@@ -27,13 +33,17 @@ O que muda para quem instala e usa o Remote Agents. O formato segue o [Keep a Ch
 - As sandboxes novas percebem em até 15 segundos um Relay que parou de responder, e voltam em até 5, em vez de 30, depois que há um no ar. As já criadas continuam como estavam.
 - Quando muitas sandboxes voltam juntas, o Relay limita quantas consultam o control plane ao mesmo tempo. As outras esperam, sem perder o acesso.
 
+### Corrigido
+
+- **Ao criar uma sessão**, num instante raro o botão que a criou ficava com o foco, e o que se digitava não chegava ao terminal.
+
 ### O que muda ao atualizar
 
 - Quem já usa `highAvailability` marca antes o pod do Relay, para ele não sair do ar durante a troca: `kubectl -n ra-control label pod -l app=relay remote-agents.active=true`. São até 4 conexões a mais no Postgres.
 - Nada é gravado até a organização permitir. Antes de ligar, confira o espaço em disco do Postgres: as gravações ficam nele, cifradas com uma chave do cofre. Sem cofre, não dá para gravar.
 - **O backup não leva as gravações**, para uma apagada não voltar numa restauração.
 - **Sandboxes criadas antes da atualização** não abrem no editor: crie outra.
-- **Um arquivo de política exportado antes** não traz as duas regras novas, e aplicá-lo as deixa como estão.
+- **Um arquivo de política exportado antes** não traz as regras novas, e aplicá-lo as deixa como estão.
 
 ## [0.10.0] - 2026-12-24
 
@@ -398,7 +408,8 @@ A primeira versão. A plataforma funciona no ambiente local e no Kubernetes, mas
 
 - Uma sandbox com mais de 30 dias deixava de conectar para sempre, no Docker e no Kubernetes. Agora ela continua conectada, e as que já tinham parado voltam ao retomar.
 
-[Não lançado]: https://github.com/tarcisiojr/remote-agents/compare/v0.10.0...main
+[Não lançado]: https://github.com/tarcisiojr/remote-agents/compare/v0.11.0...main
+[0.11.0]: https://github.com/tarcisiojr/remote-agents/compare/v0.10.0...v0.11.0
 [0.10.0]: https://github.com/tarcisiojr/remote-agents/compare/v0.9.0...v0.10.0
 [0.9.0]: https://github.com/tarcisiojr/remote-agents/compare/v0.8.0...v0.9.0
 [0.8.0]: https://github.com/tarcisiojr/remote-agents/compare/v0.7.0...v0.8.0
