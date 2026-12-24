@@ -59,5 +59,5 @@ forward_web() {
   stop_forward
   kubectl -n ra-control port-forward svc/web 18080:80 >/dev/null &
   FORWARD=$!
-  curl -sf --retry 40 --retry-delay 1 --retry-connrefused -o /dev/null http://localhost:18080/healthz
+  curl -sf --retry 40 --retry-delay 1 --retry-all-errors -o /dev/null http://localhost:18080/healthz
 }
