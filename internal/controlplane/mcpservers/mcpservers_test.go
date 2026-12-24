@@ -221,6 +221,7 @@ type env struct {
 	remote *remote
 	log    *strings.Builder
 	lead   cp.User // maintainer do time
+	client *mcpservers.Client
 }
 
 func setup(t *testing.T) *env {
@@ -232,7 +233,8 @@ func setup(t *testing.T) *env {
 	e.lead = e.Person(t, "leo", cp.RoleDev)
 	e.Team(t, "time", map[*cp.User]cp.TeamRole{&e.Ana: cp.TeamMember, &e.lead: cp.TeamMaintainer})
 	e.db, e.boxes = storetest.NewFaulty(e.Store), &sandboxes{Service: e.Svc}
-	e.Service = mcpservers.New(e.db, e.vault, e.boxes, e.net, e.remote.client(t), slog.New(slog.NewTextHandler(e.log, nil)))
+	e.client = e.remote.client(t)
+	e.Service = mcpservers.New(e.db, e.vault, e.boxes, e.net, e.client, slog.New(slog.NewTextHandler(e.log, nil)))
 	return e
 }
 

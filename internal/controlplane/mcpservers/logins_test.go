@@ -3,6 +3,7 @@ package mcpservers_test
 import (
 	"context"
 	"errors"
+	"net"
 	"net/http"
 	"net/url"
 	"slices"
@@ -17,6 +18,7 @@ import (
 	"remote-agents/internal/controlplane/cptest"
 	"remote-agents/internal/controlplane/mcpservers"
 	"remote-agents/internal/controlplane/storetest"
+	"remote-agents/internal/standby"
 )
 
 const (
@@ -1107,4 +1109,25 @@ func TestCadastroRecusadoNaVolta(t *testing.T) {
 		t.Error("faltou o cadastro novo")
 	}
 	e.noSecrets(t)
+}
+
+// Uma réplica que perdeu a vez não fala com o servidor de login: a outra já pode ter gasto o
+// mesmo token de renovação (ADR 0058).
+func TestSemAVezNaoRenova(t *testing.T) {
+	e := setupLogin(t)
+	srv := e.approved(t)
+	e.connect(t, e.Ana, srv.ID)
+	sb := e.sandbox(t, "")
+	e.pass(2 * time.Hour)
+	before := e.login.Asked("/token")
+	e.remote.CloseClientConnections()
+	e.client.WrapDial(func(standby.Dial) standby.Dial {
+		return func(context.Context, string, string) (net.Conn, error) { return nil, errors.New("sem a vez") }
+	})
+	if got, failed := use(t, e.open(t, sb.ID, srv.ID), "docs"); !failed || e.login.Asked("/token") != before {
+		t.Errorf("%q", got)
+	}
+	if v := e.view(t, e.Ana); v.State != mcpservers.LoginConnected {
+		t.Errorf("a conexão continua boa para a outra réplica: %+v", v)
+	}
 }

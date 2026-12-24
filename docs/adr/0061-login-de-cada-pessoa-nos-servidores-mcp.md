@@ -33,7 +33,8 @@ O login traz três riscos novos. O token age em nome de uma pessoa. O endereço 
 ## Consequências
 
 - Sem a conta conectada, o agente recebe o servidor sem ferramentas e com o texto do que a pessoa precisa fazer.
-- As autorizações em andamento ficam em memória: se o control plane reinicia no meio, a pessoa começa de novo.
+- As autorizações em andamento ficam em memória: se o control plane reinicia no meio, ou a [reserva](0058-reserva-do-control-plane.md) assume, a pessoa começa de novo.
+- Uma réplica que perdeu a vez não renova nem grava: os pedidos ao servidor de login passam pela mesma barreira.
 - Se o control plane para à força enquanto o cofre está fora, um token recém-renovado se perde, e a pessoa autoriza de novo.
 - Não servem os servidores que só seguem especificações antigas, sem os dados da RFC 9728, nem os sem PKCE.
 - A descrição das ferramentas pode mudar conforme a conta. Por isso, num servidor destes, só se avisa a que mudou, não a que apareceu.
