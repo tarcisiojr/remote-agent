@@ -24,6 +24,7 @@ WORKFLOW = "https://github.com/acme/remote-agents/.github/workflows/release.yml@
 PLATFORM = "remote-agents/platform"
 OUTSIDE = "imagens de fora da plataforma"
 UNPROVEN = "sem a assinatura esperada"
+SILENT = "failed calling webhook"
 KYVERNO = ("-n", "kyverno")
 CONTROLLER = "deploy/kyverno-admission-controller"
 
@@ -67,14 +68,27 @@ def attempt(thing):
     return kubectl("create", "--dry-run=server", "-f", "-", stdin=json.dumps(thing)).stderr
 
 
+def answer(thing):
+    """A resposta do Kyverno. Ficar sem ela, com ele no ar, é da máquina do teste, e não uma
+    recusa: tenta de novo, e avisa."""
+    for turn in range(1, 4):
+        said = attempt(thing)
+        if SILENT not in said:
+            return said
+        print(f"AVISO: o Kyverno não respondeu (tentativa {turn} de 3): {said.strip()}", flush=True)
+    for line in kubectl(*KYVERNO, "logs", CONTROLLER, "--tail", "30").stdout.splitlines():
+        print("FAIL kyverno:", line, flush=True)
+    return said
+
+
 def accepts(what, thing):
-    if said := attempt(thing):
+    if said := answer(thing):
         fail(f"deveria aceitar {what}: {said}")
     print("ok: aceita", what, flush=True)
 
 
 def refuses(what, thing, why):
-    said = attempt(thing)
+    said = attempt(thing) if why == SILENT else answer(thing)
     if why not in said:
         fail(f"deveria recusar {what} por '{why}', e disse: {said or 'aceito'}")
     print("ok: recusa", what, flush=True)
@@ -296,15 +310,15 @@ try:
     must(*KYVERNO, "patch", CONTROLLER, "--type=json", "-p",
          json.dumps([{"op": "add", "path": "/spec/template/spec/nodeSelector", "value": {"teste": "nenhum"}},
                      {"op": "replace", "path": "/spec/strategy", "value": {"type": "Recreate"}}]))
-    wait("Kyverno fora do ar", lambda: "failed calling webhook" in attempt(pod(good)), 120)
-    refuses("sem o Kyverno, até a assinada", pod(good), "failed calling webhook")
+    wait("Kyverno fora do ar", lambda: SILENT in attempt(pod(good)), 120)
+    refuses("sem o Kyverno, até a assinada", pod(good), SILENT)
     accepts("sem o Kyverno, o que é de outro namespace", pod(bad["image"], "default"))
-    if "failed calling webhook" not in scale("parada", 1):
+    if SILENT not in scale("parada", 1):
         fail("sem o Kyverno, a retomada deveria ser recusada na hora")
     if must("-n", "ra-exec", "get", "statefulset", "parada", "-o", "jsonpath={.spec.replicas}") != "0":
         fail("a sandbox recusada deveria continuar suspensa")
     out = install(ref(PLATFORM, newer), *ON)
-    if not out.returncode or "failed calling webhook" not in out.stderr:
+    if not out.returncode or SILENT not in out.stderr:
         fail(f"sem o Kyverno, a atualização deveria ser recusada: {out.stderr}")
     if uid("-n", "ra-exec", "get", "pod", "nova-0") != running:
         fail("a sandbox ligada deveria continuar a mesma")
