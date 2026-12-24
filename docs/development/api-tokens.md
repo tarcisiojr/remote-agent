@@ -167,4 +167,5 @@ acionando agentes com as suas contas. Procure na auditoria do token:
 - `blueprint.update`: volte à versão anterior, porque ela vale para as próximas sandboxes.
 
 O mesmo vale se a sua senha vazou. Quando um administrador a redefine, os seus
-tokens são apagados; quando é você que a troca, marque a opção de apagá-los.
+tokens são apagados, e as contas de chat ligadas, desfeitas; quando é você que a
+troca, marque a opção de cortá-los.

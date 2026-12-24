@@ -20,7 +20,7 @@ No mesmo lugar, a organização pode exigir o [segundo fator](segundo-fator.md) 
 ### Antes de aumentar a validade
 
 - **O papel, os [times por grupo](grupos-do-login.md) e o acesso vêm do provedor só na entrada.** Quem saiu da empresa, ou perdeu o papel ou o grupo lá, continua com o de antes até entrar de novo. Com 30 dias de validade, pode ser um mês: bloqueie a pessoa em **Configurações → Acesso**, ou deixe o provedor [avisar por SCIM](contas-pelo-provedor.md) quem saiu.
-- **Os [tokens de API](../development/api-tokens.md) têm validade própria, mas contam a última entrada.** Os de quem usa um provedor param 30 dias depois dela, ou no prazo da organização, e continuar conectado não conta como entrar. Se o login durar esse prazo ou mais, os tokens param com a pessoa ainda na plataforma: é preciso sair e entrar de novo. A tela avisa quando os dois prazos se encontram.
+- **Os [tokens de API](../development/api-tokens.md) têm validade própria, mas contam a última entrada.** Os de quem usa um provedor param 30 dias depois dela, ou no prazo da organização, e continuar conectado não conta como entrar. O mesmo prazo vale para a [conversa pelo chat](conversa-pelo-chat.md). Se o login durar esse prazo ou mais, os dois param com a pessoa ainda na plataforma: é preciso sair e entrar de novo. A tela avisa quando os dois prazos se encontram.
 
 ## Quando o login acaba
 
@@ -42,7 +42,7 @@ Não guarda o endereço IP, a localização nem o texto completo com que o naveg
 
 ## Encerrar os logins de alguém
 
-Em **Configurações → Acesso**, o botão de encerrar os logins tira a pessoa de todos os navegadores na hora. Quem administra não vê quais eram. Ela **pode entrar de novo**, e os tokens de API dela continuam: para impedir os dois, use **Bloquear**.
+Em **Configurações → Acesso**, o botão de encerrar os logins tira a pessoa de todos os navegadores na hora. Quem administra não vê quais eram. Ela **pode entrar de novo**, e os tokens de API e as contas de chat dela continuam: para impedir tudo, use **Bloquear**.
 
 Quem perdeu o celular precisa de outra ação, na mesma lista: [zerar o segundo fator](segundo-fator.md#perdeu-o-celular).
 

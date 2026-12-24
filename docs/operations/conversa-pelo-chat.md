@@ -20,6 +20,8 @@ Tudo vem desligado. Quem administra liga o canal, e cada pessoa liga a própria 
 
 O aviso só sai se ninguém estiver com a sessão aberta. Para desfazer a ligação, use **Desligar** na mesma tela: vale na hora.
 
+Você recebe um aviso quando uma conta é ligada à sua, se já conectou o espaço do Google Chat. A tela mostra o **ID** da conta. No Slack, compare com o do seu perfil, em **Copiar ID do membro**.
+
 ### Quando a mensagem não chega
 
 O fio sempre diz que não chegou e por quê. Nada fica guardado para depois: mande de novo.
@@ -30,6 +32,9 @@ O fio sempre diz que não chegou e por quê. Nada fica guardado para depois: man
 - **A sandbox não está ligada**, ou a sessão foi encerrada.
 - **As regras não deixam**, ou você perdeu o acesso.
 - **A mensagem tem um anexo**, passa de 2.000 caracteres, parece ter uma credencial ou passou de 10 por minuto.
+- **Faz tempo demais que você não entra na plataforma**, se entra por um provedor de login: saia e entre de novo. O prazo é o mesmo dos [tokens de API](../development/api-tokens.md), 30 dias de fábrica, e quem administra o muda em **Configurações → Acesso**.
+
+Se a resposta anterior do agente ainda não tinha ido para o fio, ela vai antes da sua mensagem. Quando isso não é possível, o fio diz para ler na sessão.
 
 "Não sei se a mensagem chegou" quer dizer isso mesmo: confira na sessão antes de repetir, para o agente não receber o pedido duas vezes.
 
@@ -72,16 +77,17 @@ Desligar para tudo e guarda as contas ligadas. Trocar os segredos pelos de outro
 | A resposta do agente | só o aviso de que ele respondeu | o texto, até 3.000 caracteres |
 | O que a pessoa escreve no fio | não chega ao agente | chega |
 
-Ela vale também para os avisos por webhook num espaço do Google Chat.
+Ela vale também para os avisos por webhook num espaço do Google Chat, inclusive o título do MR que o agente abre.
 
 **Pense antes de ligar.** O que sai fica guardado no serviço de chat, fora da sua retenção, e quem administra a organização do chat pode conseguir ler. A plataforma tira do texto o que parece uma credencial, mas nenhum filtro acha todas.
 
 ## Segurança
 
-- **Todo pedido é conferido.** Do Slack, a assinatura HMAC, com até 5 minutos de idade. Do Google, o token assinado por ele, com emissor, público e prazo. O resto recebe 401, sem explicação.
+- **Todo pedido é conferido.** Do Slack, a assinatura HMAC, com até 5 minutos de idade. Do Google, o token assinado por ele, com emissor, público e prazo. O token do Google não diz de que app veio: use o endereço só no seu. O resto recebe 401, sem explicação.
 - **O token do Google não assina o texto.** Não ponha entre o Google e a plataforma um proxy em que você não confia.
-- **Só mensagem direta.** Num canal ou espaço, o app só diz que não conversa ali.
-- **A mensagem vale com o acesso que a pessoa tem naquele instante**, e só para as sessões dela. Bloqueada, com a senha por trocar ou sem o [segundo fator](segundo-fator.md) que a organização exige, nada entra nem sai.
+- **Só mensagem direta.** Num canal ou espaço, o app só responde a quem o menciona, para dizer que não conversa ali.
+- **A mensagem vale com o acesso que a pessoa tem naquele instante**, e só para as sessões dela. Bloqueada, com a senha por trocar, sem o [segundo fator](segundo-fator.md) que a organização exige ou sem um login recente no provedor, nada entra nem sai.
+- **Uma senha redefinida** por quem administra, ou o corte pelo [SCIM](contas-pelo-provedor.md), desfaz as contas ligadas. Ao trocar a própria senha, a pessoa escolhe.
 - **O texto do agente** vai citado, com `>` em cada linha, sem mencionar ninguém e sem esconder um link.
 - **A mesma entrega não vale duas vezes.**
 - **Os segredos** ficam no cofre. Não voltam para a tela nem aparecem em registros, na auditoria ou no [backup](backup.md).
@@ -96,7 +102,7 @@ Confira na primeira instalação:
 - **Google Chat: a resposta no mesmo fio, em mensagem direta.** A documentação se contradiz sobre isso. Se cada resposta abrir um fio novo, a conversa continua, no fio mais recente.
 - **Google Chat: o emissor e o formato do token.** Se todo pedido receber 401 com a configuração acima, abra uma issue.
 - **Slack: `thread_ts` nas respostas em mensagem direta.** Sem ele, a resposta seria lida como uma mensagem fora do fio.
-- **O limite de mensagens de cada serviço** com muitas pessoas. Quando ele recusa por excesso, a plataforma espera 30 segundos e tenta de novo.
+- **O limite de mensagens de cada serviço** com muitas pessoas. Quando ele recusa por excesso, a plataforma deixa só aquela conversa descansar, pelo tempo que ele pedir, até 5 minutos. Cada pessoa recebe até 10 avisos por minuto; os outros esperam.
 
 ## Fora desta entrega
 

@@ -31,7 +31,7 @@ A plataforma precisa ser alcançada pelo provedor, com HTTPS. Se ele está na in
 
 ## Quando alguém é desligado
 
-- Os logins no navegador e os tokens de API são apagados.
+- Os logins no navegador e os tokens de API são apagados, e as contas de chat, desligadas.
 - Os terminais, os previews, os convites e o controle de sessão caem.
 - Os gatilhos e agendamentos dela param de acionar agentes.
 - **As sandboxes, os blueprints e o resto ficam**, para alguém do time continuar.

@@ -9,7 +9,7 @@ Além da senha, a pessoa informa um código que muda a cada 30 segundos num apli
 3. Digite o código que o aplicativo mostrar. Só então ele passa a valer.
 4. Guarde os **10 códigos de recuperação** fora do celular. Eles aparecem uma vez, e cada um entra uma vez no lugar do código.
 
-Ao ligar ou trocar, os seus outros navegadores saem da conta. Os [tokens de API](../development/api-tokens.md) continuam, a não ser que você marque para apagá-los: faça isso se outra pessoa pode ter usado a sua senha.
+Ao ligar ou trocar, os seus outros navegadores saem da conta. Os [tokens de API](../development/api-tokens.md) e as contas de chat ligadas continuam, a não ser que você marque para cortá-los: faça isso se outra pessoa pode ter usado a sua senha.
 
 Na mesma tela, com a senha e um código, você troca de aplicativo, gera outros códigos de recuperação (os de antes param) e desliga. Cada mudança vai para a auditoria e avisa você no Google Chat, se você ligou os avisos em **Configurações → Avisos**. Os avisos também chegam quando quem administra zera o seu segundo fator ou gera uma senha nova para a sua conta.
 

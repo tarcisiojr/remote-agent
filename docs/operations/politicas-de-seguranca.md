@@ -71,7 +71,7 @@ O nome do perfil não garante nada: leia a comparação. O Restrito não traz va
 - **Variáveis da pessoa nas tarefas.** As de gatilhos e agendamentos seguem sem nenhuma, mesmo as já escolhidas. Um agente cuja chave é uma variável da pessoa deixa de funcionar nelas.
 - **A correção do CI.** O agente não recebe mais falhas; a correção que ele já começou segue.
 - **Logins antigos.** Quem entrou há mais de 8 horas, ou está há 30 minutos sem usar, entra de novo. O que roda nas sandboxes continua.
-- **Contas com senha sem segundo fator.** Os logins caem, os tokens de API param, e a pessoa liga o dela ao entrar. Quem aplica o perfil precisa já ter o seu: sem ele, a mudança é recusada.
+- **Contas com senha sem segundo fator.** Os logins caem, os tokens de API e a conversa pelo chat param, e a pessoa liga o dela ao entrar. Quem aplica o perfil precisa já ter o seu: sem ele, a mudança é recusada.
 
 Antes de aplicá-lo, confira se a [base de falhas](seguranca-blueprints.md) está em dia: sem ela, as imagens ficam sem verificação, e os blueprints delas param de abrir sandboxes.
 

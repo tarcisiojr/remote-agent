@@ -60,7 +60,7 @@ test.describe("conversa pelo chat", () => {
       expect(await slack.say(dm, code, { secret: "outro" })).toBe(401)
       expect(await slack.say(dm, code)).toBe(200)
       expect((await nextMessage(dm.channel, seen++)).text).toContain(ana.email)
-      await expect(page.getByText(/^Conta ligada/)).toBeVisible()
+      await expect(page.getByText(/^Conta ligada.*\(ID /)).toBeVisible()
       expect(await slack.say(stranger, code)).toBe(200)
       expect((await nextMessage(stranger.channel, 0)).text).not.toContain(ana.email)
     })
