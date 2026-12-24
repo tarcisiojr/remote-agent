@@ -37,10 +37,17 @@ const (
 	reserveWait  = 10 * time.Second
 )
 
+// ledger é o registro da vez, com a barreira que encerra as conexões de quem a perdeu.
+type ledger interface {
+	standby.Ledger
+	Fence(ctx context.Context, epoch int32) error
+	Close()
+}
+
 // turn é a vez desta réplica. nil é uma plataforma sem reserva.
 type turn struct {
 	log    *slog.Logger
-	ledger *pgstore.Turns
+	ledger ledger
 	lease  *standby.Lease
 	guard  *standby.Guard
 	front  *standby.Front
@@ -81,38 +88,49 @@ func waitTurn(ctx context.Context, log *slog.Logger, reg *metrics.Registry) (*tu
 	if os.Getenv("CP_OPENBAO_URL") == "" {
 		return nil, errors.New("CP_STANDBY exige CP_OPENBAO_URL: sem o cofre, cada réplica teria os próprios segredos")
 	}
-	if t.ledger, err = pgstore.OpenTurns(ctx, must("CP_DATABASE_URL"), ttl); err != nil {
+	turns, err := pgstore.OpenTurns(ctx, must("CP_DATABASE_URL"), ttl, log)
+	if err != nil {
 		return nil, err
 	}
-	elector := &standby.Elector{Ledger: t.ledger, ID: t.pod + "/" + strings.ToLower(rand.Text()[:8]), TTL: ttl, Log: log, Able: t.ledger.Able}
+	t.ledger = turns
+	elector := &standby.Elector{Ledger: turns, ID: t.pod + "/" + strings.ToLower(rand.Text()[:8]), TTL: ttl, Log: log, Able: turns.Able}
 	t.front = &standby.Front{Elector: elector}
-	telemetry.Turn(reg, elector.Lease)
+	telemetry.Turn(reg, t.front.Lease)
 	if err := t.listen(ctx); err != nil {
 		return nil, err
 	}
-	if t.lease, err = elector.Acquire(ctx); err != nil {
+	if err := t.assume(ctx, func() { os.Exit(1) }); err != nil {
 		return nil, err
+	}
+	return t, nil
+}
+
+// assume espera a vez e só volta quando nada da réplica anterior pode mais gravar. Se a vez
+// se perder depois disso, exit termina o processo.
+func (t *turn) assume(ctx context.Context, exit func()) (err error) {
+	if t.lease, err = t.front.Elector.Acquire(ctx); err != nil {
+		return err
 	}
 	t.front.Begin()
 	t.guard.Hold(t.lease)
 	keep, stop := context.WithCancel(context.WithoutCancel(ctx)) // a vez dura até a parada terminar
 	t.stopKeeping = stop
 	go t.lease.Keep(keep)
-	go t.exitWhenLost()
+	go t.exitWhenLost(exit)
 	if err := t.ledger.Fence(ctx, t.lease.Turn.Epoch); err != nil {
 		t.leave()
-		return nil, err
+		return err
 	}
-	return t, nil
+	return nil
 }
 
 // exitWhenLost termina o processo se a vez acabar: a outra réplica já pode estar para
 // começar, e nada do que está na memória daqui vale mais.
-func (t *turn) exitWhenLost() {
+func (t *turn) exitWhenLost(exit func()) {
 	<-t.lease.Lost()
 	t.guard.Cut()
 	t.log.Error("esta réplica perdeu a vez e vai terminar; ela volta como reserva")
-	os.Exit(1)
+	exit()
 }
 
 func (t *turn) listen(ctx context.Context) error {
@@ -208,16 +226,18 @@ func (t *turn) cut() {
 	}
 }
 
-// protect põe na guarda os clientes que não partem do transporte padrão.
-func (t *turn) protect(clients ...interface {
-	WrapDial(wrap func(standby.Dial) standby.Dial)
-}) {
-	if t == nil {
-		return
+// outboundClients cria os clientes que não partem do transporte padrão, já na guarda da vez.
+func outboundClients(t *turn) (*webhooks.Sender, *mcpservers.Client, error) {
+	sender, hooksErr := webhooks.NewSender(os.Getenv("CP_WEBHOOK_ALLOWED_CIDRS"), os.Getenv("CP_WEBHOOK_PROXY"))
+	mcp, mcpErr := mcpservers.NewClient(os.Getenv("CP_MCP_ALLOWED_CIDRS"), os.Getenv("CP_MCP_PROXY"))
+	if err := errors.Join(hooksErr, mcpErr); err != nil {
+		return nil, nil, err
 	}
-	for _, c := range clients {
-		c.WrapDial(t.guard.Dial)
+	if t != nil {
+		sender.WrapDial(t.guard.Dial)
+		mcp.WrapDial(t.guard.Dial)
 	}
+	return sender, mcp, nil
 }
 
 // leave entrega a vez. Chame com o banco já fechado: daqui em diante nada mais sai deste
@@ -249,10 +269,9 @@ func preflight(ctx context.Context, log *slog.Logger) (provider.Provider, error)
 	_, _, ttlErr := tokenTTLs()
 	_, repeatErr := repeatLimit()
 	_, imagesErr := cp.ParseAgentImages(os.Getenv("CP_AGENT_IMAGES"))
-	_, hooksErr := webhooks.NewSender(os.Getenv("CP_WEBHOOK_ALLOWED_CIDRS"), os.Getenv("CP_WEBHOOK_PROXY"))
-	_, mcpErr := mcpservers.NewClient(os.Getenv("CP_MCP_ALLOWED_CIDRS"), os.Getenv("CP_MCP_PROXY"))
+	_, _, clientsErr := outboundClients(nil)
 	prov, provErr := computeProvider()
-	if err := errors.Join(catalogErr, keys.Check(), relayErr, limitsErr, ttlErr, repeatErr, imagesErr, hooksErr, mcpErr, provErr); err != nil {
+	if err := errors.Join(catalogErr, keys.Check(), relayErr, limitsErr, ttlErr, repeatErr, imagesErr, clientsErr, provErr); err != nil {
 		return nil, err
 	}
 	if _, err := authenticator(ctx, log, env("CP_PUBLIC_URL", "http://localhost:5173")); err != nil {

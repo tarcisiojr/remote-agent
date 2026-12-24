@@ -37,7 +37,7 @@ groups:
         labels: { severity: critical }
         annotations:
           summary: "Nenhuma réplica do control plane está atendendo"
-          description: "As réplicas estão de pé e nenhuma assumiu. Veja nos registros delas o que esperam: o banco, ou uma conexão que não confirma ter parado (docs/operations/alta-disponibilidade.md)."
+          description: "As réplicas estão de pé e nenhuma atende. Veja nos registros delas o que esperam: o banco, uma conexão da réplica anterior que não termina ou uma migração demorada, que acaba sozinha (docs/operations/alta-disponibilidade.md)."
       - alert: RemoteAgentsSemReserva
         expr: >-
           max by (component) (remote_agents_standby_replicas) == 0

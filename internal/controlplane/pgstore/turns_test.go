@@ -1,24 +1,36 @@
 package pgstore
 
 import (
+	"bytes"
 	"context"
+	"crypto/rand"
+	"encoding/binary"
 	"errors"
+	"fmt"
+	"io"
+	"log/slog"
+	"net"
+	"strconv"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"remote-agents/internal/controlplane/storetest"
 	"remote-agents/internal/standby"
 )
 
+var quiet = slog.New(slog.DiscardHandler)
+
 func plainDial(next standby.Dial) standby.Dial { return next }
 
 func openTurns(t *testing.T, url string) *Turns {
 	t.Helper()
-	turns, err := OpenTurns(t.Context(), url, standby.DefaultTTL)
+	turns, err := OpenTurns(t.Context(), url, standby.DefaultTTL, quiet)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -61,7 +73,7 @@ func TestVezEDeQuemATomouPrimeiro(t *testing.T) {
 	opened := make(chan error, 6)
 	for range cap(opened) {
 		go func() {
-			turns, err := OpenTurns(context.Background(), url, standby.DefaultTTL)
+			turns, err := OpenTurns(context.Background(), url, standby.DefaultTTL, quiet)
 			if err == nil {
 				turns.Close()
 			}
@@ -197,26 +209,151 @@ func TestBarreiraQueNaoSeConfirmaNaoDeixaComecar(t *testing.T) {
 	if _, err := holder.Exec(t.Context(), "SELECT pg_advisory_lock_shared($1, 1)", int32(turnLock)); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := holder.Exec(t.Context(), "CREATE ROLE ra_fraco LOGIN PASSWORD 'fraco'; GRANT ALL ON ALL TABLES IN SCHEMA public TO ra_fraco"); err != nil && !strings.Contains(err.Error(), "already exists") {
+	weak := "ra_fraco_" + strings.ToLower(rand.Text()) // os papéis são do servidor inteiro
+	if _, err := holder.Exec(t.Context(), "CREATE ROLE "+weak+" LOGIN PASSWORD 'fraco'"); err != nil {
 		t.Fatal(err)
 	}
+	defer func() {
+		if _, err := holder.Exec(context.Background(), "DROP ROLE "+weak); err != nil {
+			t.Error(err)
+		}
+	}()
 	cfg, err := pgxpool.ParseConfig(url)
 	if err != nil {
 		t.Fatal(err)
 	}
-	cfg.ConnConfig.User, cfg.ConnConfig.Password = "ra_fraco", "fraco"
+	cfg.ConnConfig.User, cfg.ConnConfig.Password = weak, "fraco"
 	pool, err := pgxpool.NewWithConfig(t.Context(), cfg)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer pool.Close()
-	if err := (&Turns{pool: pool, ttl: turns.ttl}).Fence(t.Context(), 2); err == nil {
-		t.Error("a barreira passou com uma conexão da vez anterior aberta")
+	var denied *pgconn.PgError
+	if err := (&Turns{pool: pool, ttl: turns.ttl, log: quiet}).Fence(t.Context(), 2); !errors.As(err, &denied) || denied.Code != "42501" {
+		t.Errorf("a barreira deveria parar na falta de permissão: %v", err)
 	}
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	if err := turns.Fence(ctx, 2); err == nil {
-		t.Error("a barreira cancelada passou")
+	if err := turns.Fence(ctx, 2); !errors.Is(err, context.Canceled) {
+		t.Errorf("a barreira cancelada: %v", err)
+	}
+}
+
+// Enquanto a barreira não se confirma, ninguém atende: os registros dizem o que falta.
+func TestBarreiraPresaAvisa(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		var out bytes.Buffer
+		log := slog.New(slog.NewTextHandler(&out, nil))
+		started := time.Now()
+		err := waitGone(t.Context(), log, func(context.Context) (int, error) {
+			switch waited := time.Since(started); {
+			case waited < time.Second:
+				return 5, nil
+			case waited < 40*time.Second:
+				return 2, nil
+			}
+			return 0, nil
+		})
+		if err != nil || strings.Count(out.String(), "conexoes=2") != 2 || strings.Contains(out.String(), "conexoes=5") {
+			t.Errorf("%v\n%s", err, out.String())
+		}
+		out.Reset()
+		if err := waitGone(t.Context(), log, func(context.Context) (int, error) { return 0, nil }); err != nil || out.Len() != 0 {
+			t.Errorf("uma troca comum avisou: %v %s", err, out.String())
+		}
+		ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+		defer cancel()
+		if err := waitGone(ctx, log, func(context.Context) (int, error) { return 1, nil }); !errors.Is(err, context.DeadlineExceeded) {
+			t.Errorf("parada no meio da barreira: %v", err)
+		}
+	})
+}
+
+// pooler repassa ao Postgres e troca o PID que ele anuncia, como faz um PgBouncer.
+func pooler(t *testing.T, url string) string {
+	t.Helper()
+	cfg, err := pgx.ParseConfig(url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { ln.Close() })
+	go func() {
+		for {
+			client, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			server, err := net.Dial("tcp", net.JoinHostPort(cfg.Host, strconv.Itoa(int(cfg.Port))))
+			if err != nil {
+				client.Close()
+				return
+			}
+			go func() { defer server.Close(); _, _ = io.Copy(server, client) }()
+			go func() {
+				defer client.Close()
+				for { // cada mensagem é um tipo, o tamanho e o corpo
+					head := make([]byte, 5)
+					if _, err := io.ReadFull(server, head); err != nil {
+						return
+					}
+					body := make([]byte, binary.BigEndian.Uint32(head[1:])-4)
+					if _, err := io.ReadFull(server, body); err != nil {
+						return
+					}
+					if head[0] == 'K' {
+						body[3] ^= 1
+					}
+					if _, err := client.Write(append(head, body...)); err != nil {
+						return
+					}
+				}
+			}()
+		}
+	}()
+	return fmt.Sprintf("postgres://%s:%s@%s/%s?sslmode=disable", cfg.User, cfg.Password, ln.Addr(), cfg.Database)
+}
+
+func TestRecusaIntermediarioDoBanco(t *testing.T) {
+	url := storetest.NewDatabase(t)
+	through := pooler(t, url)
+	if turns, err := OpenTurns(t.Context(), through, standby.DefaultTTL, quiet); !errors.Is(err, errPooled) {
+		if err == nil {
+			turns.Close()
+		}
+		t.Errorf("a trava não vale através de um intermediário: %v", err)
+	}
+	openTurns(t, url)
+}
+
+// A presença segue o prazo: com o mais longo, a reserva consulta a cada 8 segundos.
+func TestReservaContaEnquantoConsulta(t *testing.T) {
+	url := storetest.NewDatabase(t)
+	for ttl, late := range map[time.Duration]time.Duration{standby.MinTTL: 5 * time.Second, standby.DefaultTTL: 8 * time.Second, standby.MaxTTL: 40 * time.Second} {
+		turns, err := OpenTurns(t.Context(), url, ttl, quiet)
+		if err != nil {
+			t.Fatal(err)
+		}
+		a := take(t, turns, "a")
+		count := func(ago time.Duration) int {
+			t.Helper()
+			watch(t, turns, "b")
+			if _, err := turns.pool.Exec(t.Context(), "UPDATE platform_reserves SET seen_at = now() - make_interval(secs => $1)", ago.Seconds()); err != nil {
+				t.Fatal(err)
+			}
+			n, err := turns.Renew(t.Context(), a)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return n
+		}
+		if count(late) != 1 || count(ttl) != 0 {
+			t.Errorf("com o prazo de %s, a reserva some cedo ou tarde demais", ttl)
+		}
+		turns.Close()
 	}
 }
 
@@ -320,7 +457,7 @@ func TestReservaRecusaBancoMaisNovo(t *testing.T) {
 }
 
 func TestVezSemBanco(t *testing.T) {
-	if _, err := OpenTurns(t.Context(), "isto não é um endereço", time.Second); err == nil {
+	if _, err := OpenTurns(t.Context(), "isto não é um endereço", time.Second, quiet); err == nil {
 		t.Error("endereço inválido")
 	}
 	if _, err := OpenActive(t.Context(), "isto não é um endereço", 1, plainDial); err == nil {

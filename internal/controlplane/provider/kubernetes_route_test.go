@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"maps"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -109,5 +110,17 @@ func TestTrafegoQueNaoDeuParaMudar(t *testing.T) {
 		if fail == "PATCH pods/cp-a" && f.labels["cp-b"][activeLabel] != "" {
 			t.Error("as duas receberiam o tráfego")
 		}
+	}
+}
+
+// A guarda da vez fica no transporte padrão, e o cliente do cluster precisa passar por ela:
+// uma réplica que perdeu a vez não cria nem apaga sandbox.
+func TestClienteDoClusterConectaPeloTransportePadrao(t *testing.T) {
+	base := http.DefaultTransport.(*http.Transport)
+	before, refused := base.DialContext, errors.New("fora da vez")
+	base.DialContext = func(context.Context, string, string) (net.Conn, error) { return nil, refused }
+	defer func() { base.DialContext = before }()
+	if _, err := clusterTransport(nil).DialContext(t.Context(), "tcp", "kubernetes.default.svc:443"); !errors.Is(err, refused) {
+		t.Errorf("conectou por fora da guarda: %v", err)
 	}
 }

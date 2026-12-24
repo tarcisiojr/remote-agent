@@ -331,11 +331,10 @@ func run(log *slog.Logger) error {
 	go svc.WatchUsage(ctx, time.Minute)
 	go svc.WatchRetention(ctx, 10*time.Minute)
 
-	sender, err := webhooks.NewSender(os.Getenv("CP_WEBHOOK_ALLOWED_CIDRS"), os.Getenv("CP_WEBHOOK_PROXY"))
+	sender, mcpClient, err := outboundClients(turn)
 	if err != nil {
 		return err
 	}
-	turn.protect(sender)
 	hooks := webhooks.New(store, userSecrets, svc, sender, measures, log)
 	go hooks.Watch(ctx, 2*time.Second)
 
@@ -366,11 +365,6 @@ func run(log *slog.Logger) error {
 	}
 	importAccounts(ctx, accounts, log)
 	vars := variables.New(store, userSecrets, svc)
-	mcpClient, err := mcpservers.NewClient(os.Getenv("CP_MCP_ALLOWED_CIDRS"), os.Getenv("CP_MCP_PROXY"))
-	if err != nil {
-		return err
-	}
-	turn.protect(mcpClient)
 	servers := mcpservers.New(store, userSecrets, svc, networks, mcpClient, log)
 	people := teams.New(store, svc, accounts, vars, servers)
 	people.WouldBlock = imageService.WouldBlock

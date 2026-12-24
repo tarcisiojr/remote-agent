@@ -121,11 +121,16 @@ func NewKubernetesInCluster(cfg KubernetesConfig) (*Kubernetes, error) {
 		cfg.URL = "https://kubernetes.default.svc"
 	}
 	cfg.TokenFile = serviceAccountDir + "/token"
-	tr := &http.Transport{
-		DialContext:     http.DefaultTransport.(*http.Transport).DialContext, // o prazo da vez, onde há reserva
-		TLSClientConfig: &tls.Config{RootCAs: pool, MinVersion: tls.VersionTLS12},
+	return NewKubernetes(cfg, &http.Client{Transport: clusterTransport(pool), Timeout: 30 * time.Second}), nil
+}
+
+// clusterTransport confia só na CA do cluster e conecta como o transporte padrão, que é
+// onde fica a guarda da vez quando há reserva.
+func clusterTransport(ca *x509.CertPool) *http.Transport {
+	return &http.Transport{
+		DialContext:     http.DefaultTransport.(*http.Transport).DialContext,
+		TLSClientConfig: &tls.Config{RootCAs: ca, MinVersion: tls.VersionTLS12},
 	}
-	return NewKubernetes(cfg, &http.Client{Transport: tr, Timeout: 30 * time.Second}), nil
 }
 
 var (

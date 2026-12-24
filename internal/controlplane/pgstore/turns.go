@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net"
 	"time"
 
@@ -51,8 +52,12 @@ CREATE TABLE IF NOT EXISTS platform_reserves (
 	seen_at timestamptz NOT NULL DEFAULT now());
 INSERT INTO platform_turn DEFAULT VALUES ON CONFLICT DO NOTHING`
 
-// present é por quanto tempo uma reserva conta depois da última consulta dela.
-const present = "interval '10 seconds'"
+// fenceWarn é depois de quanto tempo uma barreira que não se confirma vai para os registros,
+// e fenceRepeat, de quanto em quanto tempo volta a eles.
+const (
+	fenceWarn   = 3 * time.Second
+	fenceRepeat = 30 * time.Second
+)
 
 // Turns é o registro da vez. Implementa standby.Ledger, com conexões próprias: a barreira
 // que encerra as da ativa não as alcança.
@@ -61,17 +66,22 @@ type Turns struct {
 	// legacy é o nome das conexões de quem não conhece a vez.
 	legacy string
 	ttl    time.Duration
+	log    *slog.Logger
 }
+
+// present é por quantos segundos uma reserva conta depois da última consulta dela. Segue o
+// prazo da vez, como o intervalo entre as consultas.
+func (t *Turns) present() float64 { return (t.ttl * 2 / 3).Seconds() }
 
 var _ standby.Ledger = (*Turns)(nil)
 
 // OpenTurns abre o registro da vez e o cria se faltar.
-func OpenTurns(ctx context.Context, url string, ttl time.Duration) (*Turns, error) {
+func OpenTurns(ctx context.Context, url string, ttl time.Duration, log *slog.Logger) (*Turns, error) {
 	cfg, err := pgxpool.ParseConfig(url)
 	if err != nil {
 		return nil, fmt.Errorf("conectando ao Postgres: %w", err)
 	}
-	t := &Turns{legacy: cfg.ConnConfig.RuntimeParams["application_name"], ttl: ttl}
+	t := &Turns{legacy: cfg.ConnConfig.RuntimeParams["application_name"], ttl: ttl, log: log}
 	cfg.ConnConfig.RuntimeParams["application_name"] = turnsApp
 	cfg.MaxConns, cfg.MinConns = 2, 0
 	if t.pool, err = pgxpool.NewWithConfig(ctx, cfg); err != nil {
@@ -141,8 +151,8 @@ func (t *Turns) Watch(ctx context.Context, id string, ready bool) (turn standby.
 	var unaware bool
 	err = t.pool.QueryRow(ctx, `SELECT epoch, beat, holder, since, released, unaware,
 			(SELECT count(*) FROM platform_reserves r, platform_reserves me WHERE me.id = $1 AND r.id <> $1
-				AND r.seen_at > now() - `+present+` AND (r.ready, r.started_at, r.id) > (me.ready, me.started_at, me.id))
-		FROM platform_turn`, id).Scan(&turn.Epoch, &turn.Beat, &turn.Holder, &turn.Since, &turn.Released, &unaware, &ahead)
+				AND r.seen_at > now() - make_interval(secs => $2) AND (r.ready, r.started_at, r.id) > (me.ready, me.started_at, me.id))
+		FROM platform_turn`, id, t.present()).Scan(&turn.Epoch, &turn.Beat, &turn.Holder, &turn.Since, &turn.Released, &unaware, &ahead)
 	if err != nil {
 		return turn, 0, err
 	}
@@ -198,7 +208,7 @@ func (t *Turns) Take(ctx context.Context, seen standby.Turn, id string) (turn st
 // Renew implementa standby.Ledger.
 func (t *Turns) Renew(ctx context.Context, mine standby.Turn) (reserves int, err error) {
 	err = t.pool.QueryRow(ctx, `UPDATE platform_turn SET beat = beat + 1, renewed_at = now() WHERE epoch = $1 AND holder = $2
-		RETURNING (SELECT count(*) FROM platform_reserves WHERE seen_at > now() - `+present+")", mine.Epoch, mine.Holder).Scan(&reserves)
+		RETURNING (SELECT count(*) FROM platform_reserves WHERE seen_at > now() - make_interval(secs => $3))`, mine.Epoch, mine.Holder, t.present()).Scan(&reserves)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return 0, standby.ErrLost
 	}
@@ -218,15 +228,29 @@ func (t *Turns) Release(ctx context.Context, mine standby.Turn) error {
 // conexão da ativa pega a trava antes de conferir a vez: se a conferência passou, a trava já
 // existia quando o número mudou, e é vista aqui.
 func (t *Turns) Fence(ctx context.Context, epoch int32) error {
-	for {
-		var left int
-		if err := t.pool.QueryRow(ctx, `SELECT count(pg_terminate_backend(pid)) FROM pg_locks
+	return waitGone(ctx, t.log, func(ctx context.Context) (left int, err error) {
+		err = t.pool.QueryRow(ctx, `SELECT count(pg_terminate_backend(pid)) FROM pg_locks
 			WHERE locktype = 'advisory' AND database = (SELECT oid FROM pg_database WHERE datname = current_database())
-				AND classid = $1 AND objsubid = 2 AND objid < $2::int8::oid`, turnLock, int64(epoch)).Scan(&left); err != nil {
+				AND classid = $1 AND objsubid = 2 AND objid < $2::int8::oid`, turnLock, int64(epoch)).Scan(&left)
+		return left, err
+	})
+}
+
+// waitGone repete end até não sobrar conexão da réplica anterior. Enquanto sobra, a
+// plataforma fica parada, e os registros precisam dizer por quê.
+func waitGone(ctx context.Context, log *slog.Logger, end func(context.Context) (left int, err error)) error {
+	started, warn := time.Now(), fenceWarn
+	for {
+		left, err := end(ctx)
+		if err != nil {
 			return fmt.Errorf("encerrando as conexões da réplica anterior: %w", err)
 		}
 		if left == 0 {
 			return nil
+		}
+		if waited := time.Since(started); waited >= warn {
+			log.Warn("ninguém atende: a réplica anterior ainda tem conexões com o banco, e esta só começa quando elas terminarem", "conexoes", left, "espera", waited.Round(time.Second))
+			warn += fenceRepeat
 		}
 		select {
 		case <-ctx.Done():

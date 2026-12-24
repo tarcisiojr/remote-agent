@@ -70,8 +70,8 @@ Todas têm o rótulo `component`. Nenhuma leva e-mail, id, título, repositório
 | `remote_agents_http_requests_total` | Pedidos por `route` (o padrão, como `/api/v1/sandboxes/{id}`), `method` e `status` (`2xx`, `5xx`…) |
 | `remote_agents_http_request_duration_seconds` | Duração por `route` e `method`; os WebSockets ficam de fora |
 | `remote_agents_dependency_up` | 1 se o `database`, o `vault` ou o `relay` responde ao control plane |
-| `remote_agents_active` | Com [reserva](alta-disponibilidade.md): 1 na réplica do control plane que atende, 0 na que espera |
-| `remote_agents_active_since_timestamp_seconds` | Desde quando a réplica ativa atende |
+| `remote_agents_active` | Com [reserva](alta-disponibilidade.md): 1 na réplica do control plane que atende, 0 na que espera e na que assumiu e ainda se prepara |
+| `remote_agents_active_since_timestamp_seconds` | Desde quando a réplica ativa está na vez |
 | `remote_agents_standby_replicas` | Quantas reservas podem assumir agora; 0 dispara `RemoteAgentsSemReserva` |
 | `remote_agents_sandboxes` | Sandboxes por `state` |
 | `remote_agents_sandbox_operation_duration_seconds` | Quanto levou cada `operation` (`create`, `resume`, `suspend`, `delete`) que deu certo |

@@ -122,6 +122,21 @@ tests:
         eval_time: 60m
         exp_samples: []
 
+  # A outra tomou a vez e não chega a atender: a barreira não se confirma, ou a migração demora.
+  - name: a réplica que assumiu não atende
+    interval: 1m
+    input_series:
+      - { series: 'remote_agents_build_info{component="controlplane"}', values: "1x30" }
+      - { series: 'remote_agents_build_info{component="relay"}', values: "1x30" }
+      - { series: 'remote_agents_build_info{component="egress"}', values: "1x30" }
+      - { series: 'remote_agents_active{component="controlplane",instance="a"}', values: "1x10 stale _x19" }
+      - { series: 'remote_agents_active{component="controlplane",instance="b"}', values: "0x30" }
+      - { series: 'remote_agents_standby_replicas{component="controlplane",instance="a"}', values: "1x10 stale _x19" }
+    promql_expr_test:
+      - expr: count by (alertname, severity) (ALERTS{alertstate="firing"})
+        eval_time: 15m
+        exp_samples: [{ labels: '{alertname="RemoteAgentsNinguemNaVez",severity="critical"}', value: 1 }]
+
   - name: ninguém responde desde o começo
     interval: 1m
     input_series: []
