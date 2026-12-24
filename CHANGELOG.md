@@ -4,6 +4,8 @@ O que muda para quem instala e usa o Remote Agents. O formato segue o [Keep a Ch
 
 ## [Não lançado]
 
+**A conversa pelo chat e o login de cada pessoa nos servidores MCP** foram testados com serviços simulados, e ainda não com os de verdade. Comece por um espaço e um servidor de teste.
+
 ### Adicionado
 
 - **Conversar com a sessão pelo Slack ou pelo Google Chat.** Quando um agente precisa de você, abre um fio na sua mensagem direta com o app. Você responde ali, e a resposta do agente volta no fio. Vem desligado: quem administra liga o canal em **Configurações → Chat**, e cada pessoa liga a própria conta em **Configurações → Avisos**, com um código. Um pedido de permissão do agente continua só na sessão, e hoje só o Claude Code recebe mensagens assim. Testado com serviços simulados, e ainda não com os de verdade: [como ligar e o que conferir](docs/operations/conversa-pelo-chat.md).
@@ -17,12 +19,9 @@ O que muda para quem instala e usa o Remote Agents. O formato segue o [Keep a Ch
 
 - **O aviso no espaço do Google Chat passa a levar só o link**, sem o pedido do agente nem o título da sessão. O título que o agente dá à sandbox ou ao MR também não vai, em nenhum aviso. Para voltar ao que era, ligue **Deixar conversar pelo chat**.
 - **Sandboxes criadas antes da atualização** mandam ao chat só a primeira linha da resposta do agente. Crie outra para receber o texto inteiro.
-- **Se há outro proxy ou Ingress na frente da plataforma**, tire do registro dele o caminho `/api/auth/mcp` antes de ligar a regra: a volta do login traz um código na URL.
 - **Se há outro proxy ou Ingress na frente da plataforma**, tire do registro dele tudo o que começa com `/api/auth/mcp/` antes de ligar a regra: a volta do login traz um código na URL.
 - **Quem envia a política de perfis pela API** (`PUT /profile-policy`) precisa incluir `mcpLogins`.
 - **Restaurar um backup** desfaz as conexões das pessoas aos servidores MCP: cada uma conecta de novo.
-
-**O login de cada pessoa nos servidores MCP** foi testado com um provedor simulado, e ainda não com um de verdade. Comece por um servidor de teste.
 
 ## [0.9.0] - 2026-12-23
 
