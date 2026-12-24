@@ -40,6 +40,9 @@ func (p pastOnly) List(ctx context.Context) ([]LiveSandbox, error) {
 			}
 		}
 		list[i].Sessions = sessions
+		if seen := list[i].EditorSeenAt; seen != nil { // o relógio do Relay é outro
+			list[i].EditorSeenAt = new(past(*seen))
+		}
 	}
 	return list, nil
 }

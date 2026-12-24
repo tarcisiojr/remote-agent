@@ -47,6 +47,9 @@ type SandboxInfo struct {
 	// Editors é quantas conexões de editor estão abertas. Quem conta é o Relay: a sandbox não
 	// consegue se manter ligada dizendo que há uma.
 	Editors int `json:"editors,omitempty"`
+	// EditorSeenAt é quando a última conexão de editor fechou. Um Relay que acabou de subir não
+	// sabe se havia uma: vale quando ele viu a sandbox pela primeira vez.
+	EditorSeenAt *time.Time `json:"editorSeenAt,omitempty"`
 }
 
 // agentSession é a conexão de controle de um agentd.
@@ -86,6 +89,10 @@ type Hub struct {
 	streams map[*websocket.Conn]string
 	// editors são as conexões de editor abertas em cada sandbox.
 	editors map[string]int
+	// editorSeen é o EditorSeenAt de cada sandbox. Não sai daqui quando ela se desconecta: a que
+	// reconectasse sem parar se manteria ligada.
+	editorSeen map[string]time.Time
+	now        func() time.Time
 }
 
 // NewHub cria um Hub vazio.
@@ -95,7 +102,7 @@ func NewHub() *Hub {
 		pending: make(map[string]*pendingStream),
 		replies: make(map[string]chan protocol.ControlMessage),
 		streams: make(map[*websocket.Conn]string),
-		editors: make(map[string]int),
+		editors: make(map[string]int), editorSeen: make(map[string]time.Time), now: time.Now,
 	}
 }
 
@@ -106,6 +113,9 @@ func (h *Hub) register(s *agentSession) (replaced *agentSession) {
 	defer h.mu.Unlock()
 	replaced = h.agents[s.info.ID]
 	h.agents[s.info.ID] = s
+	if _, seen := h.editorSeen[s.info.ID]; !seen && s.info.Editor {
+		h.editorSeen[s.info.ID] = h.now()
+	}
 	return replaced
 }
 
@@ -140,6 +150,7 @@ func (h *Hub) openEditor(sandboxID string) (closed func()) {
 		defer h.mu.Unlock()
 		if h.editors[sandboxID]--; h.editors[sandboxID] == 0 {
 			delete(h.editors, sandboxID)
+			h.editorSeen[sandboxID] = h.now()
 		}
 	}
 }
@@ -180,6 +191,9 @@ func (h *Hub) List() []SandboxInfo {
 		info.Sessions = append([]protocol.SessionInfo{}, s.info.Sessions...)
 		info.Ports = append([]int(nil), s.info.Ports...)
 		info.Editors = h.editors[info.ID]
+		if seen, ok := h.editorSeen[info.ID]; ok {
+			info.EditorSeenAt = &seen
+		}
 		out = append(out, info)
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].ID < out[j].ID })

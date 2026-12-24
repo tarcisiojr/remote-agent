@@ -108,3 +108,50 @@ func TestPrazoDoEditorTemLimites(t *testing.T) {
 		t.Errorf("o time só restringe: %+v", p)
 	}
 }
+
+// A rede da pessoa cai por um minuto, e a sandbox não é suspensa no meio do trabalho dela.
+func TestEditorQueFechouRecomecaAConta(t *testing.T) {
+	ctx := context.Background()
+	live := &cptest.Live{}
+	e := cptest.Setup(t, live, nil)
+	c := &clock{at: time.Now()}
+	e.Svc.UseClock(c.now)
+	sb := cptest.RunningSandbox(t, e)
+	editorRules(t, e, new(true), nil)
+	setLimits(t, e, func(l *cp.Limits) { l.IdleSuspend = 3600 })
+	c.add(3 * time.Hour)
+	closed := c.now()
+	live.Connected = []cp.LiveSandbox{{ID: sb.ID, EditorSeenAt: &closed}}
+	c.add(time.Minute)
+	if n, err := e.Svc.SuspendIdle(ctx); n != 0 || err != nil {
+		t.Fatalf("fechou há um minuto: %d %v", n, err)
+	}
+	if v, err := e.Svc.View(ctx, e.Ana, sb.ID); err != nil || v.Lifecycle.SuspendAt == nil || !v.Lifecycle.SuspendAt.Equal(closed.Add(time.Hour)) {
+		t.Errorf("a tela diz quando: %+v %v", v.Lifecycle, err)
+	}
+	c.add(time.Hour)
+	future := c.now().Add(48 * time.Hour)
+	live.Connected[0].EditorSeenAt = &future
+	if v, _ := e.Svc.View(ctx, e.Ana, sb.ID); v.Lifecycle.SuspendAt == nil || !v.Lifecycle.SuspendAt.Equal(c.now().Add(time.Hour)) {
+		t.Errorf("um relógio adiantado não a segura: %+v", v.Lifecycle)
+	}
+	live.Connected[0].EditorSeenAt = &closed
+	if n, err := e.Svc.SuspendIdle(ctx); n != 1 || err != nil {
+		t.Errorf("uma hora depois: %d %v", n, err)
+	}
+}
+
+// Com a regra desligada, o Relay que reinicia não adia a suspensão de ninguém.
+func TestSemARegraOEditorNaoAdiaASuspensao(t *testing.T) {
+	live := &cptest.Live{}
+	e := cptest.Setup(t, live, nil)
+	c := &clock{at: time.Now()}
+	e.Svc.UseClock(c.now)
+	sb := cptest.RunningSandbox(t, e)
+	setLimits(t, e, func(l *cp.Limits) { l.IdleSuspend = 3600 })
+	c.add(3 * time.Hour)
+	live.Connected = []cp.LiveSandbox{{ID: sb.ID, EditorSeenAt: new(c.now())}}
+	if n, err := e.Svc.SuspendIdle(context.Background()); n != 1 || err != nil {
+		t.Errorf("%d %v", n, err)
+	}
+}

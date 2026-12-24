@@ -45,6 +45,9 @@ type LiveSandbox struct {
 	Variables bool `json:"variables,omitempty"`
 	// Editors é quantas conexões de editor o dono tem abertas, como o Relay as conta.
 	Editors int `json:"editors,omitempty"`
+	// EditorSeenAt é quando a última delas fechou ou, se o Relay reiniciou depois, quando ele
+	// viu a sandbox pela primeira vez.
+	EditorSeenAt *time.Time `json:"editorSeenAt,omitempty"`
 }
 
 // LiveSource consulta o Relay.
