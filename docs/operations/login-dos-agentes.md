@@ -22,7 +22,7 @@ Depois de responder, crie ou retome de novo a sandbox que não ligou. A resposta
 | Outra conta, também de outra pessoa na mesma organização | A plataforma pergunta |
 | A mesma organização, quando o login passa a dizer a pessoa ou deixa de dizer | A sandbox liga: é a mesma conta, com mais ou menos detalhe |
 | Login que deixou de dizer de que conta é, ou que se contradiz | A plataforma pergunta. Se você aceitar, qualquer outro que não diga a conta passa, até você apagar o login |
-| No lugar do login há um link ou outra coisa que nenhum agente grava | A sandbox não liga, e só dá para apagar |
+| No lugar do login há um link, um arquivo sem permissão de leitura ou outra coisa que nenhum agente grava | A sandbox não liga, e só dá para apagar. No Kubernetes, uma pasta que o Docker da sandbox gravou como root pode não sair: a tela diz qual é e o que fazer |
 | Sem login | A sandbox liga, e você entra no agente |
 | Não deu para ler o login | A sandbox não liga, e diz por quê |
 
@@ -30,7 +30,7 @@ Depois de responder, crie ou retome de novo a sandbox que não ligou. A resposta
 
 Um gatilho, um agendamento, o [revisor de código](revisor-de-codigo.md) ou a [correção do CI](correcao-do-ci.md) não esperam: a execução termina na hora e diz que o login mudou, sem dizer as contas. O dono recebe um aviso só, quando a mudança aparece. Depois de ele responder, peça de novo.
 
-Se um agente pede uma [sandbox maior](../architecture/06-blueprints.md) e o login mudou, a troca não começa: a sandbox atual continua ligada, e o agente lê o motivo na mesma sessão. A conferência se repete com a sandbox parada, antes de a nova ligar. Se o login mudou nesse meio-tempo, nenhuma das duas liga, e a tarefa termina com o motivo.
+Se um agente pede uma [sandbox maior](../architecture/06-blueprints.md) e o login mudou, a troca não começa: a sandbox atual continua ligada, e o agente lê o motivo na mesma sessão. Se o aviso não chega a ele, a tarefa termina com o motivo; fora de uma tarefa, o dono é avisado. A conferência se repete com a sandbox parada, antes de a nova ligar. Se o login mudou nesse meio-tempo, nenhuma das duas liga, e a tarefa termina com o motivo.
 
 Quem responde é o dono do gatilho, também num gatilho de time: o login é o dele, e ninguém mais do time pode responder. A conta de código de um robô não muda isso.
 
