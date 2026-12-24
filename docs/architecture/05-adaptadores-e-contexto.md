@@ -38,7 +38,7 @@ O blueprint define o **ambiente**; o agente é escolhido em cada sessão, entre 
 | `Attach` | `claude attach <id>`, para os agentes em segundo plano | não há |
 | `WithTools`, `LauncherOptions` | Platform MCP por `--mcp-config`, também nos launchers | lido da configuração que o `agentd` grava |
 | `Env` | pasta de configuração da sandbox e de login compartilhada | nenhuma |
-| `LoginFile`, `LoginAccount`, `AccountHint` | `.credentials.json`; o id da organização e o da conta; `claude auth status` | nenhum: o login acaba com a sandbox |
+| `LoginFile`, `LoginAccount`, `SameAccount`, `AccountHint` | `.credentials.json`; o id da organização e o da conta; `claude auth status` | nenhum: o login acaba com a sandbox |
 | `SkillsDir` | `/etc/claude-code/.claude/skills`, a pasta gerenciada | `/etc/remote-agents/skills`, na chave `skills` da configuração |
 | `MCPConfig` | O arquivo de `--mcp-config` | A chave `mcp` da configuração |
 
