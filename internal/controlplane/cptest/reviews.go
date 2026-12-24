@@ -28,7 +28,9 @@ type FakeReviews struct {
 	// NoteLost guarda o comentário e devolve o erro de PutChangeNote, como um 502 que vem depois dele.
 	NoteLost bool
 	Lines    map[string]scm.LineComment
-	next     int
+	// Unresolved é por que o servidor não resolve as conversas.
+	Unresolved error
+	next       int
 }
 
 // Set muda o servidor simulado.
@@ -156,6 +158,9 @@ func (f *FakeReviews) PutLineComment(_ context.Context, _, _, _ string, _ scm.Ch
 		f.Lines = map[string]scm.LineComment{}
 	}
 	f.Lines[c.ID] = c
+	if c.Settled {
+		c.Unresolved = f.Unresolved
+	}
 	return c, nil
 }
 

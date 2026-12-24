@@ -82,6 +82,9 @@ type LineComment struct {
 	Text          string
 	// Settled diz que a conversa acabou: o servidor a resolve, se deixar.
 	Settled bool
+	// Unresolved volta preenchido quando o servidor não resolveu a conversa: o texto foi
+	// trocado, e ela continua aberta por este motivo.
+	Unresolved error
 }
 
 // ReviewClient é o que o revisor usa. Nada aqui aprova, recusa ou mescla.

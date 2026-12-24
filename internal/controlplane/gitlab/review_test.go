@@ -129,7 +129,7 @@ func TestComentariosDoRevisorNoGitLab(t *testing.T) {
 		t.Errorf("%+v", sent)
 	}
 	lc.Settled = true // a conversa não existe mais no simulado: a recusa de resolver não é falha
-	if _, err := c.PutLineComment(ctx, url, "t", "g/p", change, lc); err != nil || !strings.Contains((*calls)[len(*calls)-1], `discussions/abc {"resolved":true}`) {
+	if got, err := c.PutLineComment(ctx, url, "t", "g/p", change, lc); err != nil || scm.StatusOf(got.Unresolved) != 404 || !strings.Contains((*calls)[len(*calls)-1], `discussions/abc {"resolved":true}`) {
 		t.Errorf("%v %q", err, *calls)
 	}
 	lc.ID = "10"

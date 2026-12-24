@@ -245,10 +245,14 @@ func (a *Service) putLine(ctx context.Context, j *reviewJob, c cp.PostedComment,
 	if i := slices.IndexFunc(j.Files, func(f scm.FileDiff) bool { return f.Path == c.Path }); i >= 0 {
 		old = j.Files[i].OldPath
 	}
-	return j.client.PutLineComment(ctx, j.account.BaseURL, j.account.Token, j.project, *j.Change, scm.LineComment{
+	posted, err := j.client.PutLineComment(ctx, j.account.BaseURL, j.account.Token, j.project, *j.Change, scm.LineComment{
 		ID: c.ID, Thread: c.Thread, Path: c.Path, OldPath: old, Line: c.Line, Settled: settled,
 		Text: a.signed(ctx, j.trigger, j.account, a.reviewMark(ctx, *j), text, ""),
 	})
+	if posted.Unresolved != nil {
+		a.log.WarnContext(ctx, "o servidor de código não resolveu a conversa, que continua aberta", "revisao", j.ID, "comentario", c.ID, "erro", posted.Unresolved)
+	}
+	return posted, err
 }
 
 // settleComments marca os comentários que a revisão nova não repetiu e os esquece.

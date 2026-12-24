@@ -119,10 +119,11 @@ func (c *Client) PutLineComment(ctx context.Context, base, token, project string
 			return lc, err
 		}
 		// O texto já diz que ela acabou: a recusa de resolver não é uma falha.
-		if err := c.do(ctx, base, token, http.MethodPut, path, map[string]bool{"resolved": true}, nil); err != nil && !scm.Refused(err) {
-			return lc, err
+		err = c.do(ctx, base, token, http.MethodPut, path, map[string]bool{"resolved": true}, nil)
+		if scm.Refused(err) {
+			lc.Unresolved, err = err, nil
 		}
-		return lc, nil
+		return lc, err
 	}
 	old := lc.OldPath
 	if old == "" {

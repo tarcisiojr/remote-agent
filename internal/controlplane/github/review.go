@@ -188,6 +188,9 @@ func (c *Client) PutLineComment(ctx context.Context, base, token, project string
 		err := c.do(ctx, base, token, http.MethodPatch, repo+"/pulls/comments/"+url.PathEscape(lc.ID), map[string]string{"body": lc.Text}, nil)
 		if err == nil && lc.Settled {
 			err = c.resolveThread(ctx, base, token, project, change.IID, lc.ID)
+			if unresolved(err) {
+				lc.Unresolved, err = err, nil
+			}
 		}
 		return lc, err
 	}
@@ -214,8 +217,9 @@ const (
 	resolveThread = `mutation($id: ID!) { resolveReviewThread(input: {threadId: $id}) { thread { id } } }`
 )
 
-// resolveThread resolve a conversa que o comentário começou. O texto já diz que ela
-// acabou: a recusa do servidor não é uma falha.
+var errNoThread = errors.New("a conversa do comentário não foi encontrada no PR")
+
+// resolveThread resolve a conversa que o comentário começou.
 func (c *Client) resolveThread(ctx context.Context, base, token, project string, number int, comment string) error {
 	owner, name, _ := strings.Cut(project, "/")
 	vars := map[string]any{"owner": owner, "name": name, "number": number, "after": nil}
@@ -242,7 +246,7 @@ func (c *Client) resolveThread(ctx context.Context, base, token, project string,
 			} `json:"repository"`
 		}
 		if err := c.graphql(ctx, base, token, reviewThreads, vars, &data); err != nil {
-			return unlessRefused(err)
+			return err
 		}
 		threads := data.Repository.PullRequest.Threads
 		for _, t := range threads.Nodes {
@@ -253,21 +257,20 @@ func (c *Client) resolveThread(ctx context.Context, base, token, project string,
 			if t.Resolved {
 				return nil
 			}
-			return unlessRefused(c.graphql(ctx, base, token, resolveThread, map[string]any{"id": t.ID}, &struct{}{}))
+			return c.graphql(ctx, base, token, resolveThread, map[string]any{"id": t.ID}, &struct{}{})
 		}
 		if !threads.Page.More {
-			return nil
+			return errNoThread
 		}
 		vars["after"] = threads.Page.End
 	}
 }
 
-func unlessRefused(err error) error {
+// unresolved diz se a conversa só ficou aberta: o texto já diz que ela acabou, e isso
+// não é uma falha da revisão.
+func unresolved(err error) bool {
 	var query *queryError
-	if scm.Refused(err) || errors.As(err, &query) {
-		return nil
-	}
-	return err
+	return errors.Is(err, errNoThread) || scm.Refused(err) || errors.As(err, &query)
 }
 
 // Maintains diz se o usuário tem o papel maintain ou admin no repositório.

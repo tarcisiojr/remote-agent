@@ -175,6 +175,22 @@ func TestRevisaoNovaAtualizaAAnterior(t *testing.T) {
 	}
 }
 
+// O servidor pode não deixar resolver a conversa: a revisão é publicada mesmo assim.
+func TestConversaQueNaoSeResolveNaoParaARevisao(t *testing.T) {
+	e := setupReview(t, cp.TriggerReview{EveryPush: true})
+	e.open("c1111111aaaa")
+	e.submit("um", finding(2, "senha"))
+	e.set(func(f *cptest.FakeReviews) { f.Unresolved = errors.New("não pode") })
+	e.head("c2222222bbbb")
+	e.push("c2222222bbbb")
+	e.submit("dois")
+	e.state(cp.ReviewDone, "")
+	notes, lines := e.Commenter.Posted()
+	if len(notes) != 1 || !strings.Contains(notes[0], "dois") || len(lines) != 1 || !strings.Contains(lines[0].Text, "Não se aplica mais") {
+		t.Errorf("%q %+v", notes, lines)
+	}
+}
+
 func TestPushDuranteARevisaoEsperaAVez(t *testing.T) {
 	e := setupReview(t, cp.TriggerReview{EveryPush: true})
 	e.open("c1111111aaaa")
