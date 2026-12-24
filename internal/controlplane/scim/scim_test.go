@@ -734,3 +734,18 @@ func TestIdentificadorQueNaoExiste(t *testing.T) {
 		}
 	}
 }
+
+// Quem o provedor não mandou entra sem que nada seja dito sobre desligamento.
+func TestLoginDeQuemNaoFoiMandado(t *testing.T) {
+	c := setup(t)
+	c.on("oid", 10)
+	ana := c.person("ana", cp.RoleDev)
+	if got, err := c.s.Met(ctx, ana, map[string]any{"oid": "o-ana"}); err != nil || got.ID != ana.ID {
+		t.Errorf("%+v %v", got, err)
+	}
+	v, err := c.s.Show(ctx, c.Admin, c.provider)
+	c.must(err)
+	if log := strings.Join(c.audited(), "\n"); strings.Contains(log, "user_lost") || v.Problem != "" || len(c.notices.sent) != 0 {
+		t.Errorf("%s %q %v", log, v.Problem, c.notices.sent)
+	}
+}

@@ -506,6 +506,9 @@ func (s *Service) Met(ctx context.Context, user cp.User, claims map[string]any) 
 func (s *Service) settled(ctx context.Context, name string, out cp.DirectoryChange) {
 	ctx = context.WithoutCancel(ctx)
 	u, acc := out.User, out.Account
+	if u.ID == "" {
+		return // quem entrou não é ninguém que o provedor mandou
+	}
 	if u.Conflict && !out.Before.Conflict {
 		s.refused(ctx, u.Provider, "conflict", "", "mais de uma conta tem o identificador de "+known(out).UserName+", e o provedor não alcança todas")
 	}
