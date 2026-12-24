@@ -11,14 +11,14 @@ O control plane roda numa réplica só. Se o nó dela cai, a plataforma fica for
 
 **Uma trabalha, a outra espera.** Com `highAvailability.enabled` no chart, a segunda réplica sobe, confere a configuração e as dependências e não atende nem executa nada até ser a vez dela. Vem desligado.
 
-**A vez tem prazo e fica no Postgres**, que já é obrigatório: se ele cai, a plataforma para de qualquer jeito. A ativa renova a cada 2 segundos. A reserva só assume se vir a mesma renovação parada por 15 segundos inteiros no próprio relógio; a ativa que não consegue renovar para em 10, contados desde antes de enviar a última que deu certo. Ninguém compara a hora de duas máquinas.
+**A vez tem prazo e fica no Postgres**, que já é obrigatório: se ele cai, a plataforma para de qualquer jeito. A ativa renova a cada 2 segundos. A reserva só assume se vir a mesma renovação parada por 15 segundos inteiros no próprio relógio; a ativa que não consegue renovar para em 10, contados desde antes de enviar a última que deu certo. Ninguém compara a hora de duas máquinas. A ativa conta pelo relógio que mais andou, porque errar para mais só entrega a vez cedo; a reserva, só pelo monotônico, porque errar para mais tomaria a vez de quem ainda trabalha.
 
 **Quem perde a vez termina o processo.** Nada do que estava na memória vale mais, e um processo novo é mais simples de provar que uma limpeza. Ele volta como reserva.
 
 **O que se atrasou não vale.** Um processo congelado não sabe que perdeu a vez, então o prazo sozinho não basta. Há duas barreiras:
 
 - **No banco:** cada conexão da ativa segura uma trava com o número da vez. Quem assume muda o número, encerra as conexões que seguram os anteriores e só começa depois de o Postgres confirmar que não sobrou nenhuma. Uma gravação atrasada encontra a conexão fechada.
-- **Na rede:** toda leitura e escrita da ativa, para dentro e para fora, confere o prazo antes. Um processo descongelado não manda mais nenhum byte às telas, ao cofre nem a serviços externos.
+- **Na rede:** toda leitura e escrita da ativa, para dentro e para fora, confere o prazo antes. Um processo descongelado não manda mais nada às telas, ao cofre nem a serviços externos, com uma exceção: se ele congelou entre conferir o prazo e escrever, aquela escrita sai. É um trecho só, como um pedido que já tinha saído antes de uma queda, e no banco ela não vale.
 
 **O tráfego segue um rótulo no pod**, que a ativa põe em si e tira das outras. O control plane ganha `list` e `patch` nos pods do namespace da plataforma, e uma `ValidatingAdmissionPolicy` reduz isso a esse rótulo, só nas réplicas dele.
 
@@ -35,7 +35,7 @@ O control plane roda numa réplica só. Se o nó dela cai, a plataforma fica for
 ## Consequências
 
 - `CP_DATABASE_URL` precisa apontar direto para o Postgres: um PgBouncer no meio troca as conexões, e a barreira deixa de valer. O control plane percebe e não sobe.
-- O Postgres fora por mais de 10 segundos derruba a ativa. Quando ele volta, uma das duas assume.
+- O Postgres fora por mais de 10 segundos derruba a ativa. Quando ele volta, a reserva ainda espera o prazo inteiro: ela não sabe o que aconteceu enquanto não o via.
 - Um Postgres com réplica assíncrona pode perder as últimas gravações ao trocar de primário, e a vez com elas. É o mesmo risco que os outros dados já correm.
 - Exige Kubernetes 1.30 ou mais novo, pela política de admissão, e o OpenBao: sem o cofre, cada réplica teria os próprios segredos.
 - Um pedido que já saiu para um serviço externo antes da queda não volta. É o mesmo caso de uma queda sem reserva.

@@ -132,7 +132,7 @@ Na primeira instalação o registry ainda não existe: instale, copie as imagens
 4. **Atualize** com o comando de [instalar](#instalar) e a versão nova. Não use `--reuse-values`: ele manteria as imagens da versão antiga. As imagens dos agentes e as copiadas para o registry do cluster também precisam da versão nova.
 5. **Confira** a interface e uma sandbox nova.
 
-Se o control plane não subir, veja o motivo com `kubectl -n ra-control logs deploy/controlplane`. Uma migração que falha é desfeita inteira, junto com as que rodaram antes dela na mesma subida.
+Se o control plane não subir, veja o motivo com `kubectl -n ra-control logs -l app=controlplane --prefix --tail 50`. Uma migração que falha é desfeita inteira, junto com as que rodaram antes dela na mesma subida.
 
 ### Migração demorada
 
@@ -218,7 +218,7 @@ O control plane antigo **não inicia** num banco já migrado por uma versão mai
 
    ```bash
    helm upgrade remote-agents oci://ghcr.io/tarcisiojr/charts/remote-agents --version <anterior> -n ra-control -f values.yaml --wait
-   kubectl -n ra-control scale deploy/controlplane --replicas 1   # o chart não mexe no número de réplicas
+   kubectl -n ra-control scale deploy/controlplane --replicas 1   # com a reserva ligada, 2
    ```
 
 O que foi criado depois da cópia some do banco, mas não do cluster: [ache as sandboxes sem par](backup.md#antes-de-ligar-a-plataforma) e apague à mão, em `ra-exec`, as que não têm trabalho a salvar.

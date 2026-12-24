@@ -6,11 +6,11 @@ As sandboxes não dependem disto para continuar vivas: com ou sem reserva, os ag
 
 ## Ligar
 
-Precisa de:
+Antes, confira:
 
-- Kubernetes 1.30 ou mais novo, com dois nós que aceitem o control plane.
-- OpenBao (`openbaoURL`).
-- `CP_DATABASE_URL` apontando **direto para o Postgres**. Com um PgBouncer no meio, o control plane não sobe e diz por quê.
+- Kubernetes 1.30 ou mais novo (`kubectl version`), com dois nós que aceitem o control plane.
+- OpenBao, com o `openbaoURL` nos seus valores.
+- `CP_DATABASE_URL`, no Secret `remote-agents`, apontando **direto para o Postgres**. Com um PgBouncer no meio, o control plane não sobe e diz por quê.
 - No Postgres, até 6 conexões a mais que hoje.
 
 ```yaml
@@ -20,15 +20,23 @@ highAvailability:
   distinctNodes: true  # false aceita as duas réplicas no mesmo nó, que cai com elas
 ```
 
+Numa instalação que já roda, **marque antes o pod que está no ar**:
+
+```sh
+kubectl -n ra-control label pod -l app=controlplane remote-agents.active=true
+```
+
+Com a opção, o tráfego só vai ao pod com esse rótulo, e o antigo não o tem. Sem este passo, se a réplica nova não subir, a plataforma fica fora do ar, embora o pod antigo continue de pé. Se o pod antigo for trocado antes do próximo passo, repita o comando.
+
 Aplique com o `helm upgrade` de sempre e confira:
 
 ```sh
 kubectl -n ra-control get pods -l app=controlplane -L remote-agents.active
 ```
 
-As duas ficam `Running` e prontas, e uma tem `true` na última coluna: é ela que atende.
+As duas ficam `Running` e prontas, e uma tem `true` na última coluna: é ela que atende. Só desta vez, a réplica nova espera a antiga terminar e mais um `leaseSeconds`, porque a antiga ainda não sabe passar a vez.
 
-Ao ligar a opção numa instalação que já roda, a réplica nova espera a antiga terminar e mais um `leaseSeconds`, porque a antiga ainda não sabe passar a vez. É uma vez só.
+Se as novas não ficarem prontas, a antiga continua atendendo. Veja o motivo com `kubectl -n ra-control logs -l app=controlplane --prefix --tail 20`: quase sempre é um PgBouncer no caminho, o OpenBao ou uma permissão do banco. Um pod em `Pending` é falta de um segundo nó. Para voltar, aplique com `highAvailability.enabled: false`.
 
 ### Escolher o prazo
 
@@ -43,9 +51,11 @@ Tempo sem interface medido por `make kube-standby-check`, em dois nós kind na m
 | O processo ou o pod morre sem aviso | Assume quando o prazo vence | 16 s |
 | O processo trava ou congela | Assume quando o prazo vence. Se ele voltar, não fala com mais ninguém e termina | 16 s |
 | A réplica perde a rede | A isolada para sozinha em 10 s, e a outra assume aos 15 | 16 s |
-| Atualização, `helm upgrade` | A antiga espera até 15 s pelo que está no meio, entrega a vez e sai | 1 s, sem nada no meio |
-| Pod apagado, nó esvaziado (`kubectl drain`) | O mesmo | 1 s, sem nada no meio |
-| O Postgres para por mais de 10 s e volta | A ativa para, e uma das duas assume quando ele volta | 7 s depois da volta |
+| Atualização, `helm upgrade` | A antiga termina o que está no meio, entrega a vez e sai | 1 a 2 s, sem nada no meio |
+| Pod apagado, nó esvaziado (`kubectl drain`) | O mesmo | 1 a 2 s, sem nada no meio |
+| O Postgres para por mais de 10 s e volta | A ativa para. Quando ele volta, a reserva espera o prazo inteiro antes de assumir | 17 s depois da volta |
+
+Com trabalho no meio, a troca pedida espera até 15 segundos. Se for a renovação de um login por OAuth, espera por ela, o que pode passar de 1 minuto: cortá-la faria a pessoa conectar a conta de novo.
 
 Num cluster de verdade, some o que o seu ingress leva para perceber a troca.
 
@@ -90,6 +100,7 @@ Não há retomada para:
 
 - `GET /api/readyz` diz o papel de quem respondeu. Sem reserva pronta, a ativa responde `degraded`, com `"standby": "unavailable"`.
 - As métricas `remote_agents_active`, `remote_agents_active_since_timestamp_seconds` e `remote_agents_standby_replicas`, e os alertas `RemoteAgentsSemReserva` e `RemoteAgentsNinguemNaVez`: [observabilidade](observabilidade.md).
+- Se a réplica que assumiu não consegue encerrar as conexões da anterior com o banco, ela não começa, e os registros dizem quantas faltam. O alerta `RemoteAgentsNinguemNaVez` dispara nesse caso e também numa migração que passa de 2 minutos.
 - Nos registros, `control plane na vez` traz o número da vez, e `perdeu a vez`, a réplica que saiu.
 
 O alerta de falta de reserva é o que mais importa: sem ela, tudo funciona, e a próxima queda para a plataforma.

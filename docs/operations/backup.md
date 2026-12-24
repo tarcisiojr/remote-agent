@@ -181,7 +181,7 @@ kubectl -n ra-control logs -f job/backup-agora
 3. Copie [`restore.yaml`](../../scripts/backup/kubernetes/restore.yaml), ajuste e aplique. Ele lê o pacote do volume do CronJob; se o pacote está fora do cluster, ponha-o nesse volume com `kubectl cp` por um pod temporário.
 4. Veja o resultado em `kubectl -n ra-control logs job/remote-agents-restore` e apague o que não deve ficar: `kubectl -n ra-control delete secret/remote-agents-restore secret/remote-agents-restore-key job/remote-agents-restore`.
 5. [Compare as sandboxes e copie os workspaces](#antes-de-ligar-a-plataforma) que importam.
-6. Aponte o Secret `remote-agents` para o banco e o cofre restaurados, instale com o chart ou volte o control plane a uma réplica, e [confira](#conferir).
+6. Aponte o Secret `remote-agents` para o banco e o cofre restaurados, instale com o chart ou volte o control plane às réplicas que ele tinha (uma, ou duas com a [reserva](alta-disponibilidade.md)), e [confira](#conferir).
 
 ## O que a restauração garante
 
