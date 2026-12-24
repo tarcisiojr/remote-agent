@@ -42,7 +42,7 @@ A plataforma roda na rede interna e executa agentes que leem conteúdo não conf
 - **Disco limitado** (Kubernetes): cada volume é um disco do tamanho pedido, então encher o próprio não tira espaço do nó nem das outras sandboxes. Depende da StorageClass: as que usam uma pasta do nó (`local-path`, do k3s) ignoram o tamanho.
 - **Docker na sandbox**: roda na microVM dela, e partimos do princípio de que o agente é root ali ([ADR 0008](../adr/0008-docker-dentro-da-microvm.md)). `deploy/vm/test-isolation.py` tenta, como root na microVM, chegar ao host, à API do cluster, a outra sandbox, aos serviços da plataforma e à internet sem o proxy, inclusive forjando endereços.
 
-> **Ainda em aberto:** o **login** do agente é o mesmo em todas as sandboxes da pessoa, então uma sandbox comprometida pode usá-lo até ele ser revogado; domínios liberados que aceitam envio (GitHub, npm, Docker Hub) servem para vazar dados.
+> **Ainda em aberto:** o **login** do agente é o mesmo em todas as sandboxes da pessoa, então uma sandbox comprometida pode usá-lo até ele ser revogado, ou trocá-lo pelo de outra conta. No Claude Code, a organização de uma conta Team ou Enterprise distribui configurações, inclusive hooks, que a próxima sandbox da pessoa aplica sem perguntar. Falta a plataforma perceber que a conta mudou e perguntar, para qualquer agente; domínios liberados que aceitam envio (GitHub, npm, Docker Hub) servem para vazar dados.
 
 ### Sem shell interativo para o usuário
 

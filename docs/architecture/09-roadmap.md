@@ -47,6 +47,7 @@ A plataforma completa roda no ambiente local com Docker Compose e, pelo chart He
 
 Na ordem prevista, que pode mudar. O que já entrou está na tabela acima e no [CHANGELOG](../../CHANGELOG.md); quem entrega um item o tira daqui.
 
+- Perceber que o login do agente mudou de conta e perguntar à pessoa antes de usá-lo em outra sandbox, para qualquer agente.
 - Conversar com a sessão pelo Microsoft Teams.
 - Editor no navegador, para quem não pode usar o da própria máquina.
 
