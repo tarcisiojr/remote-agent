@@ -273,7 +273,8 @@ func (s *Service) keepLogin(ctx context.Context, user cp.User, f *flow, g cp.MCP
 	if err != nil {
 		return err
 	}
-	if srv.URL != f.server.URL || srv.Issuer != f.login.Issuer || srv.Auth != cp.MCPOAuth || srv.ClientID != f.server.ClientID {
+	// Sem Ready, ele está saindo do cadastro: ninguém apagaria os tokens guardados agora.
+	if !srv.Ready || srv.URL != f.server.URL || srv.Issuer != f.login.Issuer || srv.Auth != cp.MCPOAuth || srv.ClientID != f.server.ClientID {
 		return changedMeanwhile
 	}
 	defer s.lock(loginKey(srv.ID, user.ID))()

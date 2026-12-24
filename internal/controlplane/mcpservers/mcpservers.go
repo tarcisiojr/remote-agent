@@ -555,7 +555,10 @@ func (s *Service) DropTeam(ctx context.Context, teamID string, then func() error
 		return err
 	}
 	for _, srv := range servers {
-		if err := s.empty(ctx, srv); err != nil {
+		leave := s.lock(srv.ID)
+		err := s.empty(ctx, srv)
+		leave()
+		if err != nil {
 			return err
 		}
 	}

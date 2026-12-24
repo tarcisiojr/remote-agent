@@ -338,6 +338,7 @@ func TestServidorMudaDuranteAAutorizacao(t *testing.T) {
 			r.ClientID = "x"
 			_, _ = e.change(e.Admin, srv.ID, r)
 		},
+		"saindo":    func(e *loginEnv, srv cp.MCPServer) { srv.Ready = false; _ = e.Store.UpdateMCPServer(ctx, srv) },
 		"cofre":     func(e *loginEnv, _ cp.MCPServer) { e.vault.write = errors.New("fora") },
 		"banco":     func(e *loginEnv, _ cp.MCPServer) { e.db.Fail("PutMCPLogin") },
 		"registro":  func(e *loginEnv, _ cp.MCPServer) { e.db.FailAfter("PutMCPLogin", 1) },
