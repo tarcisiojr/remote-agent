@@ -23,6 +23,10 @@ O que muda para quem instala e usa o Remote Agents. O formato segue o [Keep a Ch
 - **Quem envia a política de perfis pela API** (`PUT /profile-policy`) precisa incluir `mcpLogins`.
 - **Restaurar um backup** desfaz as conexões das pessoas aos servidores MCP: cada uma conecta de novo.
 
+### Corrigido
+
+- **Fechar ou recarregar a página de uma sessão** podia, num instante raro, derrubar a conexão da sandbox com a plataforma e interromper por segundos quem mais a usava.
+
 ## [0.9.0] - 2026-12-23
 
 Quem entra com senha pode ter um segundo fator, e a organização pode exigi-lo. O provedor de login pode desligar uma pessoa na hora, por SCIM. Uma segunda réplica do control plane pode ficar de reserva e assumir sozinha quando a primeira cai.

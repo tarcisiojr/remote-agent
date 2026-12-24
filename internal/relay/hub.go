@@ -188,6 +188,20 @@ func (h *Hub) agent(sandboxID string) (*agentSession, error) {
 	return a, nil
 }
 
+// tellLimit é até quando uma mensagem espera a sandbox recebê-la.
+const tellLimit = 10 * time.Second
+
+// tell manda uma mensagem ao agentd. O prazo é dela, e não de quem pediu: um contexto que
+// acaba no meio da escrita fecha a conexão, que é de todos os que usam a sandbox.
+func (a *agentSession) tell(ctx context.Context, msg protocol.ControlMessage) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), tellLimit)
+	defer cancel()
+	return wsjson.Write(ctx, a.conn, msg)
+}
+
 // requestStream reserva o fluxo msg.StreamID e envia o pedido ao agentd.
 // O chamador deve fechar abandoned do fluxo devolvido quando parar de esperar.
 func (h *Hub) requestStream(ctx context.Context, sandboxID string, msg protocol.ControlMessage) (*pendingStream, error) {
@@ -200,7 +214,7 @@ func (h *Hub) requestStream(ctx context.Context, sandboxID string, msg protocol.
 	h.pending[msg.StreamID] = ps
 	h.mu.Unlock()
 
-	if err := wsjson.Write(ctx, agent.conn, msg); err != nil {
+	if err := agent.tell(ctx, msg); err != nil {
 		h.cancelStream(msg.StreamID)
 		return nil, err
 	}
@@ -243,7 +257,7 @@ func (h *Hub) call(ctx context.Context, sandboxID string, msg protocol.ControlMe
 		h.mu.Unlock()
 	}()
 
-	if err := wsjson.Write(ctx, agent.conn, msg); err != nil {
+	if err := agent.tell(ctx, msg); err != nil {
 		return protocol.ControlMessage{}, err
 	}
 	select {
