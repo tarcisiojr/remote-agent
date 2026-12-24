@@ -169,6 +169,8 @@ O que ela **não** alcança:
 
 Alguém vendo, ou usando o preview, não conta como uso: a sandbox suspende por ociosidade como antes, e os avisos do agente continuam chegando a você.
 
+**Se você gravar a sessão**, a tela da pessoa diz isso o tempo todo, e quem entra lê o aviso antes de ver qualquer coisa. Quem acompanhou não recebe a gravação: [como gravar](gravar-sessoes.md).
+
 ## Quem pode ser convidado
 
 Por padrão, quem divide um time com você. O que é de um time fica nele: numa sandbox do time Dados, só dá para convidar quem é do Dados. Uma sandbox que juntou arquivos de mais de um time não pode ser compartilhada.

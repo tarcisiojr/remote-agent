@@ -170,6 +170,11 @@ O **R de prompt**: um R feito de uma haste, do `>` e do `_` do terminal. Na inte
 - **Lateral:** "Compartilhadas comigo", acima do rodapé, com linhas de 44px: título e, em label quieta, dono e prazo. Some quando não há nenhuma.
 - **Tela de quem acompanha:** faixa neutra com o olho e o texto "Só leitura", acima do terminal. Sem o acento: não há ação a tomar.
 
+### Gravação de sessão
+- **Faixa:** acima do terminal enquanto grava, na tela da dona e na de quem acompanha; neutra, com a câmera em vermelho e o texto "Gravando esta sessão". Não some, não pisca e não se fecha: só parar a tira. Só a dona tem o botão.
+- **Câmera:** o mesmo ícone no cabeçalho, na lateral, na visão geral e nas configurações. Um círculo se confundiria com a sessão ativa.
+- **Reprodutor:** a tela no tamanho gravado, com a letra ajustada à largura; embaixo, tocar, a posição e o tempo, e depois velocidade e "Pular o tempo parado". O verde-petróleo fica no botão de tocar e na barra.
+
 ### Session Row (lateral)
 - **Estrutura:** ícone de status, nome em mono, tempo relativo em label quieta à direita; marcador verde-petróleo quando há saída não vista.
 - **Altura:** 32px; agrupado por sandbox com cabeçalho recolhível.

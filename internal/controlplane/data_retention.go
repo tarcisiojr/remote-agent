@@ -9,7 +9,7 @@ import (
 
 // DataRetention é por quantos dias cada registro fica guardado; 0 guarda sempre.
 // Conversas e anexos não estão aqui: eles vivem na sandbox e somem com ela, no
-// prazo de Limits.
+// prazo de Limits. O das gravações é uma regra de segurança, em RecordingRules.
 type DataRetention struct {
 	// AuditDays é o da auditoria e dos pedidos de rede respondidos. Abaixo do mínimo da instalação, vale o mínimo.
 	AuditDays int `json:"auditDays"`

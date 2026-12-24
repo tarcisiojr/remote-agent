@@ -10,6 +10,10 @@ O que muda para quem instala e usa o Remote Agents. O formato segue o [Keep a Ch
 - Nos ensaios, os terminais ficaram parados de 17 a 23 segundos numa queda do Relay e de 3 a 7 numa parada pedida. Com o nó dos dois ativos perdido, foram até 17 segundos sem interface e 20 sem terminal. O cluster era descartável, de dois nós, e a queda do nó, simulada; ainda não foi testado com um nó de verdade.
 - `GET /api/readyz` avisa quando falta a reserva do Relay (`relay_standby`) e quando as sandboxes não têm caminho até o Relay na vez (`relay_route`), com o alerta novo `RemoteAgentsRelaySemRota`. Os alertas `RemoteAgentsSemReserva` e `RemoteAgentsNinguemNaVez` valem também para ele.
 - **O terminal avisa quando a última digitação pode não ter chegado**, se a conexão cai antes de o agente responder. Nada é enviado de novo sozinho.
+- **Gravar uma sessão e rever depois**, mesmo que a sandbox já tenha sido apagada. Em **Gravar**, no cabeçalho, a pessoa começa; uma faixa diz que está gravando, a ela e a quem acompanha. Em **Configurações → Gravações** ela revê, com velocidade e pulando o tempo parado, baixa em `.cast` ou apaga. Entra o que a tela mostrou, e não as teclas; os valores das variáveis são apagados antes: [como usar, e o que essa limpeza não pega](docs/operations/gravar-sessoes.md).
+- **Só quem gravou abre a gravação.** Quem administra vê, em **Retenção de dados**, de quem é, a data e o tamanho.
+- **Regras `recording.enabled`, `recording.keepDays`, `recording.sessionMB` e `recording.personMB`**, em **Configurações → Segurança**. Gravar vem desligado, e cada time só restringe.
+- `CP_RECORDINGS_MAX_MB` (`recordings.maxMB` no Helm), o espaço de todas as gravações no banco: 10 GB de fábrica.
 
 ### Alterado
 
@@ -19,6 +23,8 @@ O que muda para quem instala e usa o Remote Agents. O formato segue o [Keep a Ch
 ### O que muda ao atualizar
 
 - Quem já usa `highAvailability` marca antes o pod do Relay, para ele não sair do ar durante a troca: `kubectl -n ra-control label pod -l app=relay remote-agents.active=true`. São até 4 conexões a mais no Postgres.
+- Nada é gravado até a organização permitir. Antes de ligar, confira o espaço em disco do Postgres: as gravações ficam nele, cifradas com uma chave do cofre. Sem cofre, não dá para gravar.
+- **O backup não leva as gravações**, para uma apagada não voltar numa restauração.
 
 ## [0.10.0] - 2026-12-24
 

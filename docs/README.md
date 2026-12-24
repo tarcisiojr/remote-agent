@@ -48,6 +48,7 @@ Plataforma para provisionar ambientes remotos (VMs e pods) e operar **clients de
 | [Identificação do agente no git](operations/autoria-no-git.md) | O que aparece em commits, MRs e comentários, como ligar e desligar, e até onde confiar |
 | [Painel de uso](operations/uso.md) | Pessoas, sessões, tarefas, tempo e recursos por período: quem vê o quê, o que cada número conta e como exportar |
 | [Compartilhar uma sessão](operations/compartilhar-sessao.md) | Deixar alguém ver uma sessão ao vivo, mostrar as mudanças e os anexos, sugerir textos ao agente, digitar por alguns minutos ou continuar o trabalho numa sandbox própria: convidar, aceitar, parar, o que a pessoa vê e as regras |
+| [Gravar sessões](operations/gravar-sessoes.md) | Gravar o terminal, rever, baixar e apagar: o que entra, o que a limpeza de segredos não pega, os limites, o prazo e o que quem administra vê |
 | [Conversar pelo chat](operations/conversa-pelo-chat.md) | Responder ao agente pelo Slack ou pelo Google Chat: ligar o canal e a conta, a regra do conteúdo, quando a mensagem não chega e o que ainda não foi provado |
 | [Auditoria e retenção](operations/auditoria.md) | Exportar a auditoria, entregá-la a um SIEM, o formato dos registros e por quanto tempo cada um fica guardado |
 | [Preço e orçamento](operations/orcamento.md) | Dar preço ao recurso reservado, a verba mensal de cada time e os avisos |
@@ -130,5 +131,6 @@ Plataforma para provisionar ambientes remotos (VMs e pods) e operar **clients de
 | [0061](adr/0061-login-de-cada-pessoa-nos-servidores-mcp.md) | Login de cada pessoa nos servidores MCP: o token na plataforma, o endereço de login aprovado e só o dono | Aceito |
 | [0062](adr/0062-reserva-do-relay.md) | Um Relay de reserva: a vez pelo control plane, o tráfego levado por ele, e os acessos cortados entregues junto | Aceito |
 | [0063](adr/0063-grupos-por-scim.md) | Grupos por SCIM: uma origem só por provedor, a ligação ao grupo escolhido e não ao nome, e um freio para o grupo esvaziado por engano | Aceito |
+| [0064](adr/0064-gravar-sessoes.md) | Gravar sessões: só a saída, com aviso a quem acompanha, cifrada no Postgres, e só quem gravou abre | Aceito |
 
 Modelo de ADR: [adr/template.md](adr/template.md).

@@ -433,6 +433,28 @@ Com o controle ([ADR 0034](../adr/0034-conduzir-a-sessao.md)), a pessoa digita. 
 
 **O que não dá para garantir ao mostrar a tela:** a pessoa vê, e pode gravar, tudo o que aparecer na tela, inclusive um segredo. Encerrar o acesso não desfaz isso.
 
+### Gravar uma sessão
+
+A pessoa grava a saída do próprio terminal para rever depois ([ADR 0064](../adr/0064-gravar-sessoes.md), [guia](../operations/gravar-sessoes.md)).
+
+| Regra | Onde é imposta |
+|---|---|
+| Nasce desligada, e o time só restringe | `EffectiveRecording`, conferida ao começar e a cada 15 segundos enquanto grava |
+| Só a dona grava, abre, baixa e apaga | `RecordSession`, `ReadRecording` e `DeleteRecording`, em `authz.go`, sem exceção para administrador ou maintainer. Para os demais, a gravação é 404 |
+| Quem administra vê só que ela existe | `Stored` não traz a sandbox, a sessão nem os títulos |
+| Token de API e agente não gravam nem leem | Nenhuma das ações está em `scopes.go` |
+| Ninguém é gravado sem aviso | O aviso vai a quem acompanha antes de o gravador ligar, e quem entra o recebe antes da primeira tela. Quem não o recebe tem a tela fechada |
+| As teclas não são gravadas | O gravador só lê o canal da tela, o mesmo de quem acompanha |
+| Segredos conhecidos não são guardados | Apagados antes de cifrar, também partidos em pedaços. A sandbox só recebe um valor depois de o filtro conhecê-lo |
+| A gravação não age em quem a revê | Só ficam texto, cor, cursor e apagar. Link, título e área de transferência saem ao gravar, e o reprodutor não obedece a eles nem envia nada |
+| Uma cópia do banco não basta para ler | AES-256-GCM, com uma chave por gravação, cifrada por outra que só está no cofre. Um bloco trocado de lugar não abre |
+| A sandbox não enche o banco | Limites por gravação, por pessoa e da instalação, e no máximo 1 MB por segundo lido de cada sessão |
+| O terminal não atrasa | O gravador é mais um espectador: atrasado, ele perde trechos, e a sessão segue |
+| Apagada, não volta | O backup não leva gravações nem a chave |
+| A auditoria não conta o que a tela mostrou | Começar, parar, ver, baixar, apagar e vencer, só com quem e onde |
+
+**O que não dá para garantir:** um segredo que a plataforma não conhece, curto, codificado ou desenhado aos pedaços fica na gravação. Quem opera a instalação e tem o banco e o cofre consegue ler. E a gravação não prova nada: a sandbox controla a própria tela.
+
 ### Passar o trabalho adiante
 
 O dono oferece o trabalho de uma sandbox, e a outra pessoa continua numa sandbox dela ([ADR 0027](../adr/0027-passar-adiante.md), [guia](../operations/compartilhar-sessao.md#passar-adiante)).
@@ -472,7 +494,6 @@ Ver [07 — Frontend e temas](07-frontend-e-temas.md#segurança-dos-temas).
 ### Auditoria
 
 - Log append-only de ações administrativas e de sessão.
-- Gravação das sessões interativas (formato tipo asciicast) no MinIO.
 - Registro de cada tool call do agente via hooks do client, quando suportado.
 - Exportação para o SIEM.
 

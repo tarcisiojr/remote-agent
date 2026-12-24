@@ -184,7 +184,8 @@ Hoje são usados o Postgres, o OpenBao e os volumes das sandboxes; NATS, MinIO e
 |---|---|
 | Estado do domínio (usuários, sessões, blueprints, regras) | Postgres (CloudNativePG) |
 | Eventos em tempo real e roteamento do Relay | NATS JetStream |
-| Gravações de sessão, artefatos, assets de temas | MinIO (S3) |
+| Gravações de sessão, cifradas ([ADR 0064](../adr/0064-gravar-sessoes.md)) | Postgres |
+| Artefatos, assets de temas | MinIO (S3) |
 | Secrets | OpenBao |
 | Imagens | Harbor |
 | Código do usuário | PVC do workspace (`/workspace`) |

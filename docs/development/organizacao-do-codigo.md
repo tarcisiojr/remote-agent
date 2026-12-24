@@ -22,10 +22,10 @@ Só `metrics` conhece a biblioteca do Prometheus. No control plane, `telemetry` 
 ```mermaid
 flowchart TB
     main[cmd/controlplane] --> api
-    api[api<br/>HTTP e ferramentas MCP] --> automation & blueprints & connections & memory & profiles & mcpservers & access & scim & teams & sharing & tokens & themes & webhooks & chat & cp
+    api[api<br/>HTTP e ferramentas MCP] --> automation & blueprints & connections & memory & profiles & mcpservers & access & scim & teams & sharing & recordings & tokens & themes & webhooks & chat & cp
     automation --> blueprints
     teams --> policyfile --> cp
-    automation & blueprints & connections & memory & profiles & mcpservers & access & scim & teams & sharing & tokens & themes & webhooks & chat --> cp
+    automation & blueprints & connections & memory & profiles & mcpservers & access & scim & teams & sharing & recordings & tokens & themes & webhooks & chat --> cp
     mcpservers --> mcpauth
     mcpauth & mcpservers & webhooks & chat --> outbound
     cp[controlplane<br/>domínio comum e ciclo de vida das sandboxes] --> scm & provider
@@ -46,6 +46,7 @@ As dependências seguem as setas, nunca o contrário. `controlplane` não conhec
 | `teams` | Organização, times e membros |
 | `policyfile` | As regras de segurança num arquivo: leitura, comparação e os perfis prontos |
 | `sharing` | Convites para acompanhar uma sessão: quem recebe, quando acabam e quem está vendo. Também as sugestões que o dono aceita, o controle que ele dá e os trabalhos passados adiante |
+| `recordings` | As gravações de sessões: começar e parar, o que se apaga e se retira da tela, a cifra, os limites, o prazo e a leitura. O aviso a quem acompanha é de `sharing`, ligado pela montagem; quais segredos apagar, de `controlplane` (`KnownSecrets`) |
 | `tokens` | Tokens de API e as regras deles |
 | `webhooks` | Webhooks de saída: quem cria, a assinatura, a conferência do destino e a entrega. Quem põe os eventos na fila é o store |
 | `chat` | A [conversa pelo chat](../operations/conversa-pelo-chat.md): canais, contas ligadas, fios, comandos e entregas. Não conhece nenhum serviço |
