@@ -36,6 +36,8 @@ type GitAccess struct {
 	Token string
 	// ReadOnly recusa o push: as sandboxes de teste e de revisor só leem o repositório.
 	ReadOnly bool
+	// Task é a tarefa de que a sandbox nasceu; vazio, foi a pessoa que a abriu.
+	Task string
 }
 
 // AgentGit acha a credencial do repositório da sandbox. Ela fica no control
@@ -65,7 +67,7 @@ func (s *Service) AgentGit(ctx context.Context, sandboxID string) (GitAccess, er
 	if err != nil {
 		return GitAccess{}, err
 	}
-	return GitAccess{SandboxID: sb.ID, TeamID: sb.TeamID, Owner: owner, RepoURL: sb.RepoURL, BaseURL: account.BaseURL, Connection: account.Connection, Username: p.GitUser, Token: account.Token, ReadOnly: sb.Locked()}, nil
+	return GitAccess{SandboxID: sb.ID, TeamID: sb.TeamID, Owner: owner, RepoURL: sb.RepoURL, BaseURL: account.BaseURL, Connection: account.Connection, Username: p.GitUser, Token: account.Token, ReadOnly: sb.Locked(), Task: sb.OriginTask}, nil
 }
 
 // GitToken é o token com que o git lê ou publica no repositório da sandbox: o da conta
@@ -194,6 +196,7 @@ func (s *Service) openMergeRequest(ctx context.Context, user User, sb Sandbox, r
 		return openedMR{}, &SCMError{p.ID, err}
 	}
 	s.Audit(ctx, user, p.CreateAction, sb.ID, mr.WebURL+note+TeamAccountNote(cred.Connection))
+	s.notePartChange(ctx, sb, req.SourceBranch, mr.WebURL)
 	link := Link{
 		Kind: LinkChange, Source: p.ID, Ref: fmt.Sprintf("%s%d", p.Mark, mr.IID),
 		Title: shorten(req.Title, maxLinkTitle), URL: mr.WebURL, State: LinkOpen,

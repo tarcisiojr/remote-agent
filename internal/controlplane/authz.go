@@ -149,6 +149,13 @@ const (
 	RequestNetworkHost Action = "network:request"
 	// HandOffSandbox oferece o trabalho da sandbox a outra pessoa, e cancela a oferta.
 	HandOffSandbox Action = "sandbox:handoff"
+	// ViewSplit mostra uma tarefa dividida, com o texto e o resumo de cada parte.
+	ViewSplit Action = "split:view"
+	// EditSplit a cria, confirma, refaz e reúne: as partes trabalham com a conta da pessoa.
+	EditSplit Action = "split:edit"
+	// EndSplit a cancela e apaga o registro dela.
+	EndSplit Action = "split:end"
+
 	// AnswerHandoff lê, aceita ou recusa uma oferta. Não alcança a sandbox de origem.
 	AnswerHandoff Action = "handoff:answer"
 	// PreviewSandbox abre no navegador as portas da sandbox.
@@ -336,6 +343,11 @@ var rules = map[Action][]Relation{
 	OpenSharedPreview:     {IsPreviewGuest},
 
 	AnswerHandoff: {IsGuest},
+
+	ViewSplit: {IsOwner, IsFormerOwner},
+	EditSplit: {IsOwner},
+	EndSplit:  {IsOwner, IsFormerOwner},
+
 	// Ninguém escolhe a conta de outra pessoa, nem quem edita os recursos dela.
 	ChooseSandboxAccount: {IsOwner},
 

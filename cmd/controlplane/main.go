@@ -114,6 +114,7 @@ import (
 	"remote-agents/internal/controlplane/secrets"
 	"remote-agents/internal/controlplane/sharing"
 	"remote-agents/internal/controlplane/slack"
+	"remote-agents/internal/controlplane/splits"
 	"remote-agents/internal/controlplane/teams"
 	"remote-agents/internal/controlplane/telemetry"
 	"remote-agents/internal/controlplane/themes"
@@ -385,6 +386,8 @@ func run(log *slog.Logger) error {
 		log.Warn("reconciliação das tarefas falhou", "erro", err)
 	}
 	go automation.Watch(ctx, 20*time.Second)
+	divided := splits.New(splits.Deps{Store: store, Sandboxes: svc, Blueprints: library, Sessions: relay, Meter: measures, Log: log, Now: time.Now})
+	go divided.Watch(ctx, 5*time.Second)
 	apiTokens := tokens.New(store, svc, log)
 	apiTokens.LocalEnabled = logins.LocalEnabled
 	srv := api.New(api.Config{
@@ -394,7 +397,7 @@ func run(log *slog.Logger) error {
 		AllowedOrigins: split(os.Getenv("CP_ALLOWED_ORIGINS")),
 		SecureCookies:  os.Getenv("CP_SECURE_COOKIES") == "true",
 		Preview:        previews,
-	}, api.Services{Sandboxes: svc, Blueprints: blueprints, Memories: memory.New(store, svc), Profiles: profiles, Sessions: sessions, Groups: groups, Directory: directory, Themes: themes.New(store, svc, log), Teams: people, Sharing: shares, Recordings: recorder, Editor: editors, Tokens: apiTokens, Webhooks: hooks}, authn, relay, log,
+	}, api.Services{Sandboxes: svc, Blueprints: blueprints, Memories: memory.New(store, svc), Profiles: profiles, Sessions: sessions, Groups: groups, Directory: directory, Themes: themes.New(store, svc, log), Teams: people, Sharing: shares, Recordings: recorder, Editor: editors, Splits: divided, Tokens: apiTokens, Webhooks: hooks}, authn, relay, log,
 		api.HealthRoutes{Checker: sources.Health},
 		&api.Integrations{Secrets: userSecrets, Connections: accounts},
 		&api.VariableRoutes{Variables: vars},

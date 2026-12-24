@@ -297,6 +297,17 @@ Endereços relativos a `/api/v1`.
 | `GET /handoffs` | Os trabalhos que outras pessoas querem passar a quem pede: quem passou, título, repositório, branch, commit, resumo, prazo e `teams` (os times em que a sandbox nova pode ficar; ausente, qualquer um). Não traz a sandbox de origem |
 | `POST /handoffs/{id}/accept` | Aceita e cria uma sandbox de quem aceita (202), com `blueprint`, `connectionId`, `teamId` e `size`, todos opcionais. O repositório e o branch vêm da oferta. Uma recusa mantém a oferta; 404 é a que não vale mais |
 | `POST /handoffs/{id}/refuse` | Recusa; a oferta e o resumo são apagados |
+| `GET /splits` | As tarefas divididas de quem pede, com o estado e as partes de cada uma. Aceita `state` |
+| `POST /splits` | Cria uma tarefa dividida e começa (202): `title`, `repoUrl`, `blueprint` e `parts` (`title` e `text` de cada uma). Passa pelas mesmas regras de uma sandbox nova, conferidas de novo em cada parte. Só pelo navegador, como todas as rotas de `/splits` |
+| `GET /splits/{id}` | Uma tarefa dividida: o estado, o branch, a sandbox, o gasto e o MR ou PR de cada parte e da etapa final |
+| `POST /splits/{id}/confirm` | A pessoa confirma a divisão que um agente propôs, com o que ela mudou. Sem isso, nada começa |
+| `POST /splits/{id}/continue` | Continua a que voltou de um backup, parada |
+| `POST /splits/{id}/cancel` | Cancela a tarefa inteira, com as partes que ainda iam começar |
+| `POST /splits/{id}/separate` | Fica com um MR ou PR por parte, sem a etapa final |
+| `DELETE /splits/{id}` | Apaga o registro de uma que já terminou. As sandboxes e os branches ficam |
+| `POST /splits/{id}/parts/{part}/retry` | Refaz só uma parte, em outra sandbox e outro branch |
+| `POST /splits/{id}/parts/{part}/skip` | Dispensa uma parte: as outras seguem sem ela |
+| `POST /splits/{id}/parts/{part}/finish` | A pessoa dá por concluída uma parte cujo agente não avisou. O branch dela precisa ter sido enviado |
 | `GET /sandboxes/{id}/brief` | O resumo com que a sandbox nasceu e de quem veio, só para o dono dela |
 | `GET /sandboxes/{id}/prompt` | O pedido escolhido ao criar a sandbox (`prompt`), que a primeira sessão ainda não usou; só para o dono dela, sem token. `agent` é o que o playbook sugeriu, se houver. 404 se não há |
 | `POST /sandboxes/{id}/uploads` | Envia um anexo; `?name=` é o nome do arquivo, e `?session=`, a sessão em que foi anexado: só com ela quem o dono deixar o vê |

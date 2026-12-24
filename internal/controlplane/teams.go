@@ -66,6 +66,8 @@ type TeamPolicy struct {
 	Fix FixRules `json:"fix,omitzero"`
 	// Recording é a gravação das sessões (ver EffectiveRecording).
 	Recording RecordingRules `json:"recording,omitzero"`
+	// Split é o que se pode ao dividir uma tarefa entre agentes (ver EffectiveSplit).
+	Split SplitRules `json:"split,omitzero"`
 	// Login é por quanto tempo vale um login no navegador (ver EffectiveLogin). Só
 	// existe na organização.
 	Login LoginRules `json:"login,omitzero"`

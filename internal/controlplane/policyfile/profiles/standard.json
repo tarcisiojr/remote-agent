@@ -93,6 +93,11 @@
       "suggest": true,
       "watch": true
     },
+    "split": {
+      "enabled": true,
+      "maxParts": 4,
+      "parallel": 2
+    },
     "teamAccounts": false,
     "teamAccountsAnyRepo": false
   }

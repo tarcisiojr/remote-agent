@@ -30,6 +30,7 @@ var never = []Action{
 	ShareSession, WatchSession, SuggestInput, LendSession, DriveSession, ReadSharedChanges, ReadSharedAttachments, OpenSharedPreview,
 	// Passar um trabalho e recebê-lo, também.
 	HandOffSandbox, AnswerHandoff,
+	ViewSplit, EditSplit, EndSplit,
 	// Emprestar a própria conta à manutenção de um blueprint, também.
 	LendBlueprint,
 	// Quem fecha a rede de um blueprint espera que só gente a abra de novo.

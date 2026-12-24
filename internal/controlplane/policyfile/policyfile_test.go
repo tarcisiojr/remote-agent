@@ -60,6 +60,8 @@ var keptByRestricted = map[string]string{
 	"recording.keepDays":    "a gravação fica desligada",
 	"recording.sessionMB":   "a gravação fica desligada",
 	"recording.personMB":    "a gravação fica desligada",
+	"split.maxParts":        "dividir tarefas fica desligado",
+	"split.parallel":        "dividir tarefas fica desligado",
 	"apiTokens.maxDays":     "os tokens ficam desligados",
 	"apiTokens.loginDays":   "os tokens ficam desligados",
 	"personalTokensOff":     "sem a aplicação de cada servidor cadastrada, ninguém conectaria uma conta",

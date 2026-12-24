@@ -262,6 +262,9 @@ var ruleLoosens = map[string]loosens{
 	"recording.keepDays":  recordingGrows(func(r RecordingRules) *int64 { return r.KeepDays }, func(p RecordingPolicy) Setting { return p.KeepDays }),
 	"recording.sessionMB": recordingGrows(func(r RecordingRules) *int64 { return r.SessionMB }, func(p RecordingPolicy) Setting { return p.SessionMB }),
 	"recording.personMB":  recordingGrows(func(r RecordingRules) *int64 { return r.PersonMB }, func(p RecordingPolicy) Setting { return p.PersonMB }),
+	"split.enabled":       switchesOn(func(p TeamPolicy) bool { return EffectiveSplit(p.Split, nil).Enabled.Value }),
+	"split.maxParts":      splitGrows(func(r SplitRules) *int64 { return r.MaxParts }, func(p SplitPolicy) Setting { return p.MaxParts }),
+	"split.parallel":      splitGrows(func(r SplitRules) *int64 { return r.Parallel }, func(p SplitPolicy) Setting { return p.Parallel }),
 	"login.maxSeconds": func(from, to TeamPolicy, _ bool) bool {
 		return EffectiveLogin(to.Login).MaxSeconds.Value > EffectiveLogin(from.Login).MaxSeconds.Value
 	},
@@ -315,6 +318,20 @@ func recordingGrows(chosen func(RecordingRules) *int64, effective func(Recording
 				return math.MaxInt64
 			}
 			return effective(EffectiveRecording(p.Recording)).Value
+		}
+		return size(to) > size(from)
+	}
+}
+
+// splitGrows é o limite das tarefas divididas que abre ao crescer. No time, não escolher é
+// o maior.
+func splitGrows(chosen func(SplitRules) *int64, effective func(SplitPolicy) Setting) loosens {
+	return func(from, to TeamPolicy, team bool) bool {
+		size := func(p TeamPolicy) int64 {
+			if team && chosen(p.Split) == nil {
+				return math.MaxInt64
+			}
+			return effective(EffectiveSplit(p.Split, nil)).Value
 		}
 		return size(to) > size(from)
 	}

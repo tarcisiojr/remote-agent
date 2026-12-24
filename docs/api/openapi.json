@@ -3603,115 +3603,6 @@
           "sandboxes"
         ]
       },
-      "EditorAccess": {
-        "type": "object",
-        "properties": {
-          "id": {
-            "type": "string"
-          },
-          "device": {
-            "type": "string"
-          },
-          "startedAt": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "expiresAt": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "connections": {
-            "type": "integer"
-          },
-          "lastUsedAt": {
-            "type": [
-              "null",
-              "string"
-            ],
-            "format": "date-time"
-          }
-        },
-        "required": [
-          "id",
-          "startedAt",
-          "expiresAt",
-          "connections"
-        ]
-      },
-      "EditorCode": {
-        "type": "object",
-        "properties": {
-          "code": {
-            "type": "string"
-          },
-          "expiresAt": {
-            "type": "string",
-            "format": "date-time"
-          }
-        },
-        "required": [
-          "code",
-          "expiresAt"
-        ]
-      },
-      "EditorCredential": {
-        "type": "object",
-        "properties": {
-          "token": {
-            "type": "string"
-          },
-          "sandboxId": {
-            "type": "string"
-          },
-          "expiresAt": {
-            "type": "string",
-            "format": "date-time"
-          }
-        },
-        "required": [
-          "token",
-          "sandboxId",
-          "expiresAt"
-        ]
-      },
-      "EditorExchangeInput": {
-        "type": "object",
-        "properties": {
-          "code": {
-            "type": "string"
-          },
-          "device": {
-            "type": "string"
-          }
-        },
-        "additionalProperties": false
-      },
-      "EditorState": {
-        "type": "object",
-        "properties": {
-          "allowed": {
-            "$ref": "#/components/schemas/Toggle"
-          },
-          "seconds": {
-            "$ref": "#/components/schemas/Setting"
-          },
-          "limit": {
-            "type": "integer"
-          },
-          "accesses": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/EditorAccess"
-            }
-          }
-        },
-        "required": [
-          "allowed",
-          "seconds",
-          "limit",
-          "accesses"
-        ]
-      },
       "EndedLogins": {
         "type": "object",
         "properties": {
@@ -7381,8 +7272,8 @@
           "fix": {
             "$ref": "#/components/schemas/FixPolicy"
           },
-          "recording": {
-            "$ref": "#/components/schemas/RecordingPolicy"
+          "split": {
+            "$ref": "#/components/schemas/SplitPolicy"
           },
           "login": {
             "$ref": "#/components/schemas/LoginPolicy"
@@ -7422,7 +7313,7 @@
           "blueprints",
           "review",
           "fix",
-          "recording",
+          "split",
           "login"
         ]
       },
@@ -8659,212 +8550,6 @@
           "issues"
         ]
       },
-      "RecordingPolicy": {
-        "type": "object",
-        "properties": {
-          "enabled": {
-            "$ref": "#/components/schemas/Toggle"
-          },
-          "keepDays": {
-            "$ref": "#/components/schemas/Setting"
-          },
-          "sessionMB": {
-            "$ref": "#/components/schemas/Setting"
-          },
-          "personMB": {
-            "$ref": "#/components/schemas/Setting"
-          }
-        },
-        "required": [
-          "enabled",
-          "keepDays",
-          "sessionMB",
-          "personMB"
-        ]
-      },
-      "RecordingRules": {
-        "type": "object",
-        "properties": {
-          "enabled": {
-            "type": [
-              "null",
-              "boolean"
-            ]
-          },
-          "keepDays": {
-            "type": [
-              "null",
-              "integer"
-            ]
-          },
-          "sessionMB": {
-            "type": [
-              "null",
-              "integer"
-            ]
-          },
-          "personMB": {
-            "type": [
-              "null",
-              "integer"
-            ]
-          }
-        }
-      },
-      "RecordingRulesInput": {
-        "type": "object",
-        "properties": {
-          "enabled": {
-            "type": [
-              "null",
-              "boolean"
-            ]
-          },
-          "keepDays": {
-            "type": [
-              "null",
-              "integer"
-            ]
-          },
-          "sessionMB": {
-            "type": [
-              "null",
-              "integer"
-            ]
-          },
-          "personMB": {
-            "type": [
-              "null",
-              "integer"
-            ]
-          }
-        },
-        "additionalProperties": false
-      },
-      "RecordingsRecording": {
-        "type": "object",
-        "properties": {
-          "id": {
-            "type": "string"
-          },
-          "sandboxId": {
-            "type": "string"
-          },
-          "sandboxTitle": {
-            "type": "string"
-          },
-          "session": {
-            "type": "string"
-          },
-          "startedAt": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "recording": {
-            "type": "boolean"
-          },
-          "end": {
-            "type": "string"
-          },
-          "bytes": {
-            "type": "integer"
-          },
-          "durationMs": {
-            "type": "integer"
-          },
-          "expiresAt": {
-            "type": "string",
-            "format": "date-time"
-          }
-        },
-        "required": [
-          "id",
-          "sandboxId",
-          "sandboxTitle",
-          "session",
-          "startedAt",
-          "recording",
-          "bytes",
-          "durationMs",
-          "expiresAt"
-        ]
-      },
-      "RecordingsState": {
-        "type": "object",
-        "properties": {
-          "policy": {
-            "$ref": "#/components/schemas/RecordingPolicy"
-          },
-          "available": {
-            "type": "boolean"
-          },
-          "current": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/RecordingsRecording"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "last": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/RecordingsRecording"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          }
-        },
-        "required": [
-          "policy",
-          "available"
-        ]
-      },
-      "RecordingsStored": {
-        "type": "object",
-        "properties": {
-          "id": {
-            "type": "string"
-          },
-          "ownerName": {
-            "type": "string"
-          },
-          "ownerEmail": {
-            "type": "string"
-          },
-          "startedAt": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "recording": {
-            "type": "boolean"
-          },
-          "bytes": {
-            "type": "integer"
-          },
-          "durationMs": {
-            "type": "integer"
-          },
-          "expiresAt": {
-            "type": "string",
-            "format": "date-time"
-          }
-        },
-        "required": [
-          "id",
-          "ownerName",
-          "ownerEmail",
-          "startedAt",
-          "recording",
-          "bytes",
-          "durationMs",
-          "expiresAt"
-        ]
-      },
       "RecoveryCodes": {
         "type": "object",
         "properties": {
@@ -9460,6 +9145,9 @@
               "workspace"
             ]
           },
+          "split": {
+            "type": "string"
+          },
           "links": {
             "type": "array",
             "items": {
@@ -9576,12 +9264,6 @@
           },
           "publishPrints": {
             "$ref": "#/components/schemas/Toggle"
-          },
-          "editor": {
-            "$ref": "#/components/schemas/Toggle"
-          },
-          "editorSeconds": {
-            "$ref": "#/components/schemas/Setting"
           }
         },
         "required": [
@@ -9590,9 +9272,7 @@
           "browser",
           "teamVariables",
           "taskVariables",
-          "publishPrints",
-          "editor",
-          "editorSeconds"
+          "publishPrints"
         ]
       },
       "SandboxRules": {
@@ -9632,18 +9312,6 @@
             "type": [
               "null",
               "boolean"
-            ]
-          },
-          "editor": {
-            "type": [
-              "null",
-              "boolean"
-            ]
-          },
-          "editorSeconds": {
-            "type": [
-              "null",
-              "integer"
             ]
           }
         }
@@ -9685,18 +9353,6 @@
             "type": [
               "null",
               "boolean"
-            ]
-          },
-          "editor": {
-            "type": [
-              "null",
-              "boolean"
-            ]
-          },
-          "editorSeconds": {
-            "type": [
-              "null",
-              "integer"
             ]
           }
         },
@@ -9872,6 +9528,9 @@
               "home",
               "workspace"
             ]
+          },
+          "split": {
+            "type": "string"
           }
         },
         "required": [
@@ -10309,9 +9968,6 @@
           },
           "suggestions": {
             "type": "integer"
-          },
-          "recording": {
-            "type": "boolean"
           }
         },
         "required": [
@@ -10869,9 +10525,6 @@
               "string"
             ],
             "format": "date-time"
-          },
-          "recording": {
-            "type": "boolean"
           }
         },
         "required": [
@@ -10883,8 +10536,7 @@
           "canSuggest",
           "canSeeChanges",
           "canSeeAttachments",
-          "previewUp",
-          "recording"
+          "previewUp"
         ]
       },
       "SharingReceivedHandoff": {
@@ -11170,6 +10822,346 @@
         "required": [
           "field",
           "order"
+        ]
+      },
+      "SplitPolicy": {
+        "type": "object",
+        "properties": {
+          "enabled": {
+            "$ref": "#/components/schemas/Toggle"
+          },
+          "maxParts": {
+            "$ref": "#/components/schemas/Setting"
+          },
+          "parallel": {
+            "$ref": "#/components/schemas/Setting"
+          }
+        },
+        "required": [
+          "enabled",
+          "maxParts",
+          "parallel"
+        ]
+      },
+      "SplitRules": {
+        "type": "object",
+        "properties": {
+          "enabled": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
+          "maxParts": {
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "parallel": {
+            "type": [
+              "null",
+              "integer"
+            ]
+          }
+        }
+      },
+      "SplitRulesInput": {
+        "type": "object",
+        "properties": {
+          "enabled": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
+          "maxParts": {
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "parallel": {
+            "type": [
+              "null",
+              "integer"
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "SplitsPartRequestInput": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string"
+          },
+          "text": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
+      "SplitsPartView": {
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "text": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string"
+          },
+          "attempt": {
+            "type": "integer"
+          },
+          "detail": {
+            "type": "string"
+          },
+          "sandboxId": {
+            "type": "string"
+          },
+          "startedAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "openedAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "paused": {
+            "type": "boolean"
+          },
+          "endedAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "summary": {
+            "type": "string"
+          },
+          "commit": {
+            "type": "string"
+          },
+          "changeUrl": {
+            "type": "string"
+          },
+          "released": {
+            "type": "boolean"
+          },
+          "past": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "branch": {
+            "type": "string"
+          },
+          "sandboxState": {
+            "type": "string",
+            "enum": [
+              "provisioning",
+              "running",
+              "suspending",
+              "suspended",
+              "resuming",
+              "deleting",
+              "failed"
+            ]
+          },
+          "session": {
+            "type": "string"
+          },
+          "alert": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SessionAlert"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "key",
+          "title",
+          "state",
+          "attempt"
+        ]
+      },
+      "SplitsRequestInput": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string"
+          },
+          "goal": {
+            "type": "string"
+          },
+          "parts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SplitsPartRequestInput"
+            }
+          },
+          "separate": {
+            "type": "boolean"
+          },
+          "sandboxId": {
+            "type": "string"
+          },
+          "base": {
+            "type": "string"
+          },
+          "repoUrl": {
+            "type": "string"
+          },
+          "connectionId": {
+            "type": "string"
+          },
+          "teamId": {
+            "type": "string"
+          },
+          "blueprint": {
+            "type": "string"
+          },
+          "size": {
+            "type": "string"
+          },
+          "agent": {
+            "type": "string"
+          },
+          "permissionMode": {
+            "type": "string"
+          },
+          "variables": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/VariableChoiceInput"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "SplitsView": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "teamId": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string"
+          },
+          "held": {
+            "type": "boolean"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "title": {
+            "type": "string"
+          },
+          "goal": {
+            "type": "string"
+          },
+          "parent": {
+            "type": "string"
+          },
+          "byAgent": {
+            "type": "boolean"
+          },
+          "separate": {
+            "type": "boolean"
+          },
+          "repoUrl": {
+            "type": "string"
+          },
+          "base": {
+            "type": "string"
+          },
+          "blueprint": {
+            "type": "string"
+          },
+          "size": {
+            "type": "string"
+          },
+          "agent": {
+            "type": "string"
+          },
+          "permissionMode": {
+            "type": "string"
+          },
+          "variables": {
+            "$ref": "#/components/schemas/VariableChoice"
+          },
+          "parts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SplitsPartView"
+            }
+          },
+          "join": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SplitsPartView"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "stopping": {
+            "type": "boolean"
+          },
+          "cost": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SandboxCost"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "state",
+          "createdAt",
+          "updatedAt",
+          "title",
+          "repoUrl",
+          "blueprint",
+          "permissionMode",
+          "variables",
+          "parts"
         ]
       },
       "SuggestBodyInput": {
@@ -11570,8 +11562,8 @@
           "fix": {
             "$ref": "#/components/schemas/FixRules"
           },
-          "recording": {
-            "$ref": "#/components/schemas/RecordingRules"
+          "split": {
+            "$ref": "#/components/schemas/SplitRules"
           },
           "login": {
             "$ref": "#/components/schemas/LoginRules"
@@ -11796,10 +11788,10 @@
               }
             ]
           },
-          "recording": {
+          "split": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/RecordingRulesInput"
+                "$ref": "#/components/schemas/SplitRulesInput"
               },
               {
                 "type": "null"
@@ -18813,108 +18805,6 @@
         ]
       }
     },
-    "/api/v1/editor/access": {
-      "delete": {
-        "description": "É o `ra-editor` que chama, com a credencial em `Authorization: Bearer`.\n\nSó pelo navegador: não aceita token de API.",
-        "operationId": "deleteEditorAccess",
-        "responses": {
-          "204": {
-            "description": "No Content"
-          },
-          "4XX": {
-            "$ref": "#/components/responses/Error"
-          },
-          "5XX": {
-            "$ref": "#/components/responses/Error"
-          }
-        },
-        "security": [
-          {
-            "session": []
-          }
-        ],
-        "summary": "Encerra o acesso da credencial",
-        "tags": [
-          "editor"
-        ]
-      },
-      "post": {
-        "description": "É o `ra-editor` que chama, sem login: vale o código. A credencial só abre a sandbox do código.\n\nSó pelo navegador: não aceita token de API.",
-        "operationId": "postEditorAccess",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "allOf": [
-                  {
-                    "$ref": "#/components/schemas/EditorExchangeInput"
-                  },
-                  {
-                    "required": [
-                      "code"
-                    ]
-                  }
-                ]
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "201": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/EditorCredential"
-                }
-              }
-            },
-            "description": "Created"
-          },
-          "4XX": {
-            "$ref": "#/components/responses/Error"
-          },
-          "5XX": {
-            "$ref": "#/components/responses/Error"
-          }
-        },
-        "security": [
-          {
-            "session": []
-          }
-        ],
-        "summary": "Troca o código pela credencial do editor",
-        "tags": [
-          "editor"
-        ]
-      }
-    },
-    "/api/v1/editor/connect": {
-      "get": {
-        "description": "WebSocket com o SSH em quadros binários. É o `ra-editor` que chama, com a credencial em `Authorization: Bearer`.\n\nSó pelo navegador: não aceita token de API.",
-        "operationId": "getEditorConnect",
-        "responses": {
-          "101": {
-            "description": "Switching Protocols"
-          },
-          "4XX": {
-            "$ref": "#/components/responses/Error"
-          },
-          "5XX": {
-            "$ref": "#/components/responses/Error"
-          }
-        },
-        "security": [
-          {
-            "session": []
-          }
-        ],
-        "summary": "Liga o editor ao servidor SSH da sandbox",
-        "tags": [
-          "editor"
-        ]
-      }
-    },
     "/api/v1/handoffs": {
       "get": {
         "description": "Só pelo navegador: não aceita token de API.",
@@ -23482,321 +23372,6 @@
         ]
       }
     },
-    "/api/v1/organization/recordings": {
-      "get": {
-        "description": "Para quem administra: de quem é, quando começou, quanto dura e ocupa. Não diz a sandbox nem a sessão, e não abre o conteúdo. Quem administra só apaga encurtando `recording.keepDays`.\n\nSó pelo navegador: não aceita token de API.",
-        "operationId": "getOrganizationRecordings",
-        "parameters": [
-          {
-            "$ref": "#/components/parameters/Limit"
-          },
-          {
-            "$ref": "#/components/parameters/Cursor"
-          },
-          {
-            "$ref": "#/components/parameters/Fields"
-          },
-          {
-            "description": "Ordem, como campo:asc ou campo:desc. Campos: startedAt, expiresAt, bytes, ownerName",
-            "in": "query",
-            "name": "_sort",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "description": "Igual a",
-            "in": "query",
-            "name": "bytes",
-            "schema": {
-              "type": "number"
-            }
-          },
-          {
-            "description": "Maior que",
-            "in": "query",
-            "name": "bytes__gt",
-            "schema": {
-              "type": "number"
-            }
-          },
-          {
-            "description": "Maior ou igual a",
-            "in": "query",
-            "name": "bytes__gte",
-            "schema": {
-              "type": "number"
-            }
-          },
-          {
-            "description": "Um destes, separados por vírgula",
-            "explode": false,
-            "in": "query",
-            "name": "bytes__in",
-            "schema": {
-              "items": {
-                "type": "number"
-              },
-              "maxItems": 50,
-              "type": "array"
-            }
-          },
-          {
-            "description": "Menor que",
-            "in": "query",
-            "name": "bytes__lt",
-            "schema": {
-              "type": "number"
-            }
-          },
-          {
-            "description": "Menor ou igual a",
-            "in": "query",
-            "name": "bytes__lte",
-            "schema": {
-              "type": "number"
-            }
-          },
-          {
-            "description": "Igual a",
-            "in": "query",
-            "name": "expiresAt",
-            "schema": {
-              "format": "date-time",
-              "type": "string"
-            }
-          },
-          {
-            "description": "Maior que",
-            "in": "query",
-            "name": "expiresAt__gt",
-            "schema": {
-              "format": "date-time",
-              "type": "string"
-            }
-          },
-          {
-            "description": "Maior ou igual a",
-            "in": "query",
-            "name": "expiresAt__gte",
-            "schema": {
-              "format": "date-time",
-              "type": "string"
-            }
-          },
-          {
-            "description": "Um destes, separados por vírgula",
-            "explode": false,
-            "in": "query",
-            "name": "expiresAt__in",
-            "schema": {
-              "items": {
-                "format": "date-time",
-                "type": "string"
-              },
-              "maxItems": 50,
-              "type": "array"
-            }
-          },
-          {
-            "description": "Menor que",
-            "in": "query",
-            "name": "expiresAt__lt",
-            "schema": {
-              "format": "date-time",
-              "type": "string"
-            }
-          },
-          {
-            "description": "Menor ou igual a",
-            "in": "query",
-            "name": "expiresAt__lte",
-            "schema": {
-              "format": "date-time",
-              "type": "string"
-            }
-          },
-          {
-            "description": "Igual a",
-            "in": "query",
-            "name": "ownerEmail",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "description": "Um destes, separados por vírgula",
-            "explode": false,
-            "in": "query",
-            "name": "ownerEmail__in",
-            "schema": {
-              "items": {
-                "type": "string"
-              },
-              "maxItems": 50,
-              "type": "array"
-            }
-          },
-          {
-            "description": "Contém o texto",
-            "in": "query",
-            "name": "ownerEmail__like",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "description": "Igual a",
-            "in": "query",
-            "name": "ownerName",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "description": "Um destes, separados por vírgula",
-            "explode": false,
-            "in": "query",
-            "name": "ownerName__in",
-            "schema": {
-              "items": {
-                "type": "string"
-              },
-              "maxItems": 50,
-              "type": "array"
-            }
-          },
-          {
-            "description": "Contém o texto",
-            "in": "query",
-            "name": "ownerName__like",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "description": "Igual a",
-            "in": "query",
-            "name": "recording",
-            "schema": {
-              "type": "boolean"
-            }
-          },
-          {
-            "description": "Igual a",
-            "in": "query",
-            "name": "startedAt",
-            "schema": {
-              "format": "date-time",
-              "type": "string"
-            }
-          },
-          {
-            "description": "Maior que",
-            "in": "query",
-            "name": "startedAt__gt",
-            "schema": {
-              "format": "date-time",
-              "type": "string"
-            }
-          },
-          {
-            "description": "Maior ou igual a",
-            "in": "query",
-            "name": "startedAt__gte",
-            "schema": {
-              "format": "date-time",
-              "type": "string"
-            }
-          },
-          {
-            "description": "Um destes, separados por vírgula",
-            "explode": false,
-            "in": "query",
-            "name": "startedAt__in",
-            "schema": {
-              "items": {
-                "format": "date-time",
-                "type": "string"
-              },
-              "maxItems": 50,
-              "type": "array"
-            }
-          },
-          {
-            "description": "Menor que",
-            "in": "query",
-            "name": "startedAt__lt",
-            "schema": {
-              "format": "date-time",
-              "type": "string"
-            }
-          },
-          {
-            "description": "Menor ou igual a",
-            "in": "query",
-            "name": "startedAt__lte",
-            "schema": {
-              "format": "date-time",
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "meta": {
-                      "$ref": "#/components/schemas/ListMeta"
-                    },
-                    "results": {
-                      "type": "array",
-                      "items": {
-                        "anyOf": [
-                          {
-                            "$ref": "#/components/schemas/RecordingsStored"
-                          },
-                          {
-                            "type": "object",
-                            "description": "Com `_fields`: só os campos pedidos e o identificador",
-                            "required": [
-                              "id"
-                            ]
-                          }
-                        ]
-                      }
-                    }
-                  },
-                  "required": [
-                    "results",
-                    "meta"
-                  ]
-                }
-              }
-            },
-            "description": "OK"
-          },
-          "4XX": {
-            "$ref": "#/components/responses/Error"
-          },
-          "5XX": {
-            "$ref": "#/components/responses/Error"
-          }
-        },
-        "security": [
-          {
-            "session": []
-          }
-        ],
-        "summary": "Lista quanto as gravações de cada pessoa ocupam",
-        "tags": [
-          "organization"
-        ]
-      }
-    },
     "/api/v1/organization/repositories": {
       "get": {
         "description": "Só pelo navegador: não aceita token de API.",
@@ -25575,443 +25150,6 @@
         ]
       }
     },
-    "/api/v1/recordings": {
-      "get": {
-        "description": "Só as da própria pessoa. Uma gravação dura mais que a sandbox e se apaga em `expiresAt`.\n\nSó pelo navegador: não aceita token de API.",
-        "operationId": "getRecordings",
-        "parameters": [
-          {
-            "$ref": "#/components/parameters/Limit"
-          },
-          {
-            "$ref": "#/components/parameters/Cursor"
-          },
-          {
-            "$ref": "#/components/parameters/Fields"
-          },
-          {
-            "description": "Ordem, como campo:asc ou campo:desc. Campos: startedAt, expiresAt, bytes",
-            "in": "query",
-            "name": "_sort",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "description": "Igual a",
-            "in": "query",
-            "name": "bytes",
-            "schema": {
-              "type": "number"
-            }
-          },
-          {
-            "description": "Maior que",
-            "in": "query",
-            "name": "bytes__gt",
-            "schema": {
-              "type": "number"
-            }
-          },
-          {
-            "description": "Maior ou igual a",
-            "in": "query",
-            "name": "bytes__gte",
-            "schema": {
-              "type": "number"
-            }
-          },
-          {
-            "description": "Um destes, separados por vírgula",
-            "explode": false,
-            "in": "query",
-            "name": "bytes__in",
-            "schema": {
-              "items": {
-                "type": "number"
-              },
-              "maxItems": 50,
-              "type": "array"
-            }
-          },
-          {
-            "description": "Menor que",
-            "in": "query",
-            "name": "bytes__lt",
-            "schema": {
-              "type": "number"
-            }
-          },
-          {
-            "description": "Menor ou igual a",
-            "in": "query",
-            "name": "bytes__lte",
-            "schema": {
-              "type": "number"
-            }
-          },
-          {
-            "description": "Igual a",
-            "in": "query",
-            "name": "expiresAt",
-            "schema": {
-              "format": "date-time",
-              "type": "string"
-            }
-          },
-          {
-            "description": "Maior que",
-            "in": "query",
-            "name": "expiresAt__gt",
-            "schema": {
-              "format": "date-time",
-              "type": "string"
-            }
-          },
-          {
-            "description": "Maior ou igual a",
-            "in": "query",
-            "name": "expiresAt__gte",
-            "schema": {
-              "format": "date-time",
-              "type": "string"
-            }
-          },
-          {
-            "description": "Um destes, separados por vírgula",
-            "explode": false,
-            "in": "query",
-            "name": "expiresAt__in",
-            "schema": {
-              "items": {
-                "format": "date-time",
-                "type": "string"
-              },
-              "maxItems": 50,
-              "type": "array"
-            }
-          },
-          {
-            "description": "Menor que",
-            "in": "query",
-            "name": "expiresAt__lt",
-            "schema": {
-              "format": "date-time",
-              "type": "string"
-            }
-          },
-          {
-            "description": "Menor ou igual a",
-            "in": "query",
-            "name": "expiresAt__lte",
-            "schema": {
-              "format": "date-time",
-              "type": "string"
-            }
-          },
-          {
-            "description": "Igual a",
-            "in": "query",
-            "name": "recording",
-            "schema": {
-              "type": "boolean"
-            }
-          },
-          {
-            "description": "Igual a",
-            "in": "query",
-            "name": "sandboxId",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "description": "Um destes, separados por vírgula",
-            "explode": false,
-            "in": "query",
-            "name": "sandboxId__in",
-            "schema": {
-              "items": {
-                "type": "string"
-              },
-              "maxItems": 50,
-              "type": "array"
-            }
-          },
-          {
-            "description": "Contém o texto",
-            "in": "query",
-            "name": "sandboxId__like",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "description": "Igual a",
-            "in": "query",
-            "name": "session",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "description": "Um destes, separados por vírgula",
-            "explode": false,
-            "in": "query",
-            "name": "session__in",
-            "schema": {
-              "items": {
-                "type": "string"
-              },
-              "maxItems": 50,
-              "type": "array"
-            }
-          },
-          {
-            "description": "Contém o texto",
-            "in": "query",
-            "name": "session__like",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "description": "Igual a",
-            "in": "query",
-            "name": "startedAt",
-            "schema": {
-              "format": "date-time",
-              "type": "string"
-            }
-          },
-          {
-            "description": "Maior que",
-            "in": "query",
-            "name": "startedAt__gt",
-            "schema": {
-              "format": "date-time",
-              "type": "string"
-            }
-          },
-          {
-            "description": "Maior ou igual a",
-            "in": "query",
-            "name": "startedAt__gte",
-            "schema": {
-              "format": "date-time",
-              "type": "string"
-            }
-          },
-          {
-            "description": "Um destes, separados por vírgula",
-            "explode": false,
-            "in": "query",
-            "name": "startedAt__in",
-            "schema": {
-              "items": {
-                "format": "date-time",
-                "type": "string"
-              },
-              "maxItems": 50,
-              "type": "array"
-            }
-          },
-          {
-            "description": "Menor que",
-            "in": "query",
-            "name": "startedAt__lt",
-            "schema": {
-              "format": "date-time",
-              "type": "string"
-            }
-          },
-          {
-            "description": "Menor ou igual a",
-            "in": "query",
-            "name": "startedAt__lte",
-            "schema": {
-              "format": "date-time",
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "meta": {
-                      "$ref": "#/components/schemas/ListMeta"
-                    },
-                    "results": {
-                      "type": "array",
-                      "items": {
-                        "anyOf": [
-                          {
-                            "$ref": "#/components/schemas/RecordingsRecording"
-                          },
-                          {
-                            "type": "object",
-                            "description": "Com `_fields`: só os campos pedidos e o identificador",
-                            "required": [
-                              "id"
-                            ]
-                          }
-                        ]
-                      }
-                    }
-                  },
-                  "required": [
-                    "results",
-                    "meta"
-                  ]
-                }
-              }
-            },
-            "description": "OK"
-          },
-          "4XX": {
-            "$ref": "#/components/responses/Error"
-          },
-          "5XX": {
-            "$ref": "#/components/responses/Error"
-          }
-        },
-        "security": [
-          {
-            "session": []
-          }
-        ],
-        "summary": "Lista as suas gravações",
-        "tags": [
-          "recordings"
-        ]
-      }
-    },
-    "/api/v1/recordings/{id}": {
-      "delete": {
-        "description": "Só pelo navegador: não aceita token de API.",
-        "operationId": "deleteRecordingsById",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "id",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "204": {
-            "description": "No Content"
-          },
-          "4XX": {
-            "$ref": "#/components/responses/Error"
-          },
-          "5XX": {
-            "$ref": "#/components/responses/Error"
-          }
-        },
-        "security": [
-          {
-            "session": []
-          }
-        ],
-        "summary": "Apaga uma gravação",
-        "tags": [
-          "recordings"
-        ]
-      }
-    },
-    "/api/v1/recordings/{id}/content": {
-      "get": {
-        "description": "No formato asciicast v2. Só para quem gravou; fica na auditoria.\n\nSó pelo navegador: não aceita token de API.",
-        "operationId": "getRecordingsByIdContent",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "id",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/x-asciicast": {
-                "schema": {
-                  "type": "string"
-                }
-              }
-            },
-            "description": "OK"
-          },
-          "4XX": {
-            "$ref": "#/components/responses/Error"
-          },
-          "5XX": {
-            "$ref": "#/components/responses/Error"
-          }
-        },
-        "security": [
-          {
-            "session": []
-          }
-        ],
-        "summary": "Mostra uma gravação",
-        "tags": [
-          "recordings"
-        ]
-      }
-    },
-    "/api/v1/recordings/{id}/download": {
-      "get": {
-        "description": "O mesmo conteúdo, num arquivo `.cast`. O arquivo sai sem cifra.\n\nSó pelo navegador: não aceita token de API.",
-        "operationId": "getRecordingsByIdDownload",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "id",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/x-asciicast": {
-                "schema": {
-                  "type": "string"
-                }
-              }
-            },
-            "description": "OK"
-          },
-          "4XX": {
-            "$ref": "#/components/responses/Error"
-          },
-          "5XX": {
-            "$ref": "#/components/responses/Error"
-          }
-        },
-        "security": [
-          {
-            "session": []
-          }
-        ],
-        "summary": "Baixa uma gravação",
-        "tags": [
-          "recordings"
-        ]
-      }
-    },
     "/api/v1/retention": {
       "get": {
         "description": "Só pelo navegador: não aceita token de API.",
@@ -26982,134 +26120,6 @@
           }
         ],
         "summary": "Diz ao dono quanto a sandbox custou até agora",
-        "tags": [
-          "sandboxes"
-        ]
-      }
-    },
-    "/api/v1/sandboxes/{id}/editor": {
-      "get": {
-        "description": "Só para quem é dono da sandbox. Diz também se as regras deixam usar o editor.\n\nSó pelo navegador: não aceita token de API.",
-        "operationId": "getSandboxesByIdEditor",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "id",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/EditorState"
-                }
-              }
-            },
-            "description": "OK"
-          },
-          "4XX": {
-            "$ref": "#/components/responses/Error"
-          },
-          "5XX": {
-            "$ref": "#/components/responses/Error"
-          }
-        },
-        "security": [
-          {
-            "session": []
-          }
-        ],
-        "summary": "Mostra os editores ligados à sandbox",
-        "tags": [
-          "sandboxes"
-        ]
-      },
-      "post": {
-        "description": "Só para quem é dono da sandbox, com ela ligada. O código serve uma vez, em até 5 minutos, e substitui o que ainda não foi usado.\n\nSó pelo navegador: não aceita token de API.",
-        "operationId": "postSandboxesByIdEditor",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "id",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "201": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/EditorCode"
-                }
-              }
-            },
-            "description": "Created"
-          },
-          "4XX": {
-            "$ref": "#/components/responses/Error"
-          },
-          "5XX": {
-            "$ref": "#/components/responses/Error"
-          }
-        },
-        "security": [
-          {
-            "session": []
-          }
-        ],
-        "summary": "Cria o código que liga um editor à sandbox",
-        "tags": [
-          "sandboxes"
-        ]
-      }
-    },
-    "/api/v1/sandboxes/{id}/editor/{accessId}": {
-      "delete": {
-        "description": "Só pelo navegador: não aceita token de API.",
-        "operationId": "deleteSandboxesByIdEditorByAccessId",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "id",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "in": "path",
-            "name": "accessId",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "204": {
-            "description": "No Content"
-          },
-          "4XX": {
-            "$ref": "#/components/responses/Error"
-          },
-          "5XX": {
-            "$ref": "#/components/responses/Error"
-          }
-        },
-        "security": [
-          {
-            "session": []
-          }
-        ],
-        "summary": "Encerra um acesso de editor e derruba as conexões dele",
         "tags": [
           "sandboxes"
         ]
@@ -28192,148 +27202,6 @@
           }
         ],
         "summary": "Encerra uma sessão",
-        "tags": [
-          "sandboxes"
-        ]
-      }
-    },
-    "/api/v1/sandboxes/{id}/sessions/{name}/recording": {
-      "delete": {
-        "description": "Só pelo navegador: não aceita token de API.",
-        "operationId": "deleteSandboxesByIdSessionsByNameRecording",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "id",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "in": "path",
-            "name": "name",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "204": {
-            "description": "No Content"
-          },
-          "4XX": {
-            "$ref": "#/components/responses/Error"
-          },
-          "5XX": {
-            "$ref": "#/components/responses/Error"
-          }
-        },
-        "security": [
-          {
-            "session": []
-          }
-        ],
-        "summary": "Para de gravar a sessão",
-        "tags": [
-          "sandboxes"
-        ]
-      },
-      "get": {
-        "description": "Só para quem é dono da sandbox. Traz também o que a política deixa e a última gravação da sessão, com o motivo de ter parado.\n\nSó pelo navegador: não aceita token de API.",
-        "operationId": "getSandboxesByIdSessionsByNameRecording",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "id",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "in": "path",
-            "name": "name",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/RecordingsState"
-                }
-              }
-            },
-            "description": "OK"
-          },
-          "4XX": {
-            "$ref": "#/components/responses/Error"
-          },
-          "5XX": {
-            "$ref": "#/components/responses/Error"
-          }
-        },
-        "security": [
-          {
-            "session": []
-          }
-        ],
-        "summary": "Diz se a sessão está sendo gravada",
-        "tags": [
-          "sandboxes"
-        ]
-      },
-      "post": {
-        "description": "Grava só o que aparece na tela, nunca as teclas. Quem acompanha ou conduz a sessão é avisado antes de a gravação começar. Responde 403 se a organização ou o time não deixa (`recording.enabled`) e 409 se a sessão não está aberta, já está sendo gravada, não há espaço, a sandbox é de antes deste recurso ou a instalação não tem cofre.\n\nSó pelo navegador: não aceita token de API.",
-        "operationId": "postSandboxesByIdSessionsByNameRecording",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "id",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "in": "path",
-            "name": "name",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "201": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/RecordingsRecording"
-                }
-              }
-            },
-            "description": "Created"
-          },
-          "4XX": {
-            "$ref": "#/components/responses/Error"
-          },
-          "5XX": {
-            "$ref": "#/components/responses/Error"
-          }
-        },
-        "security": [
-          {
-            "session": []
-          }
-        ],
-        "summary": "Começa a gravar a sessão",
         "tags": [
           "sandboxes"
         ]
@@ -30484,6 +29352,698 @@
         "summary": "Acompanha a sessão, só para ver",
         "tags": [
           "shared-sessions"
+        ]
+      }
+    },
+    "/api/v1/splits": {
+      "get": {
+        "description": "Só pelo navegador: não aceita token de API.",
+        "operationId": "getSplits",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Limit"
+          },
+          {
+            "$ref": "#/components/parameters/Cursor"
+          },
+          {
+            "$ref": "#/components/parameters/Fields"
+          },
+          {
+            "description": "Ordem, como campo:asc ou campo:desc. Campos: createdAt, updatedAt",
+            "in": "query",
+            "name": "_sort",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Igual a",
+            "in": "query",
+            "name": "createdAt",
+            "schema": {
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Maior que",
+            "in": "query",
+            "name": "createdAt__gt",
+            "schema": {
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Maior ou igual a",
+            "in": "query",
+            "name": "createdAt__gte",
+            "schema": {
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Um destes, separados por vírgula",
+            "explode": false,
+            "in": "query",
+            "name": "createdAt__in",
+            "schema": {
+              "items": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "maxItems": 50,
+              "type": "array"
+            }
+          },
+          {
+            "description": "Menor que",
+            "in": "query",
+            "name": "createdAt__lt",
+            "schema": {
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Menor ou igual a",
+            "in": "query",
+            "name": "createdAt__lte",
+            "schema": {
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Igual a",
+            "in": "query",
+            "name": "state",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Um destes, separados por vírgula",
+            "explode": false,
+            "in": "query",
+            "name": "state__in",
+            "schema": {
+              "items": {
+                "type": "string"
+              },
+              "maxItems": 50,
+              "type": "array"
+            }
+          },
+          {
+            "description": "Contém o texto",
+            "in": "query",
+            "name": "state__like",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Igual a",
+            "in": "query",
+            "name": "title",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Um destes, separados por vírgula",
+            "explode": false,
+            "in": "query",
+            "name": "title__in",
+            "schema": {
+              "items": {
+                "type": "string"
+              },
+              "maxItems": 50,
+              "type": "array"
+            }
+          },
+          {
+            "description": "Contém o texto",
+            "in": "query",
+            "name": "title__like",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Igual a",
+            "in": "query",
+            "name": "updatedAt",
+            "schema": {
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Maior que",
+            "in": "query",
+            "name": "updatedAt__gt",
+            "schema": {
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Maior ou igual a",
+            "in": "query",
+            "name": "updatedAt__gte",
+            "schema": {
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Um destes, separados por vírgula",
+            "explode": false,
+            "in": "query",
+            "name": "updatedAt__in",
+            "schema": {
+              "items": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "maxItems": 50,
+              "type": "array"
+            }
+          },
+          {
+            "description": "Menor que",
+            "in": "query",
+            "name": "updatedAt__lt",
+            "schema": {
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Menor ou igual a",
+            "in": "query",
+            "name": "updatedAt__lte",
+            "schema": {
+              "format": "date-time",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "meta": {
+                      "$ref": "#/components/schemas/ListMeta"
+                    },
+                    "results": {
+                      "type": "array",
+                      "items": {
+                        "anyOf": [
+                          {
+                            "$ref": "#/components/schemas/SplitsView"
+                          },
+                          {
+                            "type": "object",
+                            "description": "Com `_fields`: só os campos pedidos e o identificador",
+                            "required": [
+                              "id"
+                            ]
+                          }
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "results",
+                    "meta"
+                  ]
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Lista as suas tarefas divididas",
+        "tags": [
+          "splits"
+        ]
+      },
+      "post": {
+        "description": "Cada parte ganha uma sandbox e um branch. Com `sandboxId`, o repositório, a conta, o time, o blueprint e o tamanho são os daquela sandbox, e os do pedido são ignorados. As partes contam nos limites e no orçamento, e esperam vaga.\n\nSó pelo navegador: não aceita token de API.",
+        "operationId": "postSplits",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "allOf": [
+                  {
+                    "$ref": "#/components/schemas/SplitsRequestInput"
+                  },
+                  {
+                    "required": [
+                      "title",
+                      "parts"
+                    ]
+                  }
+                ]
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SplitsView"
+                }
+              }
+            },
+            "description": "Accepted"
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Divide uma tarefa entre agentes e começa",
+        "tags": [
+          "splits"
+        ]
+      }
+    },
+    "/api/v1/splits/{id}": {
+      "delete": {
+        "description": "As sandboxes das partes ficam.\n\nSó pelo navegador: não aceita token de API.",
+        "operationId": "deleteSplitsById",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Apaga o registro de uma tarefa dividida que terminou",
+        "tags": [
+          "splits"
+        ]
+      },
+      "get": {
+        "description": "Só pelo navegador: não aceita token de API.",
+        "operationId": "getSplitsById",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SplitsView"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Mostra uma tarefa dividida, com o gasto dela",
+        "tags": [
+          "splits"
+        ]
+      }
+    },
+    "/api/v1/splits/{id}/cancel": {
+      "post": {
+        "description": "As sandboxes são suspensas, também a que ainda está nascendo. O trabalho fica nelas.\n\nSó pelo navegador: não aceita token de API.",
+        "operationId": "postSplitsByIdCancel",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Cancela a tarefa e todas as partes",
+        "tags": [
+          "splits"
+        ]
+      }
+    },
+    "/api/v1/splits/{id}/confirm": {
+      "post": {
+        "description": "Vale o que vem no pedido, e não o que o agente escreveu. O repositório, a conta, o time, o blueprint e o tamanho são os da sandbox de origem.\n\nSó pelo navegador: não aceita token de API.",
+        "operationId": "postSplitsByIdConfirm",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "allOf": [
+                  {
+                    "$ref": "#/components/schemas/SplitsRequestInput"
+                  },
+                  {
+                    "required": [
+                      "title",
+                      "parts"
+                    ]
+                  }
+                ]
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SplitsView"
+                }
+              }
+            },
+            "description": "Accepted"
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Confirma a divisão que um agente propôs",
+        "tags": [
+          "splits"
+        ]
+      }
+    },
+    "/api/v1/splits/{id}/continue": {
+      "post": {
+        "description": "Só pelo navegador: não aceita token de API.",
+        "operationId": "postSplitsByIdContinue",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Continua a tarefa dividida que voltou de um backup",
+        "tags": [
+          "splits"
+        ]
+      }
+    },
+    "/api/v1/splits/{id}/parts/{part}/finish": {
+      "post": {
+        "description": "Para o agente que não avisa sozinho. O branch da parte precisa estar enviado.\n\nSó pelo navegador: não aceita token de API.",
+        "operationId": "postSplitsByIdPartsByPartFinish",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "part",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Dá uma parte por concluída",
+        "tags": [
+          "splits"
+        ]
+      }
+    },
+    "/api/v1/splits/{id}/parts/{part}/retry": {
+      "post": {
+        "description": "Apaga a sandbox da tentativa anterior; o branch dela fica no servidor, e a nova publica em outro. `join` é a etapa que junta as partes.\n\nSó pelo navegador: não aceita token de API.",
+        "operationId": "postSplitsByIdPartsByPartRetry",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "part",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Refaz uma parte do começo",
+        "tags": [
+          "splits"
+        ]
+      }
+    },
+    "/api/v1/splits/{id}/parts/{part}/skip": {
+      "post": {
+        "description": "Só pelo navegador: não aceita token de API.",
+        "operationId": "postSplitsByIdPartsByPartSkip",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "part",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Segue sem uma parte",
+        "tags": [
+          "splits"
+        ]
+      }
+    },
+    "/api/v1/splits/{id}/separate": {
+      "post": {
+        "description": "Abre, como rascunho e em nome da pessoa, o MR das partes prontas que ainda não têm um. Repetir abre só os que faltaram.\n\nSó pelo navegador: não aceita token de API.",
+        "operationId": "postSplitsByIdSeparate",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SplitsView"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Fica com um MR por parte, sem a etapa que as junta",
+        "tags": [
+          "splits"
         ]
       }
     },

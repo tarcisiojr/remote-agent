@@ -135,6 +135,8 @@ type SandboxView struct {
 	// Loss é o que se perdeu com o container, se ele foi removido por fora: com
 	// "container" e "home", retomar a recupera; com "workspace", só resta apagá-la.
 	Loss Loss `json:"loss,omitempty"`
+	// Split é a tarefa dividida de que ela é uma parte.
+	Split string `json:"split,omitempty"`
 }
 
 // CreateSandboxRequest é o pedido de uma nova sandbox.
@@ -166,6 +168,8 @@ type CreateSandboxRequest struct {
 	OwnVariables VariableChoice `json:"-"`
 	// Handoff é a oferta aceita de que ela nasce (só o pacote sharing).
 	Handoff *AcceptedHandoff `json:"-"`
+	// Part é a parte de uma tarefa dividida que ela vai fazer (só o pacote splits).
+	Part *PartBirth `json:"-"`
 }
 
 // ServiceStore é o que o ciclo de vida das sandboxes guarda e consulta.
@@ -202,6 +206,7 @@ type ServiceStore interface {
 	EmitEvents(ctx context.Context, facts ...Fact) error
 	AcceptHandoff(ctx context.Context, id string, now time.Time, sb Sandbox, brief SandboxBrief, quota Quota) error
 	SandboxBrief(ctx context.Context, sandboxID string) (SandboxBrief, error)
+	SplitStore
 	PendingSuggestions(ctx context.Context, sandboxIDs []string, now time.Time) (map[[2]string]int, error)
 	Recordings(ctx context.Context, f RecordingFilter) ([]Recording, error)
 }
@@ -391,6 +396,10 @@ func (s *Service) CreateSandbox(ctx context.Context, user User, req CreateSandbo
 		now := s.now().UTC()
 		save = func() error { return s.store.AcceptHandoff(ctx, h.ID, now, sb, h.brief(id, now), quota) }
 	}
+	if p := req.Part; p != nil {
+		p.inherit(&sb)
+		save = func() error { return s.store.StartPart(ctx, p.Place(id), sb, quota) }
+	}
 	if err := save(); err != nil {
 		return Sandbox{}, s.nameRunning(ctx, user, user.ID, sb.TeamID, err)
 	}
@@ -400,7 +409,11 @@ func (s *Service) CreateSandbox(ctx context.Context, user User, req CreateSandbo
 		}
 	}
 	s.yieldReserves(ctx, sb)
-	s.Audit(ctx, user, "sandbox.create", id, "blueprint="+bp.ID)
+	detail := "blueprint=" + bp.ID
+	if sb.OriginTask != "" {
+		detail += " tarefa=" + sb.OriginTask
+	}
+	s.Audit(ctx, user, "sandbox.create", id, detail)
 	// Lida antes de começar: a resposta é sempre a sandbox sendo criada.
 	created, err := s.store.GetSandbox(ctx, id)
 	if err != nil { // ela já existe: um erro aqui diria a quem pediu que não
@@ -524,6 +537,9 @@ func (s *Service) views(ctx context.Context, user User, sbs []Sandbox) []Sandbox
 	out := make([]SandboxView, 0, len(sbs))
 	for _, sb := range sbs {
 		v := SandboxView{Sandbox: sb, OwnerName: names(sb.OwnerID), Loss: LossOf(sb), Can: Allowed(user, "sandbox:", sb.Resource()), Sessions: []protocol.SessionInfo{}, Ports: []int{}}
+		if part, ok := sb.Part(); ok {
+			v.Split = part.Split
+		}
 		if Can(user, ChooseSandboxAccount, sb.Resource()) {
 			v.ConnectionID = sb.ConnectionID
 		}

@@ -89,6 +89,7 @@ type Store struct {
 	flowCards      map[cardKey]cp.FlowCard
 	reviews        map[string]cp.Review
 	fixes          map[string]cp.ChangeFix
+	splits         map[string]cp.Split
 
 	// PublicURL é o endereço da interface, para os links dos eventos.
 	PublicURL string
@@ -116,6 +117,7 @@ func New() *Store {
 		flowCards:     map[cardKey]cp.FlowCard{},
 		reviews:       map[string]cp.Review{},
 		fixes:         map[string]cp.ChangeFix{},
+		splits:        map[string]cp.Split{},
 		sessions:      map[string]cp.WebLogin{},
 		sandboxes:     map[string]cp.Sandbox{},
 		blueprints:    map[string]cp.Blueprint{},

@@ -102,6 +102,10 @@ var (
 		filters: map[string]fieldKind{"ownerName": textField, "title": textField, "createdAt": timeField, "expiresAt": timeField},
 		sort:    []string{"createdAt", "expiresAt"},
 	}
+	splitList = listSpec{
+		filters: map[string]fieldKind{"title": textField, "state": textField, "createdAt": timeField, "updatedAt": timeField},
+		sort:    []string{"createdAt", "updatedAt"},
+	}
 	printList = listSpec{
 		filters: map[string]fieldKind{"session": textField, "createdAt": timeField},
 		sort:    []string{"createdAt"},

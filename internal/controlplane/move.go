@@ -37,6 +37,9 @@ func (s *Service) MoveSandbox(ctx context.Context, user User, id, blueprintID st
 	if err != nil {
 		return Sandbox{}, err
 	}
+	if _, part := old.Part(); part { // a parte seguiria com mais do que a pessoa confirmou
+		return Sandbox{}, fmt.Errorf("%w: a sandbox de uma parte de uma tarefa dividida não troca de blueprint", ErrConflict)
+	}
 	if old.State != StateRunning && old.State != StateSuspended {
 		return Sandbox{}, fmt.Errorf("%w: a sandbox está %s; espere ela terminar a operação", ErrConflict, old.State)
 	}

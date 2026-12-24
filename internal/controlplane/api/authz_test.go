@@ -70,6 +70,7 @@ func (s *team) fresh(t *testing.T) map[string]string {
 		store.AcceptHandoff(ctx, id("old"), time.Now(), cp.Sandbox{ID: id("sbx"), OwnerID: owner, TeamID: id("team"), Blueprint: "linux-claude", RepoURL: "https://gitlab.com/g/p", State: cp.StateRunning, ProviderRef: "ref"}, cp.SandboxBrief{FromName: "Eva", Text: "r"}, cp.Quota{}),
 		store.DeleteSandbox(ctx, id("src")),
 		store.PutHandoff(ctx, handoff(id("hof"), id("sbx"), owner, s.users["convidada"].ID)),
+		putSplit(ctx, store, cp.Split{ID: id("spl"), OwnerID: owner, TeamID: id("team"), State: cp.SplitRunning, Held: true, SplitData: cp.SplitData{Title: "t", Parts: []cp.SplitPart{{Key: "p1", State: cp.PartWaiting, Attempt: 1}}}}),
 		invite(ctx, store, cp.SessionShare{ID: id("shr"), SandboxID: id("sbx"), Session: "s1", OwnerID: owner, UserID: s.users["convidada"].ID}),
 		store.PutSuggestion(ctx, cp.Suggestion{ID: id("sug"), ShareID: id("shr"), Text: "x", Digest: "d", State: cp.SuggestionPending, CreatedAt: time.Now(), ExpiresAt: time.Now().Add(time.Hour)}, cp.SuggestionLimits{PendingPerShare: 1, PendingPerSession: 1, PerHour: plenty}),
 		store.AddPrint(ctx, cp.Print{ID: id("prt"), SandboxID: id("sbx"), MediaType: "image/png", CreatedAt: time.Now()}, []byte("x"), nil, 1),
@@ -113,8 +114,13 @@ func (s *team) fresh(t *testing.T) map[string]string {
 		"/sandboxes/": id("sbx"), "/triggers/": id("trg"), "/tasks/": id("tsk"), "/schedules/": id("sch"), "/memories/": id("mem"),
 		"/blueprints/": id("snap"), "/blueprint-proposals/": id("prp"), "/teams/": id("team"), "/connections/": id("con"),
 		"/variables/": id("own"), "/tokens/": id("tok"), "/webhooks/": id("whk"), "/profiles/": id("team"), "/profile-items/": id("prf"), "/mcp-servers/": id("mcp"),
-		"/shared-sessions/": id("shr"), "/handoffs/": id("hof"), "/recordings/": id("rec"), "{shareId}": id("shr"), "{suggestionId}": id("sug"), "{bot}": id("bot"), "{run}": id("run"), "{print}": id("prt"),
+		"/shared-sessions/": id("shr"), "/handoffs/": id("hof"), "/recordings/": id("rec"), "/splits/": id("spl"), "{part}": "p1", "{shareId}": id("shr"), "{suggestionId}": id("sug"), "{bot}": id("bot"), "{run}": id("run"), "{print}": id("prt"),
 	}
+}
+
+func putSplit(ctx context.Context, store cp.SplitStore, s cp.Split) error {
+	_, err := store.PutSplit(ctx, s)
+	return err
 }
 
 func handoff(id, sandboxID, ownerID, userID string) cp.Handoff {
@@ -169,6 +175,15 @@ var routeAccess = map[string]struct {
 	"DELETE /sandboxes/{id}/handoff":                          {"", []string{"dona"}},
 	"GET /sandboxes/{id}/brief":                               {"", []string{"dona"}},
 	"GET /sandboxes/{id}/prompt":                              {"", []string{"dona"}},
+	"GET /splits/{id}":                                        {"", []string{"dona"}},
+	"POST /splits/{id}/confirm":                               {"{}", []string{"dona"}},
+	"POST /splits/{id}/continue":                              {"", []string{"dona"}},
+	"POST /splits/{id}/cancel":                                {"", []string{"dona"}},
+	"POST /splits/{id}/separate":                              {"", []string{"dona"}},
+	"DELETE /splits/{id}":                                     {"", []string{"dona"}},
+	"POST /splits/{id}/parts/{part}/retry":                    {"", []string{"dona"}},
+	"POST /splits/{id}/parts/{part}/skip":                     {"", []string{"dona"}},
+	"POST /splits/{id}/parts/{part}/finish":                   {"", []string{"dona"}},
 	"POST /handoffs/{id}/accept":                              {`{}`, []string{"convidada"}},
 	"POST /handoffs/{id}/refuse":                              {"", []string{"convidada"}},
 	"GET /sandboxes/{id}/sessions/{name}/shares":              {"", []string{"dona"}},
@@ -471,6 +486,8 @@ var openRoutes = map[string]string{
 	"GET /queue":                            "só o que espera nos gatilhos que a pessoa pode parar; ver TestFilaPorPessoa",
 	"GET /shared-sessions":                  "só os convites da pessoa; ver TestConviteSoApareceParaQuemORecebeu",
 	"GET /recordings":                       "só as da pessoa; ver TestGravarPelaAPI",
+	"GET /splits":                           "só as da própria pessoa; ver TestQuemVeEQuemMexe, em splits",
+	"POST /splits":                          "cria para a própria pessoa; ver TestQuemVeEQuemMexe, em splits",
 	"GET /handoffs":                         "só as ofertas à pessoa; ver TestConviteSoApareceParaQuemORecebeu",
 	"GET /blueprints":                       "os da instalação e os que a pessoa alcança",
 	"GET /image-exceptions":                 "as da organização, as dos agentes e as dos blueprints que a pessoa alcança",
@@ -573,7 +590,7 @@ func checkRoutes(t *testing.T, edit bool) {
 					path = strings.NewReplacer("{id}", id, "{level}", id).Replace(path)
 				}
 			}
-			path = strings.NewReplacer("{name}", "s1", "{file}", "a.txt", "{run}", ids["{run}"], "{print}", ids["{print}"], "{n}", "0", "{deliveryId}", "whd-1", "{installationId}", "1", "{connectionId}", fmt.Sprintf("bot-%d", s.n), "{variableId}", fmt.Sprintf("var-%d", s.n), "{shareId}", ids["{shareId}"], "{suggestionId}", ids["{suggestionId}"], "{userId}", s.users["membro"].ID).Replace(path)
+			path = strings.NewReplacer("{name}", "s1", "{file}", "a.txt", "{run}", ids["{run}"], "{print}", ids["{print}"], "{n}", "0", "{deliveryId}", "whd-1", "{installationId}", "1", "{connectionId}", fmt.Sprintf("bot-%d", s.n), "{variableId}", fmt.Sprintf("var-%d", s.n), "{shareId}", ids["{shareId}"], "{suggestionId}", ids["{suggestionId}"], "{part}", ids["{part}"], "{userId}", s.users["membro"].ID).Replace(path)
 			status, body := call(name, path, strings.NewReplacer("{team}", ids["/teams/"], "{share}", ids["{shareId}"]).Replace(rule.body), who)
 			// A convidada é de fora do time: a política recusa o controle, e a rota, não.
 			// E as permissões do convite, que nascem desligadas, respondem que ele não as tem.

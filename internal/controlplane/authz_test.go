@@ -85,6 +85,10 @@ var matrix = map[Action]struct{ team, personal string }{
 	FollowTask: {owner, owner},
 	CancelTask: {join(owner, former, maintainers, "admin"), join(owner, former, "admin")},
 
+	ViewSplit: {join(owner, former), join(owner, former)},
+	EditSplit: {owner, owner},
+	EndSplit:  {join(owner, former), join(owner, former)},
+
 	ViewBlueprint:        {join(owner, former, members), join(owner, former)},
 	EditBlueprint:        {join(owner, editors, "admin"), join(owner, "admin")},
 	EditBlueprintNetwork: {join(owner, editors, "admin"), join(owner, "admin")},

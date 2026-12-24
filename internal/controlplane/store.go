@@ -573,6 +573,7 @@ type Store interface {
 	SuggestionStore
 	DriveStore
 	HandoffStore
+	SplitStore
 	PrintStore
 	PrintPostStore
 	RecordingStore

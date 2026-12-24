@@ -91,6 +91,11 @@
       "suggest": true,
       "watch": true
     },
+    "split": {
+      "enabled": true,
+      "maxParts": 4,
+      "parallel": 2
+    },
     "teamAccounts": false,
     "teamAccountsAnyRepo": false
   },
@@ -160,6 +165,9 @@
       "preview": false,
       "suggest": false,
       "watch": false
+    },
+    "split": {
+      "enabled": false
     },
     "teamAccounts": false,
     "teamAccountsAnyRepo": false

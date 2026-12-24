@@ -14,7 +14,7 @@ var Platform = User{Name: "Plataforma"}
 // outras pode trazer texto das sessões, das tarefas ou das notas, e só quem fez
 // a ação o lê, na lista fechada abaixo.
 var openDetails = []string{
-	"sandbox.create", "sandbox.claim", "sandbox.move", "sandbox.delete", "sandbox.preview", "sandbox.editor_open", "sandbox.editor_end",
+	"sandbox.create", "sandbox.suspend_split", "sandbox.claim", "sandbox.move", "sandbox.delete", "sandbox.preview", "sandbox.editor_open", "sandbox.editor_end",
 	"sandbox.delete_notice", "sandbox.delete_hold", "sandbox.delete_expired", "sandbox.keep_on", "sandbox.resize", "sandbox.access_reused", "sandbox.access_stale", "sandbox.access_repeated",
 	"session.create", "session.create_by_agent", "session.kill",
 	"session.share", "session.unshare", "session.share_end", "session.watch_open", "session.watch_close",
@@ -27,6 +27,7 @@ var openDetails = []string{
 	"schedule.create", "schedule.update", "schedule.delete", "schedule.run",
 	"trigger.create", "trigger.delete", "trigger.users", "trigger.listen", "trigger.agent", "trigger.warm", "trigger.review", "trigger.fix", "trigger.wait_days", "trigger.prints", "trigger.variables", "review.publish", "print.publish", "print.publish_failed",
 	"task.start", "task.issue", "task.done", "task.rejected", "task.move_sandbox", "task.wait", "task.cancel", "task.confirm", "task.ci", "task.ci_stopped",
+	"split.propose", "split.start", "split.cancel", "split.delete", "split.continue", "split.separate", "split.part_start", "split.part_retry", "split.part_skip", "split.part_finish",
 	"person.create", "person.access", "person.last_admin", "person.password_reset", "person.logins_end", "auth.logout_place", "person.second_factor_reset", "login.password_change", "login.second_factor_on", "login.second_factor_change", "login.second_factor_off", "login.second_factor_errors", "login.recovery_codes", "login.recovery_code", "login.provider_create", "login.provider_update", "login.provider_delete", "login.groups_update", "login.groups_unread",
 	"directory.update", "directory.token_create", "directory.token_revoke", "directory.user_create", "directory.user_update", "directory.user_link", "directory.user_off", "directory.user_lost", "directory.user_on", "directory.user_delete", "directory.group_create", "directory.group_update", "directory.group_delete", "directory.refused",
 	"organization.update", "organization.policy_apply", "organization.repositories", "team.repositories", "team.create", "team.update", "team.delete", "team.member_add", "team.member_role", "team.member_remove",

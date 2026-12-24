@@ -1,6 +1,7 @@
 package api
 
 import (
+	"bytes"
 	"errors"
 	"io"
 	"net/http"
@@ -8,6 +9,7 @@ import (
 	"net/url"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 
 	cp "remote-agents/internal/controlplane"
@@ -102,6 +104,7 @@ func (s *Server) gitProxy() http.Handler {
 				return
 			}
 		}
+		part, isPart := cp.PartOf(access.Task)
 		token := ""
 		if call.own {
 			if token, err = s.svc.GitToken(r.Context(), access, call.push); err != nil {
@@ -119,6 +122,10 @@ func (s *Server) gitProxy() http.Handler {
 						p.Out.Header.Set(name, v)
 					}
 				}
+				if isPart { // a lista de branches vem no protocolo original, que se sabe filtrar
+					p.Out.Header.Del("Git-Protocol")
+					p.Out.Header.Del("Accept-Encoding")
+				}
 				if call.own {
 					p.Out.SetBasicAuth(access.Username, token)
 				}
@@ -128,6 +135,11 @@ func (s *Server) gitProxy() http.Handler {
 					if err := s.svc.GitRefused(r.Context(), access, call.push); err != nil {
 						_ = resp.Body.Close()
 						return &scm.StoppedError{Err: err}
+					}
+				}
+				if isPart && call.own && r.Method == http.MethodGet && resp.StatusCode == http.StatusOK {
+					if err := hideRefs(resp, part); err != nil {
+						return err
 					}
 				}
 				return explainUnauthorized(resp, call.own, access.Connection)
@@ -144,6 +156,22 @@ func (s *Server) gitProxy() http.Handler {
 		}
 		proxy.ServeHTTP(w, r)
 	})
+}
+
+// hideRefs tira da lista do servidor os branches das outras partes: uma não lê o trabalho da
+// outra, que é de um agente com outras instruções.
+func hideRefs(resp *http.Response, part cp.PartRef) error {
+	defer func() { _ = resp.Body.Close() }()
+	if resp.Header.Get("Content-Encoding") != "" {
+		return gitpush.ErrRefs
+	}
+	body, err := gitpush.FilterRefs(resp.Body, part.Sees)
+	if err != nil {
+		return err
+	}
+	resp.Body, resp.ContentLength = io.NopCloser(bytes.NewReader(body)), int64(len(body))
+	resp.Header.Set("Content-Length", strconv.Itoa(len(body)))
+	return nil
 }
 
 // explainUnauthorized troca o 401 do servidor: para o git, ele significaria que

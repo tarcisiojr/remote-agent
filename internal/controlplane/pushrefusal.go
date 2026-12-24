@@ -20,6 +20,11 @@ type PushRefusal struct {
 // credencial sair. unread é o que impediu de lê-lo até o fim. Onde há o que
 // proteger, o que não se consegue conferir é recusado.
 func (s *Service) RefusePush(ctx context.Context, access GitAccess, push gitpush.Push, unread error) PushRefusal {
+	if part, ok := PartOf(access.Task); ok {
+		if refusal := part.refusePush(push, unread); refusal.Why != "" {
+			return refusal
+		}
+	}
 	policy, err := s.PolicyFor(ctx, access.TeamID)
 	if err != nil {
 		s.log.WarnContext(ctx, "push recusado: não foi possível ler as regras", "sandbox", access.SandboxID, "erro", err)
@@ -70,6 +75,20 @@ func (s *Service) RefusePush(ctx context.Context, access GitAccess, push gitpush
 		Why:  fmt.Sprintf("%s não deixa publicar direto em %s; envie para outro branch e abra o MR com open_merge_request", from.who(), branch),
 		Note: ": branch protegido " + branch,
 	}
+}
+
+// refusePush recusa o push de uma parte que mexe em outra coisa que não o branch dela. É
+// uma regra fixa: sem ela, uma parte mudaria o que a etapa final junta em nome de outra.
+func (r PartRef) refusePush(push gitpush.Push, unread error) PushRefusal {
+	if unread != nil {
+		return PushRefusal{Why: "numa parte de uma tarefa dividida, a plataforma precisa ler o push inteiro: envie só o seu branch"}
+	}
+	for _, u := range push.Updates {
+		if !r.Writes(u.Ref) {
+			return PushRefusal{Why: "esta parte de uma tarefa dividida só publica no branch dela, " + r.Branch(), Note: ": fora do branch da parte"}
+		}
+	}
+	return PushRefusal{}
 }
 
 // who é o nível, como sujeito de uma frase.

@@ -29,6 +29,8 @@ type Rules struct {
 	Fix FixPolicy `json:"fix"`
 	// Recording é a gravação das sessões.
 	Recording RecordingPolicy `json:"recording"`
+	// Split é o que se pode ao dividir uma tarefa entre agentes.
+	Split SplitPolicy `json:"split"`
 	// Login é por quanto tempo vale um login no navegador. O time não o muda.
 	Login LoginPolicy `json:"login"`
 }
@@ -55,6 +57,7 @@ func EffectiveRules(org TeamPolicy, team *TeamPolicy) Rules {
 		Review:          EffectiveReview(org.Review, &team.Review),
 		Fix:             EffectiveFix(org.Fix, &team.Fix),
 		Recording:       EffectiveRecording(org.Recording, team.Recording),
+		Split:           EffectiveSplit(org.Split, &team.Split),
 		Login:           EffectiveLogin(org.Login),
 	}
 }

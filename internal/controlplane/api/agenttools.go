@@ -233,9 +233,11 @@ func (s *Server) agentServer(ctx context.Context, sandboxID, session string) *mc
 	})
 
 	s.addRepoBlueprintTools(srv, sandboxID)
-	if s.automation != nil {
+	part, isPart := s.agentPart(ctx, sandboxID)
+	if s.automation != nil && !isPart { // uma parte não vira outra sandbox
 		s.addMoveTool(srv, sandboxID)
 	}
+	s.addSplitTools(srv, sandboxID, part, isPart)
 
 	mcp.AddTool(srv, &mcp.Tool{
 		Name: "propose_blueprint",

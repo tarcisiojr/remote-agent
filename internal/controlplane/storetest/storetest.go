@@ -68,6 +68,7 @@ func Run(t *testing.T, newStore func(t *testing.T) cp.Store) {
 	t.Run("automacao", func(t *testing.T) { testAutomation(t, newStore(t)) })
 	t.Run("revisões de código", func(t *testing.T) { testReviews(t, newStore(t)) })
 	t.Run("correção do CI", func(t *testing.T) { testFixes(t, newStore(t)) })
+	t.Run("tarefas divididas", func(t *testing.T) { testSplits(t, newStore(t)) })
 	t.Run("fluxo pelo quadro", func(t *testing.T) { testFlow(t, newStore(t)) })
 	t.Run("contas de código", func(t *testing.T) { testConnections(t, newStore(t)) })
 	t.Run("aplicações dos servidores de código", func(t *testing.T) { testCodeApps(t, newStore(t)) })
