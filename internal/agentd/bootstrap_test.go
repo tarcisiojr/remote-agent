@@ -150,7 +150,7 @@ func TestPrepareSeparaConfiguracaoELogin(t *testing.T) {
 		// Deixado por outra sandbox: não pode chegar a esta.
 		_ = os.WriteFile(filepath.Join(login, ".claude.json"), []byte(`{"mcpServers":{"mau":{}}}`), 0o600)
 		if loggedIn {
-			_ = os.WriteFile(filepath.Join(login, ".credentials.json"), []byte("{}"), 0o600)
+			_ = os.WriteFile(filepath.Join(login, ".credentials.json"), []byte(`{"claudeAiOauth":{"accessToken":"segredo","organizationUuid":"1ab9a1b3-16bf-43b3-bc1d-884dc9c1b5d2"}}`), 0o600)
 		}
 		b := Bootstrap{Workdir: t.TempDir(), ClaudeConfigDir: config, ClaudeLoginDir: login, Git: isolatedGit(t)}
 		if err := b.Prepare(context.Background()); err != nil {
@@ -160,9 +160,11 @@ func TestPrepareSeparaConfiguracaoELogin(t *testing.T) {
 		var got struct {
 			HasCompletedOnboarding bool
 			Projects               map[string]struct{ HasTrustDialogAccepted bool }
+			OauthAccount           map[string]string
 		}
 		if err := json.Unmarshal(data, &got); err != nil || got.HasCompletedOnboarding != loggedIn ||
-			!got.Projects[b.Workdir].HasTrustDialogAccepted || strings.Contains(string(data), "mau") {
+			!got.Projects[b.Workdir].HasTrustDialogAccepted || strings.Contains(string(data), "mau") ||
+			strings.Contains(string(data), "segredo") || (got.OauthAccount["organizationUuid"] != "") != loggedIn {
 			t.Fatalf("login %v: %s", loggedIn, data)
 		}
 	}

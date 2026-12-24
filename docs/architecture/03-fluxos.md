@@ -32,7 +32,7 @@ sequenceDiagram
     Dev->>SBX: /login com a conta corporativa (fluxo OAuth do provedor)
 ```
 
-O login do client acontece **dentro da sessão**, pelo fluxo do próprio provedor. A credencial fica no PVC `~/.agent-login` do usuário; a plataforma não a lê nem a armazena. Ver [04 — Segurança](04-seguranca.md#credenciais-e-licenças).
+O login do client acontece **dentro da sessão**, pelo fluxo do próprio provedor. A credencial fica no PVC `~/.agent-login` do usuário; a plataforma não a armazena. Do login do Claude Code, o `agentd` lê só os ids da conta e da organização e os põe na configuração da sandbox. Ver [04 — Segurança](04-seguranca.md#credenciais-e-licenças).
 
 ### Acompanhar a sessão de outra pessoa
 

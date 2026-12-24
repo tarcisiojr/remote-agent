@@ -1,6 +1,9 @@
 package claudecode
 
-import "testing"
+import (
+	"maps"
+	"testing"
+)
 
 func TestMontaALinhaDeComando(t *testing.T) {
 	for got, want := range map[string]string{
@@ -31,6 +34,24 @@ func TestReconheceOComando(t *testing.T) {
 	} {
 		if Is(command) != want.is || Starts(command) != want.starts || Autonomous(command) != want.autonomous {
 			t.Errorf("%q: %v %v %v", command, Is(command), Starts(command), Autonomous(command))
+		}
+	}
+}
+
+func TestContaDoLogin(t *testing.T) {
+	const org, person = "1ab9a1b3-16bf-43b3-bc1d-884dc9c1b5d2", "2ab9a1b3-16bf-43b3-bc1d-884dc9c1b5d2"
+	for login, want := range map[string]map[string]string{
+		`{"claudeAiOauth":{"accountUuid":"` + person + `","organizationUuid":"` + org + `"}}`: {"accountUuid": person, "organizationUuid": org},
+		// O arquivo é de todas as sandboxes da pessoa: o que não é um id não passa.
+		`{"claudeAiOauth":{"accountUuid":"x\"y","organizationUuid":"` + org + `"}}`: {"organizationUuid": org},
+		`{"claudeAiOauth":{"organizationUuid":"` + org + `\n"}}`:                    nil,
+		`{"claudeAiOauth":{"accountUuid":"` + person + `"}}`:                        nil,
+		`{"claudeAiOauth":{"organizationUuid":7}}`:                                  nil,
+		`{}`: nil,
+		``:   nil,
+	} {
+		if got := Account([]byte(login)); !maps.Equal(got, want) {
+			t.Errorf("%s: %v, esperado %v", login, got, want)
 		}
 	}
 }

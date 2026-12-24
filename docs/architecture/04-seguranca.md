@@ -535,7 +535,7 @@ Consequências no desenho:
 
 | Modo | Credencial | Onde fica |
 |---|---|---|
-| Interativo com assinatura | Login do usuário (`/login`), com **assento corporativo (Team/Enterprise) ou conta pessoal**, sem restrição | PVC `~/.agent-login` do usuário; a plataforma não lê |
+| Interativo com assinatura | Login do usuário (`/login`), com **assento corporativo (Team/Enterprise) ou conta pessoal**, sem restrição | PVC `~/.agent-login` do usuário; o `agentd` lê só os ids da conta e da organização, e nada sai da sandbox |
 | Interativo ou tarefa com API | API key do usuário ou da empresa, Bedrock ou Vertex | OpenBao, entregue por proxy ou env |
 | Tarefa headless (webhook) | Somente API key ou provedor de nuvem | OpenBao |
 

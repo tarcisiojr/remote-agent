@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"remote-agents/internal/claudecode"
 	"remote-agents/internal/protocol"
 	"remote-agents/internal/shell"
 )
@@ -151,7 +152,8 @@ func (b Bootstrap) Prepare(ctx context.Context) error {
 // configureClaude evita que cada sandbox nova repita as telas de boas-vindas de
 // quem já entrou. Sem login, elas aparecem e levam até ele. O workspace entra
 // como confiável porque o limite de confiança é a sandbox, não a pasta.
-// Nada é copiado da pasta compartilhada: outra sandbox pode ter escrito nela.
+// Da pasta compartilhada só vêm os ids da conta e da organização: outra sandbox pode ter
+// escrito nela.
 func (b Bootstrap) configureClaude() error {
 	if b.ClaudeConfigDir == "" || b.ClaudeLoginDir == "" {
 		return nil
@@ -159,11 +161,15 @@ func (b Bootstrap) configureClaude() error {
 	if err := os.MkdirAll(b.ClaudeLoginDir, 0o700); err != nil {
 		return fmt.Errorf("criando a pasta do login: %w", err)
 	}
-	_, err := os.Stat(filepath.Join(b.ClaudeLoginDir, ".credentials.json"))
-	data, jsonErr := json.Marshal(map[string]any{
+	login, err := os.ReadFile(filepath.Join(b.ClaudeLoginDir, ".credentials.json"))
+	config := map[string]any{
 		"hasCompletedOnboarding": err == nil,
 		"projects":               map[string]any{b.Workdir: map[string]any{"hasTrustDialogAccepted": true}},
-	})
+	}
+	if account := claudecode.Account(login); account != nil {
+		config["oauthAccount"] = account
+	}
+	data, jsonErr := json.Marshal(config)
 	if jsonErr != nil {
 		return jsonErr
 	}

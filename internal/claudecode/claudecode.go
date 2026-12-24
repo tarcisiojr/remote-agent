@@ -4,6 +4,8 @@
 package claudecode
 
 import (
+	"encoding/json"
+	"regexp"
 	"strings"
 
 	"remote-agents/internal/shell"
@@ -20,6 +22,28 @@ const (
 	// valer, o login passa a ser por sandbox, sem abrir o resto da pasta.
 	EnvLoginDir = "CLAUDE_SECURESTORAGE_CONFIG_DIR"
 )
+
+var uuid = regexp.MustCompile(`^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$`)
+
+// Account é o oauthAccount da configuração, com os ids que o arquivo de login traz; nil, ele
+// não os diz. Sem a organização, o Claude Code não reconhece uma conta Team ou Enterprise e,
+// a cada configuração nova, para e pede que alguém aprove as regras que ela distribui.
+func Account(login []byte) map[string]string {
+	var file struct {
+		OAuth struct {
+			Account      string `json:"accountUuid"`
+			Organization string `json:"organizationUuid"`
+		} `json:"claudeAiOauth"`
+	}
+	if json.Unmarshal(login, &file) != nil || !uuid.MatchString(file.OAuth.Organization) {
+		return nil
+	}
+	out := map[string]string{"organizationUuid": file.OAuth.Organization}
+	if uuid.MatchString(file.OAuth.Account) {
+		out["accountUuid"] = file.OAuth.Account
+	}
+	return out
+}
 
 // Modos de permissão.
 const (
