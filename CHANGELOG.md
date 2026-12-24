@@ -4,6 +4,10 @@ O que muda para quem instala e usa o Remote Agents. O formato segue o [Keep a Ch
 
 ## [Não lançado]
 
+### Corrigido
+
+- **Revisor de código:** quando o servidor não resolve uma conversa que não vale mais, o log do control plane diz o motivo. Antes ela continuava aberta sem explicação. No github.com, um token *fine-grained* não conseguiu resolvê-las: [o que a conta precisa](docs/operations/revisor-de-codigo.md#o-que-aparece-no-mr-ou-pr).
+
 ## [0.11.0] - 2026-12-24
 
 Uma tarefa grande pode ser dividida entre vários agentes, com o resultado reunido num MR ou PR só. Dá para gravar uma sessão e rever depois, e abrir a sandbox no editor da sua máquina. E o Relay também passa a ter uma réplica de reserva.
