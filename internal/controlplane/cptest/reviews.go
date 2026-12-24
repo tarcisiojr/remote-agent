@@ -30,7 +30,18 @@ type FakeReviews struct {
 	Lines    map[string]scm.LineComment
 	// Unresolved é por que o servidor não resolve as conversas.
 	Unresolved error
-	next       int
+	// ReadOnly diz que o token não pode comentar.
+	ReadOnly bool
+	next     int
+}
+
+func (f *FakeReviews) writes() string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.ReadOnly {
+		return scm.PermissionMissing
+	}
+	return scm.PermissionGranted
 }
 
 // Set muda o servidor simulado.

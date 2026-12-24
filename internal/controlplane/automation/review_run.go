@@ -198,6 +198,9 @@ func (a *Service) prepareReview(ctx context.Context, j *reviewJob, known *review
 	if err := a.checkWanted(ctx, *j, change); err != nil {
 		return err
 	}
+	if err := a.canComment(ctx, *j); err != nil {
+		return err
+	}
 	files, err := j.client.ChangeFiles(ctx, j.account.BaseURL, j.account.Token, j.project, j.IID, int(j.policy.MaxDiffKB.Value)<<10)
 	if errors.Is(err, scm.ErrChangeTooLarge) {
 		return a.failReview(ctx, *j, fmt.Sprintf("a mudança passa do limite de %d KB de diff. Divida-a em partes menores", j.policy.MaxDiffKB.Value), "")
@@ -230,6 +233,10 @@ func (a *Service) checkWanted(ctx context.Context, j reviewJob, change scm.Chang
 		return a.skipReview(ctx, j, "a mudança voltou a ser rascunho")
 	case automatic && change.Fork:
 		return a.skipReview(ctx, j, "a mudança vem de um fork, e ninguém pediu a revisão")
+	case j.queued != "" && j.queued != change.Head && j.Unready < maxStale && (change.Head == j.Reviewed || j.trigger.Review.EveryPush):
+		// O evento pode chegar antes de o servidor atualizar o MR. Se é a mudança que está
+		// adiante, o evento dela acaba com a espera; o limite é para o que não vier.
+		return errStale
 	case change.Head == j.Reviewed:
 		if !automatic {
 			a.RecordEvent(ctx, j.TriggerID, fmt.Sprintf("ignorado: a última versão de %s já foi revisada", a.changeName(j)))
@@ -244,6 +251,22 @@ func (a *Service) checkWanted(ctx context.Context, j reviewJob, change scm.Chang
 	}
 	if !maintains {
 		return a.skipReview(ctx, j, fmt.Sprintf("a mudança vem de um fork, e %s não administra o repositório", j.RequestedBy))
+	}
+	return nil
+}
+
+// canComment encerra a revisão que não teria como ser publicada. O aviso fica no gatilho:
+// sem a permissão, também não dá para comentar. Na dúvida, a revisão segue.
+func (a *Service) canComment(ctx context.Context, j reviewJob) error {
+	report, err := j.client.Permissions(ctx, j.account.BaseURL, j.account.Token, []string{j.project})
+	if err != nil {
+		a.log.WarnContext(ctx, "não deu para conferir se a conta pode comentar na mudança", "revisao", j.ID, "erro", err)
+		return nil
+	}
+	for _, p := range report.Permissions {
+		if p.Key == scm.KeyMergeRequests && p.State == scm.PermissionMissing {
+			return a.endReview(ctx, j, cp.ReviewFailed, "a conta de código não pode comentar na mudança. "+p.Detail)
+		}
 	}
 	return nil
 }
@@ -402,7 +425,9 @@ func (a *Service) openReviewer(ctx context.Context, j *reviewJob, sb cp.Sandbox)
 	}
 	// Antes de abrir: o agente pode entregar em seguida.
 	err = a.stepReview(ctx, j, func(r *cp.Review) {
-		r.State, r.Deadline = cp.ReviewRunning, new(time.Now().UTC().Add(time.Duration(j.policy.MaxMinutes.Value)*time.Minute))
+		now := time.Now().UTC()
+		r.State, r.Deadline = cp.ReviewRunning, new(now.Add(time.Duration(j.policy.MaxMinutes.Value)*time.Minute))
+		r.StartBy = new(now.Add(reviewStart))
 	})
 	if err != nil {
 		return err
@@ -434,7 +459,7 @@ func (a *Service) requeueReview(ctx context.Context, r cp.Review, wait *waitErro
 		if len(r.Starts) > 0 && !counts { // não chegou a começar
 			r.Starts = r.Starts[1:]
 		}
-		r.State, r.Detail, r.SandboxID, r.Deadline, r.Change, r.Files = cp.ReviewWaiting, wait.reason, "", nil, nil, nil
+		r.State, r.Detail, r.SandboxID, r.Deadline, r.StartBy, r.Change, r.Files = cp.ReviewWaiting, wait.reason, "", nil, nil, nil, nil
 		r.WaitFor(wait.waits, time.Now())
 		return nil
 	})
@@ -486,7 +511,8 @@ func (a *Service) followReview(ctx context.Context, r cp.Review, known *reviewRo
 	}
 }
 
-// watchReviewer encerra a revisão que passou do prazo ou perdeu a sandbox.
+// watchReviewer encerra a revisão que passou do prazo, perdeu a sandbox ou tem o agente
+// parado antes de começar.
 func (a *Service) watchReviewer(ctx context.Context, r cp.Review, now time.Time) {
 	defer a.lockTask(r.ID)() // o agente pode estar entregando
 	r, err := a.store.GetReview(ctx, r.ID)
@@ -496,7 +522,8 @@ func (a *Service) watchReviewer(ctx context.Context, r cp.Review, now time.Time)
 	sb, err := a.store.GetSandbox(ctx, r.SandboxID)
 	gone := errors.Is(err, cp.ErrNotFound) || err == nil && sb.State != cp.StateRunning
 	late := r.Deadline == nil || now.After(*r.Deadline)
-	if !gone && !late {
+	stuck := r.StartBy != nil && now.After(*r.StartBy)
+	if !gone && !late && !stuck {
 		return
 	}
 	if gone && !late && r.Tries+1 < maxReviewTries {
@@ -511,6 +538,11 @@ func (a *Service) watchReviewer(ctx context.Context, r cp.Review, now time.Time)
 	}
 	if gone {
 		_ = a.failReview(ctx, j, "o ambiente do revisor foi interrompido", "")
+		return
+	}
+	if stuck {
+		_ = a.failReview(ctx, j, fmt.Sprintf("o agente não começou a ler a mudança em %d minutos", int(reviewStart.Minutes())),
+			"o agente não começou. Abra uma sandbox com ele e veja se ele pede login ou outra confirmação; depois, comente para pedir outra revisão")
 		return
 	}
 	_ = a.failReview(ctx, j, fmt.Sprintf("o agente não entregou a revisão em %d minutos", j.policy.MaxMinutes.Value), "o prazo acabou; confira se o agente entrou na conta dele e se usa as ferramentas da plataforma")

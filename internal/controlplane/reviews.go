@@ -123,6 +123,8 @@ type ReviewData struct {
 	WaitSince time.Time `json:"waitSince,omitzero"`
 	// Unready conta as esperas pelo diff que o servidor ainda calcula.
 	Unready int `json:"unready,omitempty"`
+	// StartBy é até quando o agente precisa ler a mudança; vazio, já leu.
+	StartBy *time.Time `json:"startBy,omitempty"`
 	// Starts são os inícios da última hora, para o limite do gatilho.
 	Starts []time.Time `json:"starts,omitempty"`
 	// Change e Files são o que o agente lê; saem quando a revisão termina.

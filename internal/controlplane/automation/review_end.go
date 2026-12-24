@@ -20,6 +20,13 @@ const maxReviewTries = 5
 // maxReviewWait limita a espera que cresce entre as tentativas.
 const maxReviewWait = time.Hour
 
+// reviewStart é quanto o agente tem para ler a mudança. Sem login, ou parado numa pergunta,
+// ele nunca a lê, e esperar o prazo inteiro só esconderia o motivo.
+const reviewStart = 5 * time.Minute
+
+// maxStale é quantas vezes se espera o servidor mostrar os commits que o evento trouxe.
+const maxStale = 5
+
 // maxUnready é quantas vezes se espera o servidor calcular o diff.
 const maxUnready = 60
 
@@ -29,6 +36,7 @@ var (
 	// errReviewEnded é a revisão que terminou antes de o agente começar.
 	errReviewEnded = errors.New("a revisão terminou")
 	errClosed      = errors.New(changeClosed)
+	errStale       = errors.New("o servidor de código ainda não mostra os commits novos da mudança")
 )
 
 // due diz se já é hora de tentar de novo.
@@ -44,7 +52,7 @@ func (a *Service) retryReview(ctx context.Context, r cp.Review, cause error) {
 			return errUnchanged
 		}
 		wait := a.ReviewRetry
-		if errors.Is(cause, scm.ErrChangeNotReady) {
+		if errors.Is(cause, scm.ErrChangeNotReady) || errors.Is(cause, errStale) {
 			r.Unready++
 		} else {
 			wait = min(a.ReviewRetry<<(2*r.Tries), maxReviewWait) // 1, 4, 16 e 60 minutos
@@ -70,6 +78,9 @@ func (a *Service) noteReview(ctx context.Context, id string, change func(r *cp.R
 
 // gaveUp diz se não vale mais tentar.
 func gaveUp(r cp.Review, err error) bool {
+	if errors.Is(err, errStale) {
+		return false // checkWanted tem o limite
+	}
 	if errors.Is(err, scm.ErrChangeNotReady) {
 		return r.Unready >= maxUnready
 	}
@@ -87,7 +98,7 @@ func (a *Service) giveUp(ctx context.Context, j reviewJob, reason, detail string
 
 // release tira da revisão o que é só da tentativa que acabou.
 func release(r *cp.Review) {
-	r.SandboxID, r.Deadline, r.RetryAt, r.Tries, r.Unready = "", nil, nil, 0, 0
+	r.SandboxID, r.Deadline, r.StartBy, r.RetryAt, r.Tries, r.Unready = "", nil, nil, nil, 0, 0
 	r.Change, r.Files, r.Result, r.RequestedBy = nil, nil, nil, ""
 }
 

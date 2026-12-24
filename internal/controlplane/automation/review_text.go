@@ -203,6 +203,15 @@ func (a *Service) ReadChange(ctx context.Context, sandboxID, path string, part i
 	if err != nil {
 		return ReviewChange{}, err
 	}
+	if r.StartBy != nil {
+		a.noteReview(ctx, r.ID, func(r *cp.Review) error {
+			if r.SandboxID != sandboxID || r.StartBy == nil {
+				return errUnchanged
+			}
+			r.StartBy = nil
+			return nil
+		})
+	}
 	c := r.Change
 	out := ReviewChange{Notice: untrusted, Title: c.Title, Author: c.Author, SourceBranch: c.SourceBranch, TargetBranch: c.TargetBranch, Commit: c.Head}
 	if path == "" {

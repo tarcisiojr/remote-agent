@@ -718,6 +718,7 @@ func (f *Commenter) Permissions(context.Context, string, string, []string) (scm.
 	}
 	return scm.TokenReport{Kind: "clássico", Permissions: []scm.Permission{
 		{Key: scm.KeyIssues, State: scm.PermissionGranted, Detail: "Escopo repo."},
+		{Key: scm.KeyMergeRequests, State: f.writes(), Detail: "Escopo repo."},
 		{Key: scm.KeyBoards, State: scm.PermissionMissing, Detail: "Inclua o escopo project."},
 	}}, nil
 }

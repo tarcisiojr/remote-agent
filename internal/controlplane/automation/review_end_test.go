@@ -28,6 +28,10 @@ func TestEventoForaDeOrdemNaoRepeteARevisao(t *testing.T) {
 	e.push("c2222222bbbb")
 	e.submit("um")
 	e.push("c1111111aaaa")
+	for range 5 { // pode ser o servidor que está atrasado
+		e.state(cp.ReviewWaiting, "ainda não mostra")
+		e.round()
+	}
 	if r := e.state(cp.ReviewDone, ""); r.Head != "c2222222bbbb" || r.Reviewed != "c2222222bbbb" {
 		t.Fatalf("%+v", r)
 	}

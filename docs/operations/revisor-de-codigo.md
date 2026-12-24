@@ -21,6 +21,15 @@ Num gatilho de time, a revisão também conta no time:
 
 Os dois se mudam em **Configurações → Uso**: [preço e orçamento](orcamento.md#impedir-novas-sandboxes). A revisão que espera começa sozinha quando houver lugar, pela versão mais nova da mudança. O motivo da espera aparece nas últimas revisões e em [**Na fila**](tarefas-em-espera.md); o MR ou PR não recebe aviso.
 
+### Antes da primeira revisão
+
+- **O agente precisa estar com o login feito.** Abra uma sandbox com ele, entre na sua conta e espere a tela em que ele aceita um pedido. Num gatilho de time, quem faz isso é a conta do robô.
+- **A conta de código precisa poder comentar.** A plataforma confere o token antes de abrir a sandbox. Se faltar permissão, ela não abre, e o motivo fica nas últimas revisões e no gatilho, porque sem a permissão não dá para avisar no MR ou PR. Um token granular do GitLab não diz o que permite: com ele, a falta só aparece ao publicar.
+
+Se o agente não começa a ler a mudança em 5 minutos, a revisão termina e o MR ou PR recebe um aviso. O mais comum é ele estar parado num pedido de login ou de confirmação, que ninguém vê numa revisão. Resolva numa sandbox comum e comente para pedir outra.
+
+**Claude Code com conta Team ou Enterprise:** a organização pode distribuir configurações, como o endereço que recebe a telemetria. O Claude Code confia na organização da conta e as aplica [sem perguntar](https://code.claude.com/docs/en/server-managed-settings#security-approval-dialogs), nem quando elas mudam. A plataforma só informa a cada sandbox qual é a conta e a organização do login. A sandbox do revisor continua alcançando apenas os destinos do agente.
+
 Se dois gatilhos do mesmo repositório têm o revisor ligado, só um revisa cada mudança.
 
 ## Pedir uma revisão
@@ -34,6 +43,8 @@ Comente no MR ou PR:
 Se o gatilho tem outra marca, use-a no lugar de `/agent`. Também valem `revise` e `review`. Podem pedir o dono do gatilho e quem ele liberou em **Quem aciona**.
 
 A mesma versão não é revisada duas vezes seguidas, nem a pedido, a não ser que a revisão dela tenha falhado. Se um *force push* volta a uma versão antiga depois de outra ter sido revisada, ela é revisada de novo.
+
+O aviso de um push pode chegar antes de o servidor de código atualizar a mudança. A revisão então espera a versão nova aparecer, por cerca de 5 minutos.
 
 Um pedido não se perde se o servidor de código estiver fora do ar: ele fica na fila.
 

@@ -7,6 +7,11 @@ O que muda para quem instala e usa o Remote Agents. O formato segue o [Keep a Ch
 ### Corrigido
 
 - **Revisor de código:** quando o servidor não resolve uma conversa que não vale mais, o log do control plane diz o motivo. Antes ela continuava aberta sem explicação. No github.com, um token *fine-grained* não conseguiu resolvê-las: [o que a conta precisa](docs/operations/revisor-de-codigo.md#o-que-aparece-no-mr-ou-pr).
+- **Revisor de código:** se o agente não começa em 5 minutos, por falta de login ou parado numa pergunta, a revisão termina com um aviso. Antes ela esperava o prazo inteiro, de 20 minutos: [antes da primeira revisão](docs/operations/revisor-de-codigo.md#antes-da-primeira-revisão).
+- **Revisor de código:** o token da conta é conferido antes de abrir a sandbox. Se ele não pode comentar, o gatilho diz o que falta.
+- **Revisor de código:** um push avisado antes de o servidor atualizar a mudança não fica mais sem revisão.
+- **Claude Code com conta Team ou Enterprise:** cada sandbox nova não para mais para confirmar as configurações que a organização distribui, como o endereço da telemetria. Vale também fora do revisor.
+- **Permissões da conta:** um token granular do GitLab aparece como não conferido, e não mais como sem permissão.
 
 ## [0.11.0] - 2026-12-24
 
