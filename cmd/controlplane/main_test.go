@@ -488,7 +488,7 @@ func TestPreviewAbertoAcabaComOLogin(t *testing.T) {
 }
 
 func TestPararEncerraOsEditores(t *testing.T) {
-	editors, last := noEditors(), false
+	editors, last := editor.New(nil, nil, nil, nil), false
 	for _, stop := range stops(editors, func() { last = true }) {
 		stop()
 	}

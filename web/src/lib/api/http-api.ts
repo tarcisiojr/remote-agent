@@ -44,6 +44,7 @@ import {
   type Task,
   type Team,
   type TeamMember,
+  type TeamPolicy,
   type Schedule,
   type Trigger,
   type UsablePlaybook,
