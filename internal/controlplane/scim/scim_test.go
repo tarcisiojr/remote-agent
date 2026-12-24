@@ -749,3 +749,30 @@ func TestLoginDeQuemNaoFoiMandado(t *testing.T) {
 		t.Errorf("%s %q %v", log, v.Problem, c.notices.sent)
 	}
 }
+
+// Mudar o papel de quem o provedor bloqueou não vira um bloqueio da administração, que ele
+// não desfaria.
+func TestPapelNaoTomaOBloqueioDoProvedor(t *testing.T) {
+	c := setup(t)
+	caller := c.on("", 10)
+	ana := c.person("ana", "") // o papel é da administração
+	u := c.create(caller, "ana")
+	turn := func(ops string) {
+		t.Helper()
+		_, err := c.s.Patch(ctx, caller, u.ID, patchOf(ops), base)
+		c.must(err)
+	}
+	turn(turnOff)
+	c.must(c.logins.SetAccess(ctx, c.Admin, ana.ID, cp.RoleAuditor, true))
+	if got := c.account(ana.ID); got.BlockedByAdmin || !got.BlockedByProvider || got.Role != cp.RoleAuditor {
+		t.Errorf("%+v", got)
+	}
+	turn(turnOn)
+	if got := c.account(ana.ID); got.Disabled {
+		t.Errorf("o provedor não conseguiu religar: %+v", got)
+	}
+	c.must(c.logins.SetAccess(ctx, c.Admin, ana.ID, cp.RoleAuditor, true))
+	if got := c.account(ana.ID); !got.BlockedByAdmin {
+		t.Errorf("a administração não bloqueou: %+v", got)
+	}
+}

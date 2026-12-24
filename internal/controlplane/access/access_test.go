@@ -363,26 +363,3 @@ func TestRebaixarPeloProvedorCortaOAcesso(t *testing.T) {
 		}
 	}
 }
-
-// Mudar o papel de quem o provedor bloqueou não vira um bloqueio da administração, que ele
-// não desfaria. Bloquear quem só estava bloqueada por ela continua sendo dela.
-func TestPapelNaoTomaOBloqueioDoProvedor(t *testing.T) {
-	ctx := context.Background()
-	a, db, l, _ := setupLogins(t)
-	u, _, err := l.CreatePerson(ctx, a.Admin, "lia@x.com", "Lia", cp.RoleDev)
-	if err != nil {
-		t.Fatal(err)
-	}
-	set := func(role cp.Role, disabled bool, byAdmin bool) {
-		t.Helper()
-		if err := l.SetAccess(ctx, a.Admin, u.ID, role, disabled); err != nil {
-			t.Fatal(err)
-		}
-		if got, err := db.GetUser(ctx, u.ID); err != nil || got.BlockedByAdmin != byAdmin || got.Disabled != disabled {
-			t.Errorf("%+v %v", got, err)
-		}
-	}
-	set(cp.RoleDev, true, true)
-	set(cp.RoleAdmin, true, true)
-	set(cp.RoleDev, false, false)
-}
