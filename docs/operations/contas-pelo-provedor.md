@@ -38,11 +38,13 @@ A plataforma precisa ser alcançada pelo provedor, com HTTPS. Se ele está na in
 
 Só o provedor desfaz esse bloqueio: reative a pessoa nele. Enquanto ela está bloqueada, o papel ainda pode ser mudado à mão. O contrário também vale: quem a administração bloqueou continua bloqueada, mesmo que o provedor a reative.
 
+**Se a plataforma não sabe qual é a conta, nada é bloqueado.** Acontece com quem ainda não entrou depois de o SCIM ser ligado com um campo que não é o `sub`, e quando mais de uma conta tem o identificador. O provedor não vê erro. Aqui, o desligamento vai para a auditoria e para a tela, e quem administra recebe um aviso se há uma conta ativa daquele provedor com o mesmo e-mail, ou se há conflito. Bloqueie-a em **Pessoas**. Quem está assim e entra depois é recusada.
+
 **Outra conta da mesma pessoa continua ativa.** Se quem saiu também entra com senha ou por outro provedor, a plataforma não sabe que é a mesma pessoa: só o e-mail coincide. Quem administra recebe um aviso, e a tela lista essas contas. Confira e bloqueie à mão.
 
 ## O freio
 
-De fábrica, um provedor desliga até **10 pessoas por hora**. Serve para um erro nele, como um filtro errado, não tirar todo mundo de uma vez. Do limite em diante, o provedor recebe um erro (429), a pessoa continua com acesso e quem administra é avisado. O provedor costuma tentar de novo sozinho.
+De fábrica, um provedor desliga até **10 pessoas por hora**. Serve para um erro nele, como um filtro errado, não tirar todo mundo de uma vez. Do limite em diante, o provedor recebe um erro (429), a pessoa continua com acesso e quem administra é avisado. O provedor costuma tentar de novo sozinho. Religar alguém não devolve a cota da hora.
 
 Num desligamento grande de verdade, aumente o limite antes, em **Desligamentos por hora**. Zero não limita.
 
@@ -54,6 +56,8 @@ O último administrador que consegue entrar também não é desligado: o provedo
 2. Troque no provedor e veja, na tela, o token novo aparecer como usado.
 3. Revogue o anterior.
 
+Um token com validade precisa ser trocado antes de vencer: sem ele, o provedor não consegue avisar quem saiu. Quem administra recebe um aviso **7 dias antes** de o último vencer e outro quando nenhum vale mais, repetido a cada semana. O mesmo acontece se o SCIM parar porque o endereço do provedor mudou.
+
 Só dois valem ao mesmo tempo. Se um vazou, revogue-o na hora: quem o tem pode bloquear pessoas daquele provedor, dentro do freio, religar quem ele desligou e ler os nomes e e-mails que o provedor mandou. Não entra na plataforma com ele.
 
 ## O que a tela mostra
@@ -61,12 +65,13 @@ Só dois valem ao mesmo tempo. Se um vazou, revogue-o na hora: quem o tem pode b
 | Situação | O que quer dizer |
 |---|---|
 | Ainda não entrou | O provedor a mandou, e nenhum login trouxe o identificador dela. Se ela já usa a plataforma, confira se o campo do token de login e o `externalId` são o mesmo valor |
-| Mais de uma conta | Duas contas têm o mesmo identificador, e nenhuma foi ligada. O campo escolhido não serve para identificar pessoas |
+| Desligada no provedor, conta não achada | O provedor a desligou, e nenhuma conta foi bloqueada. Primeiro vêm as que têm uma conta ativa com o mesmo e-mail: se for a mesma pessoa, bloqueie-a em **Pessoas**. Se ela não tem conta, não há o que fazer: o login dela será recusado |
+| Mais de uma conta | Duas ou mais contas têm o mesmo identificador, e o provedor não alcança todas: só a que já estava ligada, se havia uma. O campo escolhido não serve para identificar pessoas |
 | Veio de um backup | [Espera](#restaurar-um-backup) o provedor mandá-la de novo |
 | O provedor não a mandou | Entra por este provedor, mas ele não vai desligá-la. Inclua-a no provedor, ou bloqueie à mão |
 | Outra conta ainda ativa | O provedor desligou alguém com este e-mail, e esta conta é de outro login |
 
-A tela mostra também a data do último aviso e o motivo da última recusa.
+A tela mostra também a data do último aviso, o motivo da última recusa e se falta um token que valha. Com o SCIM desligado ou parado, os tokens que sobraram continuam ali, para revogar.
 
 ## Mudar, desligar e remover
 
@@ -92,10 +97,10 @@ Se a cópia foi para um ambiente com outro provedor, desligue o SCIM e libere ca
 Para quem configura o provedor ou lê os erros dele:
 
 - `Users`: criar, ler, trocar (`PUT`), mudar (`PATCH` com `add`, `replace` e `remove`) e apagar. `ServiceProviderConfig`, `ResourceTypes` e `Schemas` descrevem o serviço.
-- Guarda `userName`, `externalId`, `active`, `displayName`, `name` e o e-mail principal. `userName` e `externalId` são obrigatórios. Outros campos do padrão, como cargo, telefone e senha, são aceitos e descartados, e a resposta não os traz.
+- Guarda `userName`, `externalId`, `active`, `displayName`, `name` e o e-mail principal. `userName` e `externalId` são obrigatórios. Outros campos do padrão, como cargo, telefone e senha, e as extensões (`urn:…`) são aceitos e descartados, e a resposta não os traz.
 - Busca por igualdade em `userName`, `externalId` ou `id`, com `startIndex` e `count`, até 100 por página. Outros filtros são recusados (`invalidFilter`).
 - Não há `Groups`, `Bulk`, `/Me`, ordenação nem `ETag`.
-- Limites: 256 KB por pedido, 25 pedidos por segundo com folga de 100, e 100 mil pessoas por provedor.
+- Limites: 256 KB por pedido, 25 pedidos por segundo com folga de 100, e 100 mil pessoas por provedor. Quem ele apagou sem nunca ter entrado é lembrado por um ano, até 10 mil.
 
 Na auditoria, as ações começam com `directory.`, e o autor é **SCIM de** e o nome do provedor. Pela API: [`/access/scim/{provider}`](../development/api-rest.md).
 
