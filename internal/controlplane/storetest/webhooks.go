@@ -205,7 +205,7 @@ func testEvents(t *testing.T, s cp.Store) {
 		if d.Type == cp.EventSandboxExpiring {
 			var body struct{ Data struct{ DeleteAt time.Time } }
 			h.must(json.Unmarshal([]byte(d.Body), &body))
-			dates = append(dates, body.Data.DeleteAt.Format(time.DateOnly))
+			dates = append(dates, body.Data.DeleteAt.UTC().Format(time.DateOnly))
 		}
 	}
 	h.check(fmt.Sprintf("um evento por data: %v", dates), slices.Equal(dates, []string{soon.Format(time.DateOnly), later.Format(time.DateOnly)}))
