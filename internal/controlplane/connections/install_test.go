@@ -696,8 +696,14 @@ func TestDesistirNaoPausaAConta(t *testing.T) {
 			t.Errorf("%s: a desistência de um parou o time: %v", name, err)
 		}
 	}
-	if issued, _ := e.server.AppTokens(); !strings.Contains(fmt.Sprint(issued), "acme/api") {
-		t.Error("o token pedido saiu do mesmo jeito, para o próximo")
+	// O pedido continua sem quem desistiu dele, e pode terminar depois daqui.
+	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(time.Millisecond) {
+		if issued, _ := e.server.AppTokens(); strings.Contains(fmt.Sprint(issued), "acme/api") {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("o token pedido não saiu, e o próximo teria de pedir outro")
+		}
 	}
 }
 
