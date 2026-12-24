@@ -20,8 +20,9 @@ type Dial = func(ctx context.Context, network, addr string) (net.Conn, error)
 type Guard struct {
 	lease atomic.Pointer[Lease]
 
+	cut atomic.Bool // muda com mu, para nenhuma conexão entrar em conns depois do corte
+
 	mu    sync.Mutex
-	cut   bool
 	conns map[*conn]struct{}
 }
 
@@ -30,7 +31,7 @@ func (g *Guard) Hold(l *Lease) { g.lease.Store(l) }
 
 func (g *Guard) open() bool {
 	l := g.lease.Load()
-	return l == nil || l.Valid()
+	return !g.cut.Load() && (l == nil || l.Valid())
 }
 
 // Cut fecha tudo e não abre mais nada. O que ainda não saiu da máquina é descartado, para
@@ -38,7 +39,7 @@ func (g *Guard) open() bool {
 func (g *Guard) Cut() {
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	g.cut = true
+	g.cut.Store(true)
 	for c := range g.conns {
 		if t, ok := c.Conn.(interface{ SetLinger(sec int) error }); ok {
 			_ = t.SetLinger(0)
@@ -51,7 +52,7 @@ func (g *Guard) Cut() {
 func (g *Guard) wrap(c net.Conn) (net.Conn, error) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	if g.cut || !g.open() {
+	if !g.open() {
 		_ = c.Close()
 		return nil, ErrNotActive
 	}

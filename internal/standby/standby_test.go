@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -294,6 +295,79 @@ func TestOutraNaVezEncerraNaRenovacao(t *testing.T) {
 	})
 }
 
+// jumpy é o relógio da máquina com o de parede acertado no meio do caminho.
+type jumpy struct{ off atomic.Int64 }
+
+func (j *jumpy) now() Instant {
+	n := Now()
+	n.Wall = n.Wall.Add(time.Duration(j.off.Load()))
+	return n
+}
+
+// O relógio de parede da reserva não a faz tomar a vez de quem ainda trabalha, nem atrasa a
+// troca quando a outra para. O da ativa, para a frente, só entrega a vez cedo.
+func TestSaltoDoRelogioDeParede(t *testing.T) {
+	for name, jump := range map[string]time.Duration{"para a frente": time.Hour, "para trás": -time.Hour, "pouco mais que o prazo": DefaultTTL + time.Second} {
+		t.Run("na reserva, "+name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				ctx, cancel := context.WithCancel(t.Context())
+				defer cancel()
+				l, clock := newLedger(), &jumpy{}
+				a := start(t, ctx, l.elector("a"))
+				reserve := l.elector("b")
+				reserve.Now = clock.now
+				b := acquire(ctx, reserve)
+				time.Sleep(time.Minute)
+				for range 20 { // em vários pontos entre uma renovação e outra
+					clock.off.Add(int64(jump))
+					time.Sleep(1300 * time.Millisecond)
+				}
+				if len(b) != 0 || !a.Valid() {
+					t.Fatal("a reserva tomou a vez com a ativa trabalhando")
+				}
+				if !reserve.Ready() {
+					t.Error("a reserva deixou de poder assumir")
+				}
+				l.set(func() { l.hang["a"] = true })
+				cut := time.Now()
+				time.Sleep(5 * time.Second)
+				clock.off.Add(int64(jump))
+				<-a.Lost()
+				stopped := time.Now()
+				<-b
+				if gap, all := time.Since(stopped), time.Since(cut); gap < DefaultTTL/6 || all > DefaultTTL+5*time.Second {
+					t.Errorf("assumiu %s depois da parada e %s depois do corte", gap, all)
+				}
+			})
+		})
+		t.Run("na ativa, "+name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				ctx, cancel := context.WithCancel(t.Context())
+				defer cancel()
+				l, clock := newLedger(), &jumpy{}
+				e := l.elector("a")
+				e.Now = clock.now
+				a := start(t, ctx, e)
+				time.Sleep(time.Minute)
+				clock.off.Add(int64(jump))
+				if a.Valid() != (jump < 0) {
+					t.Errorf("na vez: %v", jump >= 0)
+				}
+				if jump > 0 {
+					return
+				}
+				// Com o de parede atrasado, o monotônico ainda a faz parar no prazo.
+				l.set(func() { l.hang["a"] = true })
+				cut := time.Now()
+				<-a.Lost()
+				if took := time.Since(cut); took > DefaultTTL*2/3+time.Second {
+					t.Errorf("parou %s depois do corte", took)
+				}
+			})
+		})
+	}
+}
+
 // clock é um relógio que só anda quando o teste manda.
 type clock struct {
 	mu sync.Mutex
@@ -433,13 +507,20 @@ func TestCorteDescartaOQueNaoSaiu(t *testing.T) {
 		t.Fatal(err)
 	}
 	g.Cut()
-	if _, err := out.Write([]byte("x")); err == nil {
+	if _, err := out.Write([]byte("x")); !errors.Is(err, ErrNotActive) {
 		t.Error("escreveu depois do corte")
 	}
 	if _, err := peer.Read(make([]byte, 1)); err == nil || errors.Is(err, io.EOF) {
 		t.Errorf("o outro lado deveria ver a conexão cortada, e não encerrada: %v", err)
 	}
 	if _, err := dial(t.Context(), "tcp", ln.Addr().String()); !errors.Is(err, ErrNotActive) {
+		t.Errorf("conexão depois do corte: %v", err)
+	}
+	unused := g.Dial(func(context.Context, string, string) (net.Conn, error) {
+		t.Error("conectou para depois recusar")
+		return nil, io.EOF
+	})
+	if _, err := unused(t.Context(), "tcp", ln.Addr().String()); !errors.Is(err, ErrNotActive) {
 		t.Errorf("conexão depois do corte: %v", err)
 	}
 }

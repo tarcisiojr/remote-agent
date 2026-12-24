@@ -65,12 +65,16 @@ type Instant struct {
 	Wall time.Time
 }
 
-// Since é quanto passou desde start pelo relógio que mais andou. O monotônico pode parar
-// com a máquina virtual pausada, e o de parede pode ser atrasado: errar para mais só
-// entrega a vez cedo.
-func (i Instant) Since(start Instant) time.Duration {
+// AtMost é o máximo que pode ter passado desde start: o relógio que mais andou. O
+// monotônico pode parar com a máquina virtual pausada, e o de parede pode ser atrasado. É a
+// conta de quem está na vez, porque errar para mais só a entrega cedo.
+func (i Instant) AtMost(start Instant) time.Duration {
 	return max(i.Mono-start.Mono, i.Wall.Sub(start.Wall))
 }
+
+// AtLeast é o mínimo que passou desde start: só o monotônico, que ninguém acerta. É a conta
+// de quem espera a vez, porque errar para mais a tomaria com a outra ainda trabalhando.
+func (i Instant) AtLeast(start Instant) time.Duration { return i.Mono - start.Mono }
 
 var booted = time.Now()
 
@@ -152,7 +156,7 @@ func (e *Elector) Acquire(ctx context.Context) (*Lease, error) {
 			}
 			watching, seen, since = true, turn, now
 		}
-		if watching && turn.Blocked == "" && now.Since(since) >= e.wait(turn, ahead) {
+		if watching && turn.Blocked == "" && now.AtLeast(since) >= e.wait(turn, ahead) {
 			lease, err := e.take(ctx, seen)
 			if err == nil {
 				return lease, nil
@@ -223,7 +227,7 @@ func (l *Lease) Valid() bool {
 		return false
 	default:
 	}
-	if l.elector.now().Since(*l.renewed.Load()) < l.elector.limit() {
+	if l.elector.now().AtMost(*l.renewed.Load()) < l.elector.limit() {
 		return true
 	}
 	l.lose()

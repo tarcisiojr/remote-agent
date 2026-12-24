@@ -35,6 +35,15 @@ func (f *Front) Begin() { f.begun.Store(true) }
 // Serve passa a atender com h.
 func (f *Front) Serve(h http.Handler) { f.active.Store(&h) }
 
+// Lease é a vez desta réplica depois que ela começa a atender. Enquanto a réplica se prepara,
+// é nil: para quem usa a plataforma, ainda não há ninguém na vez.
+func (f *Front) Lease() *Lease {
+	if f.active.Load() == nil {
+		return nil
+	}
+	return f.Elector.Lease()
+}
+
 func (f *Front) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if h := f.active.Load(); h != nil {
 		(*h).ServeHTTP(w, r)
@@ -70,5 +79,5 @@ func (e *Elector) stale() time.Duration { return e.TTL }
 // Ready diz se esta réplica podia assumir na última consulta.
 func (e *Elector) Ready() bool {
 	at := e.watched.Load()
-	return at != nil && e.now().Since(*at) < e.stale()
+	return at != nil && e.now().AtLeast(*at) < e.stale()
 }
