@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/ed25519"
 	"crypto/rand"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -16,6 +17,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 
@@ -296,6 +298,29 @@ func TestNomeSemAcessoContinuaProtegido(t *testing.T) {
 		t.Errorf("%v %s", err, out)
 	}
 	refused(t, a, "Crie outro código", "proxy")
+}
+
+func TestSoUmPorVezMudaOsAcessos(t *testing.T) {
+	a, _ := newProgram(t)
+	try := func() error {
+		other, err := os.Open(filepath.Join(a.store.dir(), ".lock"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer other.Close()
+		return syscall.Flock(int(other.Fd()), syscall.LOCK_EX|syscall.LOCK_NB)
+	}
+	if err := a.store.locked(func() error {
+		if err := try(); !errors.Is(err, syscall.EWOULDBLOCK) {
+			t.Errorf("outro ra-editor entrou no meio: %v", err)
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := try(); err != nil {
+		t.Errorf("a trava ficou: %v", err)
+	}
 }
 
 // Dois ra-editor ao mesmo tempo não apagam o acesso um do outro.
