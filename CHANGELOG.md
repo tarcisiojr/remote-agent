@@ -4,6 +4,10 @@ O que muda para quem instala e usa o Remote Agents. O formato segue o [Keep a Ch
 
 ## [Não lançado]
 
+### Corrigido
+
+- **Duas sandboxes criadas ao mesmo tempo no Docker**, antes do primeiro login da pessoa: às vezes uma delas falhava com `file exists`.
+
 ## [0.12.0] - 2026-12-24
 
 A plataforma percebe quando o login do agente muda de conta e pergunta antes de ligar qualquer sandbox. E o revisor de código foi corrigido depois de testado com contas de verdade no GitLab e no GitHub.

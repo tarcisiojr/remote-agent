@@ -14,6 +14,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 
 	"remote-agents/internal/protocol"
 )
@@ -37,6 +38,7 @@ type Docker struct {
 	base     string
 	client   *http.Client
 	installs installs
+	logins   sync.Map // por volume de login: um container criado de cada vez
 }
 
 // labels soma aos rótulos dados o da instância, se houver uma.
@@ -240,11 +242,24 @@ func (d *Docker) run(ctx context.Context, spec Spec) (string, error) {
 			"Init":          true,
 		},
 	}
-	id, err := d.createOver(ctx, spec.WorkspaceVolume, "?name="+url.QueryEscape(containerName(spec.SandboxID)), body)
+	id, err := d.createSandbox(ctx, spec, body)
 	if err != nil {
 		return "", err
 	}
 	return id, d.start(ctx, id)
+}
+
+// createSandbox cria o container. Num volume vazio, o Docker copia antes o que a imagem tem
+// ali, e falha ("file exists") se dois containers fazem isso juntos: as sandboxes de uma
+// pessoa, que dividem o volume do login, passam uma de cada vez.
+func (d *Docker) createSandbox(ctx context.Context, spec Spec, body any) (string, error) {
+	if spec.LoginVolume != "" {
+		v, _ := d.logins.LoadOrStore(spec.LoginVolume, &sync.Mutex{})
+		mu := v.(*sync.Mutex)
+		mu.Lock()
+		defer mu.Unlock()
+	}
+	return d.createOver(ctx, spec.WorkspaceVolume, "?name="+url.QueryEscape(containerName(spec.SandboxID)), body)
 }
 
 // bornEmptyLabel marca o volume que o Docker criou, vazio, porque o que um
