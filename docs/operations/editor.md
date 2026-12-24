@@ -19,7 +19,7 @@ Cada time só pode proibir ou encurtar. Antes de ligar, considere que **os arqui
 
 Na sessão, escolha **Abrir no editor** (`</>`, no alto), ou use o menu da sandbox. A janela tem os três passos, com os comandos prontos para copiar.
 
-**1. Instale o `ra-editor`**, uma vez por máquina: macOS (Apple Silicon e Intel) ou Linux (x86-64 e ARM64). O comando baixa o programa da própria plataforma, confere a soma SHA-256 e só então o deixa rodar. No macOS, use o comando, e não o navegador: um arquivo baixado pelo navegador é barrado pelo sistema, e não é preciso desligar nenhuma proteção.
+**1. Instale o `ra-editor`**, uma vez por máquina: macOS (Apple Silicon e Intel) ou Linux (x86-64 e ARM64). O comando baixa o programa da própria plataforma com outro nome, confere a soma SHA-256 e só então o põe no lugar. Para atualizar, rode-o de novo. No macOS, use o comando, e não o navegador: um arquivo baixado pelo navegador é barrado pelo sistema, e não é preciso desligar nenhuma proteção.
 
 **2. Crie um código** e rode, com o endereço da sua plataforma:
 
@@ -82,7 +82,7 @@ Ligar e encerrar ficam na auditoria (`sandbox.editor_open` e `sandbox.editor_end
 O acesso também acaba quando:
 
 - o prazo vence;
-- você sai da plataforma no navegador em que criou o código, ou o login vence;
+- você sai da plataforma no navegador em que criou o código, ou esse login vence. **O editor não conta como uso do login:** se a organização limita o [tempo sem uso](login.md), como o perfil Restrito, com 30 minutos, quem trabalha só no editor cai. Deixe a página da sessão aberta e volte a ela de vez em quando;
 - a conta é bloqueada, ou passa a precisar de um segundo fator que não tem;
 - você sai do time da sandbox, ou ela muda de time;
 - a regra é desligada, ou o prazo novo já passou;
@@ -91,7 +91,7 @@ O acesso também acaba quando:
 
 Em todos os casos o `ra-editor` diz que o acesso acabou e não fica tentando. Crie outro código na página da sessão. O que estava salvo continua na sandbox.
 
-**Com um editor conectado, a sandbox não é suspensa por falta de uso.** Fechado o editor, a conta recomeça.
+**Com um editor conectado, a sandbox não é suspensa por falta de uso.** Quando a última conexão fecha, até por uma queda da rede, a conta recomeça dali. Se o Relay reiniciar, ela recomeça da volta dele.
 
 ## O que muda na sua máquina
 
@@ -99,14 +99,16 @@ Em todos os casos o `ra-editor` diz que o acesso acabou e não fica tentando. Cr
 |---|---|
 | `~/.local/bin/ra-editor` | O programa |
 | `~/.config/remote-agents/editor/ra-<sandbox>.json` | A credencial, que só a sua conta lê (`0600`). Abre uma sandbox só e vence em horas |
-| `~/.config/remote-agents/editor/ssh_config` | A configuração de cada sandbox, reescrita pelo programa |
+| `~/.config/remote-agents/editor/ssh_config` | A configuração das sandboxes (`ra-sbx-*`), reescrita pelo programa. Continua depois que o acesso acaba, para o nome não ir ao DNS com as suas opções de sempre |
 | `~/.ssh/config` | Uma linha `Include` no começo, que aponta para o arquivo acima |
 
 Nenhuma chave é criada, e o `known_hosts` não muda. Para tirar tudo, encerre os acessos, apague a linha `Include`, a pasta e o programa.
 
 ## Segurança
 
-- **A sandbox é tratada como hostil.** Ela não recebe o seu agente de chaves, senhas nem a tela, e não abre portas na sua máquina: o servidor recusa e a configuração desliga. Não mude isso para essas sandboxes.
+- **A sandbox é tratada como hostil.** A configuração do `ra-editor` vem antes da sua e desliga, na sua máquina, o agente de chaves, as chaves, as senhas, a tela e a conexão compartilhada (`ControlMaster`).
+- **O que a sua configuração soma, ele recusa.** O `ssh` junta `RemoteForward`, `LocalForward`, `DynamicForward`, `SendEnv` e `SetEnv` de todos os blocos, e nenhum outro bloco os desfaz. Se um `Host *` seu tiver um deles, a sandbox alcançaria a sua máquina ou leria a variável. Por isso o `ra-editor` lê a configuração com `ssh -G` no `connect` e a cada conexão, e não abre enquanto isso existir. Passam só `LANG`, `LC_*` e o tipo do terminal.
+- **O que ele não vê:** o que está na linha de comando, como o `-D` que o editor usa ou um `-R` seu; um arquivo escolhido com `ssh -F` ou na opção do editor; e um bloco `Match` que só vale para um tipo de comando. Não use `-R` nem `-A` com essas sandboxes.
 - **O editor confia no que roda nela.** Ao abrir o projeto, o VS Code pergunta se você confia na pasta. Uma extensão instalada na sua máquina, e não na sandbox, lê o que a sandbox manda. Mantenha o editor em dia.
 - **Quem usa a sua máquina usa o acesso** enquanto ele vale. Não ligue uma máquina que não é sua.
 - **Só o dono da sandbox se conecta.** Quem administra, quem recebeu um convite e um token de API são recusados.
@@ -118,6 +120,7 @@ Nenhuma chave é criada, e o `known_hosts` não muda. Para tirar tudo, encerre o
 |---|---|
 | Máquinas ligadas a uma sandbox | 4 |
 | Conexões de cada uma | 8 |
+| Comandos e portas abertos em cada conexão | 64 |
 | Banda de cada conexão | 16 MiB por segundo em cada sentido |
 
 ## Se não funcionar
@@ -126,6 +129,8 @@ Nenhuma chave é criada, e o `known_hosts` não muda. Para tirar tudo, encerre o
 |---|---|
 | Não há o botão | A regra está desligada, ou a sandbox não está ligada |
 | A sandbox é de uma versão anterior | Crie outra: a que já existia não tem o servidor SSH |
+| "A sua configuração do ssh entregaria algo…" | Tire as linhas que ele mostra ou, no seu `~/.ssh/config`, troque `Host *` por `Host * !ra-*`. Não precisa de outro código |
+| "…precisa ser a primeira" | A linha `Include` saiu do começo do `~/.ssh/config`: apague-a e rode o `connect` de novo |
 | O acesso acabou | Crie outro código e rode o `connect` de novo |
 | O editor conecta e para ao instalar o servidor | Veja [Rede](#rede) |
 | "Esta instalação não oferece o programa" | A imagem web é de outra versão ou foi feita à parte: use a publicada |

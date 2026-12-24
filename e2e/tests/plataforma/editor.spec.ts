@@ -10,10 +10,9 @@ import type { Api } from "../../support/api.ts"
 import { openSession } from "../../support/ui.ts"
 
 /** Muda as regras do editor na organização. */
-async function editorRules(admin: Api, rules: { editor?: boolean; editorSeconds?: number }) {
+async function editorRules(admin: Api, rules: { editor?: boolean }) {
   const { name, policy } = await admin.send<{ name: string; policy: { sandbox?: object } }>("GET", "/api/v1/organization")
-  const { editor: _, editorSeconds: __, ...sandbox } = (policy.sandbox ?? {}) as Record<string, unknown>
-  await admin.send("PUT", "/api/v1/organization", { name, policy: { ...policy, sandbox: { ...sandbox, ...rules } } })
+  await admin.send("PUT", "/api/v1/organization", { name, policy: { ...policy, sandbox: { ...policy.sandbox, editor: null, ...rules } } })
 }
 
 /** A máquina da pessoa: uma pasta só deste teste faz o papel da HOME. */

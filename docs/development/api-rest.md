@@ -315,11 +315,11 @@ Endereços relativos a `/api/v1`.
 | `POST /sandboxes/{id}/previews` | Link de um minuto que abre a `port` da sandbox no navegador (só o dono; ADR 0010). Responde 403 (`preview_not_allowed`) se a [política](../operations/politicas-de-seguranca.md) o desliga |
 | `GET /sandboxes/{id}/previews/{port}` | Entrada do endereço fixo de uma porta: o preview manda para cá quem chega sem o cookie dele. Confere a sessão e o dono e redireciona ao link de um minuto; sem sessão, vai para a tela de entrada. Responde páginas, porque é o navegador que abre |
 | `GET /sandboxes/{id}/editor` | Os [editores ligados](../operations/editor.md) à sandbox e o que as regras deixam: `allowed`, `seconds`, `limit` e `accesses`, cada um com `device`, `connections`, `lastUsedAt` e `expiresAt` (só o dono, sem token) |
-| `POST /sandboxes/{id}/editor` | Cria o código que liga um editor: `code` e `expiresAt`. Serve uma vez, em até 5 minutos, e substitui o que não foi usado (só o dono, sem token). 403 (`editor_not_allowed`) com a regra desligada; 409 (`editor_connections`) no limite |
+| `POST /sandboxes/{id}/editor` | Cria o código que liga um editor: `code` e `expiresAt`. Serve uma vez, em até 5 minutos, e substitui o que não foi usado (só o dono, sem token). 403 (`editor_not_allowed`) com a regra desligada; 409 (`conflict`) com 4 máquinas ligadas ou a sandbox desligada |
 | `DELETE /sandboxes/{id}/editor/{accessId}` | Encerra um acesso e derruba as conexões dele (só o dono, sem token) |
 | `POST /editor/access` | Do `ra-editor`: troca o `code` pela credencial de uma sandbox (`token`, `sandboxId`, `expiresAt`). 401 (`editor_access_ended`) se o código não vale |
 | `DELETE /editor/access` | Do `ra-editor`: encerra o acesso da credencial, que vai em `Authorization: Bearer` |
-| `GET /editor/connect` | Do `ra-editor`: WebSocket com o SSH da sandbox, com a mesma credencial. 409 (`sandbox_outdated`) numa sandbox criada antes desta versão |
+| `GET /editor/connect` | Do `ra-editor`: WebSocket com o SSH da sandbox, com a mesma credencial. 409 (`sandbox_outdated`) numa sandbox criada antes desta versão, ou `editor_connections` com 8 conexões abertas |
 | `GET /blueprints` | Lista |
 | `GET /blueprints/{id}` | Detalhe, com versões e `can` |
 | `PUT /blueprints/{id}` | Salva uma versão (202: a imagem é construída depois). Se o teste lê um repositório que outra pessoa escolheu, `testRepo` diz qual quem salva viu; 409 se não for ele |

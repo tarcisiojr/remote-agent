@@ -58,6 +58,8 @@ Em **Configurações → Segurança**, escolha a organização ou um time em **R
 
 Pela API, só o administrador muda, e tokens são recusados nessas rotas. Os campos vão em `PUT /api/v1/organization` e `PUT /api/v1/teams/{id}` ([API REST](../development/api-rest.md)). `GET /api/v1/policy?teamId=…` mostra o que vale e de onde veio cada valor.
 
+Um grupo enviado, como `sandbox`, troca o anterior inteiro, e o campo que falta nele volta a herdar. `sandbox.editor` e `sandbox.editorSeconds` são a exceção: ausentes, ficam como estão, e `null` volta a herdar.
+
 Envie também a `revision` que você leu. Se outra pessoa mudou as regras nesse meio-tempo, a resposta é 409 e nada é gravado.
 
 ## Perfis prontos e arquivo
