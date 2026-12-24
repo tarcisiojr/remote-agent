@@ -4,6 +4,12 @@ O que muda para quem instala e usa o Remote Agents. O formato segue o [Keep a Ch
 
 ## [Não lançado]
 
+## [0.12.0] - 2026-12-24
+
+A plataforma percebe quando o login do agente muda de conta e pergunta antes de ligar qualquer sandbox. E o revisor de código foi corrigido depois de testado com contas de verdade no GitLab e no GitHub.
+
+**A conferência do login** foi testada com um login de verdade, e a troca de conta, só com um simulado. No Kubernetes, só em testes automáticos.
+
 ### Adicionado
 
 - **Aviso quando o login do agente muda de conta.** Antes de ligar uma sandbox, a plataforma confere de que conta é o login que ela vai receber. Se mudou, pergunta se foi você, e nenhuma sandbox sua liga até a resposta. Uma tarefa ou revisão sem ninguém olhando termina na hora, com um aviso. Em **Configurações → Login dos agentes** está a conta de cada um, só pelo id: o token nunca é guardado. Como funciona e o que não impede: [login dos agentes](docs/operations/login-dos-agentes.md).
@@ -425,7 +431,8 @@ A primeira versão. A plataforma funciona no ambiente local e no Kubernetes, mas
 
 - Uma sandbox com mais de 30 dias deixava de conectar para sempre, no Docker e no Kubernetes. Agora ela continua conectada, e as que já tinham parado voltam ao retomar.
 
-[Não lançado]: https://github.com/tarcisiojr/remote-agents/compare/v0.11.0...main
+[Não lançado]: https://github.com/tarcisiojr/remote-agents/compare/v0.12.0...main
+[0.12.0]: https://github.com/tarcisiojr/remote-agents/compare/v0.11.0...v0.12.0
 [0.11.0]: https://github.com/tarcisiojr/remote-agents/compare/v0.10.0...v0.11.0
 [0.10.0]: https://github.com/tarcisiojr/remote-agents/compare/v0.9.0...v0.10.0
 [0.9.0]: https://github.com/tarcisiojr/remote-agents/compare/v0.8.0...v0.9.0

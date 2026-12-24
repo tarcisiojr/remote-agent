@@ -20,7 +20,7 @@ spec:
         seccompProfile: { type: RuntimeDefault }
       containers:
         - name: restore
-          image: registry.example.com/remote-agents/backup:0.11.0 # AJUSTE: a mesma do backup
+          image: registry.example.com/remote-agents/backup:0.12.0 # AJUSTE: a mesma do backup
           # AJUSTE: o pacote. Troque "restaurar" por "verificar" para só conferir.
           # Num destino com dados, "--substituir" no fim da lista os apaga. Numa
           # instalação de teste, "--sem-automacao" desliga agendamentos e gatilhos.
