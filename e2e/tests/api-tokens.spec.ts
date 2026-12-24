@@ -81,7 +81,7 @@ test("trocar a senha oferece apagar os tokens, e redefini-la apaga sempre", asyn
   const first = await create("Primeiro")
   expect(await call(first)).toBe(200)
   await app.getByRole("button", { name: "Configurações" }).click()
-  await app.getByRole("button", { name: "Senha", exact: true }).click()
+  await app.getByRole("button", { name: "Senha e segundo fator" }).click()
   await app.getByLabel("Senha atual").fill(person.password)
   await app.getByLabel("Nova senha").fill("outra senha bem comprida")
   await app.getByRole("checkbox", { name: "Apagar também os meus tokens de API" }).click()
