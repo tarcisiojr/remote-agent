@@ -152,6 +152,7 @@ Defina em `deploy/compose/.env` e rode `make up`:
 - `EGRESS_ALLOWED_CIDRS` (vazio) declara faixas internas a que um destino liberado por curinga também pode levar ([rede](../operations/rede.md#destinos-na-rede-interna)).
 - `CP_WEBHOOK_ALLOWED_CIDRS` (vazio) libera redes internas para os [webhooks de saída](webhooks.md#destinos-internos). Para testar um receptor na sua máquina, use a rede em que o control plane o alcança.
 - `CP_MCP_ALLOWED_CIDRS` (vazio) faz o mesmo para os [servidores MCP](../operations/servidores-mcp.md#servidores-internos).
+- `CP_MCP_CLIENT_METADATA` (desligado) diz que a internet alcança a plataforma, para ela se apresentar por um documento aos [servidores de login](../operations/servidores-mcp.md#na-instalação). Na sua máquina, deixe desligado.
 
 ### Contas de código
 

@@ -26,7 +26,8 @@ flowchart TB
     automation --> blueprints
     teams --> policyfile --> cp
     automation & blueprints & connections & memory & profiles & mcpservers & access & scim & teams & sharing & tokens & themes & webhooks & chat --> cp
-    mcpservers & webhooks & chat --> outbound
+    mcpservers --> mcpauth
+    mcpauth & mcpservers & webhooks & chat --> outbound
     cp[controlplane<br/>domínio comum e ciclo de vida das sandboxes] --> scm & provider
     pgstore & relayclient & secrets --> cp
     gitlab & github --> scm
@@ -58,6 +59,7 @@ As dependências seguem as setas, nunca o contrário. `controlplane` não conhec
 | `memory` | Notas dos agentes |
 | `profiles` | Perfis, skills e playbooks: gravação e versões, importação, composição e entrega às sandboxes, e os exemplos de playbook. O formato e o preenchimento deles são de `controlplane` (`playbook.go`) |
 | `mcpservers` | Servidores MCP do cadastro: quem cuida, o teste, e os pedidos dos agentes, que a plataforma leva com a credencial |
+| `mcpauth` | A conversa com os servidores de login dos servidores MCP: descoberta, cadastro, troca, renovação e revogação dos tokens. Só o protocolo: quem pode, o cofre e a auditoria são de `mcpservers` |
 | `outbound` | A trava de destino dos pedidos que saem da plataforma para endereços que uma pessoa escreveu: webhooks e servidores MCP |
 | `themes` | Temas da empresa |
 | `auth` | Conversa com os provedores de login (OpenID Connect) |

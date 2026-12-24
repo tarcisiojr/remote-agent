@@ -126,5 +126,6 @@ Plataforma para provisionar ambientes remotos (VMs e pods) e operar **clients de
 | [0057](adr/0057-segundo-fator.md) | Segundo fator nas contas com senha: códigos por tempo, um login à espera que não é login, e a prova do provedor no SSO | Aceito |
 | [0059](adr/0059-contas-pelo-provedor.md) | Contas criadas e desligadas pelo provedor, por SCIM: o login prova de quem é a conta, o bloqueio tem dois donos, e um freio segura o engano | Aceito |
 | [0060](adr/0060-conversa-pelo-chat.md) | Conversar com a sessão pelo chat: só mensagem direta, a conta ligada por código, o texto pelo caminho das sugestões e o conteúdo fechado de fábrica | Aceito |
+| [0061](adr/0061-login-de-cada-pessoa-nos-servidores-mcp.md) | Login de cada pessoa nos servidores MCP: o token na plataforma, o endereço de login aprovado e só o dono | Aceito |
 
 Modelo de ADR: [adr/template.md](adr/template.md).

@@ -30,7 +30,7 @@ Um servidor MCP junta três riscos: uma credencial, um destino de rede e um text
 - **Pôr o cabeçalho no proxy de saída:** ele não abre o TLS, e abri-lo daria a ele o conteúdo de todo o tráfego.
 - **Bloquear a ferramenta que mudou:** pararia o trabalho a cada atualização do servidor. A lista de ferramentas permitidas já segura as novas para quem precisa.
 - **Servidores por comando:** rodam dentro da sandbox, e o segredo teria de ir junto.
-- **OAuth por pessoa:** pede um cadastro de aplicação e a renovação de tokens por servidor. Fica para depois.
+- **OAuth por pessoa:** pede um cadastro de aplicação e a renovação de tokens por servidor. Fica para depois. Depois decidido no [ADR 0061](0061-login-de-cada-pessoa-nos-servidores-mcp.md).
 
 ## Consequências
 

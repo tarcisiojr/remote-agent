@@ -9,11 +9,19 @@ O que muda para quem instala e usa o Remote Agents. O formato segue o [Keep a Ch
 - **Conversar com a sessão pelo Slack ou pelo Google Chat.** Quando um agente precisa de você, abre um fio na sua mensagem direta com o app. Você responde ali, e a resposta do agente volta no fio. Vem desligado: quem administra liga o canal em **Configurações → Chat**, e cada pessoa liga a própria conta em **Configurações → Avisos**, com um código. Um pedido de permissão do agente continua só na sessão, e hoje só o Claude Code recebe mensagens assim. Testado com serviços simulados, e ainda não com os de verdade: [como ligar e o que conferir](docs/operations/conversa-pelo-chat.md).
 - **Regra `sharing.chatContent`**, em **Configurações → Times**, com o nome **Deixar conversar pelo chat**: decide se o que se conversa nas sessões pode sair para o chat. Vem desligada, e o time só pode desligá-la.
 - **A conta de chat segue as regras dos tokens de API:** a senha redefinida e o SCIM a desligam, e quem entra por um provedor precisa ter entrado no prazo de **Exigir login a cada quantos dias**, mesmo com os tokens desligados.
+- **Servidores MCP com o login de cada pessoa (OAuth).** Quem cuida do servidor confere e aprova o endereço de login, cada pessoa escolhe **Conectar**, e os agentes dela usam o servidor em nome dela. O token fica na plataforma, que o renova, avisa quando é preciso autorizar de novo e o revoga ao desfazer: [como usar](docs/operations/servidores-mcp.md#login-de-cada-pessoa).
+- **Regra `profiles.mcpLogins`**, em **Configurações → Perfis e skills**, com o nome **Servidores MCP com o login de cada pessoa**. Vem desligada, e cada time só restringe.
+- `CP_MCP_CLIENT_METADATA` (`mcpServers.clientMetadata` no Helm), para uma instalação que a internet alcança se apresentar sem cadastro aos servidores de login.
 
 ### O que muda ao atualizar
 
 - **O aviso no espaço do Google Chat passa a levar só o link**, sem o pedido do agente nem o título da sessão. O título que o agente dá à sandbox ou ao MR também não vai, em nenhum aviso. Para voltar ao que era, ligue **Deixar conversar pelo chat**.
 - **Sandboxes criadas antes da atualização** mandam ao chat só a primeira linha da resposta do agente. Crie outra para receber o texto inteiro.
+- **Se há outro proxy ou Ingress na frente da plataforma**, tire do registro dele o caminho `/api/auth/mcp` antes de ligar a regra: a volta do login traz um código na URL.
+- **Quem envia a política de perfis pela API** (`PUT /profile-policy`) precisa incluir `mcpLogins`.
+- **Restaurar um backup** desfaz as conexões das pessoas aos servidores MCP: cada uma conecta de novo.
+
+**O login de cada pessoa nos servidores MCP** foi testado com um provedor simulado, e ainda não com um de verdade. Comece por um servidor de teste.
 
 ## [0.9.0] - 2026-12-23
 

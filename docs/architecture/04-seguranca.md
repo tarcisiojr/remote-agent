@@ -277,12 +277,18 @@ Um servidor do cadastro junta uma credencial, um destino de rede e um texto de t
 - **Conferido a cada pedido:** se a sandbox recebe o servidor, se ele está ligado, as listas de destinos da organização, do time e do blueprint, e a ferramenta. A lista de permitidas vale na plataforma, não no agente. Desligar ou sair do time corta na hora.
 - **Rede interna fora do alcance**, com a mesma trava dos webhooks: só `https`, IP conferido na conexão, sem redirecionamento. A exceção é da instalação (`CP_MCP_ALLOWED_CIDRS`), e os metadados das nuvens não abrem nem com ela.
 - **Quem cadastra:** o administrador, na organização; ele e os maintainers, no time; cada pessoa, os próprios, se `profiles.personalMcp` deixar. Nenhuma rota aceita token de API, e o agente não tem ferramenta para isso.
+- **Login de cada pessoa** ([ADR 0061](../adr/0061-login-de-cada-pessoa-nos-servidores-mcp.md)): desligado de fábrica (`profiles.mcpLogins`).
+  - O token fica no cofre e só vai ao servidor para o qual foi pedido (`resource`). Mudar o endereço, o client ou o servidor de login desfaz as conexões.
+  - O endereço de login vem do servidor, que é de fora. Quem cuida do servidor o aprova, a pessoa o vê antes de sair, e outro só vale com nova aprovação.
+  - PKCE com S256, `state` de uso único preso à pessoa e à sessão, retorno fixo e emissor conferido antes de o código ser enviado. A volta redireciona sem nada do que veio na URL, e o nginx não a registra.
+  - A descoberta passa pela mesma trava de rede, com limite de tamanho e de tempo. Um pedido com segredo não segue redirecionamento.
+  - Só as sandboxes do dono o usam, e ele para na que outra pessoa conduz ou já conduziu. Tarefas pedem a escolha da pessoa.
 - **O teste não repete a resposta do servidor:** só o motivo, de uma lista fixa, ou os nomes e as descrições das ferramentas, em texto puro.
 - **Tarefas sem ninguém por perto** só usam o servidor em que alguém ligou isso. A origem da sandbox a plataforma sabe; a sessão é dita pela sandbox, e por isso, na dúvida, conta como tarefa.
 - **Limites:** tamanho e tempo por pedido, quantos por perfil e 8 pedidos ao mesmo tempo por sandbox, um por mensagem: um lote é recusado. Um servidor que inventa ferramentas gera um aviso só, até alguém testar, e as recusas na auditoria têm teto por hora.
 - **A auditoria** guarda servidor, ferramenta e sessão (`mcp.use`), nunca os argumentos nem a resposta. Se outra pessoa já conduziu a sandbox, o registro traz o nome dela. O dos servidores pessoais (`mcp.personal_use`) só a pessoa lê.
 
-> **O que resta:** um servidor que codifique a credencial antes de repeti-la a leva à sandbox, e um valor de menos de 8 caracteres não é trocado. O texto que o servidor devolve chega ao agente e pode tentar convencê-lo; o aviso que vai junto é uma orientação. Um agente pode mandar o que lê na sandbox como argumento de uma ferramenta liberada: cadastre só servidores em que se confia. Do lado do servidor, todos usam a mesma conta, inclusive quem [conduz a sessão](../adr/0034-conduzir-a-sessao.md) de outra pessoa, com os servidores dela. E uma ferramenta que muda de descrição é avisada, não bloqueada.
+> **O que resta:** um servidor que codifique a credencial antes de repeti-la a leva à sandbox, e um valor de menos de 8 caracteres não é trocado. O texto que o servidor devolve chega ao agente e pode tentar convencê-lo; o aviso que vai junto é uma orientação. Um agente pode mandar o que lê na sandbox como argumento de uma ferramenta liberada: cadastre só servidores em que se confia. Com a credencial fixa, do lado do servidor todos usam a mesma conta, inclusive quem [conduz a sessão](../adr/0034-conduzir-a-sessao.md) de outra pessoa, com os servidores dela. E uma ferramenta que muda de descrição é avisada, não bloqueada.
 
 ### Papéis e times
 
