@@ -90,9 +90,10 @@ A reserva protege o control plane e o Relay, e não o resto. Estes são de quem 
 | OpenBao | A interface abre; contas, variáveis e sandboxes novas falham | OpenBao com réplicas e abertura automática |
 | Proxy de saída, que tem uma réplica | As sandboxes ficam sem internet até o Kubernetes o refazer. Se o **nó** dele cai, isso leva alguns minutos | Nada a fazer hoje |
 | Rede só entre o Relay e as sandboxes | O Relay continua na vez, porque alcança o control plane, e as sandboxes aparecem sem conexão | Apague o pod do Relay com o rótulo: a outra réplica assume |
+| Rede só entre o control plane ativo e o Relay ativo | Os dois continuam na vez, porque o Relay renova a dele pela outra réplica do control plane. Os terminais ficam fora, e nada troca sozinho | Apague um dos dois pods com o rótulo. O do Relay costuma custar menos: a interface continua |
 | Registry das imagens | Sandboxes ligadas continuam; as novas não baixam a imagem | Um registry externo com réplicas |
 | Nó de uma sandbox | A sessão cai, e o que estava na memória se perde. O workspace volta se o volume puder ser montado em outro nó | StorageClass com volumes de rede |
-| API do Kubernetes | Quem atende continua atendendo. Se a ativa cair nessa hora, a outra assume e só recebe tráfego quando a API voltar | Plano de controle do cluster com três nós |
+| API do Kubernetes | Quem atende continua atendendo. Se a ativa do control plane cair nessa hora, a outra assume e só recebe tráfego quando a API voltar. **Se for o Relay, ninguém assume enquanto a API estiver fora**: sem ela, não dá para saber se um Relay sem reserva ainda está no ar. Quando ela volta, a reserva assume em segundos | Plano de controle do cluster com três nós |
 
 ## O que estava no meio
 
@@ -117,7 +118,7 @@ Não há retomada para:
 
 ## Acompanhar
 
-- `GET /api/readyz` diz o papel de quem respondeu. Sem reserva pronta, a ativa responde `degraded`, com `"standby": "unavailable"`; se falta a do Relay, com `"relay_standby": "unavailable"`.
+- `GET /api/readyz` diz o papel de quem respondeu. Sem reserva pronta, a ativa responde `degraded`, com `"standby": "unavailable"`; se falta a do Relay, com `"relay_standby": "unavailable"`. Com `"relay_route": "unavailable"`, o Relay na vez não recebeu o rótulo, e as sandboxes não chegam a ele: o alerta `RemoteAgentsRelaySemRota` avisa em 1 minuto.
 - As métricas `remote_agents_active`, `remote_agents_active_since_timestamp_seconds` e `remote_agents_standby_replicas`, e os alertas `RemoteAgentsSemReserva` e `RemoteAgentsNinguemNaVez`: [observabilidade](observabilidade.md).
 - Se a réplica que assumiu não consegue encerrar as conexões da anterior com o banco, ela não começa, e os registros dizem quantas faltam. O alerta `RemoteAgentsNinguemNaVez` dispara nesse caso e também numa migração que passa de 2 minutos.
 - As métricas e os alertas valem para cada serviço, pelo rótulo `component`: `controlplane` ou `relay`.

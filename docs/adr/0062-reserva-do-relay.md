@@ -19,9 +19,9 @@ O Relay guarda em memória as sandboxes conectadas, as telas abertas e os acesso
 
 **Quem assume recebe os acessos cortados junto com a vez.** O control plane registra cada corte no banco antes de pedi-lo ao Relay. Os do último dia chegam com a vez, e os novos, a cada renovação.
 
-**Ninguém assume com um Relay de antes no ar.** Um Relay sem a opção não conhece a vez e atende sempre. Ao tomá-la, o control plane confere no cluster se todos os pods do Relay têm a marca que o chart põe nos que a conhecem, inclusive os que estão terminando.
+**Ninguém assume com um Relay de antes no ar.** Um Relay sem a opção não conhece a vez e atende sempre. Ao tomá-la, o control plane confere no cluster se todos os pods do Relay têm a marca que o chart põe nos que a conhecem, inclusive os que estão terminando. Sem resposta do cluster, ninguém assume: a dúvida pode custar dois Relays. Uma API lenta só adia a tomada, porque a consulta segue por conta própria e vale por 10 segundos.
 
-**As sandboxes voltam aos poucos.** O agentd percebe sozinho um Relay que não responde, sorteia a espera e tenta por um tempo curto. O Relay limita quantas perguntam algo ao control plane ao mesmo tempo, e quantas vezes uma só o faz.
+**As sandboxes voltam aos poucos.** O agentd percebe sozinho um Relay que não responde, sorteia a espera e tenta por um tempo curto. O Relay limita quantas perguntam algo ao control plane ao mesmo tempo, e as que passam disso esperam. Uma sandbox só disputa dois lugares, e nenhuma segura o seu: o pedido é lido antes, com prazo, e o lugar volta quando o control plane responde.
 
 ## Alternativas consideradas
 
@@ -38,4 +38,6 @@ O Relay guarda em memória as sandboxes conectadas, as telas abertas e os acesso
 - O control plane passa a poder pôr o rótulo também nos pods do Relay. A política de admissão continua recusando qualquer outra mudança.
 - O que a pessoa digitou no instante da queda pode se perder. A tela avisa quando algo ficou sem resposta, e nada é enviado de novo sozinho: repetir uma tecla num agente é pior que perdê-la.
 - Um Relay que alcança o control plane e não as sandboxes continua na vez, e nada o troca sozinho: ele não sabe distinguir isso de não haver sandbox ligada.
+- Se só a rede entre o control plane ativo e o Relay ativo se parte, os dois continuam na vez, porque o Relay a renova pela outra réplica. As telas ficam fora até alguém apagar um dos pods. Trocar sozinho exigiria decidir qual dos dois está isolado.
+- Uma máquina virtual pausada, em que os dois relógios param, volta achando que o prazo ainda corre. No control plane, a barreira do banco cobre esse caso. O Relay não tem barreira: até a próxima renovação responder, cerca de 2 segundos, ele ainda se considera na vez. O control plane já cortou as conexões com ele, então isso só alcança as sandboxes que não perceberam a troca.
 - Uma sandbox criada antes desta versão mantém o agentd antigo, que só percebe um nó perdido quando o TCP desiste, em alguns minutos.
