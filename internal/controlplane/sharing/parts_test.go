@@ -207,6 +207,9 @@ func TestMudancasDeQuemAcompanha(t *testing.T) {
 		t.Errorf("diff: %+v %v", diff, err)
 	}
 	asked := len(c.work.paths)
+	if _, err := c.s.Changes(ctx, c.Bia, c.share.ID, protocol.ReplyPath("s1"), signedIn); !errors.Is(err, cp.ErrNotFound) || len(c.work.paths) != asked {
+		t.Errorf("a resposta do agente não é uma mudança: %v", err)
+	}
 	if _, err := c.s.Changes(ctx, c.Bia, c.share.ID, protocol.TrialPath, signedIn); !errors.Is(err, cp.ErrNotFound) || len(c.work.paths) != asked {
 		t.Errorf("o resultado do teste do blueprint: %v", err)
 	}

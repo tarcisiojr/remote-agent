@@ -54,6 +54,8 @@ const (
 	EditOrgProfile Action = "organization:profile_edit"
 	// ManageOrgMCP cadastra os servidores MCP da organização, com a credencial de cada um.
 	ManageOrgMCP Action = "organization:mcp_manage"
+	// ManageChat liga os serviços de chat e guarda os segredos deles.
+	ManageChat Action = "chat:manage"
 )
 
 // Ações num time.
@@ -260,6 +262,7 @@ var rules = map[Action][]Relation{
 	ViewOrgProfile:        {IsOrgAdmin, IsAuditor, IsDev},
 	EditOrgProfile:        {IsOrgAdmin},
 	ManageOrgMCP:          {IsOrgAdmin},
+	ManageChat:            {IsOrgAdmin},
 
 	ViewTeam:      {IsOrgAdmin, IsMember},
 	EditTeam:      {IsOrgAdmin},

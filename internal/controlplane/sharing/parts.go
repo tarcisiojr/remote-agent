@@ -267,7 +267,7 @@ func (s *Service) Changes(ctx context.Context, user cp.User, shareID, path strin
 		return nil, err
 	}
 	defer w.Close()
-	if path == protocol.TrialPath { // não é um arquivo
+	if protocol.ReservedPath(path) { // não é um arquivo
 		return nil, cp.ErrNotFound
 	}
 	var out any

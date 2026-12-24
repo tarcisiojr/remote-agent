@@ -35,7 +35,7 @@ var openDetails = []string{
 	"mcp.create", "mcp.update", "mcp.delete", "mcp.changed", "mcp.use",
 	"platform.key_changed", "images.cleanup", "images.cleanup_mode", "images.compact", "limits.update", "agents.update", "agents.save", "network.allow", "network.block", "network.remove", "network.identity",
 	"network.request", "network.withdraw", "network.approve", "network.reject", "network.grant_revoke", "network.grant_expire",
-	"notifications.google_chat", "theme.install",
+	"notifications.google_chat", "chat.channel", "chat.link", "chat.unlink", "chat.message", "chat.mute", "theme.install",
 	"usage.export", "audit.export", "retention.update", "retention.purge", "budget.price", "budget.team", "budget.notice",
 	"token.create", "token.revoke", "token.policy",
 	"webhook.create", "webhook.update", "webhook.delete", "webhook.secret", "webhook.ping", "webhook.resend", "webhook.stop", "webhook.lost", "webhook.resume", "webhook.policy",

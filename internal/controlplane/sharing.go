@@ -179,6 +179,9 @@ type Sharing struct {
 	// DriveIdleSeconds é quanto o dono pode ficar sem usar a plataforma antes de o
 	// controle acabar.
 	DriveIdleSeconds *int64 `json:"driveIdleSeconds,omitempty"`
+	// ChatContent deixa o que se conversa nas sessões sair para os serviços de chat. Sem
+	// ela, vai só o aviso com o link.
+	ChatContent *bool `json:"chatContent,omitempty"`
 }
 
 // Check confere os valores.
@@ -213,6 +216,8 @@ type SharingPolicy struct {
 	Drive            Toggle  `json:"drive"`
 	DriveSeconds     Setting `json:"driveSeconds"`
 	DriveIdleSeconds Setting `json:"driveIdleSeconds"`
+	// ChatContent não depende de Watch: a conversa é do próprio dono.
+	ChatContent Toggle `json:"chatContent"`
 }
 
 // Part é a regra da parte.
@@ -237,7 +242,8 @@ func (p SharingPolicy) WithPreview(own Toggle) SharingPolicy {
 // EffectiveSharing junta a organização e os times. Acompanhar, sugerir, mostrar as
 // mudanças e passar adiante vêm ligados, só entre quem divide um time; acompanhar, por
 // até um dia. Vêm desligados conduzir, o único que empresta a conta do dono, mostrar os
-// anexos, que podem ter segredos, e abrir o preview, que roda com o que a sandbox alcança. O
+// anexos, que podem ter segredos, abrir o preview, que roda com o que a sandbox alcança, e
+// levar a conversa para o chat, que a guarda fora da plataforma. O
 // time desliga e encurta; o que ampliaria é ignorado.
 func EffectiveSharing(org Sharing, teams ...Sharing) SharingPolicy {
 	p := SharingPolicy{
@@ -245,7 +251,7 @@ func EffectiveSharing(org Sharing, teams ...Sharing) SharingPolicy {
 		Changes: Toggle{true, FromInstallation}, Attachments: Toggle{false, FromInstallation}, Preview: Toggle{false, FromInstallation},
 		OutsideTeam: Toggle{false, FromInstallation}, MaxSeconds: Setting{defaultShareSeconds, FromInstallation},
 		Drive: Toggle{false, FromInstallation}, DriveSeconds: Setting{defaultDriveSeconds, FromInstallation},
-		DriveIdleSeconds: Setting{defaultDriveIdleSeconds, FromInstallation},
+		DriveIdleSeconds: Setting{defaultDriveIdleSeconds, FromInstallation}, ChatContent: Toggle{false, FromInstallation},
 	}
 	if org.Watch != nil {
 		p.Watch = Toggle{*org.Watch, FromOrganization}
@@ -280,11 +286,14 @@ func EffectiveSharing(org Sharing, teams ...Sharing) SharingPolicy {
 	if org.DriveIdleSeconds != nil {
 		p.DriveIdleSeconds = Setting{*org.DriveIdleSeconds, FromOrganization}
 	}
+	if org.ChatContent != nil {
+		p.ChatContent = Toggle{*org.ChatContent, FromOrganization}
+	}
 	for _, team := range teams {
 		p.Watch, p.Suggest = onlyOff(p.Watch, team.Watch), onlyOff(p.Suggest, team.Suggest)
 		p.Handoff, p.OutsideTeam = onlyOff(p.Handoff, team.Handoff), onlyOff(p.OutsideTeam, team.OutsideTeam)
 		p.Changes, p.Attachments = onlyOff(p.Changes, team.Changes), onlyOff(p.Attachments, team.Attachments)
-		p.Preview = onlyOff(p.Preview, team.Preview)
+		p.Preview, p.ChatContent = onlyOff(p.Preview, team.Preview), onlyOff(p.ChatContent, team.ChatContent)
 		p.MaxSeconds = atMost(p.MaxSeconds, team.MaxSeconds)
 		p.Drive, p.DriveSeconds = onlyOff(p.Drive, team.Drive), atMost(p.DriveSeconds, team.DriveSeconds)
 		p.DriveIdleSeconds = atMost(p.DriveIdleSeconds, team.DriveIdleSeconds)

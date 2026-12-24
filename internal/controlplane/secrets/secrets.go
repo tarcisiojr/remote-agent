@@ -359,6 +359,23 @@ func (s *Store) DeleteChatWebhook(ctx context.Context, userID string) error {
 	return s.kv.Delete(ctx, notifyPath(userID))
 }
 
+func chatPath(service string) string { return "chat/" + service }
+
+// ChatSecrets devolve os segredos do canal de um serviço de chat; vazio se não há.
+func (s *Store) ChatSecrets(ctx context.Context, service string) (map[string]string, error) {
+	return s.kv.Read(ctx, chatPath(service))
+}
+
+// SetChatSecrets troca os segredos do canal.
+func (s *Store) SetChatSecrets(ctx context.Context, service string, values map[string]string) error {
+	return s.kv.Write(ctx, chatPath(service), values)
+}
+
+// DeleteChatSecrets apaga os segredos do canal e todas as versões deles.
+func (s *Store) DeleteChatSecrets(ctx context.Context, service string) error {
+	return s.kv.Delete(ctx, chatPath(service))
+}
+
 func loginPath(providerID string) string { return "login/" + providerID }
 
 // LoginSecret devolve o segredo do client de um provedor de login.

@@ -148,7 +148,7 @@ var orgMatrix = map[Action]string{
 
 	UseAgents: join("admin", devs),
 
-	ViewOrgProfile: join("admin", "auditor", former, devs), EditOrgProfile: "admin", ManageOrgMCP: "admin",
+	ViewOrgProfile: join("admin", "auditor", former, devs), EditOrgProfile: "admin", ManageOrgMCP: "admin", ManageChat: "admin",
 }
 
 func join(who ...string) string { return strings.Join(who, ",") }

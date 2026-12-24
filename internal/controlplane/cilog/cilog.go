@@ -38,7 +38,7 @@ func Clean(raw []byte, limit int, cut bool) string {
 		return r
 	}, text)
 	text = stamps.ReplaceAllString(text, "")
-	text = strings.TrimSpace(hideSecrets(text))
+	text = strings.TrimSpace(HideSecrets(text))
 	if len(text) <= limit {
 		return text
 	}

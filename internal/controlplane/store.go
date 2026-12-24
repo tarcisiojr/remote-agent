@@ -602,4 +602,5 @@ type Store interface {
 	UsageStore
 	BudgetStore
 	ImageCleanupStore
+	ChatStore
 }

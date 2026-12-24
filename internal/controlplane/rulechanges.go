@@ -113,6 +113,12 @@ var ruleLoosens = map[string]loosens{
 		}
 		return allows(to) && !allows(from)
 	},
+	"sharing.chatContent": func(from, to TeamPolicy, team bool) bool {
+		allows := func(p TeamPolicy) bool {
+			return p.Sharing.ChatContent == nil && team || p.Sharing.ChatContent != nil && *p.Sharing.ChatContent
+		}
+		return allows(to) && !allows(from)
+	},
 	"sharing.outsideTeam": func(from, to TeamPolicy, team bool) bool {
 		allows := func(p TeamPolicy) bool {
 			return p.Sharing.OutsideTeam == nil && team || p.Sharing.OutsideTeam != nil && *p.Sharing.OutsideTeam

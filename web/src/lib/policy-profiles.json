@@ -71,6 +71,7 @@
     "sharing": {
       "attachments": false,
       "changes": true,
+      "chatContent": false,
       "drive": false,
       "driveIdleSeconds": 300,
       "driveSeconds": 1800,
@@ -136,6 +137,7 @@
     "sharing": {
       "attachments": false,
       "changes": false,
+      "chatContent": false,
       "drive": false,
       "driveIdleSeconds": 180,
       "handoff": false,

@@ -58,6 +58,88 @@ func alerted(name, kind, text string, at time.Time, attached int) protocol.Sessi
 	return protocol.SessionInfo{Name: name, Attached: attached, Alert: &protocol.SessionAlert{Kind: kind, Text: text, At: at}}
 }
 
+// allowChatContent liga a regra que deixa a conversa sair para o chat.
+func allowChatContent(t *testing.T, e cptest.Env) {
+	t.Helper()
+	if err := e.Store.SetOrganization(context.Background(), cp.Organization{Name: "Acme", Policy: cp.TeamPolicy{Sharing: cp.Sharing{ChatContent: new(true)}}}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// De fábrica, o aviso não leva o que se conversa: nem o pedido, nem o título que o agente deu.
+func TestAvisoSemOConteudoDaConversa(t *testing.T) {
+	ctx := context.Background()
+	e := cptest.Setup(t, nil, nil)
+	sb := cptest.RunningSandbox(t, e)
+	live := &liveSessions{}
+	e.Build(cp.Config{AgentKeys: agenttoken.Keys{Current: cptest.Key}}, e.Store, e.Prov, live, nil)
+	c := &chat{}
+	e.Svc.UseNotifier(c, "https://agentes.empresa/")
+	s := alerted("s1", protocol.AlertApproval, "Bash: cat segredo.txt", time.Now().Add(time.Second), 0)
+	s.Title = "Demitir o Caio"
+	live.set(sb.ID, s)
+	if err := e.Svc.NotifyAlerts(ctx); err != nil {
+		t.Fatal(err)
+	}
+	e.Svc.Wait()
+	want := sb.OwnerID + "|*" + sb.ID + " · s1* pede permissão para continuar\n<https://agentes.empresa/#/sandbox/" + sb.ID + "/s1|Abrir a sessão>"
+	if got := c.all(); len(got) != 1 || got[0] != want {
+		t.Fatalf("%q", got)
+	}
+}
+
+// O time só fecha, e o que veio de um time que não existe mais, ou de vários, não sai.
+func TestConteudoNoChatEhDaOrganizacaoEDosTimes(t *testing.T) {
+	ctx := context.Background()
+	e := cptest.Setup(t, nil, nil)
+	allows := func(sb cp.Sandbox) bool {
+		t.Helper()
+		got, err := e.Svc.ChatContent(ctx, sb)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return got
+	}
+	if allows(cp.Sandbox{}) {
+		t.Error("de fábrica, não sai")
+	}
+	allowChatContent(t, e)
+	for id, choice := range map[string]*bool{"aberto": nil, "fechado": new(false)} {
+		if err := e.Store.CreateTeam(ctx, cp.Team{ID: id, Name: id, Policy: cp.TeamPolicy{Sharing: cp.Sharing{ChatContent: choice}}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for name, c := range map[string]struct {
+		sb   cp.Sandbox
+		want bool
+	}{
+		"pessoal":          {cp.Sandbox{}, true},
+		"do time":          {cp.Sandbox{TeamID: "aberto"}, true},
+		"time que fecha":   {cp.Sandbox{TeamID: "fechado"}, false},
+		"veio de um assim": {cp.Sandbox{TeamID: "aberto", OriginTeam: "fechado"}, false},
+		"time que sumiu":   {cp.Sandbox{OriginTeam: "sumiu"}, false},
+		"veio de vários":   {cp.Sandbox{OriginTeam: cp.ManyTeams}, false},
+	} {
+		if got := allows(c.sb); got != c.want {
+			t.Errorf("%s: %v", name, got)
+		}
+	}
+	for name, c := range map[string]struct {
+		sb      cp.Sandbox
+		content bool
+		want    string
+	}{
+		"nome da pessoa":  {cp.Sandbox{ID: "sbx-1", Title: "API", TitleByUser: true}, false, "API"},
+		"nome do agente":  {cp.Sandbox{ID: "sbx-1", Title: "Demitir", RepoURL: "https://git.example.com/acme/api"}, false, "git.example.com/acme/api"},
+		"com o conteúdo":  {cp.Sandbox{ID: "sbx-1", Title: "Demitir"}, true, "Demitir"},
+		"sem repositório": {cp.Sandbox{ID: "sbx-1", Title: "Demitir"}, false, "sbx-1"},
+	} {
+		if got := cp.ChatTitle(c.sb, c.content); got != c.want {
+			t.Errorf("%s: %q", name, got)
+		}
+	}
+}
+
 func TestAvisaQuandoOAgentePrecisaDaPessoa(t *testing.T) {
 	ctx := context.Background()
 	e := cptest.Setup(t, nil, nil)
@@ -69,6 +151,7 @@ func TestAvisaQuandoOAgentePrecisaDaPessoa(t *testing.T) {
 	}
 	c := &chat{}
 	e.Svc.UseNotifier(c, "https://agentes.empresa/")
+	allowChatContent(t, e)
 	old := time.Now().Add(-time.Minute)
 	now := time.Now().Add(time.Second)
 

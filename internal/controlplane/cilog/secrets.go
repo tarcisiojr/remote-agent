@@ -68,9 +68,9 @@ var (
 	plain   = strings.NewReplacer("-", "+", "_", "/", "\n", "", "=", "")
 )
 
-// hideSecrets troca por *** o que parece credencial. Um texto em base64 é aberto uma vez só,
+// HideSecrets troca por *** o que parece credencial. Um texto em base64 é aberto uma vez só,
 // e sai inteiro se tiver uma: o custo cresce com o tamanho do log, que já vem cortado.
-func hideSecrets(text string) string {
+func HideSecrets(text string) string {
 	text = encoded.ReplaceAllStringFunc(text, func(s string) string {
 		if inside, ok := decode(s); ok && hidePlain(inside) != inside {
 			return "***"

@@ -57,17 +57,17 @@ func TestPoliticaDeCompartilhar(t *testing.T) {
 	half, full, five, three := new(int64(1800)), new(int64(3600)), new(int64(300)), new(int64(180))
 	closed := func(drive Toggle, seconds, idle, limit Setting, from PolicyOrigin) SharingPolicy {
 		off := Toggle{false, from}
-		return SharingPolicy{Watch: off, Suggest: off, Changes: off, Attachments: off, Preview: off, Handoff: off, OutsideTeam: off, Drive: drive, DriveSeconds: seconds, DriveIdleSeconds: idle, MaxSeconds: limit}
+		return SharingPolicy{Watch: off, Suggest: off, Changes: off, Attachments: off, Preview: off, Handoff: off, OutsideTeam: off, ChatContent: off, Drive: drive, DriveSeconds: seconds, DriveIdleSeconds: idle, MaxSeconds: limit}
 	}
 	factory := SharingPolicy{
 		Watch: Toggle{true, installation}, Suggest: Toggle{true, installation}, Handoff: Toggle{true, installation}, OutsideTeam: Toggle{false, installation},
-		Changes: Toggle{true, installation}, Attachments: Toggle{false, installation}, Preview: Toggle{false, installation},
+		Changes: Toggle{true, installation}, Attachments: Toggle{false, installation}, Preview: Toggle{false, installation}, ChatContent: Toggle{false, installation},
 		Drive: Toggle{false, installation}, DriveSeconds: Setting{1800, installation}, DriveIdleSeconds: Setting{300, installation}, MaxSeconds: Setting{86400, installation},
 	}
 	watchByOrg := factory
 	watchByOrg.Watch = Toggle{true, org}
-	open := Sharing{Watch: yes, Suggest: yes, Changes: yes, Attachments: yes, Preview: yes, Handoff: yes, OutsideTeam: yes, Drive: yes, DriveSeconds: half, DriveIdleSeconds: five, MaxSeconds: day}
-	shut := Sharing{Watch: no, Suggest: no, Changes: no, Attachments: no, Preview: no, Handoff: no, OutsideTeam: no, Drive: no, DriveSeconds: half, DriveIdleSeconds: five, MaxSeconds: hour}
+	open := Sharing{Watch: yes, Suggest: yes, Changes: yes, Attachments: yes, Preview: yes, ChatContent: yes, Handoff: yes, OutsideTeam: yes, Drive: yes, DriveSeconds: half, DriveIdleSeconds: five, MaxSeconds: day}
+	shut := Sharing{Watch: no, Suggest: no, Changes: no, Attachments: no, Preview: no, ChatContent: no, Handoff: no, OutsideTeam: no, Drive: no, DriveSeconds: half, DriveIdleSeconds: five, MaxSeconds: hour}
 	wide := open
 	wide.DriveSeconds, wide.DriveIdleSeconds, wide.MaxSeconds = full, new(int64(900)), week
 	short := shut
@@ -78,12 +78,12 @@ func TestPoliticaDeCompartilhar(t *testing.T) {
 		want SharingPolicy
 	}{
 		"de fábrica": {Sharing{}, nil, factory},
-		"organização": {Sharing{Watch: no, Suggest: no, Changes: no, Attachments: no, Preview: no, Handoff: no, OutsideTeam: no, Drive: yes, DriveSeconds: full, DriveIdleSeconds: new(int64(900)), MaxSeconds: week}, nil,
+		"organização": {Sharing{Watch: no, Suggest: no, Changes: no, Attachments: no, Preview: no, ChatContent: no, Handoff: no, OutsideTeam: no, Drive: yes, DriveSeconds: full, DriveIdleSeconds: new(int64(900)), MaxSeconds: week}, nil,
 			closed(Toggle{true, org}, Setting{3600, org}, Setting{900, org}, Setting{7 * 86400, org}, org)},
 		"time sem escolha": {Sharing{Watch: yes}, []Sharing{{}}, watchByOrg},
 		"time restringe":   {open, []Sharing{short}, closed(Toggle{false, team}, Setting{300, team}, Setting{180, team}, Setting{3600, team}, team)},
 		"time não amplia":  {shut, []Sharing{wide}, closed(Toggle{false, org}, Setting{1800, org}, Setting{300, org}, Setting{3600, org}, org)},
-		"o mais restrito de dois times": {open, []Sharing{{Watch: no, Drive: no, Changes: no}, {Suggest: no, Attachments: no, Preview: no, Handoff: no, OutsideTeam: no, DriveSeconds: five, DriveIdleSeconds: three, MaxSeconds: hour}},
+		"o mais restrito de dois times": {open, []Sharing{{Watch: no, Drive: no, Changes: no}, {Suggest: no, Attachments: no, Preview: no, ChatContent: no, Handoff: no, OutsideTeam: no, DriveSeconds: five, DriveIdleSeconds: three, MaxSeconds: hour}},
 			closed(Toggle{false, team}, Setting{300, team}, Setting{180, team}, Setting{3600, team}, team)},
 	} {
 		if got := EffectiveSharing(c.org, c.team...); got != c.want {

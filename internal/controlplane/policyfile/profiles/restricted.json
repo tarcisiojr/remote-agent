@@ -54,6 +54,7 @@
     "sharing": {
       "attachments": false,
       "changes": false,
+      "chatContent": false,
       "drive": false,
       "driveIdleSeconds": 180,
       "handoff": false,

@@ -99,6 +99,7 @@ type Store struct {
 	budgets    map[string]teamBudget // por time
 	variables  map[string]cp.Variable
 	mcpServers map[string]cp.MCPServer
+	chat       chatData
 }
 
 // New cria um Store vazio.
@@ -309,6 +310,7 @@ func (s *Store) DeleteSandbox(_ context.Context, id string) error {
 	delete(s.prompts, id)
 	delete(s.links, id)
 	delete(s.prints, id)
+	s.chat.threads = slices.DeleteFunc(s.chat.threads, func(t cp.ChatThread) bool { return t.SandboxID == id })
 	s.printPosts = slices.DeleteFunc(s.printPosts, func(p cp.PrintPost) bool { return p.SandboxID == id })
 	delete(s.agentAccess, id)
 	delete(s.marks, id)

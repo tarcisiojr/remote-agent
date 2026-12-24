@@ -195,7 +195,11 @@ func (s *Service) newAlert(ctx context.Context, sandboxID string, session protoc
 	since := s.notices.since
 	s.notices.mu.Unlock()
 	if session.Alert.At.After(since) && session.Attached == 0 {
-		s.notifyAlert(sb, session)
+		content, err := s.ChatContent(ctx, sb)
+		if err != nil {
+			return err
+		}
+		s.notifyAlert(sb, session, content)
 	}
 	return nil
 }
@@ -213,9 +217,15 @@ func (s *Service) forgetAlerts(standing, seen map[string]bool) {
 	}
 }
 
-func (s *Service) notifyAlert(sb Sandbox, session protocol.SessionInfo) {
-	text := "*" + notify.Plain(cmp.Or(sb.Title, sb.ID)+" · "+cmp.Or(session.Title, session.Name)) + "* " + alertNotice[session.Alert.Kind]
-	if detail := notify.Plain(session.Alert.Text); detail != "" {
+// notifyAlert avisa o dono. Sem content, vai só o que o agente precisa e o link; ver
+// Sharing.ChatContent.
+func (s *Service) notifyAlert(sb Sandbox, session protocol.SessionInfo, content bool) {
+	name := session.Name
+	if content {
+		name = cmp.Or(session.Title, name)
+	}
+	text := "*" + notify.Plain(ChatTitle(sb, content)+" · "+name) + "* " + alertNotice[session.Alert.Kind]
+	if detail := notify.Plain(session.Alert.Text); content && detail != "" {
 		text += ": " + detail
 	}
 	if link := s.SessionURL(sb.ID, session.Name); link != "" {
