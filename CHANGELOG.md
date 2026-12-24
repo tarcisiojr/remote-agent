@@ -6,7 +6,6 @@ O que muda para quem instala e usa o Remote Agents. O formato segue o [Keep a Ch
 
 ### Adicionado
 
-<<<<<<< HEAD
 - **Reserva também para o Relay**, com a mesma opção `highAvailability.enabled`, que continua desligada de fábrica. Uma segunda réplica assume sozinha quando a primeira cai, trava ou perde a rede, e nunca há duas atendendo. A queda do control plane não tira o Relay do ar, nem o contrário, e a de um nó com os dois custa uma espera só: [quanto leva e o que não cobre](docs/operations/alta-disponibilidade.md).
 - Nos ensaios, os terminais ficaram parados de 17 a 23 segundos numa queda do Relay e de 3 a 7 numa parada pedida. Com o nó dos dois ativos perdido, foram até 17 segundos sem interface e 20 sem terminal. O cluster era descartável, de dois nós, e a queda do nó, simulada; ainda não foi testado com um nó de verdade.
 - `GET /api/readyz` avisa quando falta a reserva do Relay (`relay_standby`) e quando as sandboxes não têm caminho até o Relay na vez (`relay_route`), com o alerta novo `RemoteAgentsRelaySemRota`. Os alertas `RemoteAgentsSemReserva` e `RemoteAgentsNinguemNaVez` valem também para ele.
@@ -18,6 +17,10 @@ O que muda para quem instala e usa o Remote Agents. O formato segue o [Keep a Ch
 - **Abrir a sandbox no editor da sua máquina, por SSH**, como o VS Code ou o Zed. O botão **Abrir no editor**, na sessão, traz os comandos para instalar o `ra-editor` e ligar a máquina com um código, mostra quem está conectado e corta o acesso na hora. O acesso é só do dono, vale para uma sandbox e acaba com o login dele. Testado com o `ssh` do OpenSSH, e ainda não com os editores de verdade: [como usar](docs/operations/editor.md).
 - **Regras `sandbox.editor` e `sandbox.editorSeconds`**, em **Configurações → Segurança**: se as pessoas podem usar o editor da própria máquina, e por quanto tempo cada acesso vale. Vem desligada; o prazo é de 8 horas. O time só desliga ou encurta.
 - O programa `ra-editor`, para macOS e Linux, na imagem web de cada versão, em `/downloads/`, com as somas SHA-256.
+- **Dividir uma tarefa entre agentes.** Em **Tarefas divididas**, você escreve as partes, e cada uma ganha um agente, uma sandbox e um branch. No fim, outro agente junta os branches, resolve os conflitos e abre um MR ou PR só; se preferir, fique com um por parte. A tela mostra o estado de cada parte, quem espera a sua resposta e o gasto: [como usar](docs/operations/tarefas-divididas.md). Testado com servidor e agente simulados, e ainda não com os de verdade.
+- **O agente pode propor a divisão, e só você a começa.** Você lê, muda e confirma cada parte.
+- **Uma parte que falha não derruba as outras:** refaça só ela, siga sem ela ou cancele tudo.
+- **Regras `split.enabled`, `split.maxParts` e `split.parallel`**, em **Configurações → Segurança**. Vêm ligadas, com até 4 partes por tarefa e 2 ao mesmo tempo; o time só desliga ou diminui. O perfil Restrito as fecha.
 
 ### Alterado
 
@@ -31,12 +34,6 @@ O que muda para quem instala e usa o Remote Agents. O formato segue o [Keep a Ch
 - **O backup não leva as gravações**, para uma apagada não voltar numa restauração.
 - **Sandboxes criadas antes da atualização** não abrem no editor: crie outra.
 - **Um arquivo de política exportado antes** não traz as duas regras novas, e aplicá-lo as deixa como estão.
-=======
-- **Dividir uma tarefa entre agentes.** Em **Tarefas divididas**, você escreve as partes, e cada uma ganha um agente, uma sandbox e um branch. No fim, outro agente junta os branches, resolve os conflitos e abre um MR ou PR só; se preferir, fique com um por parte. A tela mostra o estado de cada parte, quem espera a sua resposta e o gasto: [como usar](docs/operations/tarefas-divididas.md). Testado com servidor e agente simulados, e ainda não com os de verdade.
-- **O agente pode propor a divisão, e só você a começa.** Você lê, muda e confirma cada parte.
-- **Uma parte que falha não derruba as outras:** refaça só ela, siga sem ela ou cancele tudo.
-- **Regras `split.enabled`, `split.maxParts` e `split.parallel`**, em **Configurações → Segurança**. Vêm ligadas, com até 4 partes por tarefa e 2 ao mesmo tempo; o time só desliga ou diminui. O perfil Restrito as fecha.
->>>>>>> 3c69fe17 (docs(tarefas): guia, decisão e cenário e2e das divididas)
 
 ## [0.10.0] - 2026-12-24
 
