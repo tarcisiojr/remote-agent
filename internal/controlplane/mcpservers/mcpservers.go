@@ -173,6 +173,11 @@ type List struct {
 	Limit     int  `json:"limit"`
 	// Allowed é falso no perfil pessoal se as regras não aceitam servidores pessoais.
 	Allowed bool `json:"allowed"`
+	// Logins diz se as regras aceitam servidores com o login de cada pessoa.
+	Logins bool `json:"logins"`
+	// CallbackURL é o endereço de retorno a cadastrar num client informado à mão. Só vai a
+	// quem cuida dos servidores.
+	CallbackURL string `json:"callbackUrl,omitempty"`
 }
 
 func canManage(user cp.User, ref cp.ProfileRef) error {
@@ -206,6 +211,10 @@ func (s *Service) List(ctx context.Context, user cp.User, ref cp.ProfileRef) (Li
 	out := List{
 		Items: make([]Item, len(servers)), CanEdit: canManage(user, ref) == nil, CanDelete: cp.Can(user, ref.DeleteMCP(), ref.Resource()),
 		Limit: policy.MaxMCPServers, Allowed: ref.Level != cp.ProfilePerson || policy.PersonalMCP,
+		Logins: policy.MCPLogins,
+	}
+	if out.CanEdit {
+		out.CallbackURL = s.logins.Callback
 	}
 	for i, srv := range servers {
 		item := Item{MCPServer: srv}

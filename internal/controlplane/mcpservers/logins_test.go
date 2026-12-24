@@ -995,3 +995,115 @@ func TestGravaQuandoOCofreVolta(t *testing.T) {
 		t.Error("o token novo não chegou ao cofre")
 	}
 }
+
+// A lista diz se a regra aceita o login de cada pessoa, e o endereço de retorno só a quem cuida.
+func TestListaDizSeAceitaLogins(t *testing.T) {
+	e := setupLogin(t)
+	for _, on := range []bool{true, false} {
+		e.rules(t, func(p *cp.ProfilePolicy) { p.MCPLogins = on })
+		if list, err := e.List(ctx, e.Admin, org); err != nil || list.Logins != on || list.CallbackURL != cptest.MCPLoginCallback {
+			t.Errorf("quem cuida, com a regra em %v: %+v %v", on, list, err)
+		}
+		if list, err := e.List(ctx, e.Ana, org); err != nil || list.Logins != on || list.CallbackURL != "" {
+			t.Errorf("quem recebe, com a regra em %v: %+v %v", on, list, err)
+		}
+	}
+}
+
+// Um acesso sem renovação vale até o último minuto, e só então a pessoa é chamada.
+func TestAcessoSemRenovacao(t *testing.T) {
+	e := setupLogin(t)
+	e.login.Set(func(s *cptest.MCPLoginState) { s.NoRefresh, s.Life = true, time.Hour })
+	srv := e.approved(t)
+	e.connect(t, e.Ana, srv.ID)
+	sb := e.sandbox(t, "")
+	e.pass(58 * time.Minute)
+	if got, failed := use(t, e.open(t, sb.ID, srv.ID), "docs"); failed || len(e.told()) != 0 {
+		t.Errorf("perto do fim: %q %v", got, e.told())
+	}
+	e.pass(3 * time.Minute)
+	if got, failed := use(t, e.open(t, sb.ID, srv.ID), "docs"); !failed {
+		t.Errorf("vencido: %q", got)
+	}
+	if v := e.view(t, e.Ana); v.State != mcpservers.LoginExpired || len(e.told()) != 1 || len(e.audits(t, "mcp.login_failed")) != 1 {
+		t.Errorf("%+v %v", v, e.told())
+	}
+}
+
+// O cadastro da plataforma no servidor de login sumiu do cofre: um token de outro client não é
+// renovado, e o client informado precisa ser informado de novo.
+func TestCadastroDaPlataformaSumiu(t *testing.T) {
+	e := setupLogin(t)
+	srv := e.approved(t)
+	e.connect(t, e.Ana, srv.ID)
+	sb := e.sandbox(t, "")
+	if err := e.vault.DeleteMCPApp(ctx, srv.ID); err != nil {
+		t.Fatal(err)
+	}
+	e.pass(2 * time.Hour)
+	before := e.login.Asked("/token")
+	if got, failed := use(t, e.open(t, sb.ID, srv.ID), "docs"); !failed || e.login.Asked("/token") != before {
+		t.Errorf("%q", got)
+	}
+	if v := e.view(t, e.Ana); v.State != mcpservers.LoginAgain {
+		t.Errorf("%+v", v)
+	}
+	e.connect(t, e.Ana, srv.ID)
+	if got, failed := use(t, e.open(t, sb.ID, srv.ID), "docs"); failed {
+		t.Errorf("conectar de novo resolve: %q", got)
+	}
+
+	e = setupLogin(t)
+	e.login.AddClient("acme", "segredo-1")
+	srv = e.approved(t, func(r *mcpservers.Request) { r.ClientID, r.ClientSecret = "acme", "segredo-1" })
+	if err := e.vault.DeleteMCPApp(ctx, srv.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.Service.Connect(ctx, e.Ana, web, srv.ID); !errors.Is(err, cp.ErrConflict) || !strings.Contains(err.Error(), "informe-os de novo") {
+		t.Errorf("%v", err)
+	}
+}
+
+// O client informado é de um servidor de login: o segredo dele não vai a outro.
+func TestClientInformadoNaoSegueParaOutroLogin(t *testing.T) {
+	e := setupLogin(t)
+	e.login.AddClient("acme", "segredo-1")
+	srv := e.approved(t, func(r *mcpservers.Request) { r.ClientID, r.ClientSecret = "acme", "segredo-1" })
+	const other = "https://outro.example.com"
+	e.login.Set(func(s *cptest.MCPLoginState) {
+		s.Resource = map[string]any{"authorization_servers": []string{other}}
+		s.Pages = map[string]http.HandlerFunc{"outro.example.com/.well-known/oauth-authorization-server": func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"issuer":"` + other + `","authorization_endpoint":"` + other + `/a","token_endpoint":"` + other + `/t","code_challenge_methods_supported":["S256"]}`))
+		}}
+	})
+	if _, err := e.Approve(ctx, e.Admin, srv.ID, other); !errors.Is(err, cp.ErrConflict) || !strings.Contains(err.Error(), "informe o deste") {
+		t.Errorf("%v", err)
+	}
+}
+
+// O servidor de login esquece a plataforma no meio da autorização: a pessoa lê o motivo, e a
+// próxima tentativa faz outro cadastro.
+func TestCadastroRecusadoNaVolta(t *testing.T) {
+	e := setupLogin(t)
+	srv := e.approved(t)
+	started, err := e.Service.Connect(ctx, e.Ana, web, srv.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	back := e.login.Approve(t, started.URL, e.Ana.Name)
+	e.login.DropClients()
+	id, err := e.back(e.Ana, web, back)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := e.Authorization(e.Ana, web, id); err != nil || got.State != mcpservers.AuthorizationFailed || !strings.Contains(got.Message, "não reconheceu o cadastro") {
+		t.Errorf("%+v %v", got, err)
+	}
+	before := e.login.Asked("/register")
+	e.connect(t, e.Ana, srv.ID)
+	if e.login.Asked("/register") != before+1 {
+		t.Error("faltou o cadastro novo")
+	}
+	e.noSecrets(t)
+}

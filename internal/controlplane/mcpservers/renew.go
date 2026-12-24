@@ -80,10 +80,10 @@ func (s *Service) loginFor(ctx context.Context, sb cp.Sandbox, session string, s
 			return l, holdTasks, nil
 		}
 	}
-	if s.viewOf(l).State != LoginConnected {
+	if l.Reconnect != "" {
 		return l, holdAgain, nil
 	}
-	return l, nil, nil
+	return l, nil, nil // se só venceu, access descobre e avisa a pessoa
 }
 
 // ownToken é o token da pessoa para o teste dela; vazio se ela não está conectada.

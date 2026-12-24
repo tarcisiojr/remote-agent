@@ -5517,6 +5517,12 @@
           },
           "allowed": {
             "type": "boolean"
+          },
+          "logins": {
+            "type": "boolean"
+          },
+          "callbackUrl": {
+            "type": "string"
           }
         },
         "required": [
@@ -5524,7 +5530,8 @@
           "canEdit",
           "canDelete",
           "limit",
-          "allowed"
+          "allowed",
+          "logins"
         ]
       },
       "McpserversLoginView": {

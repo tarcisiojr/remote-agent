@@ -93,7 +93,12 @@ func NewClient(allowedCIDRs, proxy string) (*Client, error) {
 	}
 	transport.DisableKeepAlives = false // os pedidos de uma sessão usam a mesma conexão
 	transport.IdleConnTimeout = 30 * time.Second
-	return &Client{guard: guard, transport: transport, auth: mcpauth.New(guard, transport)}, nil
+	return NewClientOver(guard, transport), nil
+}
+
+// NewClientOver cria o cliente sobre um transporte que confere o IP de cada conexão.
+func NewClientOver(guard outbound.Guard, transport *http.Transport) *Client {
+	return &Client{guard: guard, transport: transport, auth: mcpauth.New(guard, transport)}
 }
 
 // WrapDial troca como os pedidos conectam (ver outbound.WrapDial). Chame antes de usar.

@@ -2,7 +2,9 @@ package api
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"strings"
 	"testing"
@@ -13,8 +15,7 @@ import (
 	"remote-agents/internal/controlplane/mcpservers"
 )
 
-// As rotas do login nos servidores MCP, com uma conexão que já existe: a autorização inteira,
-// com um servidor de login, está no pacote mcpservers e nos cenários de ponta a ponta.
+// As rotas do login nos servidores MCP, com uma conexão que já existe.
 func TestLoginNosServidoresMCPPelaAPI(t *testing.T) {
 	h := newFullHarness(t)
 	ctx := context.Background()
@@ -97,5 +98,75 @@ func TestLoginNosServidoresMCPPelaAPI(t *testing.T) {
 	h.mcp.UseLogins(mcpservers.LoginDeps{Callback: cptest.MCPLoginCallback, Document: "https://agentes.example.com" + MCPClientPath, Now: time.Now})
 	if status, got := do(t, http.DefaultClient, "GET", h.ts.URL+MCPClientPath, "", nil); status != 200 || !strings.Contains(got, `"client_id":"https://agentes.example.com/api/auth/mcp/client.json"`) {
 		t.Errorf("%d %s", status, got)
+	}
+}
+
+// Aprovar, conectar e voltar pela API, com um servidor de login simulado: nem o código nem os
+// tokens saem numa resposta ou no endereço para onde a volta leva.
+func TestConectarPelaAPI(t *testing.T) {
+	h := newFullHarness(t)
+	policy := cp.DefaultProfilePolicy
+	policy.MCPLogins = true
+	if err := h.store.SetProfilePolicy(context.Background(), policy); err != nil {
+		t.Fatal(err)
+	}
+	login := cptest.NewMCPLogin(time.Now)
+	remote := httptest.NewTLSServer(login.Wrap(http.NotFoundHandler()))
+	t.Cleanup(remote.Close)
+	h.mcpNet.reach(remote)
+	h.mcp.UseLogins(mcpservers.LoginDeps{Callback: cptest.MCPLoginCallback, Now: time.Now})
+	member, admin := h.login(t, ana), h.login(t, ops)
+	call := func(c *http.Client, method, path, body string, out any) {
+		t.Helper()
+		status, got := do(t, c, method, h.ts.URL+"/api/v1"+path, body, csrf)
+		if status >= 300 || strings.Contains(got, "codigo-") || strings.Contains(got, "acesso-") || strings.Contains(got, "renovacao-") {
+			t.Fatalf("%s %s: %d %s", method, path, status, got)
+		}
+		if err := json.Unmarshal([]byte(got), out); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var srv struct{ ID, Issuer string }
+	call(admin, "POST", "/profiles/organization/mcp-servers",
+		`{"name":"docs","description":"Documentação.","url":"`+cptest.MCPLoginServer+`","auth":"oauth","headers":[],"tools":[],"enabled":true,"unattended":false}`, &srv)
+	call(admin, "PUT", "/mcp-servers/"+srv.ID+"/issuer", `{"issuer":"`+cptest.MCPLoginIssuer+`"}`, &srv)
+	if srv.Issuer != cptest.MCPLoginIssuer {
+		t.Fatalf("%+v", srv)
+	}
+	var started struct{ URL, Host string }
+	call(member, "POST", "/mcp-servers/"+srv.ID+"/login", "", &started)
+	if started.Host != "login.example.com" {
+		t.Errorf("a tela mostra onde a pessoa vai autorizar: %+v", started)
+	}
+	back := login.Approve(t, started.URL, ana.Name)
+
+	// Outra pessoa, na sessão dela, não aproveita a volta.
+	follow := func(c *http.Client) string {
+		t.Helper()
+		stay := &http.Client{Jar: c.Jar, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+		resp, err := stay.Get(h.ts.URL + MCPReturnPath + "?" + back.Encode())
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		return resp.Header.Get("Location")
+	}
+	if to := follow(admin); !strings.HasPrefix(to, "/?mcp_login_error=") {
+		t.Errorf("a volta de outra pessoa: %s", to)
+	}
+
+	call(member, "POST", "/mcp-servers/"+srv.ID+"/login", "", &started)
+	back = login.Approve(t, started.URL, ana.Name)
+	id, ok := strings.CutPrefix(follow(member), "/?mcp_login=")
+	if !ok {
+		t.Fatalf("%q", id)
+	}
+	var result struct{ State string }
+	call(member, "GET", "/mcp-authorizations/"+id, "", &result)
+	if result.State != mcpservers.LoginConnected {
+		t.Errorf("%+v", result)
+	}
+	if status, _ := do(t, admin, "GET", h.ts.URL+"/api/v1/mcp-authorizations/"+id, "", nil); status != http.StatusGone {
+		t.Errorf("a autorização é de quem a começou: %d", status)
 	}
 }

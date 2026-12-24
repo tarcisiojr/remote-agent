@@ -176,6 +176,7 @@ type fullHarness struct {
 	lab       *fakeGitLabAPI
 	logs      *strings.Builder
 	mcp       *mcpservers.Service
+	mcpNet    *mcpNet
 }
 
 // connect conecta uma conta pela API, liberada para todos os repositórios se o
@@ -228,7 +229,7 @@ func newFullHarness(t *testing.T) fullHarness {
 	authn := auth.NewDev("/api/auth/callback")
 	relay := &fakeRelay{}
 	rotations := scm.NewRotations()
-	servers := testMCP(t, store, sec, svc)
+	servers, reach := testMCP(t, store, sec, svc)
 	srv := New(Config{PublicURL: "/", AllowedOrigins: []string{"http://localhost:5173"}, GitTransport: rotations.Transport(nil)}, services, authn, relay, log,
 		&Integrations{Secrets: sec, Connections: connections.New(store, sec, registry, svc, log)},
 		&AutomationRoutes{Automation: auto, HookBaseURL: "https://agents.empresa"},
@@ -237,7 +238,7 @@ func newFullHarness(t *testing.T) fullHarness {
 	)
 	ts := httptest.NewServer(handler(t, srv))
 	t.Cleanup(ts.Close)
-	return fullHarness{harness: harness{ts: ts, svc: svc, blueprints: services.Blueprints, memories: services.Memories, store: store, relay: relay, authn: authn}, gl: glServer, gh: ghServer, sessions: sessions, auto: auto, secrets: sec, lab: lab, logs: logs, rotations: rotations, mcp: servers}
+	return fullHarness{harness: harness{ts: ts, svc: svc, blueprints: services.Blueprints, memories: services.Memories, store: store, relay: relay, authn: authn}, gl: glServer, gh: ghServer, sessions: sessions, auto: auto, secrets: sec, lab: lab, logs: logs, rotations: rotations, mcp: servers, mcpNet: reach}
 }
 
 func TestSegredosPelaAPI(t *testing.T) {

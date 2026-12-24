@@ -56,9 +56,6 @@ func (s *Service) ClientDocument() (mcpauth.Document, bool) {
 	return mcpauth.Describe(d.Document, d.Callback, mcpauth.MethodNone), d.Document != ""
 }
 
-// CallbackURL é o endereço de retorno a cadastrar num client informado à mão.
-func (s *Service) CallbackURL() string { return s.logins.Callback }
-
 // Como a plataforma se cadastra no servidor de login.
 const (
 	ClientGiven     = "given"     // quem cuida do servidor informou o client

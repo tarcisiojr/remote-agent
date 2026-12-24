@@ -5,29 +5,47 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
+	"net"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 
 	cp "remote-agents/internal/controlplane"
 	"remote-agents/internal/controlplane/mcpservers"
+	"remote-agents/internal/controlplane/outbound"
 	"remote-agents/internal/controlplane/secrets"
 	"remote-agents/internal/protocol"
 )
 
-// noHosts é uma rede sem nenhum destino liberado.
-type noHosts struct{}
+// mcpNet é o que os servidores MCP alcançam: nada, até o teste liberar um destino.
+type mcpNet struct {
+	*http.Transport
+	hosts []string
+}
 
-func (noHosts) SandboxHosts(context.Context, cp.Sandbox) ([]string, error)      { return nil, nil }
-func (noHosts) TargetHosts(context.Context, cp.NetworkTarget) ([]string, error) { return nil, nil }
+// reach leva todo destino a ts: nos testes, os nomes não existem no DNS.
+func (n *mcpNet) reach(ts *httptest.Server) {
+	n.hosts = []string{".example.com"}
+	n.TLSClientConfig = ts.Client().Transport.(*http.Transport).TLSClientConfig
+	n.DialContext = func(ctx context.Context, network, _ string) (net.Conn, error) {
+		return (&net.Dialer{}).DialContext(ctx, network, ts.Listener.Addr().String())
+	}
+}
 
-func testMCP(t *testing.T, store cp.Store, sec *secrets.Store, svc *cp.Service) *mcpservers.Service {
+func (n *mcpNet) SandboxHosts(context.Context, cp.Sandbox) ([]string, error) { return n.hosts, nil }
+func (n *mcpNet) TargetHosts(context.Context, cp.NetworkTarget) ([]string, error) {
+	return n.hosts, nil
+}
+
+func testMCP(t *testing.T, store cp.Store, sec *secrets.Store, svc *cp.Service) (*mcpservers.Service, *mcpNet) {
 	t.Helper()
-	client, err := mcpservers.NewClient("", "")
+	guard, transport, err := outbound.Transport("", "", "", "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	return mcpservers.New(store, sec, svc, noHosts{}, client, slog.New(slog.DiscardHandler))
+	reach := &mcpNet{Transport: transport}
+	return mcpservers.New(store, sec, svc, reach, mcpservers.NewClientOver(guard, transport), slog.New(slog.DiscardHandler)), reach
 }
 
 // Do cadastro à rota que só o Relay chama, sem o valor aparecer em nenhuma resposta.
