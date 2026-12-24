@@ -12,6 +12,11 @@
 //	                       (ex.: "localhost:5173")
 //	RELAY_TLS_CERT_FILE    certificado TLS (PEM); relido quando o arquivo muda
 //	RELAY_TLS_KEY_FILE     chave do certificado; sem os dois, o relay fala HTTP puro
+//	RELAY_STANDBY          true espera a vez e só então atende (só no Kubernetes; ver
+//	                       docs/operations/alta-disponibilidade.md)
+//	RELAY_STANDBY_TTL      prazo da vez sem renovação (padrão 15s)
+//	RELAY_TURN_URL         endereço que resolve para todas as réplicas do control plane
+//	POD_NAME, RELAY_POD_IP este pod, para o tráfego chegar a ele
 //	LOG_FORMAT, LOG_LEVEL  registros: text (padrão) ou json; debug, info (padrão), warn ou error
 //	RELAY_METRICS_ADDR     métricas do Prometheus em outra porta; vazio (padrão) desliga
 //	METRICS_TOKEN          token exigido na porta das métricas; obrigatório se ela
@@ -22,6 +27,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
@@ -53,7 +59,12 @@ func main() {
 
 func run(log *slog.Logger) error {
 	reg := metrics.New("relay", version)
-	srv, err := relay.NewServer(relay.Config{
+	var srv *relay.Server
+	turn, err := newTurn(log, func(sandboxID string, before time.Time) { srv.Revoke(sandboxID, before) })
+	if err != nil {
+		return err
+	}
+	srv, err = relay.NewServer(relay.Config{
 		AgentKeys: agenttoken.Keys{
 			Current: []byte(os.Getenv("RELAY_AGENT_KEY")), Previous: []byte(os.Getenv("RELAY_AGENT_KEY_PREVIOUS")),
 		},
@@ -86,26 +97,37 @@ func run(log *slog.Logger) error {
 
 	reg.Gauge("relay_agents", "Sandboxes com o agentd conectado.", func() float64 { return float64(srv.Hub().Count()) })
 	reg.Gauge("relay_terminals", "Terminais abertos no navegador.", func() float64 { return float64(srv.Terminals()) })
+	turn.measure(reg)
 	if _, err := reg.Start(ctx, os.Getenv("RELAY_METRICS_ADDR"), os.Getenv(metrics.TokenEnv), log); err != nil {
 		return err
 	}
 
+	handler := httpSrv.Handler
+	ln, err := (&net.ListenConfig{}).Listen(ctx, "tcp", httpSrv.Addr)
+	if err != nil {
+		return err
+	}
+	ln = turn.open(ln, httpSrv)
 	errc := make(chan error, 1)
 	go func() {
 		log.Info("relay ouvindo", "endereco", httpSrv.Addr, "tls", useTLS)
 		if useTLS {
-			errc <- httpSrv.ListenAndServeTLS("", "")
+			errc <- httpSrv.ServeTLS(ln, "", "")
 			return
 		}
-		errc <- httpSrv.ListenAndServe()
+		errc <- httpSrv.Serve(ln)
 	}()
+	if err := turn.assume(ctx, handler, func() { os.Exit(1) }); err != nil {
+		return nil // parou enquanto esperava a vez
+	}
+	defer turn.leave()
 
 	select {
 	case err := <-errc:
 		return err
 	case <-ctx.Done():
 	}
-	shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	shutdownCtx, cancel := context.WithTimeout(context.Background(), turn.drain())
 	defer cancel()
 	if err := httpSrv.Shutdown(shutdownCtx); err != nil && !errors.Is(err, http.ErrServerClosed) {
 		return err

@@ -50,7 +50,8 @@ type Ledger interface {
 	// distribui o tráfego já a deu por pronta. ahead é quantas outras têm preferência: as
 	// prontas antes das que não estão, e, entre iguais, as que subiram depois.
 	Watch(ctx context.Context, id string, ready bool) (turn Turn, ahead int, err error)
-	// Take toma a vez se ela ainda está como seen; senão, ErrLost.
+	// Take toma a vez se ela ainda está como seen; senão, ErrLost. Repetir o pedido de quem
+	// acabou de tomá-la devolve a mesma vez: a primeira resposta pode ter se perdido.
 	Take(ctx context.Context, seen Turn, id string) (Turn, error)
 	// Renew renova a vez de mine e diz quantas reservas estão presentes; ErrLost se ela é
 	// de outra.
@@ -161,7 +162,11 @@ func (e *Elector) Acquire(ctx context.Context) (*Lease, error) {
 			if err == nil {
 				return lease, nil
 			}
-			e.Log.Info("outra réplica tomou a vez", "erro", err)
+			if errors.Is(err, ErrLost) {
+				e.Log.Info("outra réplica tomou a vez")
+			} else {
+				e.Log.Warn("a vez não foi tomada; tentando de novo", "erro", err)
+			}
 			watching = false
 		}
 		select {

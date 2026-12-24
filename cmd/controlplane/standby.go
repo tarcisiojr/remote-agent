@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"errors"
@@ -8,6 +9,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"strings"
 	"time"
@@ -19,11 +21,14 @@ import (
 	"remote-agents/internal/controlplane/mcpservers"
 	"remote-agents/internal/controlplane/pgstore"
 	"remote-agents/internal/controlplane/provider"
+	"remote-agents/internal/controlplane/relayclient"
+	"remote-agents/internal/controlplane/relayturn"
 	"remote-agents/internal/controlplane/telemetry"
 	"remote-agents/internal/controlplane/webhooks"
 	"remote-agents/internal/logging"
 	"remote-agents/internal/metrics"
 	"remote-agents/internal/standby"
+	"remote-agents/internal/standby/remote"
 )
 
 // Este arquivo liga a reserva do control plane (CP_STANDBY, ADR 0058): a réplica espera a
@@ -54,6 +59,10 @@ type turn struct {
 	route  *provider.ActiveRoute
 	pod    string
 	errc   chan error
+	// relayBooks é a vez do Relay, que esta réplica leva a ele em qualquer papel, e
+	// relayRoute, a rota até os pods dele (ADR 0062).
+	relayBooks *pgstore.RelayTurns
+	relayRoute *provider.ActiveRoute
 	// stopKeeping para a renovação.
 	stopKeeping context.CancelFunc
 }
@@ -94,8 +103,15 @@ func waitTurn(ctx context.Context, log *slog.Logger, reg *metrics.Registry) (*tu
 	}
 	t.ledger = turns
 	elector := &standby.Elector{Ledger: turns, ID: t.pod + "/" + strings.ToLower(rand.Text()[:8]), TTL: ttl, Log: log, Able: turns.Able}
-	t.front = &standby.Front{Elector: elector}
-	telemetry.Turn(reg, t.front.Lease)
+	t.relayRoute = kube.ActiveRoute(must("POD_NAMESPACE"), "relay")
+	if t.relayBooks, err = pgstore.OpenRelayTurns(ctx, must("CP_DATABASE_URL"), ttl, log); err != nil {
+		return nil, err
+	}
+	t.front = &standby.Front{Elector: elector, Always: map[string]http.Handler{remote.Path: &remote.Handler{
+		Books: t.relayBooks, Token: must("RELAY_API_TOKEN"), Log: log,
+		Clear: func(ctx context.Context) error { return relayturn.Clear(ctx, t.relayRoute) },
+	}}}
+	standby.Measure(reg, t.front.Lease)
 	if err := t.listen(ctx); err != nil {
 		return nil, err
 	}
@@ -150,6 +166,21 @@ func (t *turn) open(ctx context.Context, url string) (*pgstore.Store, error) {
 		return pgstore.Open(ctx, url)
 	}
 	return pgstore.OpenActive(ctx, url, t.lease.Turn.Epoch, t.guard.Dial)
+}
+
+// followRelay acompanha a vez do Relay até ctx acabar. Sem reserva, o cliente do Relay fica
+// como está.
+func (t *turn) followRelay(ctx context.Context, relay *relayclient.Client, relayURL string) (cp.AgentAccess, []health.Check) {
+	if t == nil {
+		return relay, nil
+	}
+	port := "8080"
+	if u, err := url.Parse(relayURL); err == nil {
+		port = cmp.Or(u.Port(), port)
+	}
+	follower := &relayturn.Follower{Books: t.relayBooks, Route: t.relayRoute, Relay: relay, Port: port, Log: t.log}
+	go follower.Run(ctx)
+	return follower, []health.Check{{Name: telemetry.RelayReserve, Probe: follower.Reserve}}
 }
 
 // checks é o que a saúde mostra a mais: falta de reserva não tira a plataforma do ar.
@@ -254,6 +285,9 @@ func (t *turn) leave() {
 		t.log.Info("vez entregue", "vez", t.lease.Turn.Epoch)
 	}
 	t.ledger.Close()
+	if t.relayBooks != nil {
+		t.relayBooks.Close()
+	}
 }
 
 // preflight confere o que a partida vai usar, sem mudar nada, para um erro de configuração

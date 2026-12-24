@@ -73,6 +73,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -177,6 +178,7 @@ func run(log *slog.Logger) error {
 	if err != nil {
 		return err
 	}
+	relayAccess, relayChecks := turn.followRelay(ctx, relay, relayAPI)
 	checks := []health.Check{
 		{Name: telemetry.Database, Required: true, Probe: store.Ping},
 		{Name: telemetry.Relay, Probe: func(ctx context.Context) error { _, err := relay.List(ctx); return err }},
@@ -188,7 +190,7 @@ func run(log *slog.Logger) error {
 		checks = append(checks, health.Check{Name: telemetry.Vault, Probe: func(ctx context.Context) error { _, err := vault.Read(ctx, "health"); return err }})
 		sources.TokenTTL = vault.TokenTTL
 	}
-	sources.Health = health.New(log, append(checks, turn.checks()...)...)
+	sources.Health = health.New(log, slices.Concat(checks, turn.checks(), relayChecks)...)
 	sources.Health.Role = turn.role()
 	measures.Collect(sources, log)
 	userSecrets := secrets.NewStore(measures.KV(kv))
@@ -267,7 +269,7 @@ func run(log *slog.Logger) error {
 	svc.UseEnv(relay) // variável salva chega às sandboxes ligadas
 	svc.UseWorkspace(relay)
 	svc.UseBrowser(relay)
-	svc.UseAgentAccess(relay)
+	svc.UseAgentAccess(relayAccess)
 	imageService := images.New(images.Deps{
 		Store: store, Library: library, Policies: svc, Keys: signingKeys(kv, userSecrets, log), Provider: prov, Audit: svc, Notify: svc.Notify,
 		Meter: measures, Log: log, SandboxImage: cfg.SandboxImage, AgentImages: cfg.PlatformImages(),

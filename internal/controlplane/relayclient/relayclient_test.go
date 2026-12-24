@@ -478,3 +478,61 @@ func TestAnexosPeloCliente(t *testing.T) {
 		t.Error("com o Relay fora do ar, deveria falhar")
 	}
 }
+
+// Ao trocar o Relay da vez, o que estava aberto com o anterior cai e o resto vai ao novo.
+func TestTrocaDoRelayCortaOQueEstavaAberto(t *testing.T) {
+	relay := func(name string) *httptest.Server {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.Header.Get("Upgrade") == "" {
+				_ = json.NewEncoder(w).Encode(map[string]any{"items": []map[string]any{{"id": name}}})
+				return
+			}
+			conn, err := websocket.Accept(w, r, nil)
+			if err != nil {
+				return
+			}
+			_ = conn.Write(r.Context(), websocket.MessageText, []byte(name))
+			_, _, _ = conn.Read(r.Context())
+		}))
+		t.Cleanup(srv.Close)
+		return srv
+	}
+	first, second := relay("a"), relay("b")
+	c, err := New(first.URL, "tok", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	platform := httptest.NewServer(c)
+	defer platform.Close()
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	defer cancel()
+	screen, _, err := websocket.Dial(ctx, platform.URL+"/api/v1/sandboxes/sbx-1/sessions/s/terminal", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer screen.CloseNow()
+	if _, data, err := screen.Read(ctx); err != nil || string(data) != "a" {
+		t.Fatalf("%q %v", data, err)
+	}
+	who := func() string {
+		list, err := c.List(ctx)
+		if err != nil || len(list) != 1 {
+			t.Fatalf("%v %v", list, err)
+		}
+		return list[0].ID
+	}
+	if got := who(); got != "a" {
+		t.Fatalf("atendeu %q", got)
+	}
+	c.Redirect(second.Listener.Addr().String())
+	if _, _, err := screen.Read(ctx); err == nil || ctx.Err() != nil {
+		t.Errorf("o terminal seguiu pelo Relay que perdeu a vez: %v", err)
+	}
+	if got := who(); got != "b" {
+		t.Errorf("atendeu %q depois da troca", got)
+	}
+	c.Redirect("")
+	if got := who(); got != "a" {
+		t.Errorf("sem ninguém na vez, vale o endereço de sempre; atendeu %q", got)
+	}
+}

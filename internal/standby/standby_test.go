@@ -600,3 +600,51 @@ func TestPortaDaReserva(t *testing.T) {
 		expect("na vez", "/api/readyz", 200, "ativa")
 	})
 }
+
+// O Relay tem outros caminhos de saúde, e a prontidão dele é sempre a de Front. A rota da vez
+// dele, no control plane, vale em qualquer papel.
+func TestCaminhosDeCadaServico(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		front := &Front{
+			Elector: newLedger().elector("a"), Health: "/healthz", Ready: "/readyz",
+			Always: map[string]http.Handler{"/vez": http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, "vez") })},
+		}
+		get := func(path string) (int, string) {
+			rec := httptest.NewRecorder()
+			front.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))
+			return rec.Code, rec.Body.String()
+		}
+		expect := func(path string, code int, body string) {
+			t.Helper()
+			if got, text := get(path); got != code || !strings.Contains(text, body) {
+				t.Errorf("%s: %d %q", path, got, text)
+			}
+		}
+		expect("/healthz", http.StatusOK, "ok")
+		expect("/readyz", http.StatusServiceUnavailable, RoleReserve)
+		expect("/api/healthz", http.StatusServiceUnavailable, "reserva")
+		expect("/vez", http.StatusOK, "vez")
+		start(t, t.Context(), front.Elector)
+		front.Begin()
+		expect("/readyz", http.StatusServiceUnavailable, RoleStarting)
+		front.Serve(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, "trabalho") }))
+		expect("/readyz", http.StatusOK, RoleActive)
+		expect("/healthz", http.StatusOK, "trabalho")
+		expect("/vez", http.StatusOK, "vez")
+	})
+}
+
+// Uma réplica que reinicia ainda com o tráfego apontado para ela não pode ficar com quem
+// tenta de novo pela mesma conexão: a outra já assumiu, e ele nunca chegaria a ela.
+func TestReservaNaoSeguraAConexaoDeQuemRecusa(t *testing.T) {
+	srv := httptest.NewServer(&Front{Elector: newLedger().elector("a")})
+	defer srv.Close()
+	resp, err := srv.Client().Get(srv.URL + "/v1/agent/connect")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = resp.Body.Close()
+	if resp.StatusCode != http.StatusServiceUnavailable || !resp.Close {
+		t.Errorf("situação %d, fecha a conexão: %v", resp.StatusCode, resp.Close)
+	}
+}

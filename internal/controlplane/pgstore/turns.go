@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -17,6 +18,8 @@ import (
 
 // Este arquivo guarda de quem é a vez entre as réplicas do control plane (ADR 0058) e
 // impede que uma réplica fora dela grave no banco.
+//
+// A vez do Relay (ADR 0062) fica ao lado, em tabelas próprias: ver relayturns.go.
 //
 // As tabelas não são uma migração: só a ativa migra, e a eleição vem antes. Elas só existem
 // onde a reserva já foi ligada.
@@ -64,6 +67,8 @@ const (
 // que encerra as da ativa não as alcança.
 type Turns struct {
 	pool *pgxpool.Pool
+	// relay diz que a vez é a do Relay, e não a de quem usa este banco.
+	relay bool
 	// legacy é o nome das conexões de quem não conhece a vez.
 	legacy string
 	ttl    time.Duration
@@ -78,11 +83,15 @@ var _ standby.Ledger = (*Turns)(nil)
 
 // OpenTurns abre o registro da vez e o cria se faltar.
 func OpenTurns(ctx context.Context, url string, ttl time.Duration, log *slog.Logger) (*Turns, error) {
+	return openTurnsOf(ctx, url, ttl, log, false)
+}
+
+func openTurnsOf(ctx context.Context, url string, ttl time.Duration, log *slog.Logger, relay bool) (*Turns, error) {
 	cfg, err := pgxpool.ParseConfig(url)
 	if err != nil {
 		return nil, fmt.Errorf("conectando ao Postgres: %w", err)
 	}
-	t := &Turns{legacy: cfg.ConnConfig.RuntimeParams["application_name"], ttl: ttl, log: log}
+	t := &Turns{relay: relay, legacy: cfg.ConnConfig.RuntimeParams["application_name"], ttl: ttl, log: log}
 	cfg.ConnConfig.RuntimeParams["application_name"] = turnsApp
 	cfg.MaxConns, cfg.MinConns = 2, 0
 	if t.pool, err = pgxpool.NewWithConfig(ctx, cfg); err != nil {
@@ -110,16 +119,28 @@ func (t *Turns) setup(ctx context.Context) error {
 		}
 		return pgx.BeginFunc(ctx, c, func(tx pgx.Tx) error {
 			var ready bool
-			if err := tx.QueryRow(ctx, "SELECT to_regclass('platform_turn') IS NOT NULL AND to_regclass('platform_reserves') IS NOT NULL").Scan(&ready); err != nil || ready {
+			if err := tx.QueryRow(ctx, t.sql("SELECT to_regclass('platform_turn') IS NOT NULL AND to_regclass('platform_reserves') IS NOT NULL")).Scan(&ready); err != nil || ready {
 				return err
 			}
 			if _, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock($1)", turnSetupLock); err != nil {
 				return err
 			}
-			_, err := tx.Exec(ctx, turnTables)
+			tables := t.sql(turnTables)
+			if t.relay {
+				tables += ";" + cutTable
+			}
+			_, err := tx.Exec(ctx, tables)
 			return err
 		})
 	})
+}
+
+// sql é a consulta nas tabelas desta vez.
+func (t *Turns) sql(query string) string {
+	if t.relay {
+		return strings.NewReplacer("platform_turn", "relay_turn", "platform_reserves", "relay_reserves").Replace(query)
+	}
+	return query
 }
 
 // Close libera as conexões.
@@ -146,16 +167,19 @@ func (t *Turns) Able(ctx context.Context) error {
 
 // Watch implementa standby.Ledger.
 func (t *Turns) Watch(ctx context.Context, id string, ready bool) (turn standby.Turn, ahead int, err error) {
-	if _, err := t.pool.Exec(ctx, "INSERT INTO platform_reserves (id, ready) VALUES ($1, $2) ON CONFLICT (id) DO UPDATE SET seen_at = now(), ready = $2", id, ready); err != nil {
+	if _, err := t.pool.Exec(ctx, t.sql("INSERT INTO platform_reserves (id, ready) VALUES ($1, $2) ON CONFLICT (id) DO UPDATE SET seen_at = now(), ready = $2"), id, ready); err != nil {
 		return turn, 0, err
 	}
 	var unaware bool
-	err = t.pool.QueryRow(ctx, `SELECT epoch, beat, holder, since, released, unaware,
+	err = t.pool.QueryRow(ctx, t.sql(`SELECT epoch, beat, holder, since, released, unaware,
 			(SELECT count(*) FROM platform_reserves r, platform_reserves me WHERE me.id = $1 AND r.id <> $1
 				AND r.seen_at > now() - make_interval(secs => $2) AND (r.ready, r.started_at, r.id) > (me.ready, me.started_at, me.id))
-		FROM platform_turn`, id, t.present()).Scan(&turn.Epoch, &turn.Beat, &turn.Holder, &turn.Since, &turn.Released, &unaware, &ahead)
+		FROM platform_turn`), id, t.present()).Scan(&turn.Epoch, &turn.Beat, &turn.Holder, &turn.Since, &turn.Released, &unaware, &ahead)
 	if err != nil {
 		return turn, 0, err
+	}
+	if t.relay {
+		return turn, ahead, nil // um Relay que não conhece a vez não usa o banco: ver relayturn.Clear
 	}
 	if !unaware {
 		// Uma versão que não conhece a vez pode ter voltado depois de uma que conhecia.
@@ -192,15 +216,20 @@ func (t *Turns) beatenWithoutTurn(ctx context.Context) (beaten bool, err error) 
 // Take implementa standby.Ledger.
 func (t *Turns) Take(ctx context.Context, seen standby.Turn, id string) (turn standby.Turn, err error) {
 	err = pgx.BeginFunc(ctx, t.pool, func(tx pgx.Tx) error {
-		err := tx.QueryRow(ctx, `UPDATE platform_turn SET epoch = epoch + 1, beat = beat + 1, holder = $3, since = now(), renewed_at = now(), released = false, unaware = false
-			WHERE epoch = $1 AND beat = $2 RETURNING epoch, beat, holder, since`, seen.Epoch, seen.Beat, id).Scan(&turn.Epoch, &turn.Beat, &turn.Holder, &turn.Since)
+		err := tx.QueryRow(ctx, t.sql(`UPDATE platform_turn SET epoch = epoch + 1, beat = beat + 1, holder = $3, since = now(), renewed_at = now(), released = false, unaware = false
+			WHERE epoch = $1 AND beat = $2 RETURNING epoch, beat, holder, since`), seen.Epoch, seen.Beat, id).Scan(&turn.Epoch, &turn.Beat, &turn.Holder, &turn.Since)
 		if errors.Is(err, pgx.ErrNoRows) {
-			return standby.ErrLost
+			// Pode ser o mesmo pedido outra vez: o id é de uma partida só.
+			err = tx.QueryRow(ctx, t.sql("SELECT epoch, beat, holder, since FROM platform_turn WHERE epoch = $1 + 1 AND holder = $2 AND NOT released"), seen.Epoch, id).Scan(&turn.Epoch, &turn.Beat, &turn.Holder, &turn.Since)
+			if errors.Is(err, pgx.ErrNoRows) {
+				return standby.ErrLost
+			}
+			return err
 		}
 		if err != nil {
 			return err
 		}
-		_, err = tx.Exec(ctx, "DELETE FROM platform_reserves WHERE id = $1 OR seen_at < now() - interval '1 hour'", id)
+		_, err = tx.Exec(ctx, t.sql("DELETE FROM platform_reserves WHERE id = $1 OR seen_at < now() - interval '1 hour'"), id)
 		return err
 	})
 	return turn, err
@@ -208,8 +237,8 @@ func (t *Turns) Take(ctx context.Context, seen standby.Turn, id string) (turn st
 
 // Renew implementa standby.Ledger.
 func (t *Turns) Renew(ctx context.Context, mine standby.Turn) (reserves int, err error) {
-	err = t.pool.QueryRow(ctx, `UPDATE platform_turn SET beat = beat + 1, renewed_at = now() WHERE epoch = $1 AND holder = $2
-		RETURNING (SELECT count(*) FROM platform_reserves WHERE seen_at > now() - make_interval(secs => $3))`, mine.Epoch, mine.Holder, t.present()).Scan(&reserves)
+	err = t.pool.QueryRow(ctx, t.sql(`UPDATE platform_turn SET beat = beat + 1, renewed_at = now() WHERE epoch = $1 AND holder = $2
+		RETURNING (SELECT count(*) FROM platform_reserves WHERE seen_at > now() - make_interval(secs => $3))`), mine.Epoch, mine.Holder, t.present()).Scan(&reserves)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return 0, standby.ErrLost
 	}
@@ -218,7 +247,7 @@ func (t *Turns) Renew(ctx context.Context, mine standby.Turn) (reserves int, err
 
 // Release implementa standby.Ledger.
 func (t *Turns) Release(ctx context.Context, mine standby.Turn) error {
-	tag, err := t.pool.Exec(ctx, "UPDATE platform_turn SET beat = beat + 1, released = true WHERE epoch = $1 AND holder = $2", mine.Epoch, mine.Holder)
+	tag, err := t.pool.Exec(ctx, t.sql("UPDATE platform_turn SET beat = beat + 1, released = true WHERE epoch = $1 AND holder = $2"), mine.Epoch, mine.Holder)
 	if err == nil && tag.RowsAffected() == 0 {
 		return standby.ErrLost
 	}
@@ -291,6 +320,9 @@ func OpenActive(ctx context.Context, url string, epoch int32, dial func(standby.
 // leaveTurn registra que quem usa o banco agora não disputa a vez: a opção foi desligada.
 // Quem a tinha não consegue mais renová-la.
 func leaveTurn(ctx context.Context, pool *pgxpool.Pool) error {
+	if err := leaveRelayTurn(ctx, pool); err != nil {
+		return err
+	}
 	var exists bool
 	if err := pool.QueryRow(ctx, "SELECT to_regclass('platform_turn') IS NOT NULL").Scan(&exists); err != nil || !exists {
 		return err

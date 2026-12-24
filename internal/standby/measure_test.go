@@ -1,10 +1,15 @@
-package telemetry
+package standby_test
 
 import (
 	"context"
+	"io"
+	"log/slog"
+	"net/http"
+	"strings"
 	"testing"
 	"time"
 
+	"remote-agents/internal/metrics"
 	"remote-agents/internal/standby"
 )
 
@@ -22,10 +27,29 @@ func (oneTurn) Renew(context.Context, standby.Turn) (int, error) { return 2, nil
 func (oneTurn) Release(context.Context, standby.Turn) error      { return nil }
 
 func TestPapelDaReplicaNasMetricas(t *testing.T) {
-	f := setup()
+	quiet := slog.New(slog.DiscardHandler)
+	reg := metrics.New("relay", "dev")
 	elector := &standby.Elector{Ledger: oneTurn{time.Unix(1700000000, 0)}, ID: "a", TTL: standby.MinTTL, Log: quiet, Able: func(context.Context) error { return nil }}
-	Turn(f.reg, elector.Lease)
-	f.has(t, "active 0")
+	standby.Measure(reg, elector.Lease)
+	addr, err := reg.Start(t.Context(), "127.0.0.1:0", "", quiet)
+	if err != nil {
+		t.Fatal(err)
+	}
+	has := func(lines ...string) {
+		t.Helper()
+		resp, err := http.Get("http://" + addr.String() + "/metrics")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		body, _ := io.ReadAll(resp.Body)
+		for _, line := range lines {
+			if !strings.Contains(string(body), "remote_agents_"+line+"\n") {
+				t.Errorf("falta %s", line)
+			}
+		}
+	}
+	has(`active{component="relay"} 0`)
 	lease, err := elector.Acquire(t.Context())
 	if err != nil {
 		t.Fatal(err)
@@ -36,5 +60,5 @@ func TestPapelDaReplicaNasMetricas(t *testing.T) {
 	for lease.Reserves() == 0 && t.Context().Err() == nil {
 		time.Sleep(10 * time.Millisecond)
 	}
-	f.has(t, "active 1", "active_since_timestamp_seconds 1.7e+09", "standby_replicas 2")
+	has(`active{component="relay"} 1`, `active_since_timestamp_seconds{component="relay"} 1.7e+09`, `standby_replicas{component="relay"} 2`)
 }

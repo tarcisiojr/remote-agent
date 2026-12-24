@@ -4,6 +4,7 @@ package relayclient
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -13,6 +14,7 @@ import (
 	"net/http/httputil"
 	"net/url"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/coder/websocket"
@@ -20,6 +22,7 @@ import (
 	cp "remote-agents/internal/controlplane"
 	"remote-agents/internal/logging"
 	"remote-agents/internal/protocol"
+	"remote-agents/internal/standby"
 	"remote-agents/internal/tlsconf"
 )
 
@@ -29,6 +32,35 @@ type Client struct {
 	token  string
 	client *http.Client // sem limite de tempo: cada chamada define o seu
 	proxy  *httputil.ReverseProxy
+
+	mu sync.Mutex
+	to *destination
+}
+
+// destination é para onde vão as conexões e quais estão abertas.
+type destination struct {
+	addr  string // vazio é o de base
+	conns standby.Guard
+}
+
+// Redirect corta as conexões abertas com o Relay e leva as novas a addr (IP e porta); vazio,
+// ao endereço de sempre. O certificado continua conferido pelo nome. As telas abertas caem e
+// reconectam no Relay que assumiu, em vez de esperar pelo que sumiu.
+func (c *Client) Redirect(addr string) {
+	c.mu.Lock()
+	old := c.to
+	c.to = &destination{addr: addr}
+	c.mu.Unlock()
+	old.conns.Cut()
+}
+
+func (c *Client) through(next standby.Dial) standby.Dial {
+	return func(ctx context.Context, network, addr string) (net.Conn, error) {
+		c.mu.Lock()
+		to := c.to
+		c.mu.Unlock()
+		return to.conns.Dial(next)(ctx, network, cmp.Or(to.addr, addr))
+	}
 }
 
 // New cria o cliente para o Relay em base (ex.: https://relay:8080). caPEM é a
@@ -42,7 +74,8 @@ func New(base, token, caPEM string) (*Client, error) {
 	if err != nil {
 		return nil, err
 	}
-	c := &Client{base: u, token: token, client: &http.Client{Transport: tr}}
+	c := &Client{base: u, token: token, client: &http.Client{Transport: tr}, to: &destination{}}
+	tr.DialContext = c.through(tr.DialContext)
 	c.proxy = &httputil.ReverseProxy{
 		Transport: tr,
 		Rewrite: func(r *httputil.ProxyRequest) {

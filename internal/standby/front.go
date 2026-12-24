@@ -1,6 +1,7 @@
 package standby
 
 import (
+	"cmp"
 	"encoding/json"
 	"net/http"
 	"sync/atomic"
@@ -25,8 +26,13 @@ type Status struct {
 type Front struct {
 	Elector *Elector
 	Server  *http.Server // quem o serve, para a parada
-	active  atomic.Pointer[http.Handler]
-	begun   atomic.Bool
+	// Health e Ready são os caminhos da saúde e da prontidão; vazios, os do control plane.
+	// Com Ready definido, Front responde a prontidão também de quem está na vez.
+	Health, Ready string
+	// Always são os caminhos atendidos em qualquer papel. Não mude depois de atender.
+	Always map[string]http.Handler
+	active atomic.Pointer[http.Handler]
+	begun  atomic.Bool
 }
 
 // Begin diz que esta réplica está na vez e se prepara para atender.
@@ -45,16 +51,23 @@ func (f *Front) Lease() *Lease {
 }
 
 func (f *Front) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	if h := f.active.Load(); h != nil {
+	if h := f.Always[r.URL.Path]; h != nil {
+		h.ServeHTTP(w, r)
+		return
+	}
+	h := f.active.Load()
+	if h != nil && (f.Ready == "" || r.URL.Path != f.Ready) {
 		(*h).ServeHTTP(w, r)
 		return
 	}
 	switch r.URL.Path {
-	case "/api/healthz":
+	case cmp.Or(f.Health, "/api/healthz"):
 		_, _ = w.Write([]byte("ok"))
-	case "/api/readyz":
+	case cmp.Or(f.Ready, "/api/readyz"):
 		out, code := Status{"ok", RoleReserve}, http.StatusOK
-		if f.begun.Load() {
+		if h != nil {
+			out.Role = RoleActive
+		} else if f.begun.Load() {
 			out = Status{"unavailable", RoleStarting}
 		} else if !f.Elector.Ready() {
 			out.Status = "unavailable"
@@ -68,6 +81,9 @@ func (f *Front) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(code)
 		_ = json.NewEncoder(w).Encode(out)
 	default:
+		// Quem reusa a conexão ficaria preso a esta réplica, mesmo com o Service já apontando
+		// para a que assumiu.
+		w.Header().Set("Connection", "close")
 		w.Header().Set("Retry-After", "2")
 		http.Error(w, "esta réplica está de reserva", http.StatusServiceUnavailable)
 	}

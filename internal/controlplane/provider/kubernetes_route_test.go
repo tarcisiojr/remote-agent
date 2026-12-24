@@ -18,6 +18,7 @@ import (
 type fakePods struct {
 	mu     sync.Mutex
 	labels map[string]map[string]string
+	phase  map[string]string
 	gone   map[string]bool // some entre a lista e a mudança
 	fail   string
 	calls  []string
@@ -31,6 +32,14 @@ func (f *fakePods) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if f.fail != "" && strings.HasPrefix(call, f.fail) {
 		w.WriteHeader(http.StatusForbidden)
 		_, _ = w.Write([]byte(`{"message":"recusado"}`))
+		return
+	}
+	if r.Method == http.MethodGet && r.URL.Query().Get("labelSelector") == "app=controlplane" {
+		items := []any{}
+		for _, name := range slices.Sorted(maps.Keys(f.labels)) {
+			items = append(items, map[string]any{"metadata": map[string]any{"name": name, "labels": f.labels[name]}, "status": map[string]any{"phase": f.phase[name]}})
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"items": items})
 		return
 	}
 	if r.Method == http.MethodGet {
@@ -122,5 +131,20 @@ func TestClienteDoClusterConectaPeloTransportePadrao(t *testing.T) {
 	defer func() { base.DialContext = before }()
 	if _, err := clusterTransport(nil).DialContext(t.Context(), "tcp", "kubernetes.default.svc:443"); !errors.Is(err, refused) {
 		t.Errorf("conectou por fora da guarda: %v", err)
+	}
+}
+
+func TestPodsQueAindaPodemTrabalhar(t *testing.T) {
+	f := &fakePods{
+		labels: map[string]map[string]string{"a": {awareLabel: "true"}, "b": {}, "c": {}, "d": {}},
+		phase:  map[string]string{"a": "Running", "b": "Pending", "c": "Failed", "d": "Succeeded"},
+	}
+	got, err := newRoute(t, f).Pods(t.Context())
+	if want := []PlatformPod{{"a", true}, {"b", false}}; err != nil || !slices.Equal(got, want) {
+		t.Errorf("%v %v", got, err)
+	}
+	f.fail = "GET"
+	if _, err := newRoute(t, f).Pods(t.Context()); err == nil {
+		t.Error("sem resposta, parecia não haver nenhum")
 	}
 }

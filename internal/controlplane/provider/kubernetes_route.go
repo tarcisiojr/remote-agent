@@ -8,8 +8,12 @@ import (
 	"net/url"
 )
 
-// activeLabel marca o pod que atende; é por ele que o Service escolhe para onde mandar.
-const activeLabel = "remote-agents.active"
+const (
+	// activeLabel marca o pod que atende; é por ele que o Service escolhe para onde mandar.
+	activeLabel = "remote-agents.active"
+	// awareLabel marca, no chart, os pods que conhecem a vez.
+	awareLabel = "remote-agents.standby"
+)
 
 // ActiveRoute leva o tráfego de um serviço da plataforma ao pod da réplica ativa.
 type ActiveRoute struct {
@@ -30,6 +34,36 @@ func (a *ActiveRoute) pods(name string) string {
 func (a *ActiveRoute) mark(ctx context.Context, pod string, value any) error {
 	body := object{"metadata": object{"labels": object{activeLabel: value}}}
 	return a.k.do(ctx, http.MethodPatch, a.pods(pod), body, nil)
+}
+
+// PlatformPod é um pod da plataforma.
+type PlatformPod struct {
+	Name string
+	// Aware diz que ele conhece a vez, e só trabalha nela.
+	Aware bool
+}
+
+// Pods são os pods do serviço que ainda podem trabalhar, mesmo os que estão terminando.
+func (a *ActiveRoute) Pods(ctx context.Context) ([]PlatformPod, error) {
+	var list struct {
+		Items []struct {
+			Metadata struct {
+				Name   string
+				Labels map[string]string
+			}
+			Status struct{ Phase string }
+		}
+	}
+	if err := a.k.do(ctx, http.MethodGet, a.pods("")+"?"+url.Values{"labelSelector": {"app=" + a.app}}.Encode(), nil, &list); err != nil {
+		return nil, fmt.Errorf("listando os pods de %s: %w", a.app, err)
+	}
+	var out []PlatformPod
+	for _, item := range list.Items {
+		if item.Status.Phase != "Succeeded" && item.Status.Phase != "Failed" {
+			out = append(out, PlatformPod{Name: item.Metadata.Name, Aware: item.Metadata.Labels[awareLabel] == "true"})
+		}
+	}
+	return out, nil
 }
 
 // To faz pod ser o único a receber o tráfego. Repetir não muda nada: serve também para
