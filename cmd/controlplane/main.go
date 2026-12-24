@@ -421,12 +421,18 @@ func run(log *slog.Logger) error {
 	turn.retire()
 	drain, wait := turn.drain()
 	shutDown(log, httpSrv, drain, wait, together(accounts.Close, servers.Close),
-		editors.Close,
-		conversations.Wait, // antes das tarefas: responde a quem já mandou uma mensagem
-		recorder.Wait,
-		automation.Wait, // antes do serviço: as tarefas abrem trabalho nele
-		hooks.Wait, svc.Wait)
+		stops(editors,
+			conversations.Wait, // antes das tarefas: responde a quem já mandou uma mensagem
+			recorder.Wait,
+			automation.Wait, // antes do serviço: as tarefas abrem trabalho nele
+			hooks.Wait, svc.Wait)...)
 	return nil
+}
+
+// stops é o que se espera ao parar. Os editores vêm antes: quem está num deles lê o motivo, e a
+// auditoria registra o fim enquanto o resto ainda atende.
+func stops(editors *editor.Service, waits ...func()) []func() {
+	return append([]func(){editors.Close}, waits...)
 }
 
 // serve começa a atender: na porta que a reserva já tinha aberto, ou numa nova.

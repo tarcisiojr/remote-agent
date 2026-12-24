@@ -487,6 +487,16 @@ func TestPreviewAbertoAcabaComOLogin(t *testing.T) {
 	}
 }
 
+func TestPararEncerraOsEditores(t *testing.T) {
+	editors, last := noEditors(), false
+	for _, stop := range stops(editors, func() { last = true }) {
+		stop()
+	}
+	if !editors.Closed() || !last {
+		t.Errorf("encerrados=%v, o resto=%v", editors.Closed(), last)
+	}
+}
+
 // Um clone longo não impede a plataforma de gravar as contas antes de parar.
 func TestPararComUmPedidoLongo(t *testing.T) {
 	started, release := make(chan struct{}), make(chan struct{})

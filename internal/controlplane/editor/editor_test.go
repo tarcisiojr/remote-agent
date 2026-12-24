@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -371,6 +372,11 @@ func newBridge(t *testing.T, setup ...func(*Service)) *bridge {
 				once()
 				return
 			}
+			if n, ok := strings.CutPrefix(string(data), "manda "); ok {
+				size, _ := strconv.Atoi(n)
+				_ = c.Write(context.Background(), typ, make([]byte, size))
+				continue
+			}
 			if string(data) == "sai" {
 				c.Close(websocket.StatusNormalClosure, "")
 				return
@@ -495,6 +501,21 @@ func TestConexaoSoLevaBytes(t *testing.T) {
 		_, _, err = c.Read(t.Context())
 		if err == nil {
 			t.Error("um quadro grande demais encerra a conexão")
+		}
+	}
+}
+
+// O quadro da sandbox tem o mesmo limite: ela é hostil e não enche a memória da plataforma.
+func TestQuadroDaSandboxTemLimite(t *testing.T) {
+	b := newBridge(t)
+	for size, passes := range map[int]bool{maxFrame: true, maxFrame + 1: false} {
+		c := b.dial(t)
+		c.SetReadLimit(4 * maxFrame)
+		if err := c.Write(t.Context(), websocket.MessageBinary, []byte("manda "+strconv.Itoa(size))); err != nil {
+			t.Fatal(err)
+		}
+		if _, data, err := c.Read(t.Context()); (err == nil && len(data) == size) != passes {
+			t.Errorf("%d bytes: chegaram %d, %v", size, len(data), err)
 		}
 	}
 }

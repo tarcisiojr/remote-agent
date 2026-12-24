@@ -94,6 +94,9 @@ func TestEditorPelaAPI(t *testing.T) {
 	if status, body := do(t, nobody, http.MethodPost, program+"access", `{"code":"`+newCode()+`"}`, map[string]string{"Authorization": "Bearer " + api.Secret}); status != http.StatusForbidden || !strings.Contains(body, "token_not_allowed") {
 		t.Errorf("com um token de API, nem o código certo: %d %s", status, body)
 	}
+	if _, resp, err := websocket.Dial(ctx, "ws"+strings.TrimPrefix(program, "http")+"connect", &websocket.DialOptions{HTTPHeader: http.Header{"Authorization": {"Bearer " + api.Secret}}}); err == nil || resp == nil || resp.StatusCode != http.StatusForbidden {
+		t.Errorf("com um token de API, a conexão diz que ele não serve: %v", err)
+	}
 	if status, _ := do(t, nobody, http.MethodPost, program+"access", `{`, nil); status != http.StatusBadRequest {
 		t.Errorf("corpo inválido: %d", status)
 	}

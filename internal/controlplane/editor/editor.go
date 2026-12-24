@@ -297,6 +297,13 @@ func (s *Service) Close() {
 	s.running.Wait()
 }
 
+// Closed diz se Close já foi chamado.
+func (s *Service) Closed() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.closed
+}
+
 // end acaba com o acesso. Chame com mu; watch registra o fim.
 func (s *Service) end(g *grant, why string) {
 	if s.grants[g.id] != g {
