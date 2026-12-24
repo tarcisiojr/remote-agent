@@ -39,7 +39,7 @@ func OpenRelayTurns(ctx context.Context, url string, ttl time.Duration, log *slo
 // Current é a vez como está e quantas reservas podem assumir.
 func (t *RelayTurns) Current(ctx context.Context) (turn standby.Turn, reserves int, err error) {
 	err = t.pool.QueryRow(ctx, `SELECT epoch, beat, holder, since, released,
-			(SELECT count(*) FROM relay_reserves WHERE seen_at > now() - make_interval(secs => $1))
+			(SELECT count(*) FROM relay_reserves WHERE id <> holder AND seen_at > now() - make_interval(secs => $1))
 		FROM relay_turn`, t.present()).Scan(&turn.Epoch, &turn.Beat, &turn.Holder, &turn.Since, &turn.Released, &reserves)
 	return turn, reserves, err
 }
@@ -50,8 +50,9 @@ func (t *RelayTurns) Cut(ctx context.Context, sandboxID string, before time.Time
 		if _, err := tx.Exec(ctx, "DELETE FROM relay_cuts WHERE at < now() - make_interval(secs => $1)", cutLife.Seconds()); err != nil {
 			return err
 		}
+		before = before.Truncate(time.Millisecond) // como o Relay o recebe
 		_, err := tx.Exec(ctx, `INSERT INTO relay_cuts (sandbox_id, before) VALUES ($1, $2)
-			ON CONFLICT (sandbox_id) DO UPDATE SET before = greatest(relay_cuts.before, excluded.before), at = now()`, sandboxID, before.Truncate(time.Millisecond)) // como o Relay o recebe
+			ON CONFLICT (sandbox_id) DO UPDATE SET before = greatest(relay_cuts.before, excluded.before), at = now()`, sandboxID, before)
 		return err
 	})
 }

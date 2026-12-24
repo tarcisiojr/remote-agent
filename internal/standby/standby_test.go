@@ -26,6 +26,8 @@ type ledger struct {
 	newer map[string]int
 	seen  map[string]bool
 	hang  map[string]bool // o pedido não volta até o prazo dele
+	fail  int             // quantos Take ainda são recusados
+	mute  int             // quantos Take ainda dão certo sem que a resposta chegue
 }
 
 func newLedger() *ledger {
@@ -61,12 +63,33 @@ func (l *ledger) Take(ctx context.Context, seen Turn, id string) (Turn, error) {
 	}
 	l.mu.Lock()
 	defer l.mu.Unlock()
+	if l.turn.Epoch == seen.Epoch+1 && l.turn.Holder == id && !l.turn.Released {
+		l.turn.Beat++
+		return l.turn, l.answer(ctx)
+	}
 	if l.turn.Epoch != seen.Epoch || l.turn.Beat != seen.Beat {
 		return Turn{}, ErrLost
 	}
+	if l.fail > 0 {
+		l.fail--
+		return Turn{}, errors.New("recusado")
+	}
 	l.turn = Turn{Epoch: l.turn.Epoch + 1, Beat: l.turn.Beat + 1, Holder: id, Since: time.Now()}
 	delete(l.seen, id)
-	return l.turn, nil
+	return l.turn, l.answer(ctx)
+}
+
+// answer perde as respostas de Take que faltam perder: a vez foi gravada, e quem a tomou só
+// vê o prazo do pedido acabar.
+func (l *ledger) answer(ctx context.Context) error {
+	if l.mute == 0 {
+		return nil
+	}
+	l.mute--
+	l.mu.Unlock()
+	defer l.mu.Lock()
+	<-ctx.Done()
+	return ctx.Err()
 }
 
 func (l *ledger) Renew(ctx context.Context, mine Turn) (int, error) {
@@ -647,4 +670,61 @@ func TestReservaNaoSeguraAConexaoDeQuemRecusa(t *testing.T) {
 	if resp.StatusCode != http.StatusServiceUnavailable || !resp.Close {
 		t.Errorf("situação %d, fecha a conexão: %v", resp.StatusCode, resp.Close)
 	}
+}
+
+// Uma falha de um instante ao tomar a vez não custa outro prazo inteiro.
+func TestFalhaAoTomarAVezNaoRecomecaAEspera(t *testing.T) {
+	for name, tt := range map[string]struct {
+		fail, mute int
+		limit      time.Duration
+	}{
+		"nenhuma falha":             {limit: DefaultTTL + 2*time.Second},
+		"uma falha":                 {fail: 1, limit: DefaultTTL + 3*time.Second},
+		"três falhas":               {fail: 3, limit: DefaultTTL + 5*time.Second},
+		"a resposta se perde":       {mute: 1, limit: DefaultTTL + 6*time.Second},
+		"três respostas se perdem":  {mute: 3, limit: DefaultTTL + 14*time.Second},
+		"falha e resposta que some": {fail: 2, mute: 1, limit: DefaultTTL + 8*time.Second},
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				ctx, cancel := context.WithCancel(t.Context())
+				defer cancel()
+				l := newLedger()
+				l.turn = Turn{Epoch: 3, Holder: "a"} // morreu sem entregar a vez
+				l.fail, l.mute = tt.fail, tt.mute
+				began := time.Now()
+				lease := <-acquire(ctx, l.elector("b"))
+				if waited := time.Since(began); waited < DefaultTTL || waited > tt.limit {
+					t.Errorf("assumiu em %s", waited)
+				}
+				if lease.Turn.Epoch != 4 {
+					t.Errorf("gastou vezes: %d", lease.Turn.Epoch)
+				}
+			})
+		})
+	}
+}
+
+// Quem toma a vez de novo depois de perder a resposta conta o prazo a partir da repetição: a
+// outra reserva não pode estar contando desde a primeira.
+func TestRespostaPerdidaNaoAbreDuasVezes(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		l := newLedger()
+		l.turn = Turn{Epoch: 3, Holder: "a"}
+		l.mute = 4 // quase um prazo inteiro sem resposta
+		b := acquire(ctx, l.elector("b"))
+		time.Sleep(500 * time.Millisecond)
+		c := acquire(ctx, l.elector("c"))
+		first := <-b // e ninguém a renova: congelou logo depois
+		for first.Valid() {
+			select {
+			case <-c:
+				t.Fatal("duas réplicas na vez")
+			case <-time.After(100 * time.Millisecond):
+			}
+		}
+		<-c
+	})
 }

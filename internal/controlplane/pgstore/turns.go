@@ -172,7 +172,7 @@ func (t *Turns) Watch(ctx context.Context, id string, ready bool) (turn standby.
 	}
 	var unaware bool
 	err = t.pool.QueryRow(ctx, t.sql(`SELECT epoch, beat, holder, since, released, unaware,
-			(SELECT count(*) FROM platform_reserves r, platform_reserves me WHERE me.id = $1 AND r.id <> $1
+			(SELECT count(*) FROM platform_reserves r, platform_reserves me WHERE me.id = $1 AND r.id <> $1 AND r.id <> holder
 				AND r.seen_at > now() - make_interval(secs => $2) AND (r.ready, r.started_at, r.id) > (me.ready, me.started_at, me.id))
 		FROM platform_turn`), id, t.present()).Scan(&turn.Epoch, &turn.Beat, &turn.Holder, &turn.Since, &turn.Released, &unaware, &ahead)
 	if err != nil {
@@ -219,8 +219,10 @@ func (t *Turns) Take(ctx context.Context, seen standby.Turn, id string) (turn st
 		err := tx.QueryRow(ctx, t.sql(`UPDATE platform_turn SET epoch = epoch + 1, beat = beat + 1, holder = $3, since = now(), renewed_at = now(), released = false, unaware = false
 			WHERE epoch = $1 AND beat = $2 RETURNING epoch, beat, holder, since`), seen.Epoch, seen.Beat, id).Scan(&turn.Epoch, &turn.Beat, &turn.Holder, &turn.Since)
 		if errors.Is(err, pgx.ErrNoRows) {
-			// Pode ser o mesmo pedido outra vez: o id é de uma partida só.
-			err = tx.QueryRow(ctx, t.sql("SELECT epoch, beat, holder, since FROM platform_turn WHERE epoch = $1 + 1 AND holder = $2 AND NOT released"), seen.Epoch, id).Scan(&turn.Epoch, &turn.Beat, &turn.Holder, &turn.Since)
+			// Pode ser o mesmo pedido outra vez: o id é de uma partida só. Repetido, ele renova
+			// a vez: quem a recebe conta o prazo a partir daqui, e a reserva também precisa.
+			err = tx.QueryRow(ctx, t.sql(`UPDATE platform_turn SET beat = beat + 1, renewed_at = now()
+				WHERE epoch = $1 + 1 AND holder = $2 AND NOT released RETURNING epoch, beat, holder, since`), seen.Epoch, id).Scan(&turn.Epoch, &turn.Beat, &turn.Holder, &turn.Since)
 			if errors.Is(err, pgx.ErrNoRows) {
 				return standby.ErrLost
 			}
@@ -235,10 +237,11 @@ func (t *Turns) Take(ctx context.Context, seen standby.Turn, id string) (turn st
 	return turn, err
 }
 
-// Renew implementa standby.Ledger.
+// Renew implementa standby.Ledger. Quem está na vez não conta como a própria reserva: a
+// última consulta dele pode chegar por uma réplica lenta depois de ele a tomar.
 func (t *Turns) Renew(ctx context.Context, mine standby.Turn) (reserves int, err error) {
 	err = t.pool.QueryRow(ctx, t.sql(`UPDATE platform_turn SET beat = beat + 1, renewed_at = now() WHERE epoch = $1 AND holder = $2
-		RETURNING (SELECT count(*) FROM platform_reserves WHERE seen_at > now() - make_interval(secs => $3))`), mine.Epoch, mine.Holder, t.present()).Scan(&reserves)
+		RETURNING (SELECT count(*) FROM platform_reserves WHERE id <> $2 AND seen_at > now() - make_interval(secs => $3))`), mine.Epoch, mine.Holder, t.present()).Scan(&reserves)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return 0, standby.ErrLost
 	}

@@ -46,6 +46,33 @@ func TestVezDoRelayNaoSeMisturaComADoControlPlane(t *testing.T) {
 	}
 }
 
+// A última consulta de quem espera pode chegar por uma réplica lenta depois de ele tomar a vez.
+func TestQuemEstaNaVezNaoEReservaDeSi(t *testing.T) {
+	url := storetest.NewDatabase(t)
+	platform, relay := openTurns(t, url), openRelayTurns(t, url)
+	for name, turns := range map[string]*Turns{"control plane": platform, "Relay": relay.Turns} {
+		mine := take(t, turns, "a")
+		watch(t, turns, "a")
+		if n, err := turns.Renew(t.Context(), mine); err != nil || n != 0 {
+			t.Errorf("%s: sozinho, conta %d reservas: %v", name, n, err)
+		}
+		// Entre as que esperam, a mais nova assume primeiro: "b" é mais velha que a linha de "a".
+		watch(t, turns, "b")
+		if _, err := turns.pool.Exec(t.Context(), turns.sql("UPDATE platform_reserves SET started_at = started_at - interval '1 minute' WHERE id = 'b'")); err != nil {
+			t.Fatal(err)
+		}
+		if _, ahead := watch(t, turns, "b"); ahead != 0 {
+			t.Errorf("%s: a reserva espera por quem já está na vez: %d à frente", name, ahead)
+		}
+		if n, err := turns.Renew(t.Context(), mine); err != nil || n != 1 {
+			t.Errorf("%s: com uma reserva, conta %d: %v", name, n, err)
+		}
+	}
+	if _, reserves, err := relay.Current(t.Context()); err != nil || reserves != 1 {
+		t.Errorf("a vez do Relay conta %d reservas: %v", reserves, err)
+	}
+}
+
 // O pedido vai a todas as réplicas do control plane: as duas o levam ao banco.
 func TestTomarAVezDuasVezesEUmaSo(t *testing.T) {
 	relay := openRelayTurns(t, storetest.NewDatabase(t))
@@ -60,6 +87,14 @@ func TestTomarAVezDuasVezesEUmaSo(t *testing.T) {
 	}
 	if _, err := relay.Take(t.Context(), seen, "relay-b"); !errors.Is(err, standby.ErrLost) {
 		t.Errorf("dois Relays na vez: %v", err)
+	}
+	// Quem recebe a resposta da repetição conta o prazo a partir dela: a reserva que só viu a
+	// primeira não pode tomar a vez.
+	if again.Beat <= first.Beat {
+		t.Errorf("a repetição não renovou a vez: batida %d, antes %d", again.Beat, first.Beat)
+	}
+	if _, err := relay.Take(t.Context(), first, "relay-b"); !errors.Is(err, standby.ErrLost) {
+		t.Errorf("a reserva passou por cima da repetição: %v", err)
 	}
 	if err := relay.Release(t.Context(), first); err != nil {
 		t.Fatal(err)

@@ -51,7 +51,8 @@ type Ledger interface {
 	// prontas antes das que não estão, e, entre iguais, as que subiram depois.
 	Watch(ctx context.Context, id string, ready bool) (turn Turn, ahead int, err error)
 	// Take toma a vez se ela ainda está como seen; senão, ErrLost. Repetir o pedido de quem
-	// acabou de tomá-la devolve a mesma vez: a primeira resposta pode ter se perdido.
+	// a tomou devolve a mesma vez, renovada: a primeira resposta pode ter se perdido, e quem
+	// espera precisa contar o prazo a partir desta.
 	Take(ctx context.Context, seen Turn, id string) (Turn, error)
 	// Renew renova a vez de mine e diz quantas reservas estão presentes; ErrLost se ela é
 	// de outra.
@@ -125,7 +126,7 @@ func (e *Elector) limit() time.Duration { return e.TTL * 2 / 3 }
 func (e *Elector) Acquire(ctx context.Context) (*Lease, error) {
 	var seen Turn
 	var since Instant // desde quando seen está parada
-	watching, trouble := false, ""
+	watching, trouble, refused := false, "", ""
 	ticker := time.NewTicker(e.poll())
 	defer ticker.Stop()
 	for {
@@ -148,7 +149,11 @@ func (e *Elector) Acquire(ctx context.Context) (*Lease, error) {
 		if err == nil {
 			e.watched.Store(&now)
 		}
+		// Um Take que deu certo sem que a resposta chegasse: a vez já é desta réplica.
+		mine := err == nil && turn.Holder == e.ID && !turn.Released
 		switch {
+		case mine:
+			seen = Turn{Epoch: turn.Epoch - 1}
 		case err != nil: // sem ver a vez, não se sabe se ela está parada
 			watching = false
 		case turn.Blocked != "" || !watching || turn.Epoch != seen.Epoch || turn.Beat != seen.Beat || turn.Released != seen.Released:
@@ -157,17 +162,20 @@ func (e *Elector) Acquire(ctx context.Context) (*Lease, error) {
 			}
 			watching, seen, since = true, turn, now
 		}
-		if watching && turn.Blocked == "" && now.AtLeast(since) >= e.wait(turn, ahead) {
+		if mine || watching && turn.Blocked == "" && now.AtLeast(since) >= e.wait(turn, ahead) {
 			lease, err := e.take(ctx, seen)
 			if err == nil {
 				return lease, nil
 			}
+			// Só quem perdeu a disputa recomeça a espera. Uma falha não muda o que se viu: o
+			// pedido só vale se a vez ainda estiver igual.
 			if errors.Is(err, ErrLost) {
 				e.Log.Info("outra réplica tomou a vez")
-			} else {
+				watching = false
+			} else if refused != err.Error() {
+				refused = err.Error()
 				e.Log.Warn("a vez não foi tomada; tentando de novo", "erro", err)
 			}
-			watching = false
 		}
 		select {
 		case <-ctx.Done():
