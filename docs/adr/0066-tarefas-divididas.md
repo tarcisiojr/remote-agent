@@ -11,11 +11,11 @@ Uma tarefa grande ocupa um agente por horas, e partes dela poderiam andar juntas
 
 - **A pessoa sempre confirma.** Ela escreve as partes ou muda as que um agente propôs. A proposta é só texto: variáveis, permissões e conta não vêm do agente.
 - **Cada parte é uma sandbox comum**, criada por `CreateSandbox`. Assim, limites, orçamento, rede, repositórios e permissões valem sem um caminho próprio, e com o que a pessoa pode naquele momento. O teto da sandbox de origem é gravado e vale em cada uma.
-- **A troca entre as partes é pelo git.** Cada uma tem o seu branch, `agent/<tarefa>/<parte>-<tentativa>`, e o proxy do git só a deixa escrever nele e esconde os das outras.
-- **Uma etapa final, com a própria sandbox, junta e abre o MR.** Ela não herda nada das partes além dos branches.
+- **A troca entre as partes é pelo git.** Cada uma tem o seu branch, `agent/<tarefa>/<parte>-<tentativa>`, e o proxy do git só a deixa escrever nele e esconde os das outras. Os outros caminhos entre sandboxes da mesma pessoa ficam fechados às partes: a cópia do repositório, o blueprint dele e a gravação na memória.
+- **Uma etapa final, com a própria sandbox, junta e abre o MR.** Ela não herda nada das partes além dos branches, e junta o commit conferido de cada um: um branch mudado depois não entra sem ninguém ver.
 - **O relato de um agente é dado.** A etapa final o lê por uma ferramenta, marcado como não confiável, e ele nunca entra na primeira mensagem.
 - **A rotina não tem memória.** Cada rodada parte do banco. Toda mudança é uma troca condicional de versão, e a parte e a sandbox dela são gravadas juntas: outra réplica continua do mesmo ponto, e cancelar disputa com começar sem meio-termo.
-- **As partes deixam uma vaga livre**, na pessoa e no time, e começam uma por rodada, alternando entre as tarefas. A sandbox de origem parada cede a vaga que as partes esperam. Sem isso, a origem esperaria pelas partes, e elas, por ela.
+- **As partes nunca ocupam todas as vagas sozinhas**, na pessoa e no time, e começam uma por rodada, alternando entre as tarefas. A sandbox de origem parada cede a vaga que as partes esperam. Sem isso, a origem esperaria pelas partes, e elas, por ela.
 - **A falha de uma parte espera a pessoa**, que refaz, segue sem ela ou cancela. As outras continuam.
 - **Vem ligada**, com até 4 partes e 2 ao mesmo tempo: nada acontece sem a confirmação de quem paga a conta com os próprios limites.
 

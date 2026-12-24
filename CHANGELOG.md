@@ -20,7 +20,7 @@ O que muda para quem instala e usa o Remote Agents. O formato segue o [Keep a Ch
 - O programa `ra-editor`, para macOS e Linux, na imagem web de cada versão, em `/downloads/`, com as somas SHA-256.
 - **Dividir uma tarefa entre agentes.** Em **Tarefas divididas**, você escreve as partes, e cada uma ganha um agente, uma sandbox e um branch. No fim, outro agente junta os branches, resolve os conflitos e abre um MR ou PR só; se preferir, fique com um por parte. A tela mostra o estado de cada parte, quem espera a sua resposta e o gasto: [como usar](docs/operations/tarefas-divididas.md). Testado com servidor e agente simulados, e ainda não com os de verdade.
 - **O agente pode propor a divisão, e só você a começa.** Você lê, muda e confirma cada parte.
-- **Uma parte que falha não derruba as outras:** refaça só ela, siga sem ela ou cancele tudo.
+- **Uma parte que falha não derruba as outras:** refaça só ela, termine você na sandbox dela, siga sem ela ou cancele tudo.
 - **Regras `split.enabled`, `split.maxParts` e `split.parallel`**, em **Configurações → Segurança**. Vêm ligadas, com até 4 partes por tarefa e 2 ao mesmo tempo; o time só desliga ou diminui. O perfil Restrito as fecha.
 
 ### Alterado

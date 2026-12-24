@@ -493,7 +493,10 @@ Uma tarefa vira partes, cada uma com agente, sandbox e branch, e uma etapa final
 | O relato de um agente é dado | Tem tamanho limitado, passa pela recusa de segredos e de caracteres invisíveis, e só chega à etapa final por uma ferramenta de leitura, marcado como não confiável. Nunca entra na primeira mensagem |
 | Nenhuma parte nasce duas vezes | A parte e a sandbox dela são gravadas na mesma transação, com a versão da divisão |
 | Cancelar alcança o que está nascendo | A mesma versão: a parte que ainda não nasceu não nasce, e a sandbox que estava subindo é desligada |
-| As partes não tomam todas as vagas | Elas deixam sempre uma livre no limite da pessoa e no do time |
+| Uma parte não deixa nada para as outras | Ela não nasce da cópia do repositório nem vira uma, porque a cópia guarda commits de outros branches; não muda o blueprint do repositório; e lê a memória dos agentes sem gravar nela |
+| A etapa final junta o que foi conferido | Ela recebe o commit de cada parte, e não só o branch, e não junta o branch que já não o contém |
+| O texto de um agente não dá ordens no servidor | O MR de uma parte é do agente também quando a pessoa manda abri-lo: leva a identificação dele, diz quem pediu, e os comandos do GitLab no texto são desarmados. O destino é o que a pessoa escolheu |
+| As partes não tomam todas as vagas sozinhas | Elas param uma antes do limite da pessoa e do time. As outras sandboxes ligadas não entram na conta |
 
 **O que não dá para garantir:** que o código das partes seja bom. Quem já soubesse o hash de um commit de outra parte poderia pedi-lo, se o servidor de código aceitar; a plataforma não mostra esse hash a nenhuma parte. A etapa final roda o código delas com a conta da pessoa, como ao juntar o branch de qualquer colega, e por isso o MR é revisado como os outros. Num repositório público, uma parte pode ler os branches das outras direto do servidor de código, sem credencial, se a rede da sandbox o alcançar.
 
