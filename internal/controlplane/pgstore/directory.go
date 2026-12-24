@@ -266,10 +266,12 @@ func (s *Store) settle(ctx context.Context, tx pgx.Tx, d cp.Directory, last func
 	return out, err
 }
 
-// dropAccess apaga os logins, também os que esperam o segundo fator, e os tokens de API de uma conta.
+// dropAccess apaga os logins, também os que esperam o segundo fator, e o que age pela conta sem eles.
 func dropAccess(ctx context.Context, tx pgx.Tx, accountID string) error {
-	_, err := tx.Exec(ctx, `WITH out AS (DELETE FROM web_sessions WHERE user_id::text = $1), steps AS (DELETE FROM login_steps WHERE user_id::text = $1)
-		DELETE FROM api_tokens WHERE owner_id::text = $1`, accountID)
+	if err := endLogins(ctx, tx, accountID); err != nil {
+		return err
+	}
+	_, err := dropStanding(ctx, tx, accountID)
 	return err
 }
 

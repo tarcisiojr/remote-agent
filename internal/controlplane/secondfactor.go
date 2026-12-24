@@ -168,9 +168,13 @@ type FactorActivation struct {
 	At             time.Time
 	// PasswordHash é a senha nova de quem entrou com a provisória; vazio, ela não muda.
 	PasswordHash string
-	// DropTokens apaga também os tokens de API da pessoa.
-	DropTokens bool
+	// DropAccess apaga também o que age pela pessoa sem o login: ver DroppedAccess.
+	DropAccess bool
 }
+
+// DroppedAccess conta o que agia pela pessoa sem o login dela e foi apagado: os tokens de API
+// e as contas de chat ligadas. Quem tomou a conta pode ter criado um, ou ligado a sua.
+type DroppedAccess struct{ Tokens, Chats int }
 
 // LoginStep é o login à espera do segundo fator: a senha estava certa, e ele ainda não vale
 // nada. Fica preso ao navegador pelo cookie.

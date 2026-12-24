@@ -184,16 +184,16 @@ func (l *Service) checkPassword(ctx context.Context, email, password string) (cp
 	return user, nil
 }
 
-// ChangePassword troca a senha da própria pessoa e encerra as sessões dela. Os
-// tokens de API ficam, a não ser que ela peça para apagá-los.
-func (l *Service) ChangePassword(ctx context.Context, user cp.User, current, next string, dropTokens bool) error {
+// ChangePassword troca a senha da própria pessoa e encerra as sessões dela. Os tokens
+// de API e as contas de chat ficam, a não ser que ela peça o contrário em dropAccess.
+func (l *Service) ChangePassword(ctx context.Context, user cp.User, current, next string, dropAccess bool) error {
 	if err := l.checkCurrent(ctx, user, current); err != nil {
 		return err
 	}
 	if err := checkNew(user, current, next); err != nil {
 		return err
 	}
-	return l.savePassword(ctx, user, l.hash(next), dropTokens)
+	return l.savePassword(ctx, user, l.hash(next), dropAccess)
 }
 
 // checkCurrent confere a senha de quem já entrou.
@@ -224,15 +224,15 @@ func checkNew(user cp.User, current, next string) error {
 }
 
 // savePassword grava a senha que a pessoa escolheu; hash vazio não a troca.
-func (l *Service) savePassword(ctx context.Context, user cp.User, hash string, dropTokens bool) error {
+func (l *Service) savePassword(ctx context.Context, user cp.User, hash string, dropAccess bool) error {
 	if hash == "" {
 		return nil
 	}
-	dropped, err := l.store.SetPassword(ctx, user.ID, hash, false, dropTokens)
+	dropped, err := l.store.SetPassword(ctx, user.ID, hash, false, dropAccess)
 	if err != nil {
 		return err
 	}
-	l.audit.Audit(ctx, user, "login.password_change", user.Email, droppedTokens(dropped))
+	l.audit.Audit(ctx, user, "login.password_change", user.Email, droppedText(dropped))
 	l.loginsEnded(ctx)
 	return nil
 }
@@ -342,19 +342,29 @@ func (l *Service) EnsureAdmin(ctx context.Context, email, password string) error
 	return err
 }
 
-// droppedTokens conta na auditoria os tokens de API apagados com a senha.
-func droppedTokens(n int) string {
-	switch n {
+// droppedText conta na auditoria o que foi apagado com a senha.
+func droppedText(d cp.DroppedAccess) string {
+	var out []string
+	switch d.Tokens {
 	case 0:
-		return ""
 	case 1:
-		return "1 token de API apagado"
+		out = append(out, "1 token de API apagado")
+	default:
+		out = append(out, fmt.Sprintf("%d tokens de API apagados", d.Tokens))
 	}
-	return fmt.Sprintf("%d tokens de API apagados", n)
+	switch d.Chats {
+	case 0:
+	case 1:
+		out = append(out, "1 conta de chat desligada")
+	default:
+		out = append(out, fmt.Sprintf("%d contas de chat desligadas", d.Chats))
+	}
+	return strings.Join(out, ", ")
 }
 
 // ResetPassword troca a senha de uma conta própria por outra, mostrada uma vez.
-// Apaga os tokens de API da pessoa: quem tinha a senha antiga pode ter criado um.
+// Apaga os tokens de API da pessoa e desfaz as contas de chat: quem tinha a senha antiga
+// pode ter criado um, ou ligado a sua.
 func (l *Service) ResetPassword(ctx context.Context, actor cp.User, userID string) (string, error) {
 	u, err := l.store.GetUser(ctx, userID)
 	if err != nil {
@@ -366,7 +376,7 @@ func (l *Service) ResetPassword(ctx context.Context, actor cp.User, userID strin
 		return "", err
 	}
 	l.forget(u.Subject)
-	l.audit.Audit(ctx, actor, "person.password_reset", u.Email, droppedTokens(dropped))
+	l.audit.Audit(ctx, actor, "person.password_reset", u.Email, droppedText(dropped))
 	l.notify(u, "Quem administra a plataforma gerou uma senha nova para a sua conta.", true)
 	l.loginsEnded(ctx)
 	return password, nil

@@ -42,22 +42,35 @@ func (s *Store) LocalUser(ctx context.Context, subject string) (cp.User, string,
 	return u, hash, err
 }
 
-func (s *Store) SetPassword(ctx context.Context, userID, hash string, mustChange, dropTokens bool) (dropped int, err error) {
+func (s *Store) SetPassword(ctx context.Context, userID, hash string, mustChange, dropAccess bool) (dropped cp.DroppedAccess, err error) {
 	err = s.inTx(ctx, func(tx pgx.Tx) error {
 		tag, err := tx.Exec(ctx, `WITH out AS (DELETE FROM web_sessions WHERE user_id::text = $1), steps AS (DELETE FROM login_steps WHERE user_id::text = $1)
 			UPDATE users SET password_hash = $2, must_change_password = $3 WHERE id::text = $1 AND password_hash <> ''`, userID, hash, mustChange)
 		if err == nil && tag.RowsAffected() == 0 {
 			return cp.ErrNotFound
 		}
-		if err != nil || !dropTokens {
+		if err != nil || !dropAccess {
 			return err
 		}
 		// Depois de travar a pessoa: um token criado ao mesmo tempo já aparece aqui.
-		tag, err = tx.Exec(ctx, "DELETE FROM api_tokens WHERE owner_id::text = $1", userID)
-		dropped = int(tag.RowsAffected())
+		dropped, err = dropStanding(ctx, tx, userID)
 		return err
 	})
 	return dropped, mapErr(err)
+}
+
+// dropStanding apaga o que age pela pessoa sem o login: ver cp.DroppedAccess. Os códigos vão
+// antes das contas: espera quem estiver gastando um, e a conta que ele ligou já aparece.
+func dropStanding(ctx context.Context, tx pgx.Tx, userID string) (cp.DroppedAccess, error) {
+	var n [3]int
+	for i, sql := range []string{"DELETE FROM api_tokens WHERE owner_id::text = $1", "DELETE FROM chat_codes WHERE user_id::text = $1", "DELETE FROM chat_links WHERE user_id::text = $1"} {
+		tag, err := tx.Exec(ctx, sql, userID)
+		if err != nil {
+			return cp.DroppedAccess{}, err
+		}
+		n[i] = int(tag.RowsAffected())
+	}
+	return cp.DroppedAccess{Tokens: n[0], Chats: n[2]}, nil
 }
 
 // lockAdmins trava e devolve os administradores com acesso. Põe em fila as

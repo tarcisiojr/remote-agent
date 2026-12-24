@@ -38,7 +38,8 @@ var (
 	escape       = strings.NewReplacer("&", "&amp;", "<", "&lt;", ">", "&gt;").Replace
 	formatting   = strings.NewReplacer("*", "", "_", " ", "~", "", "`", "")
 	linkLabel    = strings.NewReplacer("|", "¦", "\n", " ")
-	tryLater     = map[string]bool{"ratelimited": true, "rate_limited": true, "internal_error": true, "fatal_error": true, "service_unavailable": true, "request_timeout": true}
+	tooMany      = map[string]bool{"ratelimited": true, "rate_limited": true}
+	tryLater     = map[string]bool{"internal_error": true, "fatal_error": true, "service_unavailable": true, "request_timeout": true}
 	explanations = map[string]string{
 		"invalid_auth": "o token do bot não vale", "not_authed": "o token do bot não vale", "token_revoked": "o token do bot foi revogado",
 		"token_expired": "o token do bot venceu", "account_inactive": "o app foi desinstalado", "missing_scope": "falta ao app uma permissão (chat:write)",
@@ -78,6 +79,8 @@ func (s status) problem() error {
 	switch {
 	case s.OK:
 		return nil
+	case tooMany[s.Error]:
+		return &chat.Busy{}
 	case tryLater[s.Error]:
 		return chat.ErrUnavailable
 	case explanations[s.Error] != "":
@@ -158,7 +161,7 @@ func (p *Provider) Receive(_ context.Context, req chat.Request) (chat.Event, err
 		return chat.Event{Reply: map[string]string{"challenge": in.Challenge}}, nil
 	}
 	e := in.Event
-	team, _, _ := strings.Cut(req.App.ID, "/")
+	team, bot, _ := strings.Cut(req.App.ID, "/")
 	thread := cmp.Or(e.ThreadTS, e.TS)
 	person := e.BotID == "" && (e.Subtype == "" || e.Subtype == "file_share" || e.Subtype == "thread_broadcast")
 	if in.Type != "event_callback" || e.Type != "message" || !person || in.TeamID != team ||
@@ -167,7 +170,7 @@ func (p *Provider) Receive(_ context.Context, req chat.Request) (chat.Event, err
 	}
 	return chat.Event{Message: &chat.Incoming{
 		ID: in.EventID, Account: team + "/" + e.User, At: chat.Address{Channel: e.Channel, Thread: thread},
-		Direct: e.ChannelType == "im", Text: plain(e.Text), Files: e.Subtype == "file_share",
+		Direct: e.ChannelType == "im", Mention: strings.Contains(e.Text, "<@"+bot+">"), Text: plain(e.Text), Files: e.Subtype == "file_share",
 	}}, nil
 }
 

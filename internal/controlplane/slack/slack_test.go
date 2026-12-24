@@ -72,14 +72,15 @@ func TestMensagem(t *testing.T) {
 		from, to string
 		check    func(m *chat.Incoming) bool
 	}{
-		"no fio":          {`"ts":"1.2"`, `"ts":"1.3","thread_ts":"1.2"`, func(m *chat.Incoming) bool { return m != nil && m.At.Thread == "1.2" }},
-		"num canal":       {`"im"`, `"channel"`, func(m *chat.Incoming) bool { return m != nil && !m.Direct }},
-		"com anexo":       {`"ts"`, `"subtype":"file_share","ts"`, func(m *chat.Incoming) bool { return m != nil && m.Files }},
-		"de um bot":       {`"ts"`, `"bot_id":"B1","ts"`, func(m *chat.Incoming) bool { return m == nil }},
-		"editada":         {`"ts"`, `"subtype":"message_changed","ts"`, func(m *chat.Incoming) bool { return m == nil }},
-		"de outro espaço": {`"T1"`, `"T2"`, func(m *chat.Incoming) bool { return m == nil }},
-		"canal estranho":  {`"D1"`, `"../x"`, func(m *chat.Incoming) bool { return m == nil }},
-		"outro formato":   {`{"type"`, `["type"`, func(m *chat.Incoming) bool { return m == nil }},
+		"no fio":            {`"ts":"1.2"`, `"ts":"1.3","thread_ts":"1.2"`, func(m *chat.Incoming) bool { return m != nil && m.At.Thread == "1.2" }},
+		"num canal":         {`"im"`, `"channel"`, func(m *chat.Incoming) bool { return m != nil && !m.Direct && !m.Mention }},
+		"chamado num canal": {`"im","channel":"D1","user":"U1","text":"`, `"channel","channel":"D1","user":"U1","text":"<@UBOT> `, func(m *chat.Incoming) bool { return m != nil && !m.Direct && m.Mention }},
+		"com anexo":         {`"ts"`, `"subtype":"file_share","ts"`, func(m *chat.Incoming) bool { return m != nil && m.Files }},
+		"de um bot":         {`"ts"`, `"bot_id":"B1","ts"`, func(m *chat.Incoming) bool { return m == nil }},
+		"editada":           {`"ts"`, `"subtype":"message_changed","ts"`, func(m *chat.Incoming) bool { return m == nil }},
+		"de outro espaço":   {`"T1"`, `"T2"`, func(m *chat.Incoming) bool { return m == nil }},
+		"canal estranho":    {`"D1"`, `"../x"`, func(m *chat.Incoming) bool { return m == nil }},
+		"outro formato":     {`{"type"`, `["type"`, func(m *chat.Incoming) bool { return m == nil }},
 	} {
 		body := strings.Replace(base, c.from, c.to, 1)
 		if e, err := receive(body, sign(body, "segredo", now)); err != nil || !c.check(e.Message) {
@@ -157,6 +158,28 @@ func TestFalhas(t *testing.T) {
 		refused, is := errors.AsType[*chat.Refused](err)
 		if errors.Is(err, chat.ErrUnavailable) != c.down || is == c.down || is && refused.Reason != c.reason {
 			t.Errorf("%s: %v", name, err)
+		}
+	}
+}
+
+// O serviço pede para esperar só nesta conversa, e diz quanto.
+func TestMensagensDemais(t *testing.T) {
+	for name, c := range map[string]struct {
+		status int
+		after  string
+		want   time.Duration
+	}{
+		"diz quanto": {429, "42", 42 * time.Second}, "não diz": {429, "", 0}, "negativo": {429, "-5", 0}, "absurdo": {429, "999999999999", time.Hour}, "num 200": {200, "", 0},
+	} {
+		s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Retry-After", c.after)
+			w.WriteHeader(c.status)
+			_, _ = io.WriteString(w, `{"ok":false,"error":"ratelimited"}`)
+		}))
+		_, err := New(s.URL+"/", chat.NewClient(nil)).Send(ctx, secrets, chat.Address{Channel: "D1"}, chat.Message{Text: "x"})
+		s.Close()
+		if busy, ok := errors.AsType[*chat.Busy](err); !ok || busy.After != c.want {
+			t.Errorf("%s: %+v", name, err)
 		}
 	}
 }

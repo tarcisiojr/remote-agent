@@ -59,6 +59,12 @@ func (f *Faulty) EndChatMessage(ctx context.Context, service, id string) error {
 	return run(f, "EndChatMessage", func() error { return f.Store.EndChatMessage(ctx, service, id) })
 }
 
-func (f *Faulty) LostChatMessages(ctx context.Context, stuck, old time.Time) ([]cp.ChatMessage, error) {
-	return query(f, "LostChatMessages", func() ([]cp.ChatMessage, error) { return f.Store.LostChatMessages(ctx, stuck, old) })
+func (f *Faulty) LostChatMessages(ctx context.Context, service string, stuck time.Time, except []string, limit int) ([]cp.ChatMessage, error) {
+	return query(f, "LostChatMessages", func() ([]cp.ChatMessage, error) {
+		return f.Store.LostChatMessages(ctx, service, stuck, except, limit)
+	})
+}
+
+func (f *Faulty) ForgetChatMessages(ctx context.Context, old time.Time) (int, error) {
+	return query(f, "ForgetChatMessages", func() (int, error) { return f.Store.ForgetChatMessages(ctx, old) })
 }

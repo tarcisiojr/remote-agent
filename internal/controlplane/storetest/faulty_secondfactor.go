@@ -27,8 +27,8 @@ func (f *Faulty) UseFactorStep(ctx context.Context, id string, step int64) error
 	return run(f, "UseFactorStep", func() error { return f.Store.UseFactorStep(ctx, id, step) })
 }
 
-func (f *Faulty) ActivateFactor(ctx context.Context, a cp.FactorActivation) (int, error) {
-	return query(f, "ActivateFactor", func() (int, error) { return f.Store.ActivateFactor(ctx, a) })
+func (f *Faulty) ActivateFactor(ctx context.Context, a cp.FactorActivation) (cp.DroppedAccess, error) {
+	return query(f, "ActivateFactor", func() (cp.DroppedAccess, error) { return f.Store.ActivateFactor(ctx, a) })
 }
 
 func (f *Faulty) SetRecoveryCodes(ctx context.Context, factorID string, hashes []string) error {

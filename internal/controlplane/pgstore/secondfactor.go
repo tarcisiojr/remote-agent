@@ -106,9 +106,9 @@ func putRecoveryCodes(ctx context.Context, tx pgx.Tx, userID string, hashes []st
 }
 
 // ActivateFactor troca o fator da pessoa.
-func (s *Store) ActivateFactor(ctx context.Context, a cp.FactorActivation) (dropped int, err error) {
+func (s *Store) ActivateFactor(ctx context.Context, a cp.FactorActivation) (dropped cp.DroppedAccess, err error) {
 	err = s.inTx(ctx, func(tx pgx.Tx) error {
-		dropped = 0
+		dropped = cp.DroppedAccess{}
 		if err := lockUser(ctx, tx, a.UserID); err != nil {
 			return err
 		}
@@ -133,11 +133,10 @@ func (s *Store) ActivateFactor(ctx context.Context, a cp.FactorActivation) (drop
 				return err
 			}
 		}
-		if err := endLogins(ctx, tx, a.UserID); err != nil || !a.DropTokens {
+		if err := endLogins(ctx, tx, a.UserID); err != nil || !a.DropAccess {
 			return err
 		}
-		tag, err = tx.Exec(ctx, "DELETE FROM api_tokens WHERE owner_id::text = $1", a.UserID)
-		dropped = int(tag.RowsAffected())
+		dropped, err = dropStanding(ctx, tx, a.UserID)
 		return err
 	})
 	return dropped, mapErr(err)

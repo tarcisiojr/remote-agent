@@ -84,7 +84,7 @@ func (s *Store) UseFactorStep(_ context.Context, id string, step int64) error {
 	return nil
 }
 
-func (s *Store) ActivateFactor(_ context.Context, a cp.FactorActivation) (int, error) {
+func (s *Store) ActivateFactor(_ context.Context, a cp.FactorActivation) (cp.DroppedAccess, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	replaces := ""
@@ -95,7 +95,7 @@ func (s *Store) ActivateFactor(_ context.Context, a cp.FactorActivation) (int, e
 		return f.ID == a.ID && f.UserID == a.UserID && f.ConfirmedAt == nil && f.Replaces == replaces
 	})
 	if pending < 0 {
-		return 0, cp.ErrConflict
+		return cp.DroppedAccess{}, cp.ErrConflict
 	}
 	f := &s.factors[pending]
 	f.ConfirmedAt, f.lastStep, f.tries = &a.At, a.Step, cp.FactorTries{}
@@ -107,11 +107,10 @@ func (s *Store) ActivateFactor(_ context.Context, a cp.FactorActivation) (int, e
 	s.factors = slices.DeleteFunc(s.factors, func(f factor) bool { return f.ID == replaces })
 	s.recovery[a.UserID] = slices.Clone(a.RecoveryHashes)
 	s.dropSessions(a.UserID)
-	before := len(s.apiTokens)
-	if a.DropTokens {
-		s.apiTokens = slices.DeleteFunc(s.apiTokens, func(t apiToken) bool { return t.OwnerID == a.UserID })
+	if !a.DropAccess {
+		return cp.DroppedAccess{}, nil
 	}
-	return before - len(s.apiTokens), nil
+	return s.dropStanding(a.UserID), nil
 }
 
 func (s *Store) SetRecoveryCodes(_ context.Context, factorID string, hashes []string) error {

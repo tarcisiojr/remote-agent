@@ -33,7 +33,7 @@ func (l *LoginRoutes) Register(mux *http.ServeMux, s *Server) {
 	mux.HandleFunc("POST /api/auth/password", l.handlePassword)
 	l.registerSecondFactor(mux, s)
 	s.routes(mux,
-		route{pattern: "PUT /api/v1/me/password", summary: "Troca a própria senha", handler: l.handleChangePassword, body: passwordChange{}, needs: []string{"current", "new"}},
+		route{pattern: "PUT /api/v1/me/password", summary: "Troca a própria senha", handler: l.handleChangePassword, note: "Encerra os seus outros logins. Com `revokeTokens`, apaga também os tokens de API e desfaz as contas de chat ligadas.", body: passwordChange{}, needs: []string{"current", "new"}},
 		route{pattern: "GET /api/v1/access", summary: "Mostra como se entra na plataforma", handler: l.handleAccess, action: cp.ManageAccess, out: accessView{}},
 		route{pattern: "PATCH /api/v1/access", summary: "Liga ou desliga o login com senha", handler: l.handleLocal, action: cp.ManageAccess, body: localLogin{}, needs: []string{"local"}},
 		route{pattern: "GET /api/v1/access/providers", summary: "Lista os provedores de login", handler: l.handleProviders, action: cp.ManageAccess, list: &providerList, out: cp.LoginProvider{}},
@@ -61,7 +61,7 @@ func (l *LoginRoutes) Register(mux *http.ServeMux, s *Server) {
 			body: newPerson{}, needs: []string{"email", "name", "role"}, status: http.StatusCreated, out: personCreated{},
 		},
 		route{pattern: "PUT /api/v1/access/people/{id}", summary: "Muda o papel e o bloqueio", handler: l.handleSetAccess, action: cp.ManageAccess, body: personAccess{}, needs: []string{"role"}},
-		route{pattern: "POST /api/v1/access/people/{id}/password", summary: "Gera outra senha provisória", note: "Encerra os logins e apaga os tokens de API da pessoa.", handler: l.handleResetPassword, action: cp.ManageAccess, out: newPassword{}},
+		route{pattern: "POST /api/v1/access/people/{id}/password", summary: "Gera outra senha provisória", note: "Encerra os logins, apaga os tokens de API e desfaz as contas de chat da pessoa.", handler: l.handleResetPassword, action: cp.ManageAccess, out: newPassword{}},
 		route{
 			pattern: "DELETE /api/v1/access/people/{id}/logins", summary: "Encerra os logins de uma pessoa no navegador", handler: s.handleEndPerson, action: cp.ManageAccess,
 			note: "O terminal e os previews abertos dela caem na hora. Ela pode entrar de novo; para impedir, bloqueie o acesso. Os tokens de API continuam.", status: http.StatusOK, out: endedLogins{},
@@ -83,7 +83,7 @@ type (
 	passwordChange struct {
 		Current string `json:"current"`
 		New     string `json:"new"`
-		// RevokeTokens apaga também os tokens de API da pessoa.
+		// RevokeTokens apaga também os tokens de API e desfaz as contas de chat da pessoa.
 		RevokeTokens bool `json:"revokeTokens"`
 	}
 	accessView struct {

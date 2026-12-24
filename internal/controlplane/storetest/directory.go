@@ -185,15 +185,20 @@ func testDirectoryUsers(t *testing.T, s cp.Store) {
 		c.check(fmt.Sprintf("busca %+v", q.q), err == nil && len(list) == q.n && total == q.of)
 	}
 
-	// Desligar leva os logins e os tokens de API, e nada mais dela.
+	// Desligar leva os logins, os tokens de API e a conta de chat, e nada mais dela.
 	c.must(s.CreateWebLogin(ctx, "cookie-ana", cp.WebLogin{ID: "lgn-ana", UserID: ana.ID, CreatedAt: c.at, LastSeenAt: c.at, ExpiresAt: c.at.Add(time.Hour)}))
 	c.must(s.CreateAPIToken(ctx, cp.APIToken{ID: "tok-ana", OwnerID: ana.ID, Name: "CI", Scopes: []cp.Scope{}, CreatedAt: c.at, ExpiresAt: c.at}, "rat_ana", 5))
+	c.must(s.PutChatChannel(ctx, cp.ChatChannel{Service: "slack", Enabled: true, Account: "T1", UpdatedAt: c.at}))
+	c.must(s.PutChatCode(ctx, ana.ID, "slack", "c1", c.at.Add(time.Hour)))
+	_, err = s.TakeChatCode(ctx, "c1", cp.ChatLink{Service: "slack", Account: "U1", Channel: "D1", CreatedAt: c.at})
+	c.must(err)
 	off, err := c.turn(made.User.ID, false, c.at)
 	c.check("desligar", err == nil && off.Blocked && off.Before.Active && off.Account.Disabled && off.User.BlockedAt != nil)
 	got := c.account(ana.ID)
 	_, noLogin := s.FindWebLogin(ctx, "cookie-ana")
 	tokens, _ := s.ListAPITokens(ctx, ana.ID)
-	c.check("a conta", got.Disabled && got.BlockedByProvider && !got.BlockedByAdmin && errors.Is(noLogin, cp.ErrNotFound) && len(tokens) == 0)
+	chats, _ := s.ChatLinks(ctx, ana.ID)
+	c.check("a conta", got.Disabled && got.BlockedByProvider && !got.BlockedByAdmin && errors.Is(noLogin, cp.ErrNotFound) && len(tokens) == 0 && len(chats) == 0)
 	c.check("a de outro provedor com o mesmo sub não muda", !c.account(other.ID).Disabled)
 	again, err := c.turn(made.User.ID, false, c.at)
 	c.check("repetir não muda nada", err == nil && !again.Blocked && again.Account.Disabled)

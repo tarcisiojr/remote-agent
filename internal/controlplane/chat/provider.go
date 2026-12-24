@@ -21,8 +21,8 @@ type Provider interface {
 	SecretNames() []string
 	// Probe confere os segredos no serviço e diz de que app eles são.
 	Probe(ctx context.Context, secrets Secrets) (App, error)
-	// Receive confere que o pedido é do serviço, para este app, e recente, e só então o lê.
-	// ErrSignature se não for.
+	// Receive confere que o pedido é do serviço, para este endereço, e recente, e só então o
+	// lê. ErrSignature se não for. O que prende o pedido ao app muda com o serviço.
 	Receive(ctx context.Context, req Request) (Event, error)
 	// Send manda a mensagem e devolve onde ela ficou. Sem to.Thread, ela começa um fio.
 	Send(ctx context.Context, secrets Secrets, to Address, m Message) (Address, error)
@@ -64,7 +64,10 @@ type Incoming struct {
 	At            Address
 	// Direct diz que só a pessoa e o app veem a conversa.
 	Direct bool
-	Text   string
+	// Mention diz que, numa conversa com mais gente, alguém chamou o app. Sem isso, a
+	// mensagem não é para ele.
+	Mention bool
+	Text    string
 	// Files diz que ela traz anexos, que não são lidos.
 	Files bool
 }
@@ -90,9 +93,20 @@ var (
 	// ErrSignature recusa o pedido que o serviço não assinou, ou que é antigo demais.
 	ErrSignature = errors.New("a assinatura do pedido não confere")
 	// ErrUnavailable diz que o serviço não respondeu, ou pediu para esperar: vale tentar de
-	// novo. Os outros erros de Send são recusas.
+	// novo. Ver também Busy. Os outros erros de Send são recusas.
 	ErrUnavailable = errors.New("o serviço de chat não respondeu")
 )
+
+// Busy é o serviço pedindo para mandar menos nesta conversa. As outras seguem.
+type Busy struct {
+	// After é quanto ele pediu para esperar; 0, ele não disse.
+	After time.Duration
+}
+
+func (*Busy) Error() string { return "o serviço de chat pediu para esperar: mensagens demais" }
+
+// Unwrap deixa quem não distingue tratá-lo como uma falha passageira.
+func (*Busy) Unwrap() error { return ErrUnavailable }
 
 // Refused é a recusa do serviço, com um motivo que pode ser mostrado: nunca traz segredo.
 type Refused struct{ Reason string }

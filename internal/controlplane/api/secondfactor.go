@@ -24,7 +24,7 @@ func (l *LoginRoutes) registerSecondFactor(mux *http.ServeMux, s *Server) {
 		},
 		route{
 			pattern: "POST /api/v1/me/second-factor/confirm", summary: "Confirma o segundo fator com um código", handler: l.handleConfirmFactor,
-			note: "Encerra os seus outros logins. Os códigos de recuperação só aparecem aqui.",
+			note: "Encerra os seus outros logins. Com `revokeTokens`, apaga também os tokens de API e desfaz as contas de chat ligadas. Os códigos de recuperação só aparecem aqui.",
 			body: factorConfirmation{}, needs: []string{"code"}, status: http.StatusOK, out: recoveryCodes{},
 		},
 		route{
@@ -51,7 +51,7 @@ type (
 	}
 	factorConfirmation struct {
 		Code string `json:"code"`
-		// RevokeTokens apaga também os tokens de API da pessoa.
+		// RevokeTokens apaga também os tokens de API e desfaz as contas de chat da pessoa.
 		RevokeTokens bool `json:"revokeTokens"`
 	}
 	recoveryCodes struct {

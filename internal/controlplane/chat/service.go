@@ -33,6 +33,7 @@ type Store interface {
 	GetUser(ctx context.Context, id string) (cp.User, error)
 	GetSandbox(ctx context.Context, id string) (cp.Sandbox, error)
 	Organization(ctx context.Context) (cp.Organization, error)
+	APITokenPolicy(ctx context.Context) (cp.APITokenPolicy, error)
 }
 
 // Vault guarda os segredos dos canais.
@@ -47,6 +48,7 @@ type Platform interface {
 	Audit(ctx context.Context, actor cp.User, action, target, detail string)
 	ChatContent(ctx context.Context, sb cp.Sandbox) (bool, error)
 	SessionURL(sandboxID, session string) string
+	Notify(userID, text string)
 }
 
 // Replies lê a resposta do agente na sandbox (o cliente do Relay).
@@ -79,14 +81,17 @@ type Service struct {
 	// keys são os segredos já lidos do cofre, com a data da configuração a que pertencem: o
 	// pedido que chega ainda não provou nada, e não pode custar uma leitura.
 	keys map[string]keyring
-	// told são os alertas já resolvidos. É só para não perguntar de novo ao banco, que é
-	// quem sabe: recomeçar vazio não repete nada.
-	// Só quem avisa mexe em told e rest.
-	told map[string]bool
-	// rest é até quando não insistir com um serviço, ou com uma pessoa nele.
+	// rest é até quando não insistir com um serviço, ou com uma conversa dele.
 	rest map[string]time.Time
-	// threads protege a troca de um fio.
-	threads sync.Mutex
+	// notices são as datas dos avisos recentes de cada conversa.
+	notices map[string][]time.Time
+	// turns são as travas de hold.
+	turns map[string]chan struct{}
+
+	// told são os alertas já resolvidos. É só para não perguntar de novo ao banco, que é
+	// quem sabe: recomeçar vazio não repete nada. Só Pass mexe em told e round.
+	told  map[string]bool
+	round int
 }
 
 type keyring struct {
@@ -96,7 +101,7 @@ type keyring struct {
 
 // New cria o serviço.
 func New(d Deps) *Service {
-	return &Service{Deps: d, keys: map[string]keyring{}, told: map[string]bool{}, rest: map[string]time.Time{}}
+	return &Service{Deps: d, keys: map[string]keyring{}, told: map[string]bool{}, rest: map[string]time.Time{}, notices: map[string][]time.Time{}, turns: map[string]chan struct{}{}}
 }
 
 func (s *Service) provider(id string) (Provider, error) {
@@ -197,6 +202,7 @@ func (s *Service) Configure(ctx context.Context, user cp.User, service string, w
 	if err != nil {
 		return err
 	}
+	undo := func() error { return nil }
 	c := cp.ChatChannel{Service: service, Enabled: want.Enabled, Account: old.Account, Name: old.Name, UpdatedAt: s.Now().UTC().Truncate(time.Microsecond)}
 	if len(want.Secrets) > 0 || !known {
 		secrets, err := s.merge(ctx, p, want.Secrets)
@@ -208,12 +214,17 @@ func (s *Service) Configure(ctx context.Context, user cp.User, service string, w
 			return err
 		}
 		c.Account, c.Name = app.ID, app.Name
+		saved, err := s.Vault.ChatSecrets(ctx, service)
+		if err != nil {
+			return err
+		}
+		undo = func() error { return s.putBack(ctx, service, saved) }
 		if err := s.Vault.SetChatSecrets(ctx, service, secrets); err != nil {
 			return err
 		}
 	}
 	if err := s.Store.PutChatChannel(ctx, c); err != nil {
-		return err
+		return errors.Join(err, undo())
 	}
 	state := "desligado"
 	if c.Enabled {
@@ -227,6 +238,17 @@ func (s *Service) Configure(ctx context.Context, user cp.User, service string, w
 	}
 	s.Platform.Audit(ctx, user, "chat.channel", service, state)
 	return nil
+}
+
+// putBack devolve ao cofre os segredos de antes: os do app novo com o canal do antigo fariam
+// o serviço descartar tudo, sem um erro que alguém visse.
+func (s *Service) putBack(ctx context.Context, service string, saved map[string]string) error {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), probeFor)
+	defer cancel()
+	if len(saved) == 0 {
+		return s.Vault.DeleteChatSecrets(ctx, service)
+	}
+	return s.Vault.SetChatSecrets(ctx, service, saved)
 }
 
 // merge junta os segredos novos aos guardados e confere se estão todos.
@@ -273,6 +295,9 @@ func (s *Service) probe(ctx context.Context, p Provider, secrets Secrets) (App, 
 func reason(err error) string {
 	if refused, ok := errors.AsType[*Refused](err); ok {
 		return refused.Reason
+	}
+	if busy, ok := errors.AsType[*Busy](err); ok {
+		return busy.Error()
 	}
 	return ErrUnavailable.Error()
 }
@@ -345,7 +370,10 @@ type Account struct {
 	App    string `json:"app"`
 	Linked bool   `json:"linked"`
 	// As is é como o serviço mostra a conta; pode faltar.
-	As       string     `json:"as,omitempty"`
+	As string `json:"as,omitempty"`
+	// ID é o identificador da conta no serviço: a pessoa reconhece por ele uma que não é
+	// a dela, porque o nome quem escolhe é o dono da conta.
+	ID       string     `json:"id,omitempty"`
 	LinkedAt *time.Time `json:"linkedAt,omitempty"`
 }
 
@@ -377,12 +405,15 @@ func (s *Service) Accounts(ctx context.Context, user cp.User) (AccountList, erro
 		}
 		a := Account{Service: c.Service, Name: p.Name(), App: c.Name}
 		if i >= 0 {
-			a.Linked, a.As, a.LinkedAt = true, links[i].Name, &links[i].CreatedAt
+			a.Linked, a.As, a.ID, a.LinkedAt = true, links[i].Name, accountID(links[i].Account), &links[i].CreatedAt
 		}
 		out.Items = append(out.Items, a)
 	}
 	return out, nil
 }
+
+// accountID é a conta sem o espaço do serviço a que ela pertence.
+func accountID(account string) string { return account[strings.LastIndex(account, "/")+1:] }
 
 // Code é o que a pessoa manda ao app para provar que a conta é dela.
 type Code struct {

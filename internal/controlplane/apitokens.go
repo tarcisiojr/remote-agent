@@ -42,7 +42,8 @@ type APITokenPolicy struct {
 	// também para os que já existem.
 	MaxDays int `json:"maxDays"`
 	// LoginDays é de quantos em quantos dias o dono precisa entrar na plataforma
-	// para os tokens dele valerem; 0 não exige. Só conta para quem entra por um
+	// para os tokens dele e a conversa pelo chat valerem; 0 não exige. O chat o segue
+	// mesmo com Enabled desligado. Só conta para quem entra por um
 	// provedor de login: quem saiu dele não entra mais, e a plataforma não fica
 	// sabendo de outro jeito. As contas com senha se bloqueiam aqui mesmo.
 	LoginDays int `json:"loginDays"`
@@ -67,7 +68,16 @@ func (p APITokenPolicy) Check() error {
 
 // NeedsLogin diz se o token espera o dono entrar de novo.
 func (p APITokenPolicy) NeedsLogin(t APIToken, now time.Time) bool {
-	return p.LoginDays > 0 && !t.OwnerLocal && !now.Before(t.OwnerLogin.Add(time.Duration(p.LoginDays)*24*time.Hour))
+	return p.stale(t.OwnerLocal, t.OwnerLogin, now)
+}
+
+// Stale diz se faz tempo demais que a pessoa não entra, para o que age por ela sem o login.
+func (p APITokenPolicy) Stale(u User, now time.Time) bool {
+	return p.stale(u.IsLocal(), u.LastLoginAt, now)
+}
+
+func (p APITokenPolicy) stale(local bool, login, now time.Time) bool {
+	return p.LoginDays > 0 && !local && !now.Before(login.Add(time.Duration(p.LoginDays)*24*time.Hour))
 }
 
 // Expiry é quando o token vence sob estas regras. A conta é em UTC: no fuso de

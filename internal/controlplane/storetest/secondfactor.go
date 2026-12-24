@@ -68,8 +68,8 @@ func testSecondFactor(t *testing.T, s cp.Store) {
 	must(s.CreateLoginStep(ctx, "sa", cp.LoginStep{UserID: ana.ID, ExpiresAt: now.Add(time.Hour)}))
 	must(s.CreateLoginStep(ctx, "sb", cp.LoginStep{UserID: bia.ID, Setup: true, PasswordHash: "nova", ExpiresAt: now.Add(time.Hour)}))
 	must(s.CreateAPIToken(ctx, cp.APIToken{ID: "tok-a", OwnerID: ana.ID, Name: "a", Scopes: []cp.Scope{cp.SandboxesRead}, CreatedAt: now, ExpiresAt: now.Add(time.Hour)}, "ha", 5))
-	activate := func(id string, u cp.User, drop bool, codes ...string) (int, error) {
-		return s.ActivateFactor(ctx, cp.FactorActivation{UserID: u.ID, ID: id, Step: 100, RecoveryHashes: codes, At: now, DropTokens: drop})
+	activate := func(id string, u cp.User, drop bool, codes ...string) (cp.DroppedAccess, error) {
+		return s.ActivateFactor(ctx, cp.FactorActivation{UserID: u.ID, ID: id, Step: 100, RecoveryHashes: codes, At: now, DropAccess: drop})
 	}
 	_, err = activate("f1", ana, false)
 	check("um que já saiu", errors.Is(err, cp.ErrConflict))
@@ -77,7 +77,7 @@ func testSecondFactor(t *testing.T, s cp.Store) {
 	check("o de outra pessoa", errors.Is(err, cp.ErrConflict))
 	_, _ = s.TryFactor(ctx, "f2", now)
 	n, err := activate("f2", ana, false, "h1", "h2", "h3")
-	check("ligar", err == nil && n == 0 && logins(ana) == 0 && logins(bia) == 1)
+	check("ligar", err == nil && n == (cp.DroppedAccess{}) && logins(ana) == 0 && logins(bia) == 1)
 	_, err = s.GetLoginStep(ctx, "sa", now)
 	check("o login à espera acaba", missing(err))
 	got, err = s.SecondFactor(ctx, ana.ID)
@@ -166,8 +166,12 @@ func testSecondFactor(t *testing.T, s cp.Store) {
 	got, err = s.SecondFactor(ctx, ana.ID)
 	check("e o de antes continua", err == nil && got.ID == "f2" && got.RecoveryLeft == 1)
 	_, _ = pending("f4", ana, "f2")
+	must(s.PutChatChannel(ctx, cp.ChatChannel{Service: "slack", Enabled: true, Account: "T1", UpdatedAt: now}))
+	must(s.PutChatCode(ctx, ana.ID, "slack", "c1", now.Add(time.Hour)))
+	_, err = s.TakeChatCode(ctx, "c1", cp.ChatLink{Service: "slack", Account: "U1", Channel: "D1", CreatedAt: now})
+	must(err)
 	n, err = activate("f4", ana, true, "m1")
-	check("trocar", err == nil && n == 1)
+	check("trocar", err == nil && n == (cp.DroppedAccess{Tokens: 1, Chats: 1}))
 	got, err = s.SecondFactor(ctx, ana.ID)
 	check("trocado", err == nil && got.ID == "f4" && got.Replaces == "f2")
 	_, err = s.TryFactor(ctx, "f2", now)

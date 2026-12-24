@@ -73,7 +73,7 @@ var _ chat.Provider = (*Provider)(nil)
 
 // New cria o adaptador.
 func New(urls URLs, client *http.Client) *Provider {
-	return &Provider{urls: urls, client: client, keys: oidc.NewRemoteKeySet(oidc.ClientContext(context.Background(), client), urls.Certs)}
+	return &Provider{urls: urls, client: client, keys: oidc.NewRemoteKeySet(oidc.ClientContext(context.Background(), &http.Client{Timeout: client.Timeout, CheckRedirect: client.CheckRedirect, Transport: &fewer{next: client.Transport, now: time.Now}}), urls.Certs)}
 }
 
 // ID é o nome na API.
@@ -125,7 +125,7 @@ func (p *Provider) token(secrets chat.Secrets) (string, error) {
 	if err == nil {
 		return t.AccessToken, nil
 	}
-	if refused, ok := errors.AsType[*oauth2.RetrieveError](err); ok && refused.Response.StatusCode < http.StatusInternalServerError {
+	if refused, ok := errors.AsType[*oauth2.RetrieveError](err); ok && refused.Response.StatusCode < http.StatusInternalServerError && refused.Response.StatusCode != http.StatusTooManyRequests {
 		return "", &chat.Refused{Reason: "o Google não aceitou a chave da conta de serviço"}
 	}
 	return "", chat.ErrUnavailable
@@ -164,7 +164,8 @@ func (p *Provider) Probe(ctx context.Context, secrets chat.Secrets) (chat.App, e
 }
 
 // signed confere que o token foi emitido pelo Google para o Google Chat falar com este
-// endereço, e que está no prazo.
+// endereço, e que está no prazo. Ele não diz de que app veio: outro, apontado para cá, também
+// passa. Isso não o leva a sessão nenhuma, porque a conversa e a conta são de quem as ligou.
 func (p *Provider) signed(ctx context.Context, req chat.Request) bool {
 	raw, ok := strings.CutPrefix(req.Header.Get("Authorization"), "Bearer ")
 	if !ok || len(raw) > maxToken {
@@ -224,7 +225,9 @@ func (p *Provider) Receive(ctx context.Context, req chat.Request) (chat.Event, e
 	}
 	none.Message = &chat.Incoming{
 		ID: m.Name, Account: m.Sender.Name, Name: m.Sender.DisplayName, At: chat.Address{Channel: in.Space.Name, Thread: m.Thread.Name},
-		Direct: in.Space.SingleUserBotDM || in.Space.Type == "DM", Text: cmp.Or(m.ArgumentText, m.Text), Files: len(m.Attachment) > 0,
+		Direct:  in.Space.SingleUserBotDM || in.Space.Type == "DM",
+		Mention: true, // num espaço, o Chat só entrega ao app a mensagem que o menciona
+		Text:    cmp.Or(m.ArgumentText, m.Text), Files: len(m.Attachment) > 0,
 	}
 	return none, nil
 }

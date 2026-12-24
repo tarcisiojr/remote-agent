@@ -194,10 +194,20 @@ func (s *Store) ChangeDirectoryUser(_ context.Context, provider, id string, at t
 	return cp.DirectoryChange{}, cp.ErrNotFound
 }
 
-// dropAccess apaga os logins, também os que esperam o segundo fator, e os tokens de API de uma conta.
+// dropAccess apaga os logins, também os que esperam o segundo fator, e o que age pela conta sem eles.
 func (s *Store) dropAccess(accountID string) {
 	s.dropSessions(accountID)
-	s.apiTokens = slices.DeleteFunc(s.apiTokens, func(t apiToken) bool { return t.OwnerID == accountID })
+	s.dropStanding(accountID)
+}
+
+// dropStanding apaga o que age pela pessoa sem o login: ver cp.DroppedAccess.
+func (s *Store) dropStanding(userID string) cp.DroppedAccess {
+	tokens, chats := len(s.apiTokens), len(s.chat.links)
+	s.apiTokens = slices.DeleteFunc(s.apiTokens, func(t apiToken) bool { return t.OwnerID == userID })
+	s.chat.codes = slices.DeleteFunc(s.chat.codes, func(c chatCode) bool { return c.userID == userID })
+	s.chat.links = slices.DeleteFunc(s.chat.links, func(l cp.ChatLink) bool { return l.UserID == userID })
+	s.chat.threads = slices.DeleteFunc(s.chat.threads, func(t cp.ChatThread) bool { return t.UserID == userID })
+	return cp.DroppedAccess{Tokens: tokens - len(s.apiTokens), Chats: chats - len(s.chat.links)}
 }
 
 func (s *Store) liveDirectoryUsers(provider string) []cp.DirectoryUser {

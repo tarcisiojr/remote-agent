@@ -36,6 +36,7 @@ type google struct {
 	key    *rsa.PrivateKey
 	p      *Provider
 	tokens int
+	certs  int
 	paths  []string
 	body   map[string]any
 	status int
@@ -59,6 +60,7 @@ func newGoogle(t *testing.T) *google {
 func (g *google) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	switch r.URL.Path {
 	case "/oauth2/v3/certs":
+		g.certs++
 		_ = json.NewEncoder(w).Encode(map[string]any{"keys": []map[string]string{{
 			"kty": "RSA", "alg": "RS256", "use": "sig", "kid": "k1",
 			"n": base64.RawURLEncoding.EncodeToString(g.key.N.Bytes()), "e": base64.RawURLEncoding.EncodeToString(big.NewInt(int64(g.key.E)).Bytes()),
@@ -139,11 +141,68 @@ func TestQuemAssinaOPedido(t *testing.T) {
 	}
 }
 
+// Um token forjado, que qualquer um manda, não faz a plataforma buscar as chaves a cada pedido.
+func TestTokenForjadoNaoCansaOGoogle(t *testing.T) {
+	g := newGoogle(t)
+	other, _ := rsa.GenerateKey(rand.Reader, 2048)
+	for range 20 {
+		if _, err := g.receive(g.token(other, nil), `{}`); !errors.Is(err, chat.ErrSignature) {
+			t.Fatal(err)
+		}
+	}
+	if g.certs != 1 {
+		t.Errorf("%d buscas", g.certs)
+	}
+	if _, err := g.receive(g.token(g.key, nil), `{"type":"ADDED_TO_SPACE"}`); err != nil {
+		t.Errorf("o de verdade continua valendo: %v", err)
+	}
+}
+
+// Passado o intervalo, a chave nova do Google é buscada; depois de uma falha, bem antes.
+func TestIntervaloEntreBuscasDasChaves(t *testing.T) {
+	status, calls, at := 200, 0, now
+	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		calls++
+		w.WriteHeader(status)
+		_, _ = fmt.Fprint(w, "resposta ", calls)
+	}))
+	client := &http.Client{Transport: &fewer{now: func() time.Time { return at }}}
+	get := func(want string, total int) {
+		t.Helper()
+		resp, err := client.Get(s.URL)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		if raw, _ := io.ReadAll(resp.Body); string(raw) != want || calls != total {
+			t.Errorf("%q, %d buscas", raw, calls)
+		}
+	}
+	get("resposta 1", 1)
+	at = at.Add(keysEvery - time.Second)
+	get("resposta 1", 1)
+	at = at.Add(time.Second)
+	status = 503
+	get("resposta 2", 2)
+	get("resposta 2", 2)
+	at = at.Add(keysRetry)
+	status = 200
+	get("resposta 3", 3)
+	s.Close()
+	at = at.Add(keysEvery)
+	for range 2 {
+		if resp, err := client.Get(s.URL); err == nil {
+			resp.Body.Close()
+			t.Error("sem resposta, nada vale")
+		}
+	}
+}
+
 func TestMensagem(t *testing.T) {
 	g := newGoogle(t)
 	const base = `{"type":"MESSAGE","space":{"name":"spaces/S1","type":"DM"},"message":{"name":"spaces/S1/messages/M1.a","text":"@robô oi","argumentText":" oi","thread":{"name":"spaces/S1/threads/T1"},"sender":{"name":"users/12","displayName":"Ana","type":"HUMAN"}}}`
 	e, err := g.receive(g.token(g.key, nil), base)
-	want := chat.Incoming{ID: "spaces/S1/messages/M1.a", Account: "users/12", Name: "Ana", At: chat.Address{Channel: "spaces/S1", Thread: "spaces/S1/threads/T1"}, Direct: true, Text: " oi"}
+	want := chat.Incoming{ID: "spaces/S1/messages/M1.a", Account: "users/12", Name: "Ana", At: chat.Address{Channel: "spaces/S1", Thread: "spaces/S1/threads/T1"}, Direct: true, Mention: true, Text: " oi"}
 	if err != nil || e.Message == nil || *e.Message != want {
 		t.Fatalf("%+v %v", e.Message, err)
 	}
@@ -151,7 +210,7 @@ func TestMensagem(t *testing.T) {
 		from, to string
 		check    func(m *chat.Incoming) bool
 	}{
-		"num espaço":         {`"type":"DM"`, `"type":"ROOM"`, func(m *chat.Incoming) bool { return m != nil && !m.Direct }},
+		"num espaço":         {`"type":"DM"`, `"type":"ROOM"`, func(m *chat.Incoming) bool { return m != nil && !m.Direct && m.Mention }},
 		"direta, forma nova": {`"type":"DM"`, `"singleUserBotDm":true`, func(m *chat.Incoming) bool { return m != nil && m.Direct }},
 		"com anexo":          {`"text"`, `"attachment":[{}],"text"`, func(m *chat.Incoming) bool { return m != nil && m.Files }},
 		"de um bot":          {`"HUMAN"`, `"BOT"`, func(m *chat.Incoming) bool { return m == nil }},
@@ -204,6 +263,7 @@ func TestConferirAConta(t *testing.T) {
 		"sem a API":      {func(g *google) chat.Secrets { g.status = 403; return g.secrets() }, "não tem acesso"},
 		"sumiu":          {func(g *google) chat.Secrets { g.status = 404; return g.secrets() }, "não existe mais"},
 		"pedido ruim":    {func(g *google) chat.Secrets { g.status = 400; return g.secrets() }, "não aceitou o pedido"},
+		"token demais":   {func(g *google) chat.Secrets { g.refuse = 429; return g.secrets() }, "não respondeu"},
 		"API fora":       {func(g *google) chat.Secrets { g.status = 500; return g.secrets() }, "não respondeu"},
 	} {
 		g := newGoogle(t)

@@ -2252,6 +2252,9 @@
           "as": {
             "type": "string"
           },
+          "id": {
+            "type": "string"
+          },
           "linkedAt": {
             "type": [
               "null",
@@ -12986,7 +12989,7 @@
     },
     "/api/v1/access/people/{id}/password": {
       "post": {
-        "description": "Encerra os logins e apaga os tokens de API da pessoa.\n\nSó pelo navegador: não aceita token de API.",
+        "description": "Encerra os logins, apaga os tokens de API e desfaz as contas de chat da pessoa.\n\nSó pelo navegador: não aceita token de API.",
         "operationId": "postAccessPeopleByIdPassword",
         "parameters": [
           {
@@ -19617,7 +19620,7 @@
     },
     "/api/v1/me/password": {
       "put": {
-        "description": "Só pelo navegador: não aceita token de API.",
+        "description": "Encerra os seus outros logins. Com `revokeTokens`, apaga também os tokens de API e desfaz as contas de chat ligadas.\n\nSó pelo navegador: não aceita token de API.",
         "operationId": "putMePassword",
         "requestBody": {
           "content": {
@@ -19746,7 +19749,7 @@
     },
     "/api/v1/me/second-factor/confirm": {
       "post": {
-        "description": "Encerra os seus outros logins. Os códigos de recuperação só aparecem aqui.\n\nSó pelo navegador: não aceita token de API.",
+        "description": "Encerra os seus outros logins. Com `revokeTokens`, apaga também os tokens de API e desfaz as contas de chat ligadas. Os códigos de recuperação só aparecem aqui.\n\nSó pelo navegador: não aceita token de API.",
         "operationId": "postMeSecondFactorConfirm",
         "requestBody": {
           "content": {

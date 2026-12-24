@@ -69,8 +69,9 @@ func testChat(t *testing.T, s cp.Store) {
 	must(s.CreateSandbox(ctx, cp.Sandbox{ID: "sbx-1", OwnerID: ana.ID, State: cp.StateRunning}, cp.Quota{Owned: 5, Running: 5}))
 	must(s.CreateSandbox(ctx, cp.Sandbox{ID: "sbx-2", OwnerID: ana.ID, State: cp.StateRunning}, cp.Quota{Owned: 5, Running: 5}))
 	thread := cp.ChatThread{ID: "cht-1", UserID: ana.ID, Service: "slack", SandboxID: "sbx-1", Session: "s1", SessionCreatedAt: at, Channel: "D1", Thread: "1.1", ToldAt: at}
+	told := at.Add(time.Second + 123456789) // a sandbox data em nanossegundos
 	must(s.PutChatThread(ctx, thread))
-	thread.ID, thread.Thread, thread.Awaiting, thread.Muted, thread.ToldAt = "cht-x", "1.2", true, true, at.Add(time.Second)
+	thread.ID, thread.Thread, thread.Awaiting, thread.Muted, thread.ToldAt = "cht-x", "1.2", true, true, told
 	must(s.PutChatThread(ctx, thread))
 	other := thread
 	other.ID, other.SandboxID, other.Thread, other.Awaiting = "cht-2", "sbx-2", "2.1", false
@@ -105,7 +106,7 @@ func testChat(t *testing.T, s cp.Store) {
 			t.Errorf("%s: %v", name, got)
 		}
 	}
-	if saved, _ := s.ChatThreads(ctx, cp.ChatThreadFilter{Thread: "1.2"}); len(saved) != 1 || !saved[0].Muted || !saved[0].Awaiting || !saved[0].ToldAt.Equal(at.Add(time.Second)) || !saved[0].SessionCreatedAt.Equal(at) {
+	if saved, _ := s.ChatThreads(ctx, cp.ChatThreadFilter{Thread: "1.2"}); len(saved) != 1 || !saved[0].Muted || !saved[0].Awaiting || !saved[0].ToldAt.Equal(cp.ChatTime(told)) || saved[0].ToldAt.Equal(told) || !saved[0].SessionCreatedAt.Equal(at) {
 		t.Errorf("%+v", saved)
 	}
 	must(s.DeleteSandbox(ctx, "sbx-2"))
@@ -167,16 +168,71 @@ func testChat(t *testing.T, s cp.Store) {
 	}
 	must(s.EndChatMessage(ctx, "slack", "Ev3"))
 	want(s.EndChatMessage(ctx, "slack", "Ev9"), cp.ErrNotFound)
-	lost, err := s.LostChatMessages(ctx, at, at.Add(-time.Hour))
-	if err != nil || len(lost) != 1 || lost[0].ID != "Ev1" || lost[0].Thread != "9.9" || lost[0].Channel != "D3" || !lost[0].ReceivedAt.Equal(at) {
-		t.Errorf("%+v %v", lost, err)
+	lost := func(service string, stuck time.Time, except []string, limit int) []string {
+		t.Helper()
+		list, err := s.LostChatMessages(ctx, service, stuck, except, limit)
+		must(err)
+		out := []string{}
+		for _, m := range list {
+			if m.Thread != "9.9" || m.Channel != "D3" || m.Account != "U2" {
+				t.Errorf("%+v", m)
+			}
+			out = append(out, m.ID)
+		}
+		return out
 	}
-	if lost, err = s.LostChatMessages(ctx, at, at.Add(time.Millisecond)); err != nil || len(lost) != 0 {
-		t.Errorf("uma vez só: %+v %v", lost, err)
+	later := at.Add(time.Second)
+	for name, c := range map[string]struct{ got, want []string }{
+		"no prazo":         {lost("slack", at, nil, 9), []string{"Ev1"}},
+		"da mais antiga":   {lost("slack", later, nil, 9), []string{"Ev1", "Ev2"}},
+		"só o lote":        {lost("slack", later, nil, 1), []string{"Ev1"}},
+		"conversa à parte": {lost("slack", later, []string{"D3"}, 9), []string{}},
+		"outra à parte":    {lost("slack", later, []string{"D9"}, 9), []string{"Ev1", "Ev2"}},
+		"de outro serviço": {lost("google-chat", later, nil, 9), []string{}},
+	} {
+		if !slices.Equal(c.got, c.want) {
+			t.Errorf("%s: %v", name, c.got)
+		}
+	}
+	must(s.EndChatMessage(ctx, "slack", "Ev2"))
+	if got := lost("slack", later, nil, 9); !slices.Equal(got, []string{"Ev1"}) {
+		t.Errorf("só sai da lista a encerrada: %v", got)
+	}
+	if n, err := s.ForgetChatMessages(ctx, later); err != nil || n != 1 {
+		t.Errorf("das duas antigas, uma estava sem resposta: %d %v", n, err)
 	}
 	if count(msg) != 2 {
-		t.Error("as antigas são apagadas; a que ainda espera, não")
+		t.Error("as antigas são apagadas, e a recente fica")
 	}
+
+	// O corte da senha leva a conta, os fios e o código que ainda valia; o que se pede com a
+	// senha por trocar não nasce.
+	lia, err := s.CreateLocalUser(ctx, cp.User{Subject: cp.LocalPrefix + "lia@x.com", Email: "lia@x.com", Name: "Lia", Role: cp.RoleDev}, "h")
+	must(err)
+	want(s.PutChatCode(ctx, lia.ID, "slack", "provisoria", at.Add(time.Minute)), cp.ErrForbidden)
+	password := func(mustChange, drop bool, wanted cp.DroppedAccess) {
+		t.Helper()
+		if got, err := s.SetPassword(ctx, lia.ID, "h", mustChange, drop); err != nil || got != wanted {
+			t.Errorf("%+v %v, esperava %+v", got, err, wanted)
+		}
+	}
+	password(false, false, cp.DroppedAccess{})
+	must(s.PutChatCode(ctx, lia.ID, "slack", "lia-1", at.Add(time.Minute)))
+	must(take("lia-1", cp.ChatLink{Service: "slack", Account: "U7", Channel: "D7", CreatedAt: at}))
+	must(s.CreateSandbox(ctx, cp.Sandbox{ID: "sbx-lia", OwnerID: lia.ID, State: cp.StateRunning}, cp.Quota{Owned: 5, Running: 5}))
+	must(s.PutChatThread(ctx, cp.ChatThread{ID: "cht-lia", UserID: lia.ID, Service: "slack", SandboxID: "sbx-lia", Session: "s1", SessionCreatedAt: at, Channel: "D7", Thread: "7.1", ToldAt: at}))
+	must(s.PutChatCode(ctx, lia.ID, "slack", "lia-2", at.Add(time.Minute)))
+	password(false, false, cp.DroppedAccess{})
+	password(true, true, cp.DroppedAccess{Chats: 1})
+	want(take("lia-2", cp.ChatLink{Service: "slack", Account: "U8", Channel: "D8", CreatedAt: at}), cp.ErrNotFound)
+	if mine, _ := s.ChatLinks(ctx, lia.ID); len(mine) != 0 || len(threads(cp.ChatThreadFilter{UserID: lia.ID})) != 0 {
+		t.Errorf("sobrou %+v", mine)
+	}
+	if others, _ := s.ChatLinks(ctx, bia.ID); len(others) != 1 {
+		t.Error("a conta das outras pessoas fica")
+	}
+	must(s.SetUserAccess(ctx, bia.ID, cp.RoleDev, true))
+	want(s.PutChatCode(ctx, bia.ID, "slack", "bloqueada", at.Add(time.Minute)), cp.ErrForbidden)
 
 	// Outro app não herda as contas; apagar o canal leva tudo.
 	must(s.PutChatChannel(ctx, cp.ChatChannel{Service: "slack", Enabled: true, Account: "T2", UpdatedAt: at}))

@@ -103,8 +103,8 @@ func testTokensAndLogin(t *testing.T, s cp.Store, token func(id, owner, name str
 	}
 	password := func(mustChange, drop bool, want int) {
 		t.Helper()
-		if n, err := s.SetPassword(ctx, lia.ID, "h", mustChange, drop); err != nil || n != want {
-			t.Errorf("senha: %d apagados, esperado %d: %v", n, want, err)
+		if n, err := s.SetPassword(ctx, lia.ID, "h", mustChange, drop); err != nil || n != (cp.DroppedAccess{Tokens: want}) {
+			t.Errorf("senha: %+v apagados, esperado %d: %v", n, want, err)
 		}
 	}
 	password(false, false, 0)

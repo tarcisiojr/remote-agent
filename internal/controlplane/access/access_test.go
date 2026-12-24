@@ -4,8 +4,10 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	cp "remote-agents/internal/controlplane"
 	"remote-agents/internal/controlplane/access"
@@ -77,13 +79,40 @@ func TestLoginComSenha(t *testing.T) {
 	if err := db.CreateAPIToken(ctx, token, "rat_1", 9); err != nil {
 		t.Fatal(err)
 	}
-	if err := l.ChangePassword(ctx, u, strong, "outra senha comprida", false); err != nil || tokens() != 1 {
-		t.Fatalf("trocar a própria senha deixa os tokens: %d %v", tokens(), err)
+	chats := func() int { list, _ := db.ChatLinks(ctx, u.ID); return len(list) }
+	linkChat := func() {
+		t.Helper()
+		at := time.Now()
+		_, err := db.TakeChatCode(ctx, "h", cp.ChatLink{Service: "slack", Account: "U1", Channel: "D1", CreatedAt: at})
+		if !errors.Is(err, cp.ErrNotFound) {
+			t.Fatalf("o código não podia valer: %v", err)
+		}
+		err = errors.Join(db.PutChatChannel(ctx, cp.ChatChannel{Service: "slack", Enabled: true, Account: "T1", UpdatedAt: at}), db.PutChatCode(ctx, u.ID, "slack", "h", at.Add(time.Minute)))
+		if err == nil {
+			_, err = db.TakeChatCode(ctx, "h", cp.ChatLink{Service: "slack", Account: "U1", Channel: "D1", CreatedAt: at})
+		}
+		if err = errors.Join(err, db.PutChatCode(ctx, u.ID, "slack", "h", at.Add(time.Minute))); err != nil || chats() != 1 {
+			t.Fatal(chats(), err)
+		}
 	}
-	if err := l.ChangePassword(ctx, u, "outra senha comprida", strong, true); err != nil || tokens() != 0 {
-		t.Fatalf("trocar e apagar os tokens: %d %v", tokens(), err)
+	linkChat()
+	if err := l.ChangePassword(ctx, u, strong, "outra senha comprida", false); err != nil || tokens() != 1 || chats() != 1 {
+		t.Fatalf("trocar a própria senha deixa os tokens e o chat: %d %d %v", tokens(), chats(), err)
 	}
+	if err := l.ChangePassword(ctx, u, "outra senha comprida", strong, true); err != nil || tokens() != 0 || chats() != 0 {
+		t.Fatalf("trocar e apagar os dois: %d %d %v", tokens(), chats(), err)
+	}
+	linkChat() // o código que sobrou da vez anterior foi apagado também
 	reset, err := l.ResetPassword(ctx, a.Admin, u.ID)
+	if chats() != 0 {
+		t.Error("quem tinha a senha antiga pode ter ligado a conta de chat dele")
+	}
+	for action, detail := range map[string]string{"login.password_change": "1 token de API apagado, 1 conta de chat desligada", "person.password_reset": "1 conta de chat desligada"} {
+		trail, err := db.PageAudit(ctx, cp.PageQuery{Limit: 50})
+		if err != nil || !slices.ContainsFunc(trail, func(e cp.AuditEntry) bool { return e.Action == action && e.Detail == detail }) {
+			t.Errorf("a auditoria não diz %q: %+v %v", detail, trail, err)
+		}
+	}
 	if err != nil || !errors.Is(login("lia@x.com", reset, ""), access.ErrMustChangePassword) {
 		t.Fatalf("senha refeita pelo administrador: %v", err)
 	}

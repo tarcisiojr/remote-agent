@@ -48,21 +48,20 @@ func (s *Store) LocalUser(_ context.Context, subject string) (cp.User, string, e
 	return cp.User{}, "", cp.ErrNotFound
 }
 
-func (s *Store) SetPassword(_ context.Context, userID, hash string, mustChange, dropTokens bool) (int, error) {
+func (s *Store) SetPassword(_ context.Context, userID, hash string, mustChange, dropAccess bool) (cp.DroppedAccess, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if _, ok := s.passwords[userID]; !ok {
-		return 0, cp.ErrNotFound
+		return cp.DroppedAccess{}, cp.ErrNotFound
 	}
 	u := s.users[userID]
 	u.MustChangePassword = mustChange
 	s.users[userID], s.passwords[userID] = u, hash
 	s.dropSessions(userID)
-	before := len(s.apiTokens)
-	if dropTokens {
-		s.apiTokens = slices.DeleteFunc(s.apiTokens, func(t apiToken) bool { return t.OwnerID == userID })
+	if !dropAccess {
+		return cp.DroppedAccess{}, nil
 	}
-	return before - len(s.apiTokens), nil
+	return s.dropStanding(userID), nil
 }
 
 // lastAdmin diz se só esta pessoa administra a plataforma com acesso. Com o login por senha

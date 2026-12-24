@@ -104,8 +104,12 @@ func (s *Store) NoteChatChannel(_ context.Context, service string, received, sen
 func (s *Store) PutChatCode(_ context.Context, userID, service, hash string, expires time.Time) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if _, ok := s.users[userID]; !ok || s.chatChannel(service) < 0 {
+	u, ok := s.users[userID]
+	if !ok || s.chatChannel(service) < 0 {
 		return cp.ErrNotFound
+	}
+	if u.Disabled || u.MustChangePassword {
+		return cp.ErrForbidden
 	}
 	s.chat.codes = slices.DeleteFunc(s.chat.codes, func(c chatCode) bool { return c.userID == userID && c.service == service })
 	s.chat.codes = append(s.chat.codes, chatCode{userID, service, hash, expires})
@@ -198,6 +202,7 @@ func (s *Store) ChatThreads(_ context.Context, f cp.ChatThreadFilter) ([]cp.Chat
 func (s *Store) PutChatThread(_ context.Context, t cp.ChatThread) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	t.ToldAt, t.SessionCreatedAt = cp.ChatTime(t.ToldAt), cp.ChatTime(t.SessionCreatedAt) // como o Postgres
 	linked := slices.ContainsFunc(s.chat.links, func(l cp.ChatLink) bool { return l.UserID == t.UserID && l.Service == t.Service })
 	if _, ok := s.sandboxes[t.SandboxID]; !ok || !linked {
 		return cp.ErrNotFound
@@ -244,17 +249,33 @@ func (s *Store) EndChatMessage(_ context.Context, service, id string) error {
 	return cp.ErrNotFound
 }
 
-// LostChatMessages encerra e devolve as que ficaram sem resposta, e apaga as antigas.
-func (s *Store) LostChatMessages(_ context.Context, stuck, old time.Time) ([]cp.ChatMessage, error) {
+// LostChatMessages traz as que ficaram sem resposta, das mais antigas.
+func (s *Store) LostChatMessages(_ context.Context, service string, stuck time.Time, except []string, limit int) ([]cp.ChatMessage, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	var lost []cp.ChatMessage
-	for i, m := range s.chat.messages {
-		if !m.done && !m.ReceivedAt.After(stuck) {
-			s.chat.messages[i].done = true
+	for _, m := range s.chat.messages {
+		if !m.done && m.Service == service && !m.ReceivedAt.After(stuck) && !slices.Contains(except, m.Channel) {
 			lost = append(lost, m.ChatMessage)
 		}
 	}
-	s.chat.messages = slices.DeleteFunc(s.chat.messages, func(m chatMessage) bool { return m.done && m.ReceivedAt.Before(old) })
-	return lost, nil
+	slices.SortFunc(lost, func(a, b cp.ChatMessage) int {
+		return cmp.Or(a.ReceivedAt.Compare(b.ReceivedAt), cmp.Compare(a.ID, b.ID))
+	})
+	return lost[:min(limit, len(lost))], nil
+}
+
+// ForgetChatMessages apaga as recebidas antes de old.
+func (s *Store) ForgetChatMessages(_ context.Context, old time.Time) (int, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	open := 0
+	s.chat.messages = slices.DeleteFunc(s.chat.messages, func(m chatMessage) bool {
+		gone := m.ReceivedAt.Before(old)
+		if gone && !m.done {
+			open++
+		}
+		return gone
+	})
+	return open, nil
 }

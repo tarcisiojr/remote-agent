@@ -53,9 +53,20 @@ func (s *Store) NoteChatChannel(ctx context.Context, service string, received, s
 
 // PutChatCode troca o código da pessoa no serviço.
 func (s *Store) PutChatCode(ctx context.Context, userID, service, hash string, expires time.Time) error {
-	_, err := s.pool.Exec(ctx, `INSERT INTO chat_codes (user_id, service, hash, expires_at) VALUES ($1, $2, $3, $4)
-		ON CONFLICT (user_id, service) DO UPDATE SET hash = $3, expires_at = $4`, userID, service, hash, expires)
-	return parentGone(err)
+	return s.inTx(ctx, func(tx pgx.Tx) error {
+		// A trava na pessoa, como em CreateAPIToken: um código pedido enquanto a senha é
+		// redefinida não sobra depois dela.
+		var closed bool
+		if err := tx.QueryRow(ctx, "SELECT disabled OR must_change_password FROM users WHERE id::text = $1 FOR UPDATE", userID).Scan(&closed); err != nil {
+			return mapErr(err)
+		}
+		if closed {
+			return cp.ErrForbidden
+		}
+		_, err := tx.Exec(ctx, `INSERT INTO chat_codes (user_id, service, hash, expires_at) VALUES ($1, $2, $3, $4)
+			ON CONFLICT (user_id, service) DO UPDATE SET hash = $3, expires_at = $4`, userID, service, hash, expires)
+		return parentGone(err)
+	})
 }
 
 // parentGone traduz a falta do que a linha referencia: apagaram o canal, a conta ou a sandbox.
@@ -177,17 +188,23 @@ func (s *Store) EndChatMessage(ctx context.Context, service, id string) error {
 	return s.changeOne(ctx, "UPDATE chat_messages SET done = true WHERE service = $1 AND id = $2", service, id)
 }
 
-// LostChatMessages encerra e devolve as que ficaram sem resposta, e apaga as antigas.
-func (s *Store) LostChatMessages(ctx context.Context, stuck, old time.Time) ([]cp.ChatMessage, error) {
-	rows, err := s.pool.Query(ctx, "UPDATE chat_messages SET done = true WHERE NOT done AND received_at <= $1 RETURNING service, id, account, channel, thread, received_at", stuck)
+// LostChatMessages traz as que ficaram sem resposta, das mais antigas.
+func (s *Store) LostChatMessages(ctx context.Context, service string, stuck time.Time, except []string, limit int) ([]cp.ChatMessage, error) {
+	rows, err := s.pool.Query(ctx, `SELECT service, id, account, channel, thread, received_at FROM chat_messages
+		WHERE NOT done AND service = $1 AND received_at <= $2 AND channel <> ALL(coalesce($3::text[], '{}')) ORDER BY received_at, id LIMIT $4`, service, stuck, except, limit)
 	if err != nil {
 		return nil, err
 	}
-	lost, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (cp.ChatMessage, error) {
+	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (cp.ChatMessage, error) {
 		var m cp.ChatMessage
 		err := row.Scan(&m.Service, &m.ID, &m.Account, &m.Channel, &m.Thread, &m.ReceivedAt)
 		return m, err
 	})
-	_, swept := s.pool.Exec(ctx, "DELETE FROM chat_messages WHERE done AND received_at < $1", old)
-	return lost, errors.Join(err, swept)
+}
+
+// ForgetChatMessages apaga as recebidas antes de old.
+func (s *Store) ForgetChatMessages(ctx context.Context, old time.Time) (int, error) {
+	n := 0
+	err := s.pool.QueryRow(ctx, "WITH gone AS (DELETE FROM chat_messages WHERE received_at < $1 RETURNING done) SELECT count(*) FROM gone WHERE NOT done", old).Scan(&n)
+	return n, err
 }

@@ -22,7 +22,7 @@ type UserStore interface {
 	LocalUser(ctx context.Context, subject string) (User, string, error)
 	// SetPassword troca a senha de uma conta própria e encerra os logins dela, prontos ou não.
 	// dropTokens apaga também os tokens de API; devolve quantos eram.
-	SetPassword(ctx context.Context, userID, hash string, mustChange, dropTokens bool) (int, error)
+	SetPassword(ctx context.Context, userID, hash string, mustChange, dropAccess bool) (DroppedAccess, error)
 	// SetUserAccess muda o papel e o bloqueio da administração, que encerra as sessões; o do
 	// provedor (BlockedByProvider) fica como está. Devolve
 	// ErrConflict se a plataforma ficaria sem nenhum administrador com acesso.
@@ -139,7 +139,7 @@ type SecondFactorStore interface {
 	// ActivateFactor troca o fator da pessoa, os códigos de recuperação e, se pedido, a senha, e apaga os
 	// tokens; encerra os logins dela, prontos ou não. Devolve quantos tokens eram, e
 	// ErrConflict se o fator que vale não é o que a pessoa provou ter (SecondFactor.Replaces).
-	ActivateFactor(ctx context.Context, a FactorActivation) (int, error)
+	ActivateFactor(ctx context.Context, a FactorActivation) (DroppedAccess, error)
 	// SetRecoveryCodes troca os códigos de recuperação de quem tem o fator.
 	SetRecoveryCodes(ctx context.Context, factorID string, hashes []string) error
 	// UseRecoveryCode gasta um código, zera as tentativas e diz quantos restam; ErrNotFound, ele não vale.

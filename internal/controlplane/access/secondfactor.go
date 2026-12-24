@@ -196,7 +196,7 @@ func (l *Service) dropSecrets(ctx context.Context, factors ...string) {
 
 // activate confirma a chave com um código e a põe para valer. Encerra os logins da pessoa.
 // passwordHash é a senha nova de quem entrou com a provisória.
-func (l *Service) activate(ctx context.Context, user cp.User, code, passwordHash string, dropTokens bool) (codes []string, err error) {
+func (l *Service) activate(ctx context.Context, user cp.User, code, passwordHash string, dropAccess bool) (codes []string, err error) {
 	f, err := l.store.PendingFactor(ctx, user.ID)
 	if errors.Is(err, cp.ErrNotFound) || err == nil && l.now().Sub(f.CreatedAt) > setupTTL {
 		return nil, fmt.Errorf("%w: a chave venceu; comece de novo", cp.ErrConflict)
@@ -210,7 +210,7 @@ func (l *Service) activate(ctx context.Context, user cp.User, code, passwordHash
 	}
 	codes, hashes := newRecoveryCodes(user.ID)
 	dropped, err := l.store.ActivateFactor(ctx, cp.FactorActivation{
-		UserID: user.ID, ID: f.ID, Step: step, RecoveryHashes: hashes, At: l.now().UTC(), PasswordHash: passwordHash, DropTokens: dropTokens,
+		UserID: user.ID, ID: f.ID, Step: step, RecoveryHashes: hashes, At: l.now().UTC(), PasswordHash: passwordHash, DropAccess: dropAccess,
 	})
 	if errors.Is(err, cp.ErrConflict) {
 		err = fmt.Errorf("%w: o segundo fator mudou em outro lugar; comece de novo", cp.ErrConflict)
@@ -223,7 +223,7 @@ func (l *Service) activate(ctx context.Context, user cp.User, code, passwordHash
 	if f.Replaces != "" {
 		action, text = "login.second_factor_change", "O segundo fator da sua conta foi trocado por outro."
 	}
-	l.audit.Audit(ctx, user, action, user.Email, droppedTokens(dropped))
+	l.audit.Audit(ctx, user, action, user.Email, droppedText(dropped))
 	if passwordHash != "" {
 		l.audit.Audit(ctx, user, "login.password_change", user.Email, "")
 	}
@@ -405,8 +405,8 @@ func (l *Service) SetupFactor(ctx context.Context, user cp.User, password, code 
 
 // ConfirmFactor termina de ligar o segundo fator e devolve os códigos de recuperação. A chave
 // só apareceu para quem provou a senha: o código dela basta.
-func (l *Service) ConfirmFactor(ctx context.Context, user cp.User, code string, dropTokens bool) ([]string, error) {
-	return l.activate(ctx, user, code, "", dropTokens)
+func (l *Service) ConfirmFactor(ctx context.Context, user cp.User, code string, dropAccess bool) ([]string, error) {
+	return l.activate(ctx, user, code, "", dropAccess)
 }
 
 // errNoFactor é a recusa de quem mexe num segundo fator que não existe.

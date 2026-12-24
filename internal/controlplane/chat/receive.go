@@ -52,6 +52,9 @@ func (s *Service) Receive(ctx context.Context, service string, header http.Heade
 		return event.Reply, err
 	}
 	m := *event.Message
+	if !m.Direct && !m.Mention {
+		return event.Reply, nil // conversa dos outros
+	}
 	count, err := s.Store.TakeChatMessage(ctx, cp.ChatMessage{
 		Service: service, ID: m.ID, Account: m.Account, Channel: m.At.Channel, Thread: m.At.Thread, ReceivedAt: now,
 	}, now.Add(-rateWindow))
@@ -90,7 +93,8 @@ func (t *talk) handle(ctx context.Context, count int) {
 				answer = Message{Text: "Algo falhou aqui, e a mensagem não chegou ao agente. Mande de novo daqui a pouco."}
 			}
 		}
-		if _, err := t.send(ctx, t.p, t.secrets, t.m.At, answer); err != nil {
+		// Com o prazo dela: quem gastou o seu esperando precisa saber que não chegou.
+		if _, err := t.send(context.WithoutCancel(ctx), t.p, t.secrets, t.m.At, answer); err != nil {
 			return
 		}
 	}
@@ -117,22 +121,21 @@ func (t *talk) answer(ctx context.Context) (Message, error) {
 	if err != nil {
 		return Message{}, err
 	}
-	user, err := t.Store.GetUser(ctx, link.UserID)
+	release, err := t.hold(ctx, link.UserID, t.p.ID())
 	if err != nil {
 		return Message{}, err
 	}
-	if err := t.permit(ctx, user); err != nil {
-		if errors.Is(err, cp.ErrForbidden) {
-			return Message{Text: "A sua conta na plataforma não pode usar agentes agora. A mensagem não chegou.", Links: []Link{{t.PublicURL, "Abrir a plataforma"}}}, nil
-		}
-		return Message{}, err
+	defer release()
+	user, no, err := t.who(ctx, link)
+	if err != nil || no != nil {
+		return deref(no), err
 	}
 	threads, err := t.Store.ChatThreads(ctx, cp.ChatThreadFilter{UserID: user.ID, Service: t.p.ID(), Channel: t.m.At.Channel, Thread: t.m.At.Thread})
 	if err != nil {
 		return Message{}, err
 	}
 	if len(threads) == 1 && t.m.At.Thread != "" {
-		return t.toSession(ctx, user, threads[0])
+		return t.toSession(ctx, user, link, threads[0])
 	}
 	if code, ok := parseCode(t.m.Text); ok {
 		return t.link(ctx, code)
@@ -145,13 +148,58 @@ func (t *talk) answer(ctx context.Context) (Message, error) {
 		"No fio, escreva “silenciar” para parar de acompanhar a sessão."}, nil
 }
 
-// permit confere se a pessoa pode, agora, conversar com os agentes dela.
+// who é a pessoa da conta ligada, se ela ainda pode conversar; senão, o que dizer a ela.
+func (t *talk) who(ctx context.Context, link cp.ChatLink) (cp.User, *Message, error) {
+	now, err := t.Store.ChatAccount(ctx, t.p.ID(), t.m.Account)
+	if errors.Is(err, cp.ErrNotFound) || err == nil && now.UserID != link.UserID {
+		return cp.User{}, &Message{Text: "Esta conta deixou de estar ligada à plataforma. A mensagem não chegou."}, nil
+	}
+	if err != nil {
+		return cp.User{}, nil, err
+	}
+	user, err := t.Store.GetUser(ctx, link.UserID)
+	if err != nil {
+		return cp.User{}, nil, err
+	}
+	err = t.permit(ctx, user)
+	text := "A sua conta na plataforma não pode usar agentes agora. A mensagem não chegou."
+	switch {
+	case err == nil:
+		return user, nil, nil
+	case errors.Is(err, errStale):
+		text = "Faz tempo demais que você não entra na plataforma. A mensagem não chegou; saia e entre de novo nela para continuar por aqui."
+	case !errors.Is(err, cp.ErrForbidden):
+		return cp.User{}, nil, err
+	}
+	return cp.User{}, &Message{Text: text, Links: []Link{{t.PublicURL, "Abrir a plataforma"}}}, nil
+}
+
+func deref(m *Message) Message {
+	if m == nil {
+		return Message{}
+	}
+	return *m
+}
+
+// errStale recusa quem entra por um provedor de login e não entra há tempo demais: ela pode
+// ter saído dele, e a plataforma não fica sabendo.
+var errStale = fmt.Errorf("%w: falta um login recente", cp.ErrForbidden)
+
+// permit confere se a pessoa pode, agora, conversar com os agentes dela. É o que se exige de
+// um token de API, que também age sem o login.
 func (s *Service) permit(ctx context.Context, user cp.User) error {
 	if err := cp.CheckOperator(user); err != nil {
 		return err
 	}
 	if user.MustChangePassword {
 		return fmt.Errorf("%w: a senha precisa ser trocada", cp.ErrForbidden)
+	}
+	policy, err := s.Store.APITokenPolicy(ctx)
+	if err != nil {
+		return err
+	}
+	if policy.Stale(user, s.Now()) {
+		return errStale
 	}
 	if user.SecondFactor {
 		return nil
@@ -182,7 +230,9 @@ func (t *talk) link(ctx context.Context, code string) (Message, error) {
 	if err != nil {
 		return Message{}, err
 	}
-	t.Platform.Audit(ctx, user, "chat.link", t.p.ID(), "")
+	id := accountID(t.m.Account)
+	t.Platform.Audit(ctx, user, "chat.link", t.p.ID(), "conta "+id)
+	t.Platform.Notify(user.ID, "Uma conta do "+t.p.Name()+" ("+id+") foi ligada à sua conta na plataforma, e pode conversar com os seus agentes. Se não foi você, desfaça em Configurações, Avisos, e troque a senha.")
 	// O nome mostra a quem foi enganado, e mandou o código de outra pessoa, o que ele fez.
 	return Message{
 		Title: "Conta ligada",
@@ -211,7 +261,7 @@ func command(text string) commandKind {
 
 // waiting lista as sessões da pessoa que esperam por ela.
 func (t *talk) waiting(ctx context.Context, user cp.User) (Message, error) {
-	live, err := t.Live.List(ctx)
+	live, err := t.live(ctx)
 	if err != nil {
 		return Message{}, err
 	}
@@ -259,10 +309,12 @@ func talksTo(user cp.User, sb cp.Sandbox) bool {
 	return sb.OwnerID == user.ID && !sb.Locked() && cp.Can(user, cp.OpenSandbox, sb.Resource())
 }
 
-// toSession leva a mensagem de um fio ao agente da sessão dele.
-func (t *talk) toSession(ctx context.Context, user cp.User, thread cp.ChatThread) (Message, error) {
+// toSession leva a mensagem de um fio ao agente da sessão dele. Só com a vez de hold: o fio
+// não muda por baixo.
+func (t *talk) toSession(ctx context.Context, user cp.User, link cp.ChatLink, thread cp.ChatThread) (Message, error) {
 	if command(t.m.Text) == muteCommand {
-		if err := t.change(ctx, thread, func(o *cp.ChatThread) { o.Muted, o.Awaiting = true, false }); err != nil {
+		thread.Muted, thread.Awaiting = true, false
+		if err := t.Store.PutChatThread(ctx, thread); err != nil {
 			return Message{}, err
 		}
 		t.Platform.Audit(ctx, user, "chat.mute", thread.SandboxID, t.where(thread))
@@ -306,20 +358,31 @@ func (t *talk) toSession(ctx context.Context, user cp.User, thread cp.ChatThread
 	if code := refusal(session.Input); code != "" {
 		return no(notTyped[code])
 	}
+	// O que o agente disse e ainda não veio para cá sairia de vista com a mensagem nova.
+	missed := ""
+	if unsaid(thread, session) && (session.Alert.Kind == protocol.AlertDone || session.Attached == 0) {
+		if t.sayFirst(ctx, sb, session, &thread) {
+			// Levou um tempo, e o acesso pode ter acabado nele.
+			if _, no, err := t.who(ctx, link); err != nil || no != nil {
+				return deref(no), err
+			}
+		} else {
+			missed = " O que o agente disse antes dela não pôde vir para cá; leia na sessão."
+		}
+	}
 	// Antes de digitar: a resposta pode vir logo. O alerta que já está na tela é do turno
 	// anterior, e não é a resposta a esta mensagem.
-	awaiting := thread.Awaiting
-	if err := t.change(ctx, thread, func(o *cp.ChatThread) {
-		o.Awaiting, o.Muted = true, false
-		if session.Alert != nil {
-			o.ToldAt = session.Alert.At
-		}
-	}); err != nil {
+	asked := thread
+	asked.Awaiting, asked.Muted = true, false
+	if session.Alert != nil {
+		asked.ToldAt = session.Alert.At
+	}
+	if err := t.Store.PutChatThread(ctx, asked); err != nil {
 		return Message{}, err
 	}
 	delivery, err := t.Typist.SuggestInput(ctx, sb.ID, thread.Session, thread.SessionCreatedAt, line, false)
 	if refused, is := errors.AsType[*cp.NotTypedError](err); is {
-		if err := t.change(ctx, thread, func(o *cp.ChatThread) { o.Awaiting = awaiting }); err != nil {
+		if err := t.Store.PutChatThread(ctx, thread); err != nil {
 			t.Log.WarnContext(ctx, "o fio do chat não voltou ao que era", "erro", err)
 		}
 		why, known := notTyped[refused.Code]
@@ -335,13 +398,32 @@ func (t *talk) toSession(ctx context.Context, user cp.User, thread cp.ChatThread
 	switch delivery {
 	case cp.DeliverySent:
 		t.Platform.Audit(ctx, user, "chat.message", sb.ID, t.where(thread))
+		if missed != "" {
+			return Message{Text: "Entregue. A resposta do agente chega neste fio." + missed, Links: open}, nil
+		}
 		return Message{Text: "Entregue. A resposta do agente chega neste fio."}, nil
 	case cp.DeliveryUnsent:
 		t.Platform.Audit(ctx, user, "chat.message", sb.ID, t.where(thread)+", sem o Enter")
-		return Message{Text: "A mensagem está na linha do terminal, mas não foi enviada: algo mudou na sessão nesse instante. Confira lá.", Links: open}, nil
+		return Message{Text: "A mensagem está na linha do terminal, mas não foi enviada: algo mudou na sessão nesse instante. Confira lá." + missed, Links: open}, nil
 	}
 	t.Platform.Audit(ctx, user, "chat.message", sb.ID, t.where(thread)+", entrega incerta")
-	return Message{Text: "Não sei se a mensagem chegou ao agente. Confira na sessão antes de mandar de novo.", Links: open}, nil
+	return Message{Text: "Não sei se a mensagem chegou ao agente. Confira na sessão antes de mandar de novo." + missed, Links: open}, nil
+}
+
+// sayFirst manda o que o agente disse antes da mensagem que vai entrar, e anota no fio.
+func (t *talk) sayFirst(ctx context.Context, sb cp.Sandbox, session protocol.SessionInfo, thread *cp.ChatThread) bool {
+	if t.resting(t.p.ID(), thread.Channel) {
+		return false
+	}
+	at, err := t.send(ctx, t.p, t.secrets, Address{thread.Channel, thread.Thread}, t.message(ctx, sb, session, true))
+	if err != nil {
+		return false
+	}
+	said(thread, session, at)
+	if err := t.Store.PutChatThread(ctx, *thread); err != nil {
+		t.Log.ErrorContext(ctx, "o fio do chat não foi guardado", "sandbox", sb.ID, "erro", err)
+	}
+	return true
 }
 
 // where é a sessão e o canal, para a auditoria.
@@ -351,7 +433,7 @@ func (t *talk) where(thread cp.ChatThread) string {
 
 // session acha a sessão do fio entre as abertas.
 func (s *Service) session(ctx context.Context, thread cp.ChatThread) (protocol.SessionInfo, bool, error) {
-	live, err := s.Live.List(ctx)
+	live, err := s.live(ctx)
 	if err != nil {
 		return protocol.SessionInfo{}, false, err
 	}

@@ -1,6 +1,7 @@
 package chat
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -27,6 +28,7 @@ type service struct {
 	app    App
 	sent   []sent
 	fail   error
+	failTo map[string]error // por conversa
 	onSend func()
 	fios   int
 }
@@ -61,12 +63,15 @@ func (f *service) Receive(_ context.Context, r Request) (Event, error) {
 
 func (f *service) Send(_ context.Context, _ Secrets, to Address, m Message) (Address, error) {
 	f.mu.Lock()
-	defer f.mu.Unlock()
-	if f.onSend != nil {
-		f.onSend()
+	hook := f.onSend
+	f.mu.Unlock()
+	if hook != nil {
+		hook()
 	}
-	if f.fail != nil {
-		return to, f.fail
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if err := cmp.Or(f.failTo[to.Channel], f.fail); err != nil {
+		return to, err
 	}
 	if to.Thread == "" {
 		f.fios++
@@ -87,6 +92,8 @@ func (f *service) take() []sent {
 
 // sandbox são as sessões, o terminal e a resposta do agente.
 type sandbox struct {
+	mu       sync.Mutex // os avisos saem em paralelo
+	onReply  func(id string)
 	list     []cp.LiveSandbox
 	listErr  error
 	typed    []string
@@ -101,7 +108,9 @@ type sandbox struct {
 func (s *sandbox) List(context.Context) ([]cp.LiveSandbox, error) { return s.list, s.listErr }
 
 func (s *sandbox) SuggestInput(_ context.Context, id, session string, _ time.Time, text string, lineEmpty bool) (cp.SuggestionDelivery, error) {
+	s.mu.Lock()
 	s.typed = append(s.typed, fmt.Sprintf("%s/%s %v %s", id, session, lineEmpty, text))
+	s.mu.Unlock()
 	if s.onType != nil {
 		s.onType()
 	}
@@ -109,6 +118,11 @@ func (s *sandbox) SuggestInput(_ context.Context, id, session string, _ time.Tim
 }
 
 func (s *sandbox) Workspace(_ context.Context, id, path string, out any) error {
+	if s.onReply != nil {
+		s.onReply(id)
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	s.asked = append(s.asked, id+" "+path)
 	*out.(*protocol.Reply) = s.reply
 	return s.replyErr
@@ -129,12 +143,18 @@ const dm = "D1"
 
 func start(t *testing.T) *scene {
 	t.Helper()
-	c := &scene{T: t, Env: cptest.Setup(t, nil, nil), f: &service{app: App{"T1/B1", "robô (Acme)"}}, box: &sandbox{delivery: cp.DeliverySent}, now: time.Date(2026, 3, 2, 10, 0, 0, 0, time.UTC)}
+	c := &scene{T: t, Env: cptest.Setup(t, nil, nil), f: &service{app: App{"T1/B1", "robô (Acme)"}}, box: &sandbox{delivery: cp.DeliverySent}, now: time.Date(2026, 3, 2, 10, 0, 0, 123456789, time.UTC)}
 	c.db = storetest.NewFaulty(c.Store)
 	c.restart()
 	c.Svc.UseNotifier(nil, "https://agentes.example.com/")
 	c.must(c.s.Configure(ctx, c.Admin, "slack", Settings{Enabled: true, Secrets: map[string]string{"chave": "k", "token": "t"}}))
 	c.content(true)
+	for _, u := range []*cp.User{&c.Ana, &c.Bia} { // entraram agora, pelo provedor
+		u.LastLoginAt = c.now
+		saved, err := c.Store.UpsertUser(ctx, *u)
+		c.must(err)
+		*u = saved
+	}
 	for _, id := range []string{"sbx-ana", "sbx-bia"} {
 		owner := c.Ana.ID
 		if id == "sbx-bia" {
@@ -283,7 +303,7 @@ func TestIdaEVoltaPeloFio(t *testing.T) {
 	if out := c.pass(); len(out) != 0 {
 		t.Errorf("%+v", out)
 	}
-	want := []string{"Ops chat.channel slack ligado, segredos trocados", "Ana chat.link slack ", "Ana chat.message sbx-ana sessão s1, pelo Slack"}
+	want := []string{"Ops chat.channel slack ligado, segredos trocados", "Ana chat.link slack conta U-ana", "Ana chat.message sbx-ana sessão s1, pelo Slack"}
 	if got := c.audit(); !slices.Equal(got, want) {
 		t.Errorf("auditoria: %q", got)
 	}
@@ -386,7 +406,11 @@ func TestSoADonaComPermissaoDeAgora(t *testing.T) {
 	if got := c.says("U-bia", "fio-1", "apague tudo"); !strings.Contains(got, "abro um fio aqui") {
 		t.Errorf("o fio é de cada pessoa: %q", got)
 	}
-	c.must(c.receive(Incoming{ID: "grupo", Account: "U-ana", At: Address{dm, "fio-1"}, Text: "oi"}))
+	c.must(c.receive(Incoming{ID: "outros", Account: "U-ana", At: Address{dm, "fio-1"}, Text: "oi"}))
+	if out := c.f.take(); len(out) != 0 {
+		t.Errorf("a conversa dos outros não é com o app: %+v", out)
+	}
+	c.must(c.receive(Incoming{ID: "grupo", Account: "U-ana", At: Address{dm, "fio-1"}, Mention: true, Text: "oi"}))
 	if out := c.f.take(); len(out) != 1 || !strings.Contains(out[0].Text, "Só converso em mensagem direta") || len(out[0].Links) != 0 {
 		t.Errorf("%+v", out)
 	}
@@ -605,6 +629,19 @@ func TestMensagemPerdidaEContada(t *testing.T) {
 		t.Errorf("ainda no prazo: %+v", out)
 	}
 	c.now = c.now.Add(lostAfter)
+	// Enquanto não der para contar, ela não se dá por encerrada.
+	c.f.fail = ErrUnavailable
+	c.pass()
+	c.f.fail = nil
+	if out := c.pass(); len(out) != 0 {
+		t.Errorf("no descanso: %+v", out)
+	}
+	c.must(c.s.Configure(ctx, c.Admin, "slack", Settings{}))
+	c.now = c.now.Add(restAfterDown)
+	if out := c.pass(); len(out) != 0 {
+		t.Errorf("com o canal desligado: %+v", out)
+	}
+	c.must(c.s.Configure(ctx, c.Admin, "slack", Settings{Enabled: true}))
 	if out := c.pass(); len(out) != 1 || out[0].To != (Address{dm, "fio-1"}) || !strings.Contains(out[0].Text, "Não sei se") {
 		t.Errorf("%+v", out)
 	}
@@ -617,7 +654,13 @@ func TestServicoForaNaoPerdeOAviso(t *testing.T) {
 	for name, tc := range map[string]struct {
 		err  error
 		rest time.Duration
-	}{"não respondeu": {ErrUnavailable, restAfterDown}, "recusou": {&Refused{"o app foi desinstalado"}, restAfterRefusal}} {
+	}{
+		"não respondeu":      {ErrUnavailable, restAfterDown},
+		"recusou":            {&Refused{"o app foi desinstalado"}, restAfterRefusal},
+		"pediu para esperar": {&Busy{After: time.Minute}, time.Minute},
+		"não disse quanto":   {&Busy{}, restAfterDown},
+		"pediu tempo demais": {&Busy{After: time.Hour}, maxRest},
+	} {
 		t.Run(name, func(t *testing.T) {
 			c := start(t)
 			c.linkAna()
@@ -687,21 +730,307 @@ func TestOQueNaoViraAviso(t *testing.T) {
 	}
 }
 
-// A pessoa responde enquanto o fim do turno anterior ainda está saindo.
+// A pessoa responde enquanto o fim do turno anterior ainda está saindo: a mensagem dela espera
+// a vez, e nem uma resposta nem a outra se perde.
 func TestRespostaNoMeioDoAviso(t *testing.T) {
 	c := start(t)
 	c.asked()
 	c.says("U-ana", "fio-1", "um")
 	c.alert("sbx-ana", protocol.AlertDone, "Fim do um", protocol.InputReady)
-	thread, _ := c.Store.ChatThreads(ctx, cp.ChatThreadFilter{})
+	var once sync.Once
 	c.f.onSend = func() {
-		c.f.onSend = nil
-		c.must(c.s.change(ctx, thread[0], func(o *cp.ChatThread) { o.Awaiting, o.ToldAt = true, c.now }))
+		once.Do(func() {
+			body, _ := json.Marshal(Incoming{ID: "dois", Account: "U-ana", At: Address{dm, "fio-1"}, Direct: true, Text: "dois"})
+			_, err := c.s.Receive(ctx, "slack", http.Header{"X-Ok": {"k"}}, body)
+			c.must(err)
+			time.Sleep(50 * time.Millisecond) // o bastante para ela entrar, se nada a segurasse
+			c.box.mu.Lock()
+			defer c.box.mu.Unlock()
+			if len(c.box.typed) != 1 {
+				t.Error("digitou no meio do aviso")
+			}
+		})
 	}
-	c.pass()
+	c.must(c.s.Pass(ctx))
+	c.s.Wait()
+	if out := c.f.take(); len(out) != 2 || out[0].Quote != "Fim do um" || !strings.Contains(out[1].Text, "Entregue") {
+		t.Errorf("%+v", out)
+	}
 	c.alert("sbx-ana", protocol.AlertDone, "Fim do dois", protocol.InputReady)
 	if out := c.pass(); len(out) != 1 || out[0].Quote != "Fim do dois" {
 		t.Errorf("a resposta se perdeu: %+v", out)
+	}
+}
+
+// A resposta pronta e ainda não enviada sai antes de a mensagem nova a tirar de vista.
+func TestRespostaPendenteSaiAntes(t *testing.T) {
+	ready := func(t *testing.T) *scene {
+		c := start(t)
+		c.asked()
+		c.says("U-ana", "fio-1", "um")
+		c.alert("sbx-ana", protocol.AlertDone, "Fim do um", protocol.InputReady)
+		return c
+	}
+	send := func(c *scene) []sent {
+		c.must(c.receive(Incoming{ID: "dois", Account: "U-ana", At: Address{dm, "fio-1"}, Direct: true, Text: "dois"}))
+		return c.f.take()
+	}
+	t.Run("sai", func(t *testing.T) {
+		c := ready(t)
+		if out := send(c); len(out) != 2 || out[0].Quote != "Fim do um" || !strings.Contains(out[1].Text, "Entregue") || len(c.box.typed) != 2 {
+			t.Errorf("%+v", out)
+		}
+		if out := c.pass(); len(out) != 0 {
+			t.Errorf("uma vez só: %+v", out)
+		}
+	})
+	t.Run("não dá para mandar", func(t *testing.T) {
+		c := ready(t)
+		c.f.fail = &Busy{}
+		c.pass()
+		c.f.fail = nil
+		if out := send(c); len(out) != 1 || !strings.Contains(out[0].Text, "não pôde vir para cá") || len(out[0].Links) != 1 {
+			t.Errorf("%+v", out)
+		}
+	})
+	t.Run("o acesso acabou enquanto saía", func(t *testing.T) {
+		c := ready(t)
+		c.f.onSend = func() { c.must(c.Store.SetUserAccess(ctx, c.Ana.ID, cp.RoleDev, true)) }
+		if out := send(c); len(out) != 2 || !strings.Contains(out[1].Text, "não pode usar agentes agora") || len(c.box.typed) != 1 {
+			t.Errorf("%+v %q", out, c.box.typed)
+		}
+	})
+	t.Run("a conta foi desligada enquanto saía", func(t *testing.T) {
+		c := ready(t)
+		var once sync.Once
+		c.f.onSend = func() { once.Do(func() { c.must(c.Store.DeleteChatLink(ctx, c.Ana.ID, "slack")) }) }
+		if out := send(c); len(out) != 2 || !strings.Contains(out[1].Text, "deixou de estar ligada") || len(c.box.typed) != 1 {
+			t.Errorf("%+v %q", out, c.box.typed)
+		}
+	})
+	t.Run("a nova não foi digitada", func(t *testing.T) {
+		c := ready(t)
+		c.box.typeErr = &cp.NotTypedError{Code: protocol.ErrCodeDraft}
+		if out := send(c); len(out) != 2 || !strings.Contains(out[1].Text, "texto por enviar") {
+			t.Errorf("%+v", out)
+		}
+		if out := c.pass(); len(out) != 0 {
+			t.Errorf("a resposta já tinha saído: %+v", out)
+		}
+	})
+}
+
+// link liga a conta da pessoa, numa conversa só dela.
+func (c *scene) link(u cp.User, account, channel string) {
+	c.Helper()
+	code, err := c.s.NewCode(ctx, u, "slack")
+	c.must(err)
+	c.must(c.receive(Incoming{ID: "liga-" + account, Account: account, At: Address{channel, "topo"}, Direct: true, Text: code.Code}))
+	if out := c.f.take(); len(out) != 1 || out[0].Title != "Conta ligada" {
+		c.Fatalf("%+v", out)
+	}
+	c.now = c.now.Add(time.Second)
+}
+
+// both põe uma pergunta na sessão da Ana e outra na da Bia, cada uma na sua conversa.
+func (c *scene) both() {
+	c.Helper()
+	c.link(c.Ana, "U-ana", "D-ana")
+	c.link(c.Bia, "U-bia", "D-bia")
+	c.alert("sbx-bia", protocol.AlertQuestion, "Qual?", protocol.InputReady)
+	bia := c.box.list
+	c.alert("sbx-ana", protocol.AlertQuestion, "Qual?", protocol.InputReady)
+	c.box.list = append(c.box.list, bia...)
+}
+
+func TestUmaConversaNaoCalaAsOutras(t *testing.T) {
+	for name, err := range map[string]error{"mensagens demais": &Busy{After: time.Hour}, "recusada": &Refused{"a conversa não existe mais"}} {
+		t.Run(name, func(t *testing.T) {
+			c := start(t)
+			c.both()
+			c.f.failTo = map[string]error{"D-ana": err}
+			all := c.box.list
+			c.box.list = all[:1] // a da Ana falha antes de a Bia ter o que ouvir
+			if out := c.pass(); len(out) != 0 {
+				t.Errorf("%+v", out)
+			}
+			c.box.list = all
+			if out := c.pass(); len(out) != 1 || out[0].To.Channel != "D-bia" {
+				t.Errorf("o aviso da Bia ficou preso ao da Ana: %+v", out)
+			}
+			c.f.failTo = nil
+			c.now = c.now.Add(maxRest)
+			if out := c.pass(); len(out) != 1 || out[0].To.Channel != "D-ana" {
+				t.Errorf("o descanso tem um teto: %+v", out)
+			}
+		})
+	}
+}
+
+// A sandbox da Ana não responde: a Bia é avisada sem esperar por ela.
+func TestSandboxLentaSoAtrasaODono(t *testing.T) {
+	c := start(t)
+	c.both()
+	c.pass()
+	for _, who := range []string{"ana", "bia"} {
+		c.must(c.receive(Incoming{ID: "m-" + who, Account: "U-" + who, At: Address{"D-" + who, threadOf(c, who)}, Direct: true, Text: "vai"}))
+	}
+	c.f.take()
+	c.now = c.now.Add(time.Second)
+	for i := range c.box.list {
+		c.box.list[i].Sessions[0].Alert = &protocol.SessionAlert{Kind: protocol.AlertDone, Text: "Feito", At: c.now}
+	}
+	told := make(chan struct{})
+	c.f.onSend = sync.OnceFunc(func() { close(told) })
+	c.box.onReply = func(id string) {
+		if id == "sbx-ana" {
+			select {
+			case <-told:
+			case <-time.After(5 * time.Second):
+				t.Error("a Bia esperou pela sandbox da Ana")
+			}
+		}
+	}
+	if out := c.pass(); len(out) != 2 || out[0].To.Channel != "D-bia" {
+		t.Errorf("%+v", out)
+	}
+}
+
+func threadOf(c *scene, who string) string {
+	c.Helper()
+	threads, err := c.Store.ChatThreads(ctx, cp.ChatThreadFilter{Channel: "D-" + who})
+	c.must(err)
+	if len(threads) != 1 {
+		c.Fatalf("fios de %s: %+v", who, threads)
+	}
+	return threads[0].Thread
+}
+
+// Uma sandbox pode inventar quantos alertas quiser: a pessoa recebe alguns por minuto, e os
+// outros esperam.
+func TestLimiteDeAvisosPorPessoa(t *testing.T) {
+	c := start(t)
+	c.both()
+	one := c.box.list[0].Sessions[0]
+	for i := range maxNotices + 2 {
+		one.Name = fmt.Sprint("n", i)
+		c.box.list[0].Sessions = append(c.box.list[0].Sessions, one)
+	}
+	count := map[string]int{}
+	for range 3 {
+		for _, s := range c.pass() {
+			count[s.To.Channel]++
+		}
+	}
+	if count["D-ana"] != maxNotices || count["D-bia"] != 1 {
+		t.Errorf("%v", count)
+	}
+	c.now = c.now.Add(rateWindow)
+	if out := c.pass(); len(out) != 3 {
+		t.Errorf("os outros não se perdem: %d", len(out))
+	}
+}
+
+func TestMensagensPerdidasEmLotes(t *testing.T) {
+	c := start(t)
+	c.linkAna()
+	for i := range sweepBatch + 5 {
+		_, err := c.Store.TakeChatMessage(ctx, cp.ChatMessage{Service: "slack", ID: fmt.Sprintf("p-%02d", i), Account: "U-ana", Channel: dm, Thread: fmt.Sprint("t-", i/2), ReceivedAt: c.now}, c.now)
+		c.must(err)
+	}
+	c.now = c.now.Add(lostAfter + time.Second)
+	if out := c.pass(); len(out) != sweepBatch/2 {
+		t.Errorf("uma por fio, e só o lote: %d", len(out))
+	}
+	c.f.fail = ErrUnavailable
+	c.pass()
+	c.f.fail = nil
+	c.now = c.now.Add(keepMessages)
+	if out := c.pass(); len(out) != 0 {
+		t.Errorf("de ontem não interessa mais: %+v", out)
+	}
+	if lost, _ := c.Store.LostChatMessages(ctx, "slack", c.now, nil, 99); len(lost) != 0 {
+		t.Errorf("sobrou %+v", lost)
+	}
+}
+
+// Quem saiu do provedor de login não entra mais, e a plataforma não fica sabendo: sem um login
+// recente, nada entra nem sai, mesmo com os tokens de API desligados.
+func TestLoginRecente(t *testing.T) {
+	c := start(t)
+	c.asked()
+	ana, err := c.Store.GetUser(ctx, c.Ana.ID)
+	c.must(err)
+	policy, err := c.Store.APITokenPolicy(ctx)
+	c.must(err)
+	if policy.Enabled || policy.LoginDays != 30 {
+		t.Fatalf("de fábrica: %+v", policy)
+	}
+	c.now = ana.LastLoginAt.Add(30*24*time.Hour - time.Minute)
+	if got := c.says("U-ana", "fio-1", "oi"); strings.Contains(got, "Faz tempo demais") {
+		t.Errorf("ainda no prazo: %q", got)
+	}
+	c.now, c.box.typed = ana.LastLoginAt.Add(30*24*time.Hour), nil
+	c.alert("sbx-ana", protocol.AlertQuestion, "E agora?", protocol.InputReady)
+	if got := c.says("U-ana", "fio-1", "oi"); !strings.Contains(got, "saia e entre de novo") {
+		t.Errorf("%q", got)
+	}
+	if out := c.pass(); len(out) != 0 || len(c.box.typed) != 0 {
+		t.Errorf("saiu %+v e chegou %q", out, c.box.typed)
+	}
+	if err := c.s.permit(ctx, cp.User{Role: cp.RoleDev, Subject: cp.LocalPrefix + "lia"}); err != nil {
+		t.Errorf("a conta própria não é de um provedor: %v", err)
+	}
+	policy.LoginDays = 0
+	c.must(c.Store.SetAPITokenPolicy(ctx, policy))
+	if out := c.pass(); len(out) != 1 {
+		t.Errorf("0 não exige: %+v", out)
+	}
+}
+
+// Quem liga uma conta com um código alheio, ou tomou a conta da pessoa, não passa despercebido.
+func TestContaNovaEAvisada(t *testing.T) {
+	c := start(t)
+	to := &inbox{}
+	c.Svc.UseNotifier(to, "https://agentes.example.com/")
+	code, err := c.s.NewCode(ctx, c.Ana, "slack")
+	c.must(err)
+	c.must(c.receive(Incoming{ID: "l", Account: "T1/U9", At: Address{dm, "topo"}, Direct: true, Text: code.Code}))
+	c.Svc.Wait()
+	if len(to.got) != 1 || !strings.HasPrefix(to.got[0], c.Ana.ID+" ") || !strings.Contains(to.got[0], "(U9)") || !strings.Contains(to.got[0], "Se não foi você") {
+		t.Errorf("%q", to.got)
+	}
+	if list, _ := c.s.Accounts(ctx, c.Ana); list.Items[0].ID != "U9" {
+		t.Errorf("%+v", list)
+	}
+}
+
+type inbox struct{ got []string }
+
+func (i *inbox) Notify(_ context.Context, userID, text string) error {
+	i.got = append(i.got, userID+" "+text)
+	return nil
+}
+
+// O canal não foi gravado: os segredos do app novo não ficam com o canal do antigo.
+func TestSegredosVoltamSeOCanalNaoFoiGravado(t *testing.T) {
+	c := start(t)
+	fail := func() {
+		c.Helper()
+		c.db.Fail("PutChatChannel")
+		if err := c.s.Configure(ctx, c.Admin, "slack", Settings{Enabled: true, Secrets: map[string]string{"chave": "k2", "token": "t2"}}); !errors.Is(err, storetest.ErrInjected) {
+			t.Error(err)
+		}
+		c.db.Fail()
+	}
+	fail()
+	if saved, _ := c.Keys.ChatSecrets(ctx, "slack"); saved["chave"] != "k" || saved["token"] != "t" {
+		t.Errorf("%v", saved)
+	}
+	c.must(c.s.Remove(ctx, c.Admin, "slack"))
+	fail()
+	if saved, _ := c.Keys.ChatSecrets(ctx, "slack"); len(saved) != 0 {
+		t.Errorf("sobrou %v", saved)
 	}
 }
 
@@ -776,14 +1105,14 @@ func TestBancoFora(t *testing.T) {
 	down := storetest.ErrInjected
 	c := start(t)
 	c.asked()
-	for _, op := range []string{"ChatChannels", "LostChatMessages", "ChatLinks", "GetSandbox", "GetUser", "ChatThreads"} {
+	for _, op := range []string{"ChatChannels", "LostChatMessages", "ForgetChatMessages", "ChatLinks", "GetSandbox", "GetUser", "APITokenPolicy", "ChatThreads"} {
 		c.alert("sbx-ana", protocol.AlertQuestion, "Outra?", protocol.InputReady)
 		c.db.Fail(op)
 		if err := c.s.Pass(ctx); !errors.Is(err, down) {
 			t.Errorf("%s: %v", op, err)
 		}
 	}
-	for _, op := range []string{"ChatAccount", "GetUser", "ChatThreads", "GetSandbox"} {
+	for _, op := range []string{"ChatAccount", "GetUser", "APITokenPolicy", "ChatThreads", "GetSandbox"} {
 		c.db.Fail(op)
 		if got := c.says("U-ana", "fio-1", "oi"); !strings.Contains(got, "Algo falhou aqui") {
 			t.Errorf("%s: %q", op, got)
@@ -882,6 +1211,22 @@ func TestSegredoPartidoPorUmCaractereInvisivel(t *testing.T) {
 	got, _ := outgoing("use "+token[:12]+"\u200b"+token[12:]+" agora", maxQuote)
 	if strings.Contains(got, token[:12]) || !strings.Contains(got, "agora") {
 		t.Errorf("%q", got)
+	}
+}
+
+// A sandbox pode forjar uma resposta enorme: ela é cortada antes de se procurar credenciais, e
+// o corte não parte uma ao meio.
+func TestTextoEnormeECortadoAntes(t *testing.T) {
+	const token = "ghp_0123456789abcdefghijklmnopqrstuvwxyz"
+	long := strings.Repeat("a ", protocol.MaxReply/2-4) + token + strings.Repeat(" b", 1<<20)
+	if got, cut := shorten(long); !cut || len(got) > protocol.MaxReply || strings.Contains(got, "ghp_") {
+		t.Errorf("%d %v %q", len(got), cut, got[len(got)-20:])
+	}
+	if got, cut := shorten(token); cut || got != token {
+		t.Errorf("%q", got)
+	}
+	if got, cut := outgoing("a"+strings.Repeat(" ", protocol.MaxReply), maxQuote); !cut || got != "a…" {
+		t.Errorf("%q %v", got, cut)
 	}
 }
 

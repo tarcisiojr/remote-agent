@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
@@ -44,7 +45,11 @@ func Call(ctx context.Context, client *http.Client, method, url, token string, b
 	}
 	defer resp.Body.Close()
 	raw, err := io.ReadAll(io.LimitReader(resp.Body, maxAnswer))
-	if err != nil || resp.StatusCode == http.StatusTooManyRequests || resp.StatusCode >= http.StatusInternalServerError {
+	if resp.StatusCode == http.StatusTooManyRequests {
+		seconds, _ := strconv.Atoi(resp.Header.Get("Retry-After")) // uma data, ou nada, vira 0
+		return resp.StatusCode, &Busy{After: time.Duration(min(max(seconds, 0), 3600)) * time.Second}
+	}
+	if err != nil || resp.StatusCode >= http.StatusInternalServerError {
 		return resp.StatusCode, ErrUnavailable
 	}
 	if err := json.Unmarshal(raw, out); err != nil && resp.StatusCode < http.StatusMultipleChoices {

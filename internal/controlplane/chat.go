@@ -65,6 +65,10 @@ type ChatThreadFilter struct {
 	Awaiting                                             bool
 }
 
+// ChatTime é a data como o banco a guarda. A sandbox data os alertas em nanossegundos: sem
+// isto, a data lida de volta nunca seria a mesma, e o aviso se repetiria.
+func ChatTime(t time.Time) time.Time { return t.UTC().Truncate(time.Microsecond) }
+
 // ErrChatTaken recusa a conta de chat que já é de outra pessoa.
 var ErrChatTaken = errors.New("esta conta de chat já está ligada a outra pessoa")
 
@@ -80,7 +84,8 @@ type ChatStore interface {
 	// NoteChatChannel guarda quando chegou, saiu ou falhou (failure) a última mensagem.
 	NoteChatChannel(ctx context.Context, service string, received, sent bool, failure string, at time.Time) error
 
-	// PutChatCode troca o código da pessoa no serviço. Só o hash é guardado.
+	// PutChatCode troca o código da pessoa no serviço. Só o hash é guardado. ErrForbidden se a
+	// conta está bloqueada ou com a senha por trocar.
 	PutChatCode(ctx context.Context, userID, service, hash string, expires time.Time) error
 	// TakeChatCode gasta o código e liga a conta a quem o gerou, no lugar da que ela tinha.
 	// ErrNotFound se ele não existe ou venceu em l.CreatedAt; ErrChatTaken se a conta é de
@@ -102,9 +107,12 @@ type ChatStore interface {
 	TakeChatMessage(ctx context.Context, m ChatMessage, since time.Time) (int, error)
 	// EndChatMessage diz que a mensagem teve resposta.
 	EndChatMessage(ctx context.Context, service, id string) error
-	// LostChatMessages encerra e devolve as que ficaram sem resposta desde stuck, e apaga as
-	// recebidas antes de old.
-	LostChatMessages(ctx context.Context, stuck, old time.Time) ([]ChatMessage, error)
+	// LostChatMessages traz até limit mensagens do serviço sem resposta desde stuck, das mais
+	// antigas, fora as das conversas em except. Elas continuam assim até EndChatMessage.
+	LostChatMessages(ctx context.Context, service string, stuck time.Time, except []string, limit int) ([]ChatMessage, error)
+	// ForgetChatMessages apaga as recebidas antes de old, com ou sem resposta, e diz quantas
+	// ficaram sem.
+	ForgetChatMessages(ctx context.Context, old time.Time) (int, error)
 }
 
 // ChatLine é a linha que o agente recebe de quem escreve pelo chat. O começo diz de onde ela
