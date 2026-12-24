@@ -19,12 +19,12 @@ existingSecret: ""
 
 images:
   # O chart publicado aponta cada uma destas por digest (docs/operations/versoes.md).
-  controlplane: ghcr.io/tarcisiojr/remote-agents/controlplane:0.9.0
-  relay: ghcr.io/tarcisiojr/remote-agents/relay:0.9.0
-  egress: ghcr.io/tarcisiojr/remote-agents/egress:0.9.0
-  web: ghcr.io/tarcisiojr/remote-agents/web:0.9.0
-  sandbox: ghcr.io/tarcisiojr/remote-agents/sandbox:0.9.0
-  dockerd: ghcr.io/tarcisiojr/remote-agents/dockerd:0.9.0
+  controlplane: ghcr.io/tarcisiojr/remote-agents/controlplane:0.10.0
+  relay: ghcr.io/tarcisiojr/remote-agents/relay:0.10.0
+  egress: ghcr.io/tarcisiojr/remote-agents/egress:0.10.0
+  web: ghcr.io/tarcisiojr/remote-agents/web:0.10.0
+  sandbox: ghcr.io/tarcisiojr/remote-agents/sandbox:0.10.0
+  dockerd: ghcr.io/tarcisiojr/remote-agents/dockerd:0.10.0
   # Imagens do dockerd de versões anteriores que a política de admissão ainda
   # aceita: as sandboxes com Docker já criadas continuam na delas.
   previousDockerd: []

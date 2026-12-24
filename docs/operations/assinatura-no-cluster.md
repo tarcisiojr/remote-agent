@@ -25,7 +25,7 @@ Com `imageSignatures` ligado, o cluster só cria um pod da plataforma ou de uma 
    ```yaml
    images:
      agents:
-       claude: registry.example.com/remote-agents/agent-claude:0.9.0@sha256:…
+       claude: registry.example.com/remote-agents/agent-claude:0.10.0@sha256:…
    registry:
      image: registry:2.8.3@sha256:a3d8aaa63ed8681a604f1dea0aa03f100d5895b6a58ace528858a7b332415373
    ```
@@ -120,7 +120,7 @@ O motivo de uma recusa aparece no erro da sandbox, no do Helm e, para um pod, no
 Copie com o [oras](https://oras.land/docs/installation) e **`-r`**, que leva junto a assinatura, o SBOM e a proveniência. O digest não muda:
 
 ```bash
-VERSION=0.9.0
+VERSION=0.10.0
 for image in controlplane relay egress web sandbox dockerd; do
   oras cp -r ghcr.io/tarcisiojr/remote-agents/$image:$VERSION registry.example.com/remote-agents/$image:$VERSION
 done

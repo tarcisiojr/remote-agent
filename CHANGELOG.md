@@ -4,7 +4,11 @@ O que muda para quem instala e usa o Remote Agents. O formato segue o [Keep a Ch
 
 ## [Não lançado]
 
-**A conversa pelo chat e o login de cada pessoa nos servidores MCP** foram testados com serviços simulados, e ainda não com os de verdade. Comece por um espaço e um servidor de teste.
+## [0.10.0] - 2026-12-24
+
+Dá para conversar com a sessão pelo Slack ou pelo Google Chat. Cada pessoa pode entrar com a própria conta nos servidores MCP que pedem login. E o provedor de login pode mudar os times na hora, mandando os grupos por SCIM. As três novidades vêm desligadas.
+
+**A conversa pelo chat, o login nos servidores MCP e os grupos por SCIM** foram testados com serviços simulados, e ainda não com os de verdade. Comece por um espaço, um servidor e um time de teste.
 
 ### Adicionado
 
@@ -19,6 +23,14 @@ O que muda para quem instala e usa o Remote Agents. O formato segue o [Keep a Ch
 - **Um freio segura o grupo esvaziado por engano.** De fábrica, os grupos de um provedor tiram até 10 pessoas de times por hora; o aviso que passa disso é recusado inteiro, e quem administra é avisado.
 - A tela mostra os grupos que o provedor mandou, a que time cada um está ligado e quem está neles e não entra, com o motivo. A do time diz por qual grupo cada pessoa está ali.
 
+### Alterado
+
+- **A tela do SCIM abre rápido com milhares de pessoas**: a conta é feita no banco.
+
+### Corrigido
+
+- **Fechar ou recarregar a página de uma sessão** podia, num instante raro, derrubar a conexão da sandbox com a plataforma e interromper por segundos quem mais a usava.
+
 ### O que muda ao atualizar
 
 - **O aviso no espaço do Google Chat passa a levar só o link**, sem o pedido do agente nem o título da sessão. O título que o agente dá à sandbox ou ao MR também não vai, em nenhum aviso. Para voltar ao que era, ligue **Deixar conversar pelo chat**.
@@ -29,14 +41,6 @@ O que muda para quem instala e usa o Remote Agents. O formato segue o [Keep a Ch
 - **Nada muda até você escolher o SCIM como origem dos grupos.** Os que vêm do login continuam valendo do mesmo jeito.
 - **Restaurar um backup** apaga os grupos recebidos por SCIM e tira dos times quem estava por eles.
 - **Para devolver o acesso de administrador direto no banco**, o comando também solta o papel do grupo: [o passo](docs/architecture/04-seguranca.md#papéis-e-times).
-
-### Corrigido
-
-- **Fechar ou recarregar a página de uma sessão** podia, num instante raro, derrubar a conexão da sandbox com a plataforma e interromper por segundos quem mais a usava.
-
-### Alterado
-
-- **A tela do SCIM abre rápido com milhares de pessoas**: a conta é feita no banco.
 
 ## [0.9.0] - 2026-12-23
 
@@ -363,7 +367,8 @@ A primeira versão. A plataforma funciona no ambiente local e no Kubernetes, mas
 
 - Uma sandbox com mais de 30 dias deixava de conectar para sempre, no Docker e no Kubernetes. Agora ela continua conectada, e as que já tinham parado voltam ao retomar.
 
-[Não lançado]: https://github.com/tarcisiojr/remote-agents/compare/v0.9.0...main
+[Não lançado]: https://github.com/tarcisiojr/remote-agents/compare/v0.10.0...main
+[0.10.0]: https://github.com/tarcisiojr/remote-agents/compare/v0.9.0...v0.10.0
 [0.9.0]: https://github.com/tarcisiojr/remote-agents/compare/v0.8.0...v0.9.0
 [0.8.0]: https://github.com/tarcisiojr/remote-agents/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/tarcisiojr/remote-agents/compare/v0.6.0...v0.7.0
