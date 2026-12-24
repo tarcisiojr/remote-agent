@@ -48,14 +48,14 @@ func (s *Store) PutDirectory(ctx context.Context, d cp.Directory) error {
 		if _, err := tx.Exec(ctx, "SELECT 1 FROM login_providers WHERE id = $1 FOR SHARE", d.Provider); err != nil {
 			return err
 		}
-		if _, err := tx.Exec(ctx, `UPDATE directories SET enabled = $2, claim = $3, max_blocks = $4, problem = '', problem_at = NULL, notified_at = NULL,
+		if _, err := tx.Exec(ctx, `UPDATE directories SET enabled = $2, claim = $3, max_blocks = $4, problem = '', problem_at = NULL,
 			issuer = CASE provider WHEN '`+cp.SSOProvider+`' THEN $5 ELSE coalesce((SELECT issuer_url FROM login_providers WHERE id = provider), '') END
 			WHERE provider = $1`, d.Provider, d.Enabled, d.Claim, d.MaxBlocks, s.SSOIssuer); err != nil {
 			return err
 		}
 		if old.Stopped == cp.GroupsMoved {
 			// Outro servidor: os identificadores e os tokens do anterior não dizem nada sobre ele.
-			if _, err := tx.Exec(ctx, `WITH gone AS (DELETE FROM directory_users WHERE provider = $1)
+			if _, err := tx.Exec(ctx, `WITH gone AS (DELETE FROM directory_users WHERE provider = $1), told AS (DELETE FROM directory_notices WHERE provider = $1)
 				DELETE FROM directory_tokens WHERE provider = $1`, d.Provider); err != nil {
 				return err
 			}
@@ -68,15 +68,19 @@ func (s *Store) PutDirectory(ctx context.Context, d cp.Directory) error {
 }
 
 // NoteDirectoryProblem anota a última recusa.
-func (s *Store) NoteDirectoryProblem(ctx context.Context, provider, problem string, at, since time.Time) (bool, error) {
-	var due bool
-	err := s.pool.QueryRow(ctx, `WITH old AS (SELECT $5 AND (notified_at IS NULL OR notified_at <= $4) AS due FROM directories WHERE provider = $1 FOR UPDATE)
-		UPDATE directories SET problem = $2, problem_at = $3, notified_at = CASE WHEN old.due THEN $3 ELSE notified_at END
-		FROM old WHERE provider = $1 RETURNING old.due`, provider, problem, at, since, !since.IsZero()).Scan(&due)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return false, nil
+func (s *Store) NoteDirectoryProblem(ctx context.Context, provider, problem string, at time.Time) error {
+	_, err := s.pool.Exec(ctx, "UPDATE directories SET problem = $2, problem_at = $3 WHERE provider = $1", provider, problem, at)
+	return err
+}
+
+// ClaimDirectoryNotice reserva um aviso, e apaga os que já não seguram nada.
+func (s *Store) ClaimDirectoryNotice(ctx context.Context, provider, key string, at, since time.Time) (bool, error) {
+	if _, err := s.pool.Exec(ctx, "DELETE FROM directory_notices WHERE provider = $1 AND at < $2", provider, at.Add(-cp.NoticeMemory)); err != nil {
+		return false, err
 	}
-	return due, err
+	tag, err := s.pool.Exec(ctx, `INSERT INTO directory_notices (provider, key, at) SELECT provider, $2, $3 FROM directories WHERE provider = $1
+		ON CONFLICT (provider, key) DO UPDATE SET at = $3 WHERE directory_notices.at <= $4`, provider, key, at, since)
+	return tag.RowsAffected() > 0, err
 }
 
 const directoryTokenCols = "id, provider, hint, created_at, expires_at, last_used_at"
@@ -160,26 +164,32 @@ func directoryUser(ctx context.Context, db pgx.Tx, rest string, args ...any) (cp
 	return u, mapErr(err)
 }
 
-// inDirectory roda fn com o SCIM do provedor travado: as mudanças dele entram em fila.
-func (s *Store) inDirectory(ctx context.Context, provider string, fn func(pgx.Tx, cp.Directory) error) error {
+// inDirectory roda fn com o SCIM do provedor travado: as mudanças dele entram em fila. Trava
+// também os administradores, antes de qualquer conta, na ordem de quem muda o acesso à mão, e
+// diz se acc é o único que entra.
+func (s *Store) inDirectory(ctx context.Context, provider string, fn func(tx pgx.Tx, d cp.Directory, last func(acc string) bool) error) error {
 	return s.inTx(ctx, func(tx pgx.Tx) error {
 		d, err := s.directory(ctx, tx, provider, "FOR UPDATE")
 		if err != nil {
 			return err
 		}
-		return fn(tx, d)
+		admins, err := lockAdmins(ctx, tx)
+		if err != nil {
+			return err
+		}
+		return fn(tx, d, func(acc string) bool { return slices.Equal(admins, []string{acc}) })
 	})
 }
 
 // CreateDirectoryUser guarda quem o provedor mandou.
 func (s *Store) CreateDirectoryUser(ctx context.Context, u cp.DirectoryUser) (out cp.DirectoryChange, err error) {
-	err = s.inDirectory(ctx, u.Provider, func(tx pgx.Tx, d cp.Directory) error {
+	err = s.inDirectory(ctx, u.Provider, func(tx pgx.Tx, d cp.Directory, last func(string) bool) error {
 		_, err := tx.Exec(ctx, `INSERT INTO directory_users (id, provider, external_id, user_name, data, active, created_at, updated_at)
 			VALUES ($1, $2, $3, $4, $5, $6, $7, $7)`, u.ID, u.Provider, u.ExternalID, u.UserName, u.Profile, u.Active, u.CreatedAt)
 		if err != nil {
 			return mapErr(err)
 		}
-		out, err = s.settle(ctx, tx, d, u, u.CreatedAt, true)
+		out, err = s.settle(ctx, tx, d, last, u, u.CreatedAt, true)
 		return err
 	})
 	return out, err
@@ -187,7 +197,7 @@ func (s *Store) CreateDirectoryUser(ctx context.Context, u cp.DirectoryUser) (ou
 
 // ChangeDirectoryUser muda a pessoa e a conta dela.
 func (s *Store) ChangeDirectoryUser(ctx context.Context, provider, id string, at time.Time, change func(*cp.DirectoryUser) error) (out cp.DirectoryChange, err error) {
-	err = s.inDirectory(ctx, provider, func(tx pgx.Tx, d cp.Directory) error {
+	err = s.inDirectory(ctx, provider, func(tx pgx.Tx, d cp.Directory, last func(string) bool) error {
 		u, err := directoryUser(ctx, tx, "provider = $1 AND id = $2 AND deleted_at IS NULL", provider, id)
 		if err != nil {
 			return err
@@ -196,7 +206,7 @@ func (s *Store) ChangeDirectoryUser(ctx context.Context, provider, id string, at
 		if err := change(&u); err != nil {
 			return err
 		}
-		out, err = s.settle(ctx, tx, d, u, at, true)
+		out, err = s.settle(ctx, tx, d, last, u, at, true)
 		out.Before = before
 		return err
 	})
@@ -205,17 +215,16 @@ func (s *Store) ChangeDirectoryUser(ctx context.Context, provider, id string, at
 
 // settle acha a conta de u, bloqueia-a ou a devolve, e grava u. sent diz que foi um aviso do
 // provedor, e não um login: só ele conta no freio e como último aviso.
-func (s *Store) settle(ctx context.Context, tx pgx.Tx, d cp.Directory, u cp.DirectoryUser, at time.Time, sent bool) (out cp.DirectoryChange, err error) {
+func (s *Store) settle(ctx context.Context, tx pgx.Tx, d cp.Directory, last func(string) bool, u cp.DirectoryUser, at time.Time, sent bool) (out cp.DirectoryChange, err error) {
 	if u.AccountID == "" {
 		if u.AccountID, u.Conflict, err = accountFor(ctx, tx, d, u); err != nil {
 			return out, err
 		}
+	} else if err := tx.QueryRow(ctx, "SELECT $1 <> $2 AND EXISTS (SELECT 1 FROM directory_logins WHERE provider = $3 AND external_id = $4 AND account_id::text <> $5)",
+		d.Claim, cp.SubClaim, u.Provider, u.ExternalID, u.AccountID).Scan(&u.Conflict); err != nil {
+		return out, err
 	}
 	if u.AccountID != "" {
-		admins, err := lockAdmins(ctx, tx)
-		if err != nil {
-			return out, err
-		}
 		if out.Account, err = scanUser(tx.QueryRow(ctx, "SELECT "+userCols+" FROM users WHERE id::text = $1 FOR UPDATE OF users", u.AccountID)); err != nil {
 			return out, err
 		}
@@ -223,25 +232,26 @@ func (s *Store) settle(ctx context.Context, tx pgx.Tx, d cp.Directory, u cp.Dire
 		if err := tx.QueryRow(ctx, "SELECT count(*) FROM directory_users WHERE provider = $1 AND blocked_at > $2", u.Provider, at.Add(-cp.BrakeWindow)).Scan(&recent); err != nil {
 			return out, err
 		}
-		if out.Blocked, out.Released, err = cp.DirectoryBlock(d, u, out.Account, recent, slices.Equal(admins, []string{u.AccountID}), sent); err != nil {
+		if out.Blocked, out.Released, err = cp.DirectoryBlock(d, u, out.Account, recent, last(u.AccountID), sent); err != nil {
 			return out, err
 		}
 	}
 	if out.Blocked || out.Released {
-		_, err := tx.Exec(ctx, "UPDATE users SET blocked_by_provider = $2, disabled = $2 OR blocked_by_admin WHERE id::text = $1", u.AccountID, out.Blocked)
-		if err == nil && out.Blocked {
-			// Depois de mudar a pessoa: um token criado ao mesmo tempo já aparece aqui.
-			_, err = tx.Exec(ctx, "WITH out AS (DELETE FROM web_sessions WHERE user_id::text = $1) DELETE FROM api_tokens WHERE owner_id::text = $1", u.AccountID)
-		}
-		if err != nil {
+		if _, err := tx.Exec(ctx, "UPDATE users SET blocked_by_provider = $2, disabled = $2 OR blocked_by_admin WHERE id::text = $1", u.AccountID, out.Blocked); err != nil {
 			return out, err
 		}
-		u.BlockedAt = nil
-		if out.Blocked && !out.Account.Disabled {
+		if sent && out.Blocked && !out.Account.Disabled {
 			u.BlockedAt = &at
 		}
 		out.Account.BlockedByProvider = out.Blocked
 		out.Account.Disabled = out.Blocked || out.Account.BlockedByAdmin
+	}
+	if u.AccountID != "" && (u.Off() || out.Released) {
+		// Também na repetição e ao religar: um login ou um token criado ao mesmo tempo que o
+		// corte não pode voltar a valer.
+		if err := dropAccess(ctx, tx, u.AccountID); err != nil {
+			return out, err
+		}
 	}
 	u.UpdatedAt = at
 	if _, err := tx.Exec(ctx, `UPDATE directory_users SET external_id = $2, user_name = $3, data = $4, active = $5, account_id = NULLIF($6, '')::uuid,
@@ -254,6 +264,13 @@ func (s *Store) settle(ctx context.Context, tx pgx.Tx, d cp.Directory, u cp.Dire
 		_, err = tx.Exec(ctx, "UPDATE directories SET last_change_at = $2 WHERE provider = $1", u.Provider, at)
 	}
 	return out, err
+}
+
+// dropAccess apaga os logins, também os que esperam o segundo fator, e os tokens de API de uma conta.
+func dropAccess(ctx context.Context, tx pgx.Tx, accountID string) error {
+	_, err := tx.Exec(ctx, `WITH out AS (DELETE FROM web_sessions WHERE user_id::text = $1), steps AS (DELETE FROM login_steps WHERE user_id::text = $1)
+		DELETE FROM api_tokens WHERE owner_id::text = $1`, accountID)
+	return err
 }
 
 // accountFor acha a conta do provedor que tem o identificador de u. conflict diz que mais de
@@ -302,7 +319,7 @@ func (s *Store) FindDirectoryUsers(ctx context.Context, provider string, q cp.Di
 
 // MeetDirectory liga a conta que acabou de entrar à pessoa que o provedor mandou.
 func (s *Store) MeetDirectory(ctx context.Context, provider, accountID, key string, at time.Time) (out cp.DirectoryChange, err error) {
-	err = s.inDirectory(ctx, provider, func(tx pgx.Tx, d cp.Directory) error {
+	err = s.inDirectory(ctx, provider, func(tx pgx.Tx, d cp.Directory, last func(string) bool) error {
 		out = cp.DirectoryChange{}
 		var err error
 		if out.Account, err = scanUser(tx.QueryRow(ctx, "SELECT "+userCols+" FROM users WHERE id::text = $1", accountID)); err != nil {
@@ -317,9 +334,10 @@ func (s *Store) MeetDirectory(ctx context.Context, provider, accountID, key stri
 				return err
 			}
 		}
-		// A que já é desta conta; senão, a que tem o identificador, e a apagada só se não há outra.
-		u, err := directoryUser(ctx, tx, `provider = $1 AND (account_id::text = $2 OR account_id IS NULL AND external_id = $3)
-			ORDER BY deleted_at IS NOT NULL, account_id IS NULL, created_at DESC, id LIMIT 1`, provider, accountID, key)
+		// A que já é desta conta; senão, a que tem o identificador, mesmo que já seja de outra
+		// conta. A apagada, só se não há uma viva.
+		u, err := directoryUser(ctx, tx, `provider = $1 AND (account_id::text = $2 OR external_id = $3 AND $3 <> '')
+			ORDER BY deleted_at IS NOT NULL, CASE WHEN account_id::text = $2 THEN 0 WHEN account_id IS NULL THEN 1 ELSE 2 END, created_at DESC, id LIMIT 1`, provider, accountID, key)
 		if errors.Is(err, cp.ErrNotFound) {
 			return nil
 		}
@@ -329,16 +347,62 @@ func (s *Store) MeetDirectory(ctx context.Context, provider, accountID, key stri
 		if !d.Enabled && !u.Restored {
 			return nil
 		}
-		before := u
-		u.Confirm()
-		out, err = s.settle(ctx, tx, d, u, at, false)
+		me, before := out.Account, u
+		if u.AccountID != "" && u.AccountID != accountID {
+			u.Conflict = true
+			out.User = u
+			_, err = tx.Exec(ctx, "UPDATE directory_users SET conflict = true WHERE id = $1", u.ID)
+		} else {
+			u.Confirm()
+			out, err = s.settle(ctx, tx, d, last, u, at, false)
+		}
 		out.Before = before
-		return err
+		if err != nil {
+			return err
+		}
+		if out.User.AccountID != accountID {
+			// Ninguém foi ligado: a conta é a de quem entrou, sem mudança.
+			out.Account, out.Refused = me, out.User.Off()
+			if out.Refused && last(accountID) {
+				return cp.ErrLastAdmin
+			}
+		}
+		return nil
 	})
 	return out, err
 }
 
+// ManagedAccounts são as contas que um provedor desliga e religa.
+func (s *Store) ManagedAccounts(ctx context.Context, provider string) ([]string, error) {
+	rows, err := s.pool.Query(ctx, `SELECT DISTINCT u.id::text FROM directory_users d JOIN users u ON u.id = d.account_id
+		WHERE d.provider = $1 AND (d.deleted_at IS NULL OR u.blocked_by_provider) ORDER BY 1`, provider)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, pgx.RowTo[string])
+}
+
+// SweepDirectoryUsers apaga os registros que não recusam mais ninguém.
+func (s *Store) SweepDirectoryUsers(ctx context.Context, provider string, at time.Time, keepFor time.Duration, keep int) error {
+	_, err := s.pool.Exec(ctx, `DELETE FROM directory_users d WHERE provider = $1 AND deleted_at IS NOT NULL AND (
+			deleted_at <= $2 AND EXISTS (SELECT 1 FROM directory_users o WHERE o.provider = d.provider AND (o.created_at, o.id) > (d.created_at, d.id)
+				AND (o.account_id = d.account_id OR d.account_id IS NULL AND o.external_id = d.external_id))
+			OR account_id IS NULL AND deleted_at <= $3
+			OR id IN (SELECT id FROM directory_users WHERE provider = $1 AND deleted_at IS NOT NULL AND account_id IS NULL ORDER BY deleted_at DESC, id OFFSET $4))`,
+		provider, at.Add(-cp.BrakeWindow), at.Add(-keepFor), keep)
+	return err
+}
+
 // ReleaseFromProvider desfaz o bloqueio do provedor.
 func (s *Store) ReleaseFromProvider(ctx context.Context, accountID string) error {
-	return s.changeOne(ctx, "UPDATE users SET blocked_by_provider = false, disabled = blocked_by_admin WHERE id::text = $1", accountID)
+	return s.inTx(ctx, func(tx pgx.Tx) error {
+		tag, err := tx.Exec(ctx, "UPDATE users SET blocked_by_provider = false, disabled = blocked_by_admin WHERE id::text = $1", accountID)
+		if err != nil {
+			return err
+		}
+		if tag.RowsAffected() == 0 {
+			return cp.ErrNotFound
+		}
+		return dropAccess(ctx, tx, accountID)
+	})
 }

@@ -19,6 +19,8 @@ const (
 	DefaultMaxBlocks = 10
 	// BrakeWindow é o período em que os desligamentos são contados.
 	BrakeWindow = time.Hour
+	// NoticeMemory é por quanto tempo se lembra que um aviso saiu.
+	NoticeMemory = 7 * 24 * time.Hour
 	// MaxDirectoryTokens é quantos tokens de um provedor valem ao mesmo tempo.
 	MaxDirectoryTokens = 2
 )
@@ -93,12 +95,14 @@ type DirectoryUser struct {
 	Active     bool
 	// AccountID é a conta dela na plataforma; vazio até um login provar qual é.
 	AccountID string
-	// Conflict diz que mais de uma conta serviria: nenhuma foi ligada.
+	// Conflict diz que mais de uma conta tem o identificador: a que já estava ligada continua,
+	// e nenhuma outra é.
 	Conflict bool
 	// Restored diz que ela veio de um backup, e o provedor pode tê-la desligado depois: fica
 	// desligada até ele a reenviar ou ela entrar por ele.
 	Restored bool
-	// BlockedAt é quando o provedor desligou a conta.
+	// BlockedAt é a última vez que um aviso do provedor tirou o acesso da conta. É o que o freio
+	// conta: religar não o apaga.
 	BlockedAt *time.Time
 	CreatedAt time.Time
 	UpdatedAt time.Time
@@ -132,6 +136,9 @@ type DirectoryChange struct {
 	Account User
 	// Blocked e Released dizem que a conta mudou agora.
 	Blocked, Released bool
+	// Refused diz que quem entrou tem o identificador de alguém que o provedor desligou, mas
+	// não é a conta ligada: o login não vale.
+	Refused bool
 }
 
 // DirectoryBlock decide se a conta acc muda por causa de u. recent são os desligamentos do
@@ -178,11 +185,13 @@ type DirectoryStore interface {
 	// Directory devolve NewDirectory se ninguém o ligou.
 	Directory(ctx context.Context, provider string) (Directory, error)
 	// PutDirectory guarda Enabled, Claim e MaxBlocks, para o provedor como ele é agora, e apaga
-	// o problema. Se o endereço dele mudou, apaga as pessoas e os tokens do anterior.
+	// o problema. Se o endereço dele mudou, apaga as pessoas, os tokens e os avisos do anterior.
 	PutDirectory(ctx context.Context, d Directory) error
-	// NoteDirectoryProblem anota a última recusa. Diz se é hora de avisar quem administra: o
-	// último aviso foi até since; zero não avisa.
-	NoteDirectoryProblem(ctx context.Context, provider, problem string, at, since time.Time) (notify bool, err error)
+	// NoteDirectoryProblem anota a última recusa.
+	NoteDirectoryProblem(ctx context.Context, provider, problem string, at time.Time) error
+	// ClaimDirectoryNotice reserva um aviso: diz se o último igual, pela chave, foi até since.
+	// Quem pergunta ao mesmo tempo não o ganha duas vezes.
+	ClaimDirectoryNotice(ctx context.Context, provider, key string, at, since time.Time) (bool, error)
 
 	// CreateDirectoryToken dá ao que já vale até until para acabar, e apaga os vencidos.
 	// ErrConflict se já há MaxDirectoryTokens.
@@ -205,6 +214,13 @@ type DirectoryStore interface {
 	// MeetDirectory liga a conta que acabou de entrar à pessoa que o provedor mandou. key é o
 	// que o login trouxe no campo combinado; vazio, ele não veio.
 	MeetDirectory(ctx context.Context, provider, accountID, key string, at time.Time) (DirectoryChange, error)
+	// ManagedAccounts são as contas que um provedor desliga e religa: as das pessoas que ele
+	// mandou, e as que ele bloqueou e depois apagou.
+	ManagedAccounts(ctx context.Context, provider string) ([]string, error)
+	// SweepDirectoryUsers apaga os registros de quem o provedor apagou e que não recusam mais
+	// ninguém: os que outro substituiu, depois de at menos BrakeWindow, e os sem conta com mais
+	// de keepFor ou além dos keep mais novos.
+	SweepDirectoryUsers(ctx context.Context, provider string, at time.Time, keepFor time.Duration, keep int) error
 	// ReleaseFromProvider desfaz o bloqueio de um provedor que não responde mais pela pessoa.
 	ReleaseFromProvider(ctx context.Context, accountID string) error
 }

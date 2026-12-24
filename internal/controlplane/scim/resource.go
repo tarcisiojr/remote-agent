@@ -15,11 +15,10 @@ import (
 const (
 	MediaType = "application/scim+json"
 
-	userSchema       = "urn:ietf:params:scim:schemas:core:2.0:User"
-	enterpriseSchema = "urn:ietf:params:scim:schemas:extension:enterprise:2.0:User"
-	listSchema       = "urn:ietf:params:scim:api:messages:2.0:ListResponse"
-	patchSchema      = "urn:ietf:params:scim:api:messages:2.0:PatchOp"
-	errorSchema      = "urn:ietf:params:scim:api:messages:2.0:Error"
+	userSchema  = "urn:ietf:params:scim:schemas:core:2.0:User"
+	listSchema  = "urn:ietf:params:scim:api:messages:2.0:ListResponse"
+	patchSchema = "urn:ietf:params:scim:api:messages:2.0:PatchOp"
+	errorSchema = "urn:ietf:params:scim:api:messages:2.0:Error"
 
 	// maxText é o maior valor guardado de um campo.
 	maxText = 256
@@ -73,7 +72,7 @@ func AsError(err error) *Error {
 	case errors.Is(err, cp.ErrNotFound):
 		return &Error{Status: 404, Detail: "não encontrado"}
 	case errors.Is(err, cp.ErrDirectoryBrake):
-		return &Error{Status: 429, Detail: err.Error() + "; quem administra a plataforma foi avisado", Retry: 10 * time.Minute}
+		return &Error{Status: 429, Detail: err.Error(), Retry: 10 * time.Minute}
 	case errors.Is(err, cp.ErrLastAdmin):
 		return &Error{Status: 409, Detail: "esta pessoa é o último administrador que consegue entrar na plataforma; escolha outro antes"}
 	case errors.Is(err, cp.ErrConflict):

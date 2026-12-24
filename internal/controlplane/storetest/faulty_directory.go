@@ -15,8 +15,20 @@ func (f *Faulty) PutDirectory(ctx context.Context, d cp.Directory) error {
 	return run(f, "PutDirectory", func() error { return f.Store.PutDirectory(ctx, d) })
 }
 
-func (f *Faulty) NoteDirectoryProblem(ctx context.Context, provider, problem string, at, since time.Time) (bool, error) {
-	return query(f, "NoteDirectoryProblem", func() (bool, error) { return f.Store.NoteDirectoryProblem(ctx, provider, problem, at, since) })
+func (f *Faulty) NoteDirectoryProblem(ctx context.Context, provider, problem string, at time.Time) error {
+	return run(f, "NoteDirectoryProblem", func() error { return f.Store.NoteDirectoryProblem(ctx, provider, problem, at) })
+}
+
+func (f *Faulty) ClaimDirectoryNotice(ctx context.Context, provider, key string, at, since time.Time) (bool, error) {
+	return query(f, "ClaimDirectoryNotice", func() (bool, error) { return f.Store.ClaimDirectoryNotice(ctx, provider, key, at, since) })
+}
+
+func (f *Faulty) ManagedAccounts(ctx context.Context, provider string) ([]string, error) {
+	return query(f, "ManagedAccounts", func() ([]string, error) { return f.Store.ManagedAccounts(ctx, provider) })
+}
+
+func (f *Faulty) SweepDirectoryUsers(ctx context.Context, provider string, at time.Time, keepFor time.Duration, keep int) error {
+	return run(f, "SweepDirectoryUsers", func() error { return f.Store.SweepDirectoryUsers(ctx, provider, at, keepFor, keep) })
 }
 
 func (f *Faulty) CreateDirectoryToken(ctx context.Context, t cp.DirectoryToken, secret string, until time.Time) error {

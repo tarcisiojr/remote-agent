@@ -20,6 +20,9 @@ const (
 	maxFilter = 1000
 )
 
+// idForm é a forma dos identificadores daqui: outra coisa não existe, e não chega ao banco.
+var idForm = regexp.MustCompile(`^[A-Za-z0-9-]{1,64}$`)
+
 // Query é o que o provedor pede numa busca, como veio.
 type Query struct{ Filter, StartIndex, Count string }
 
@@ -86,6 +89,9 @@ func (s *Service) Find(ctx context.Context, c Caller, q Query, base string) (Lis
 
 // Get devolve uma pessoa.
 func (s *Service) Get(ctx context.Context, c Caller, id, base string) (User, error) {
+	if !idForm.MatchString(id) {
+		return User{}, cp.ErrNotFound
+	}
 	list, _, err := s.store.FindDirectoryUsers(ctx, c.provider, cp.DirectoryQuery{Field: cp.DirectoryByID, Value: id, Limit: 1})
 	if err != nil {
 		return User{}, err
@@ -115,12 +121,9 @@ func (s *Service) Create(ctx context.Context, c Caller, raw []byte, base string)
 	}
 	out, err := s.store.CreateDirectoryUser(ctx, u)
 	if err != nil {
-		return User{}, s.failed(ctx, c, u.UserName, err)
+		return User{}, s.failed(ctx, c, u.ID, u.UserName, err)
 	}
 	s.platform.Audit(context.WithoutCancel(ctx), author(c.name), "directory.user_create", out.User.ID, u.UserName)
-	if out.User.Conflict {
-		s.refused(ctx, c.provider, c.name, "mais de uma conta tem o identificador de "+u.UserName+", e nenhuma foi ligada", true)
-	}
 	s.settled(ctx, c.name, out)
 	return c.user(out.User, base), nil
 }
@@ -145,6 +148,9 @@ func (s *Service) Patch(ctx context.Context, c Caller, id string, raw []byte, ba
 
 // Delete apaga uma pessoa e desliga a conta dela. Os recursos ficam.
 func (s *Service) Delete(ctx context.Context, c Caller, id string) error {
+	if !idForm.MatchString(id) {
+		return cp.ErrNotFound
+	}
 	at := s.now().UTC()
 	name := ""
 	out, err := s.store.ChangeDirectoryUser(ctx, c.provider, id, at, func(u *cp.DirectoryUser) error {
@@ -154,7 +160,7 @@ func (s *Service) Delete(ctx context.Context, c Caller, id string) error {
 		return nil
 	})
 	if err != nil {
-		return s.failed(ctx, c, name, err)
+		return s.failed(ctx, c, id, name, err)
 	}
 	s.platform.Audit(context.WithoutCancel(ctx), author(c.name), "directory.user_delete", id, name)
 	s.settled(ctx, c.name, out)
@@ -162,6 +168,9 @@ func (s *Service) Delete(ctx context.Context, c Caller, id string) error {
 }
 
 func (s *Service) change(ctx context.Context, c Caller, id, base string, change func(*cp.DirectoryUser) error) (User, error) {
+	if !idForm.MatchString(id) {
+		return User{}, cp.ErrNotFound
+	}
 	name := ""
 	out, err := s.store.ChangeDirectoryUser(ctx, c.provider, id, s.now().UTC(), func(u *cp.DirectoryUser) error {
 		name = u.UserName
@@ -171,7 +180,7 @@ func (s *Service) change(ctx context.Context, c Caller, id, base string, change 
 		return check(*u)
 	})
 	if err != nil {
-		return User{}, s.failed(ctx, c, name, err)
+		return User{}, s.failed(ctx, c, id, name, err)
 	}
 	if changed(out.Before, out.User) {
 		s.platform.Audit(context.WithoutCancel(ctx), author(c.name), "directory.user_update", id, out.User.UserName)
@@ -186,12 +195,12 @@ func changed(a, b cp.DirectoryUser) bool {
 }
 
 // failed anota a recusa de uma mudança. O freio e o último administrador pedem alguém.
-func (s *Service) failed(ctx context.Context, c Caller, who string, err error) error {
+func (s *Service) failed(ctx context.Context, c Caller, id, who string, err error) error {
 	switch {
 	case errors.Is(err, cp.ErrDirectoryBrake):
-		s.refused(ctx, c.provider, c.name, "o freio segurou o desligamento de "+who+": já foram muitos na última hora. Se estiver certo, aumente o limite", true)
+		s.refused(ctx, c.provider, "brake", id, "o freio segurou o desligamento de "+who+": já foram muitos na última hora. Se estiver certo, aumente o limite")
 	case errors.Is(err, cp.ErrLastAdmin):
-		s.refused(ctx, c.provider, c.name, "o provedor quis desligar "+who+", que é o último administrador com acesso", true)
+		s.refused(ctx, c.provider, "last_admin", id, "o provedor quis desligar "+who+", que é o último administrador com acesso")
 	default:
 		return s.note(ctx, c, err)
 	}
@@ -202,7 +211,7 @@ func (s *Service) failed(ctx context.Context, c Caller, who string, err error) e
 // procurar quem não existe, fica de fora.
 func (s *Service) note(ctx context.Context, c Caller, err error) error {
 	if e := AsError(err); e != nil && e.Status != 404 && e.Type != uniqueness {
-		s.refused(ctx, c.provider, c.name, e.Detail, false)
+		s.problem(ctx, c.provider, e.Detail)
 	}
 	return err
 }

@@ -8,8 +8,15 @@ CREATE TABLE directories (
     issuer         text NOT NULL DEFAULT '', -- o endereço do provedor quando isto foi guardado
     last_change_at timestamptz,
     problem        text NOT NULL DEFAULT '',
-    problem_at     timestamptz,
-    notified_at    timestamptz -- o último aviso de recusa a quem administra
+    problem_at     timestamptz
+);
+
+-- Os avisos e registros que não se repetem a cada pedido do provedor, por assunto.
+CREATE TABLE directory_notices (
+    provider text NOT NULL REFERENCES directories (provider) ON DELETE CASCADE,
+    key      text NOT NULL,
+    at       timestamptz NOT NULL,
+    PRIMARY KEY (provider, key)
 );
 
 CREATE TABLE directory_tokens (
@@ -31,9 +38,9 @@ CREATE TABLE directory_users (
     data        jsonb NOT NULL DEFAULT '{}', -- nome e e-mail, como vieram
     active      boolean NOT NULL,
     account_id  uuid REFERENCES users (id) ON DELETE SET NULL, -- nulo até um login provar de quem é
-    conflict    boolean NOT NULL DEFAULT false, -- mais de uma conta serviria
+    conflict    boolean NOT NULL DEFAULT false, -- mais de uma conta tem o identificador
     restored    boolean NOT NULL DEFAULT false, -- de um backup: espera o provedor ou um login confirmar
-    blocked_at  timestamptz, -- quando desligou a conta
+    blocked_at  timestamptz, -- a última vez que um aviso desligou a conta; religar não apaga
     created_at  timestamptz NOT NULL,
     updated_at  timestamptz NOT NULL,
     deleted_at  timestamptz

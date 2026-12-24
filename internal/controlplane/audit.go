@@ -27,7 +27,7 @@ var openDetails = []string{
 	"trigger.create", "trigger.delete", "trigger.users", "trigger.listen", "trigger.agent", "trigger.warm", "trigger.review", "trigger.fix", "trigger.wait_days", "trigger.prints", "trigger.variables", "review.publish", "print.publish", "print.publish_failed",
 	"task.start", "task.issue", "task.done", "task.rejected", "task.move_sandbox", "task.wait", "task.cancel", "task.confirm", "task.ci", "task.ci_stopped",
 	"person.create", "person.access", "person.last_admin", "person.password_reset", "person.logins_end", "auth.logout_place", "person.second_factor_reset", "login.password_change", "login.second_factor_on", "login.second_factor_change", "login.second_factor_off", "login.second_factor_errors", "login.recovery_codes", "login.recovery_code", "login.provider_create", "login.provider_update", "login.provider_delete", "login.groups_update", "login.groups_unread",
-	"directory.update", "directory.token_create", "directory.token_revoke", "directory.user_create", "directory.user_update", "directory.user_link", "directory.user_off", "directory.user_on", "directory.user_delete", "directory.refused",
+	"directory.update", "directory.token_create", "directory.token_revoke", "directory.user_create", "directory.user_update", "directory.user_link", "directory.user_off", "directory.user_lost", "directory.user_on", "directory.user_delete", "directory.refused",
 	"organization.update", "organization.policy_apply", "organization.repositories", "team.repositories", "team.create", "team.update", "team.delete", "team.member_add", "team.member_role", "team.member_remove",
 	"team.variable_put", "team.variable_delete",
 	// As dos servidores pessoais (mcp.personal_*) ficam de fora. Do lado do servidor, todos são a

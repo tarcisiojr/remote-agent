@@ -99,6 +99,8 @@ func TestPatch(t *testing.T) {
 		{`{"op":"replace","path":"emails[primary eq true]","value":{"value":"d@example.com"}}`, "ana@example.com|ana|Ana L|true| Ana L|d@example.com"},
 		{`{"op":"replace","path":"emails","value":"e@example.com"},{"op":"replace","path":"name","value":{"formatted":"Ana Lima"}}`, "ana@example.com|ana|Ana L|true|Ana Lima Ana L|e@example.com"},
 		{`{"op":"replace","path":"urn:ietf:params:scim:schemas:core:2.0:User:userName","value":"ana2@example.com"},{"op":"replace","path":"externalId","value":"ana2"}`, "ana2@example.com|ana2|Ana L|true|Ana Lima Ana L|e@example.com"},
+		{`{"op":"replace","value":{"urn:ietf:params:scim:schemas:core:2.0:User":{"displayName":"Ana N"},"urn:acme:params:scim:schemas:extension:rh:1.0:User":{"centro":"7"},"urn:acme:rh:cargo":"x"}}`, "ana2@example.com|ana2|Ana N|true|Ana Lima Ana L|e@example.com"},
+		{`{"op":"add","path":"urn:ietf:params:scim:schemas:core:2.0:User","value":{"displayName":"Ana P"}},{"op":"remove","path":"urn:acme:rh"},{"op":"add","path":"urn:acme:rh:cargo","value":"x"}`, "ana2@example.com|ana2|Ana P|true|Ana Lima Ana L|e@example.com"},
 		{`{"op":"remove","path":"name"},{"op":"remove","path":"emails"},{"op":"remove","path":"displayName"},{"op":"add","path":"active","value":"FALSE"}`, "ana2@example.com|ana2||false"},
 		{`{"op":"replace","path":"name.formatted","value":"F"},{"op":"replace","path":"name.givenName","value":"G"},{"op":"replace","path":"displayName","value":null},{"op":"add","path":"title","value":"x"},{"op":"add","path":"addresses[type eq \"work\"].locality","value":"x"},{"op":"add","path":"phoneNumbers[type eq \"work\"].value","value":"1"},{"op":"add","path":"name.middleName","value":"x"},{"op":"add","path":"roles","value":[{"value":"admin"}]}`, "ana2@example.com|ana2||false|F G "},
 	} {
@@ -114,7 +116,9 @@ func TestPatch(t *testing.T) {
 		`{"op":"replace","path":"name","value":7}`: "invalidValue", `{"op":"replace","path":"emails","value":7}`: "invalidValue",
 		`{"op":"replace","path":"id","value":"x"}`: "mutability", `{"op":"add","path":"groups","value":[]}`: "mutability", `{"op":"add","path":"inventado","value":"x"}`: "invalidPath",
 		// Um erro no fim não deixa valer o começo.
-		`{"op":"replace","path":"displayName","value":"meio"},{"op":"replace","path":"inventado","value":1}`: "invalidPath",
+		`{"op":"replace","path":"displayName","value":"meio"},{"op":"replace","path":"inventado","value":1}`:                        "invalidPath",
+		`{"op":"remove","path":"urn:ietf:params:scim:schemas:core:2.0:User"}`:                                                       "noTarget",
+		`{"op":"replace","value":{"urn:ietf:params:scim:schemas:core:2.0:User":{"urn:ietf:params:scim:schemas:core:2.0:User":{}}}}`: "invalidPath",
 		``: "invalidValue", strings.TrimSuffix(strings.Repeat(turnOff+",", 101), ","): "invalidValue",
 	} {
 		_, err := c.s.Patch(ctx, caller, u.ID, patchOf(ops), base)

@@ -31,6 +31,7 @@ const (
 	RoutineNetwork      = "network"
 	RoutinePrints       = "prints"
 	RoutineRetention    = "retention"
+	RoutineDirectory    = "scim"
 )
 
 // Meter recebe as medidas do domínio. Os nomes são os das constantes acima:

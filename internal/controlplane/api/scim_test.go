@@ -142,3 +142,41 @@ func TestSCIMNaoContaUmErroInterno(t *testing.T) {
 		t.Errorf("%d %s", status, out)
 	}
 }
+
+// Duas contas com o mesmo identificador: o login de cada uma continua valendo, e deixa de
+// valer quando o provedor desliga quem o tem.
+func TestSCIMEmConflitoNoLogin(t *testing.T) {
+	h := newSCIM(t)
+	h.idp.Claims["email_verified"] = true
+	h.idp.Claims["oid"] = "o-1"
+	want(t, h.admin, "PUT", h.admCP, `{"enabled":true,"claim":"oid"}`, 200)
+	enter := func(sub string, ok bool) {
+		t.Helper()
+		h.idp.Claims["sub"] = sub
+		browser, to := enterWith(t, h.harness, h.idp, h.id)
+		if ok != (to == "/") {
+			t.Fatalf("%s: %s", sub, to)
+		}
+		status := 401
+		if ok {
+			status = 200
+		}
+		want(t, browser, "GET", h.ts.URL+"/api/v1/me", "", status)
+	}
+	enter("um", true)
+	enter("dois", true)
+	u := decode[scim.User](t, h.call(t, "POST", "/Users", `{"externalId":"o-1","userName":"x@example.com"}`, 201))
+	for range 2 {
+		enter("um", true)
+		enter("dois", true)
+	}
+	h.call(t, "PUT", "/Users/"+u.ID, `{"userName":"x@example.com","active":false}`, 200)
+	for range 2 {
+		enter("um", false)
+		enter("dois", false)
+	}
+	for _, id := range []string{"%00", "%ff"} {
+		h.call(t, "GET", "/Users/"+id, "", 404)
+		h.call(t, "DELETE", "/Users/"+id, "", 404)
+	}
+}

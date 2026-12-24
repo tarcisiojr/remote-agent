@@ -428,9 +428,7 @@ func TestLoginDeQuemOProvedorMandou(t *testing.T) {
 	gone := c.person("gil", cp.RoleDev)
 	_, err = c.s.Met(ctx, gone, map[string]any{"oid": "o-gil"})
 	c.must(errors.Join(err, c.s.Delete(ctx, caller, c.create(caller, "o-gil").ID)))
-	accounts, err := c.Store.ListUsers(ctx)
-	c.must(err)
-	managed, err := c.s.Managed(ctx, accounts)
+	managed, err := c.s.Managed(ctx)
 	if err != nil || !managed[gone.ID] || !managed[ana.ID] || !managed[leo.ID] || managed[bia.ID] || managed[""] {
 		t.Errorf("%v %v", managed, err)
 	}
@@ -485,15 +483,19 @@ func TestFalhasDoBanco(t *testing.T) {
 		}},
 		{"Directory", func() error { _, _, err := c.s.NewToken(ctx, c.Admin, c.provider, 0); return err }},
 		{"CreateDirectoryToken", func() error { _, _, err := c.s.NewToken(ctx, c.Admin, c.provider, 0); return err }},
-		{"ListLoginProviders", func() error { _, err := c.s.Managed(ctx, nil); return err }},
-		{"Directory", func() error { _, err := c.s.Managed(ctx, nil); return err }},
-		{"FindDirectoryUsers", func() error { _, err := c.s.Managed(ctx, nil); return err }},
+		{"ListLoginProviders", func() error { _, err := c.s.Managed(ctx); return err }},
+		{"Directory", func() error { _, err := c.s.Managed(ctx); return err }},
+		{"ManagedAccounts", func() error { _, err := c.s.Managed(ctx); return err }},
 		{"FindDirectoryUsers", func() error { _, err := c.s.Find(ctx, caller, scim.Query{}, base); return err }},
 		{"FindDirectoryUsers", func() error { _, err := c.s.Get(ctx, caller, u.ID, base); return err }},
 		{"FindDirectoryUsers", func() error { _, err := c.s.Create(ctx, caller, body("x"), base); return err }},
 		{"CreateDirectoryUser", func() error { _, err := c.s.Create(ctx, caller, body("x"), base); return err }},
 		{"DeleteDirectoryToken", func() error { return c.s.RevokeToken(ctx, c.Admin, c.provider, "x") }},
 		{"ChangeDirectoryUser", func() error { return c.s.Delete(ctx, caller, u.ID) }},
+		{"ListLoginProviders", func() error { return c.s.Maintain(ctx) }},
+		{"Directory", func() error { return c.s.Maintain(ctx) }},
+		{"SweepDirectoryUsers", func() error { return c.s.Maintain(ctx) }},
+		{"ListDirectoryTokens", func() error { return c.s.Maintain(ctx) }},
 	} {
 		c.db.Fail(f.method)
 		if err := f.do(); !errors.Is(err, storetest.ErrInjected) {
@@ -501,11 +503,234 @@ func TestFalhasDoBanco(t *testing.T) {
 		}
 	}
 	// O que só avisa não desfaz o desligamento.
-	c.db.Fail("ListUsers", "NoteDirectoryProblem")
+	c.create(caller, "sem-conta", `"active":false`)
+	c.db.Fail("ListUsers", "NoteDirectoryProblem", "ClaimDirectoryNotice")
 	if _, err := c.s.Patch(ctx, caller, u.ID, patchOf(turnOff), base); err != nil {
 		t.Error(err)
 	}
 	if _, err := c.s.Patch(ctx, caller, u.ID, []byte(`{`), base); err == nil {
 		t.Error("corpo quebrado")
+	}
+}
+
+// O provedor desliga alguém que a plataforma não sabe quem é: ele não vê erro, e quem
+// administra fica sabendo que nada foi bloqueado.
+func TestDesligadaSemContaAchada(t *testing.T) {
+	c := setup(t)
+	caller := c.on("oid", 10)
+	ana := c.person("ana", cp.RoleDev) // entrou antes de o SCIM ser ligado
+	c.create(caller, "nunca-entrou", `"active":false`)
+	if len(c.notices.sent) != 0 {
+		t.Errorf("sem uma conta parecida, não há o que avisar: %v", c.notices.sent)
+	}
+	u := c.create(caller, "o-ana", `"emails":[{"value":"ANA@example.com"}]`)
+	for range 2 {
+		off, err := c.s.Patch(ctx, caller, u.ID, patchOf(turnOff), base)
+		if err != nil || off.Active {
+			t.Fatalf("%+v %v", off, err)
+		}
+	}
+	v, err := c.s.Show(ctx, c.Admin, c.provider)
+	c.must(err)
+	if c.account(ana.ID).Disabled || len(c.notices.sent) != 1 || !strings.Contains(c.notices.sent[0], "não sabe qual é a conta") || !strings.Contains(v.Problem, "nenhuma foi bloqueada") {
+		t.Errorf("%v %q", c.notices.sent, v.Problem)
+	}
+	if v.Pending[scim.Lost] != 2 || v.Attention[0].Problem != scim.Lost || v.Attention[0].UserID != ana.ID || v.Attention[1].UserID != "" {
+		t.Errorf("primeiro quem parece ter conta: %+v", v.Attention)
+	}
+	if got := strings.Join(c.audited(), "\n"); strings.Count(got, "user_lost") != 2 || !strings.Contains(got, "nunca-entrou@example.com") {
+		t.Error(got)
+	}
+	// Quem entra com o identificador é recusada, como sempre.
+	if got, err := c.s.Met(ctx, ana, map[string]any{"oid": "o-ana"}); err != nil || !got.Disabled {
+		t.Errorf("%+v %v", got, err)
+	}
+	// Apagar tira os dados, e o aviso sai com os que havia.
+	bia := c.create(caller, "o-bia", `"emails":[{"value":"bia@example.com"}]`)
+	c.person("bia", cp.RoleDev)
+	c.must(c.s.Delete(ctx, caller, bia.ID))
+	if last := c.notices.sent[len(c.notices.sent)-1]; !strings.Contains(last, "o-bia@example.com") {
+		t.Error(last)
+	}
+	// Muitas ao mesmo tempo não viram uma enxurrada.
+	for i := range 15 {
+		name := fmt.Sprint("p", i)
+		c.person(name, cp.RoleDev)
+		c.create(caller, "o-"+name, `"active":false,"emails":[{"value":"`+name+`@example.com"}]`)
+	}
+	if n := len(c.notices.sent); n != 10 || !strings.Contains(c.notices.sent[9], "Pode haver outras") {
+		t.Errorf("%d avisos: %v", n, c.notices.sent)
+	}
+}
+
+func TestLoginEmConflito(t *testing.T) {
+	c := setup(t)
+	caller := c.on("oid", 10)
+	ana, bia := c.person("ana", cp.RoleDev), c.person("bia", cp.RoleDev)
+	key := map[string]any{"oid": "o-1"}
+	for _, u := range []cp.User{ana, bia} {
+		_, err := c.s.Met(ctx, u, key)
+		c.must(err)
+	}
+	u := c.create(caller, "o-1")
+	for range 2 {
+		for _, want := range []cp.User{ana, bia} {
+			if got, err := c.s.Met(ctx, want, key); err != nil || got.ID != want.ID || got.Disabled {
+				t.Fatalf("ligada, quem entrou continua sendo quem é: %+v %v", got, err)
+			}
+		}
+	}
+	_, err := c.s.Patch(ctx, caller, u.ID, patchOf(turnOff), base)
+	c.must(err)
+	for range 2 {
+		if _, err := c.s.Met(ctx, bia, key); !errors.Is(err, cp.ErrForbidden) {
+			t.Fatalf("desligada: %v", err)
+		}
+	}
+	all := strings.Join(c.notices.sent, "\n")
+	for _, want := range []string{"mais de uma conta", "nenhuma foi bloqueada", "o login de bia@example.com foi recusado"} {
+		if strings.Count(all, want) != 1 {
+			t.Errorf("%q: %s", want, all)
+		}
+	}
+	if c.account(ana.ID).Disabled || c.account(bia.ID).Disabled || len(c.cut) != 0 {
+		t.Error("nenhuma é bloqueada: não se sabe qual é")
+	}
+}
+
+// Um aviso de rotina não pode esconder o do freio nem o do último administrador.
+func TestCadaAssuntoTemOSeuAviso(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		c := setup(t)
+		caller := c.on("", 1)
+		c.person("ana", cp.RoleDev)
+		c.person("bia", cp.RoleDev)
+		chief := c.person("chefe", cp.RoleAdmin)
+		c.must(c.logins.SetAccess(ctx, c.Bia, c.Admin.ID, cp.RoleAdmin, true))
+		_, err := c.s.Met(ctx, chief, nil) // um login sem o campo
+		c.must(err)
+		a, b, last := c.create(caller, "ana"), c.create(caller, "bia"), c.create(caller, "chefe")
+		off := func(id string) error {
+			_, err := c.s.Patch(ctx, caller, id, patchOf(turnOff), base)
+			return err
+		}
+		c.must(off(a.ID))
+		for range 3 {
+			err := off(b.ID)
+			scimErr(t, err, 429, "")
+			if strings.Contains(scim.AsError(err).Detail, "avisad") {
+				t.Errorf("não diz que avisou alguém: %v", err)
+			}
+			scimErr(t, off(last.ID), 409, "")
+		}
+		all := strings.Join(c.notices.sent, "\n")
+		if len(c.notices.sent) != 3 || !strings.Contains(all, "não trouxe o campo") || !strings.Contains(all, "o freio segurou") || !strings.Contains(all, "último administrador") {
+			t.Error(all)
+		}
+		count := func(what string) int { return strings.Count(strings.Join(c.audited(), "\n"), what) }
+		if count("o freio segurou o desligamento de bia") != 1 || count("quis desligar chefe") != 1 {
+			t.Error(c.audited())
+		}
+		time.Sleep(time.Minute)
+		scimErr(t, off(b.ID), 429, "")
+		if count("o freio segurou o desligamento de bia") != 2 || len(c.notices.sent) != 3 {
+			t.Errorf("a tentativa seguinte fica na auditoria, sem outro aviso: %v %v", c.audited(), c.notices.sent)
+		}
+	})
+}
+
+type rounds chan error
+
+func (r rounds) Routine(name string, err error) {
+	if name == cp.RoutineDirectory {
+		r <- err
+	}
+}
+
+// Sem token que valha, ou parado, o provedor não chama: quem avisa é a rotina.
+func TestAvisaDoSCIMQueParou(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		c := setup(t)
+		day := 24 * time.Hour
+		told := func(want ...string) {
+			t.Helper()
+			c.must(c.s.Maintain(ctx))
+			c.must(c.s.Maintain(ctx)) // a rodada seguinte não repete
+			if len(c.notices.sent) != len(want) {
+				t.Fatalf("quer %v: %v", want, c.notices.sent)
+			}
+			for i, w := range want {
+				if !strings.Contains(c.notices.sent[i], w) {
+					t.Errorf("quer %q: %s", w, c.notices.sent[i])
+				}
+			}
+			c.notices.sent = nil
+		}
+		token := func(days int) string {
+			t.Helper()
+			_, secret, err := c.s.NewToken(ctx, c.Admin, c.provider, days)
+			c.must(err)
+			return secret
+		}
+		told()
+		_, err := c.s.Configure(ctx, c.Admin, c.provider, scim.Settings{Enabled: true})
+		c.must(err)
+		told() // acabou de ser ligado: a tela pede o token
+		caller, err := c.s.Caller(ctx, token(30))
+		c.must(err)
+		c.create(caller, "ana")
+		time.Sleep(22 * day)
+		told()
+		time.Sleep(2 * day)
+		told("vence em")
+		time.Sleep(6 * day)
+		told("nenhum token vale")
+		time.Sleep(8 * day)
+		told("nenhum token vale") // lembra a cada semana
+
+		// Na troca, o anterior vence sozinho, e isso não é um problema.
+		token(0)
+		token(0)
+		told()
+		time.Sleep(8 * day)
+		told()
+		p, err := c.logins.Provider(ctx, c.provider)
+		c.must(err)
+		p.IssuerURL = "https://outro.example.com"
+		c.must(c.db.PutLoginProvider(ctx, p))
+		told("o SCIM parou")
+		_, err = c.s.Configure(ctx, c.Admin, c.provider, scim.Settings{})
+		c.must(err)
+		told()
+
+		done := make(rounds)
+		c.s.Meter = done
+		run, stop := context.WithCancel(ctx)
+		go c.s.Watch(run, time.Minute)
+		if err := <-done; err != nil {
+			t.Error(err)
+		}
+		c.db.Fail("ListLoginProviders")
+		if err := <-done; !errors.Is(err, storetest.ErrInjected) {
+			t.Error(err)
+		}
+		stop()
+		synctest.Wait()
+	})
+}
+
+func TestIdentificadorQueNaoExiste(t *testing.T) {
+	c := setup(t)
+	caller := c.on("", 10)
+	c.db.Fail("FindDirectoryUsers", "ChangeDirectoryUser", "DeleteDirectoryToken") // nem chega ao banco
+	for _, id := range []string{"\x00", "\xff", "", strings.Repeat("a", 65), "a b"} {
+		_, get := c.s.Get(ctx, caller, id, base)
+		_, put := c.s.Replace(ctx, caller, id, body("x"), base)
+		_, patch := c.s.Patch(ctx, caller, id, patchOf(turnOff), base)
+		for _, err := range []error{get, put, patch, c.s.Delete(ctx, caller, id), c.s.RevokeToken(ctx, c.Admin, c.provider, id)} {
+			if !errors.Is(err, cp.ErrNotFound) {
+				t.Errorf("%q: %v", id, err)
+			}
+		}
 	}
 }

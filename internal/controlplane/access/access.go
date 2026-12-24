@@ -394,7 +394,7 @@ func (l *Service) SetAccess(ctx context.Context, actor cp.User, userID string, r
 		return fmt.Errorf("%w: o papel desta pessoa vem do provedor de login", cp.ErrConflict)
 	}
 	// Mudar só o papel de quem o provedor desligou não cria um bloqueio da administração.
-	byAdmin := disabled && (u.BlockedByAdmin || !u.Disabled)
+	byAdmin := disabled && (u.BlockedByAdmin || !u.BlockedByProvider)
 	if !disabled && u.BlockedByProvider {
 		if err := l.release(ctx, u); err != nil {
 			return err

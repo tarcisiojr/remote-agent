@@ -28,8 +28,12 @@ const (
 	maxBrake     = 10000
 	// useEvery é de quanto em quanto tempo o último uso é gravado.
 	useEvery = 5 * time.Minute
-	// noticeEvery é de quanto em quanto tempo quem administra é avisado das recusas.
+	// noticeEvery é de quanto em quanto tempo quem administra é avisado do mesmo assunto.
 	noticeEvery = time.Hour
+	// recordEvery é de quanto em quanto tempo a mesma recusa volta à auditoria: o provedor a repete.
+	recordEvery = time.Minute
+	// lostNotices é quantas pessoas desligadas sem conta achada são avisadas uma a uma por hora.
+	lostNotices = 10
 	// maxPeople é quantas pessoas um provedor pode mandar.
 	maxPeople = 100_000
 	// attentionLimit é quantas pessoas a tela mostra em cada situação.
@@ -71,6 +75,9 @@ type Service struct {
 	CutOff      func(ctx context.Context, userID string)
 	LoginsEnded func(ctx context.Context)
 
+	// Meter recebe o fim de cada rodada de Watch; nil não mede.
+	Meter interface{ Routine(name string, err error) }
+
 	mu      sync.Mutex
 	buckets map[string]bucket // por provedor
 }
@@ -86,10 +93,12 @@ func New(store Store, platform Platform, log *slog.Logger) *Service {
 	return &Service{store: store, platform: platform, log: log, now: time.Now, buckets: map[string]bucket{}}
 }
 
+const ssoName = "SSO da instalação"
+
 // name é o nome de um provedor de login.
 func (s *Service) name(ctx context.Context, provider string) (string, error) {
 	if provider == cp.SSOProvider {
-		return "SSO da instalação", nil
+		return ssoName, nil
 	}
 	list, err := s.store.ListLoginProviders(ctx)
 	if err != nil {
@@ -123,8 +132,10 @@ type Problem string
 const (
 	// Waiting: o provedor a mandou, e ela ainda não entrou.
 	Waiting Problem = "waiting"
-	// Conflict: mais de uma conta serviria.
+	// Conflict: mais de uma conta tem o identificador.
 	Conflict Problem = "conflict"
+	// Lost: o provedor a desligou, e nenhuma conta foi achada para bloquear.
+	Lost Problem = "lost"
 	// Restored: veio de um backup e espera confirmação.
 	Restored Problem = "restored"
 	// Unmanaged: entra por este provedor, mas ele não a mandou: não a desliga.
@@ -181,19 +192,31 @@ func (v *View) review(people []cp.DirectoryUser, accounts []cp.User) {
 		}
 	}
 	sent := map[string]bool{}
+	var lost []Attention
 	for _, u := range people {
 		if sent[u.AccountID] = true; u.Off() && !u.Restored {
 			v.Off++
 		}
 		name, email := display(u), cmp.Or(u.Profile.Email, u.UserName)
 		switch {
+		case u.AccountID == "" && u.Off() && !u.Restored:
+			id := ""
+			if same := lookalikes(accounts, u); len(same) > 0 {
+				id = same[0].ID
+			}
+			lost = append(lost, Attention{Name: name, Email: email, UserID: id})
 		case u.Conflict:
-			add(Conflict, name, email, "")
+			add(Conflict, name, email, u.AccountID)
 		case u.Restored:
 			add(Restored, name, email, u.AccountID)
-		case u.AccountID == "" && u.Active:
+		case u.AccountID == "":
 			add(Waiting, name, email, "")
 		}
+	}
+	// Primeiro quem parece ter uma conta ativa: é quem pode continuar entrando.
+	slices.SortStableFunc(lost, func(a, b Attention) int { return -cmp.Compare(min(len(a.UserID), 1), min(len(b.UserID), 1)) })
+	for _, a := range lost {
+		add(Lost, a.Name, a.Email, a.UserID)
 	}
 	for _, a := range accounts {
 		if a.Origin() != v.Provider {
@@ -218,18 +241,32 @@ func sameEmail(accounts []cp.User, a cp.User) []cp.User {
 	})
 }
 
+// lookalikes são as contas ativas do provedor de u com o e-mail ou o nome de entrada dela. Só
+// servem para avisar: o e-mail não prova de quem é a conta.
+func lookalikes(accounts []cp.User, u cp.DirectoryUser) []cp.User {
+	return slices.DeleteFunc(slices.Clone(accounts), func(a cp.User) bool {
+		return a.Disabled || a.Email == "" || a.Origin() != u.Provider || !strings.EqualFold(a.Email, u.Profile.Email) && !strings.EqualFold(a.Email, u.UserName)
+	})
+}
+
 func display(u cp.DirectoryUser) string {
 	return cmp.Or(u.Profile.DisplayName, u.Profile.Formatted, strings.TrimSpace(u.Profile.GivenName+" "+u.Profile.FamilyName), u.UserName)
 }
 
-// Managed diz, de accounts, quais um provedor mandou, e por isso desliga e religa.
-func (s *Service) Managed(ctx context.Context, accounts []cp.User) (map[string]bool, error) {
+// sources são os provedores que podem falar SCIM, com o nome de cada um.
+func (s *Service) sources(ctx context.Context) ([]cp.LoginProvider, error) {
 	list, err := s.store.ListLoginProviders(ctx)
+	return append([]cp.LoginProvider{{ID: cp.SSOProvider, Name: ssoName}}, list...), err
+}
+
+// Managed diz que contas um provedor desliga e religa.
+func (s *Service) Managed(ctx context.Context) (map[string]bool, error) {
+	list, err := s.sources(ctx)
 	if err != nil {
 		return nil, err
 	}
 	out := map[string]bool{}
-	for _, provider := range append([]cp.LoginProvider{{ID: cp.SSOProvider}}, list...) {
+	for _, provider := range list {
 		d, err := s.store.Directory(ctx, provider.ID)
 		if err != nil {
 			return nil, err
@@ -237,23 +274,12 @@ func (s *Service) Managed(ctx context.Context, accounts []cp.User) (map[string]b
 		if !d.Active() {
 			continue
 		}
-		people, _, err := s.store.FindDirectoryUsers(ctx, provider.ID, cp.DirectoryQuery{Limit: maxPeople})
+		accounts, err := s.store.ManagedAccounts(ctx, provider.ID)
 		if err != nil {
 			return nil, err
 		}
-		for _, u := range people {
-			out[u.AccountID] = u.AccountID != ""
-		}
-		// Quem ele apagou não está na lista, e só ele devolve o acesso.
-		for _, a := range accounts {
-			if !a.BlockedByProvider || out[a.ID] || a.Origin() != provider.ID {
-				continue
-			}
-			_, known, err := s.store.FindDirectoryUsers(ctx, provider.ID, cp.DirectoryQuery{Field: cp.DirectoryByAccount, Value: a.ID})
-			if err != nil {
-				return nil, err
-			}
-			out[a.ID] = known > 0
+		for _, id := range accounts {
+			out[id] = true
 		}
 	}
 	return out, nil
@@ -362,6 +388,9 @@ func (s *Service) RevokeToken(ctx context.Context, user cp.User, provider, id st
 	if err := cp.Authorize(user, cp.ManageAccess, cp.OrgWide); err != nil {
 		return err
 	}
+	if !idForm.MatchString(id) {
+		return cp.ErrNotFound
+	}
 	if err := s.store.DeleteDirectoryToken(ctx, provider, id); err != nil {
 		return err
 	}
@@ -448,12 +477,12 @@ func (s *Service) Met(ctx context.Context, user cp.User, claims map[string]any) 
 	}
 	key, _ := claims[d.Claim].(string)
 	if d.Active() && key == "" {
-		s.refused(ctx, provider, provider, "um login não trouxe o campo "+d.Claim+", e a pessoa não foi achada", true)
+		s.refused(ctx, provider, "claim", "", "um login não trouxe o campo "+d.Claim+", e a pessoa não foi achada")
 	}
 	out, err := s.store.MeetDirectory(ctx, provider, user.ID, key, s.now().UTC())
 	if errors.Is(err, cp.ErrLastAdmin) {
 		// Quem ele desligou é o único administrador que entra: recusá-lo trancaria a plataforma.
-		s.refused(ctx, provider, provider, "o provedor desligou "+user.Email+", que é o último administrador com acesso", true)
+		s.refused(ctx, provider, "last_admin", user.ID, "o provedor desligou "+user.Email+", que é o último administrador com acesso")
 		return user, nil
 	}
 	if err != nil {
@@ -463,25 +492,33 @@ func (s *Service) Met(ctx context.Context, user cp.User, claims map[string]any) 
 	if err != nil {
 		name = provider // só o nome na auditoria
 	}
-	if out.User.Conflict && !out.Before.Conflict {
-		s.refused(ctx, provider, provider, "mais de uma conta tem o identificador de "+out.User.UserName+", e nenhuma foi ligada", true)
-	}
 	s.settled(ctx, name, out)
+	if out.Refused {
+		s.refused(ctx, provider, "login", user.ID, "o login de "+user.Email+" foi recusado: tem o identificador de alguém que o provedor desligou, mas a conta não está ligada a essa pessoa. Se for ela, bloqueie a conta em Pessoas")
+		return user, cp.ErrForbidden
+	}
 	return out.Account, nil
 }
 
-// settled faz a conta que mudou perder o que está aberto, e registra. Repetir um
-// desligamento encerra tudo de novo: a primeira vez pode ter parado no meio.
+// settled faz a conta que mudou perder o que está aberto, registra, e avisa do que o provedor
+// pediu e não alcançou uma conta. Repetir um desligamento encerra tudo de novo: a primeira
+// vez pode ter parado no meio.
 func (s *Service) settled(ctx context.Context, name string, out cp.DirectoryChange) {
 	ctx = context.WithoutCancel(ctx)
-	acc := out.Account
-	if out.User.AccountID == "" {
+	u, acc := out.User, out.Account
+	if u.Conflict && !out.Before.Conflict {
+		s.refused(ctx, u.Provider, "conflict", "", "mais de uma conta tem o identificador de "+known(out).UserName+", e o provedor não alcança todas")
+	}
+	if u.AccountID == "" {
+		s.lost(ctx, name, out)
+	}
+	if u.AccountID == "" || u.AccountID != acc.ID {
 		return
 	}
 	if out.Before.AccountID == "" {
 		s.platform.Audit(ctx, author(name), "directory.user_link", acc.ID, acc.Email)
 	}
-	if out.User.Off() {
+	if u.Off() {
 		if s.LoginsEnded != nil {
 			s.LoginsEnded(ctx)
 		}
@@ -500,6 +537,42 @@ func (s *Service) settled(ctx context.Context, name string, out cp.DirectoryChan
 	}
 }
 
+// known é a pessoa com os dados que o provedor mandou: apagar os tira.
+func known(out cp.DirectoryChange) cp.DirectoryUser {
+	if out.User.DeletedAt != nil {
+		return out.Before
+	}
+	return out.User
+}
+
+// lost registra que o provedor desligou alguém sem conta achada: nada foi bloqueado. Se uma
+// conta ativa pode ser dela, avisa: ela continua entrando até alguém a bloquear.
+func (s *Service) lost(ctx context.Context, name string, out cp.DirectoryChange) {
+	before := out.Before
+	if !out.User.Off() || out.User.Restored || before.ID != "" && before.Off() && !before.Restored {
+		return
+	}
+	u := known(out)
+	s.platform.Audit(ctx, author(name), "directory.user_lost", u.ID, u.UserName)
+	accounts, err := s.store.ListUsers(ctx)
+	if err != nil {
+		s.log.WarnContext(ctx, "as contas parecidas com a de quem foi desligada não foram conferidas", "pessoa", u.ID, "erro", err)
+	} else if !out.User.Conflict && len(lookalikes(accounts, u)) == 0 {
+		return
+	}
+	problem := "o provedor desligou " + u.UserName + ", mas a plataforma não sabe qual é a conta dela, e nenhuma foi bloqueada. Se ela tem uma, bloqueie-a em Pessoas"
+	s.problem(ctx, u.Provider, problem)
+	for i := range lostNotices { // cada pessoa tem o seu aviso, até o limite da hora
+		if s.claim(ctx, u.Provider, fmt.Sprint("lost:", i), noticeEvery) {
+			if i == lostNotices-1 {
+				problem += ". Pode haver outras: a lista está na tela"
+			}
+			s.tell(ctx, name, problem)
+			return
+		}
+	}
+}
+
 // warnOthers avisa que quem foi desligada tem outras contas com o mesmo e-mail.
 func (s *Service) warnOthers(ctx context.Context, name string, acc cp.User) {
 	accounts, err := s.store.ListUsers(ctx)
@@ -513,24 +586,42 @@ func (s *Service) warnOthers(ctx context.Context, name string, acc cp.User) {
 	}
 }
 
-// refused anota o que não foi feito, na tela, na auditoria e, com tell, para quem
-// administra, no máximo uma vez por hora.
-func (s *Service) refused(ctx context.Context, provider, name, problem string, tell bool) {
+// refused anota o que não foi feito, na tela, na auditoria e para quem administra. Cada
+// assunto (kind) tem o seu limite: um não esconde o outro. Com who, a recusa vai sempre para
+// a auditoria, sem uma linha igual a cada tentativa do provedor; sem who, só junto do aviso.
+func (s *Service) refused(ctx context.Context, provider, kind, who, problem string) {
 	ctx = context.WithoutCancel(ctx)
-	if known, err := s.name(ctx, provider); err == nil {
-		name = known
-	}
-	now := s.now().UTC()
-	since := now.Add(-noticeEvery)
-	if !tell {
-		since = time.Time{}
-	}
-	due, err := s.store.NoteDirectoryProblem(ctx, provider, problem, now, since)
+	name, err := s.name(ctx, provider)
 	if err != nil {
+		name = provider
+	}
+	s.problem(ctx, provider, problem)
+	told := s.claim(ctx, provider, kind, noticeEvery)
+	if who == "" && told || who != "" && s.claim(ctx, provider, kind+":"+who, recordEvery) {
+		s.platform.Audit(ctx, author(name), "directory.refused", provider, problem)
+	}
+	if told {
+		s.tell(ctx, name, problem)
+	}
+}
+
+func (s *Service) tell(ctx context.Context, name, problem string) {
+	s.platform.NotifyAdmins(ctx, fmt.Sprintf("*SCIM* · %s: %s. Confira em Configurações > Acesso.", notify.Plain(name), notify.Plain(problem)))
+}
+
+// problem mostra na tela a última recusa.
+func (s *Service) problem(ctx context.Context, provider, problem string) {
+	if err := s.store.NoteDirectoryProblem(ctx, provider, problem, s.now().UTC()); err != nil {
 		s.log.WarnContext(ctx, "recusa do SCIM não anotada", "provedor", provider, "motivo", problem, "erro", err)
 	}
-	if due { // o provedor repete o pedido recusado: um registro por aviso basta
-		s.platform.Audit(ctx, author(name), "directory.refused", provider, problem)
-		s.platform.NotifyAdmins(ctx, fmt.Sprintf("*SCIM* · %s: %s. Confira em Configurações > Acesso.", notify.Plain(name), notify.Plain(problem)))
+}
+
+// claim diz se é hora de avisar de key outra vez.
+func (s *Service) claim(ctx context.Context, provider, key string, every time.Duration) bool {
+	now := s.now().UTC()
+	due, err := s.store.ClaimDirectoryNotice(ctx, provider, key, now, now.Add(-every))
+	if err != nil {
+		s.log.WarnContext(ctx, "aviso do SCIM não reservado", "provedor", provider, "assunto", key, "erro", err)
 	}
+	return due && err == nil
 }

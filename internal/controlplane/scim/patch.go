@@ -59,17 +59,30 @@ func patch(u *cp.DirectoryUser, ops []operation) error {
 		if kind == "remove" {
 			return bad(noTarget, "remove precisa de um caminho (path)")
 		}
-		var fields map[string]json.RawMessage
-		if json.Unmarshal(op.Value, &fields) != nil || fields == nil {
-			return bad(invalidValue, "sem caminho (path), value é um objeto com os campos")
+		if err := applyAll(u, kind, op.Value, true); err != nil {
+			return err
 		}
-		for _, path := range slices.Sorted(maps.Keys(fields)) {
-			if low := strings.ToLower(path); low == "schemas" || low == "id" || low == "meta" {
-				continue // repetidos do recurso, e não um pedido de mudança
-			}
-			if err := apply(u, kind, path, fields[path]); err != nil {
-				return err
-			}
+	}
+	return nil
+}
+
+// applyAll aplica um objeto com vários campos. outer diz que o esquema central ainda pode vir
+// dentro dele, com os campos: só uma vez.
+func applyAll(u *cp.DirectoryUser, kind string, value json.RawMessage, outer bool) error {
+	var fields map[string]json.RawMessage
+	if json.Unmarshal(value, &fields) != nil || fields == nil {
+		return bad(invalidValue, "sem o caminho (path) de um campo, value é um objeto com os campos")
+	}
+	for _, path := range slices.Sorted(maps.Keys(fields)) {
+		low := strings.ToLower(path)
+		if low == "schemas" || low == "id" || low == "meta" {
+			continue // repetidos do recurso, e não um pedido de mudança
+		}
+		if low == strings.ToLower(userSchema) && !outer {
+			return bad(invalidPath, "o esquema da pessoa vem dentro dele mesmo")
+		}
+		if err := apply(u, kind, path, fields[path]); err != nil {
+			return err
 		}
 	}
 	return nil
@@ -77,10 +90,16 @@ func patch(u *cp.DirectoryUser, ops []operation) error {
 
 func apply(u *cp.DirectoryUser, kind, original string, value json.RawMessage) error {
 	path := strings.ToLower(strings.TrimSpace(original))
-	if path == strings.ToLower(enterpriseSchema) || strings.HasPrefix(path, strings.ToLower(enterpriseSchema)+":") {
-		return nil
+	if path == strings.ToLower(userSchema) {
+		if kind == "remove" {
+			return bad(noTarget, "remove precisa do caminho de um campo")
+		}
+		return applyAll(u, kind, value, false)
 	}
 	path = strings.TrimPrefix(path, strings.ToLower(userSchema)+":")
+	if strings.HasPrefix(path, "urn:") {
+		return nil // uma extensão, que não guardamos: como no POST e no PUT
+	}
 	remove := kind == "remove"
 	text := func(to *string) error {
 		*to = ""

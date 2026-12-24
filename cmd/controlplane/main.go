@@ -307,6 +307,8 @@ func run(log *slog.Logger) error {
 	logins.Notify = svc.Notify
 	sessions := access.NewSessions(store, svc, log)
 	directory := scim.New(store, svc, log)
+	directory.Meter = measures
+	go directory.Watch(ctx, 10*time.Minute)
 	previews := wireLogins(sessions, logins, directory, svc, shares, relay, preview.Config{
 		Domain:   os.Getenv("CP_PREVIEW_DOMAIN"),
 		Secure:   os.Getenv("CP_SECURE_COOKIES") == "true",

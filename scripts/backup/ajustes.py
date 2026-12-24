@@ -93,8 +93,10 @@ SEMPRE = [
     ("directory_users", "restored", """WITH mandadas AS (UPDATE public.directory_users SET active = false, restored = true
           WHERE active AND deleted_at IS NULL AND provider IN (SELECT provider FROM public.directories WHERE enabled) RETURNING account_id)
         UPDATE public.users SET blocked_by_provider = true, disabled = true WHERE id IN (SELECT account_id FROM mandadas)"""),
+    # Os avisos de antes da cópia não seguram os de agora.
+    ("directory_notices", "key", "DELETE FROM public.directory_notices"),
     ("directories", "problem", """UPDATE public.directories SET problem = 'a plataforma foi restaurada de um backup; crie outro token e faça o provedor mandar todas as pessoas de novo',
-        problem_at = now(), notified_at = NULL WHERE enabled"""),
+        problem_at = now() WHERE enabled"""),
     # Pela mesma razão, um convite para acompanhar uma sessão, que pode ter sido
     # revogado. E a sessão de agora pode não ser a que o dono compartilhou.
     ("session_shares", "session", "DELETE FROM public.session_shares"),

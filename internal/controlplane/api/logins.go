@@ -290,7 +290,7 @@ func (l *LoginRoutes) handlePeople(w http.ResponseWriter, r *http.Request) {
 		writeDomainError(w, err)
 		return
 	}
-	managed, err := l.server.directory.Managed(r.Context(), users)
+	managed, err := l.server.directory.Managed(r.Context())
 	if err != nil {
 		writeDomainError(w, err)
 		return

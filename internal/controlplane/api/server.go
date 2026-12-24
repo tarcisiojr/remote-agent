@@ -362,7 +362,7 @@ func (s *Server) handleCallback(w http.ResponseWriter, r *http.Request) {
 		// Antes de o login valer: quem saiu de um grupo não entra ainda com o time dele.
 		err = s.groups.Follow(r.Context(), user, groups)
 	}
-	if errors.Is(err, cp.ErrForbidden) {
+	if errors.Is(err, cp.ErrForbidden) || err == nil && user.ID == "" {
 		s.loginFailed(w, r, "not_allowed")
 		return
 	}

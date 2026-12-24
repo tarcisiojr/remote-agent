@@ -3,6 +3,7 @@ package storetest
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -91,15 +92,26 @@ func testDirectory(t *testing.T, s cp.Store) {
 		t.Fatalf("de fábrica: %+v %v", none, err)
 	}
 	c := newSCIMScene(t, s, cp.NewDirectory(""))
-	due, err := s.NoteDirectoryProblem(ctx, "idp-nada", "x", c.at, c.at)
-	c.check("sem SCIM, não há o que anotar", err == nil && !due)
-	due, err = s.NoteDirectoryProblem(ctx, "idp-s", "filtro", c.at, time.Time{})
-	c.check("só anotar não gasta o aviso", err == nil && !due)
-	due, err = s.NoteDirectoryProblem(ctx, "idp-s", "freio", c.at, c.at.Add(-time.Hour))
-	c.check("primeiro aviso", err == nil && due)
-	due, _ = s.NoteDirectoryProblem(ctx, "idp-s", "outro", c.at.Add(time.Minute), c.at.Add(-time.Hour))
+	c.must(errors.Join(s.NoteDirectoryProblem(ctx, "idp-nada", "x", c.at), s.NoteDirectoryProblem(ctx, "idp-s", "outro", c.at.Add(time.Minute))))
 	got, _ := s.Directory(ctx, "idp-s")
-	c.check("um aviso por período, e o último problema", !due && got.Problem == "outro" && got.ProblemAt.Equal(c.at.Add(time.Minute)) && got.Active())
+	c.check("o último problema", got.Problem == "outro" && got.ProblemAt.Equal(c.at.Add(time.Minute)) && got.Active())
+	claim := func(provider, key string, minutes int) bool {
+		at := c.at.Add(time.Duration(minutes) * time.Minute)
+		due, err := s.ClaimDirectoryNotice(ctx, provider, key, at, at.Add(-time.Hour))
+		c.must(err)
+		return due
+	}
+	c.check("sem SCIM, não há o que avisar", !claim("idp-nada", "freio", 0))
+	c.check("um aviso por período", claim("idp-s", "freio", 0) && !claim("idp-s", "freio", 59) && claim("idp-s", "freio", 60))
+	c.check("um assunto não segura o outro", claim("idp-s", "admin", 60))
+	won := make([]bool, 8)
+	var wg sync.WaitGroup
+	for i := range won {
+		wg.Go(func() { won[i] = claim("idp-s", "junto", 0) })
+	}
+	wg.Wait()
+	c.check("em paralelo, só um avisa", len(slices.DeleteFunc(won, func(w bool) bool { return !w })) == 1)
+	c.check("os antigos são esquecidos", claim("idp-s", "depois", 60*24*30) && claim("idp-s", "freio", 60))
 
 	token := func(id string, minutes int, expires *time.Time) error {
 		at := c.at.Add(time.Duration(minutes) * time.Minute)
@@ -186,7 +198,27 @@ func testDirectoryUsers(t *testing.T, s cp.Store) {
 	again, err := c.turn(made.User.ID, false, c.at)
 	c.check("repetir não muda nada", err == nil && !again.Blocked && again.Account.Disabled)
 	on, err := c.turn(made.User.ID, true, c.at)
-	c.check("reativar", err == nil && on.Released && !c.account(ana.ID).Disabled && on.User.BlockedAt == nil)
+	c.check("reativar", err == nil && on.Released && !c.account(ana.ID).Disabled && on.User.BlockedAt != nil)
+
+	// Um login gravado ao mesmo tempo que o corte não volta a valer.
+	late := func(cookie string) {
+		c.must(s.CreateWebLogin(ctx, cookie, cp.WebLogin{ID: "lgn-" + cookie, UserID: ana.ID, CreatedAt: c.at, LastSeenAt: c.at, ExpiresAt: c.at.Add(time.Hour)}))
+	}
+	gone := func(cookie string) bool {
+		_, err := s.FindWebLogin(ctx, cookie)
+		return errors.Is(err, cp.ErrNotFound)
+	}
+	_, err = c.turn(made.User.ID, false, c.at)
+	c.must(err)
+	late("repetido")
+	_, err = c.turn(made.User.ID, false, c.at)
+	c.check("a repetição apaga o login atrasado", err == nil && gone("repetido"))
+	late("religado")
+	_, err = c.turn(made.User.ID, true, c.at)
+	c.check("religar também", err == nil && gone("religado"))
+	late("valendo")
+	_, err = c.turn(made.User.ID, true, c.at)
+	c.check("quem não foi desligada continua dentro", err == nil && !gone("valendo"))
 
 	// Cada um só desfaz o seu.
 	c.must(s.SetUserAccess(ctx, ana.ID, cp.RoleDev, true))
@@ -205,6 +237,8 @@ func testDirectoryUsers(t *testing.T, s cp.Store) {
 	c.check("o apagado não muda mais", errors.Is(err, cp.ErrNotFound))
 	list, total, err := s.FindDirectoryUsers(ctx, "idp-s", cp.DirectoryQuery{Field: cp.DirectoryByAccount, Value: ana.ID, Limit: 1})
 	c.check("a apagada ainda explica o bloqueio", err == nil && total == 1 && list[0].DeletedAt != nil)
+	managed, err := s.ManagedAccounts(ctx, "idp-s")
+	c.check("e só o provedor a libera", err == nil && slices.Equal(managed, []string{ana.ID}))
 	back := c.sent("ana", true)
 	c.check("recontratada", back.Released && back.User.AccountID == ana.ID && !c.account(ana.ID).Disabled)
 	c.check("apagar desliga", c.remove(back.User.ID).Blocked)
@@ -248,15 +282,48 @@ func testMeetDirectory(t *testing.T, s cp.Store) {
 	_, err := s.MeetDirectory(ctx, "idp-s", "nao", "x", c.at)
 	c.check("conta que não existe", errors.Is(err, cp.ErrNotFound))
 
-	// Um campo que duas contas têm não identifica ninguém.
+	// Um campo que duas contas têm não identifica ninguém. O login de cada uma continua dizendo
+	// quem entrou, também repetido, e não vale se o provedor desligou quem tem o campo.
 	eva, leo := c.enter("idp-s|e", cp.RoleDev), c.enter("idp-s|l", cp.RoleDev)
 	meet(eva, "vendas")
 	meet(leo, "vendas")
-	both := c.sent("vendas", false)
-	c.check("conflito", both.User.Conflict && both.User.AccountID == "" && !c.account(eva.ID).Disabled && !c.account(leo.ID).Disabled)
+	both := c.sent("vendas", true)
+	c.check("conflito", both.User.Conflict && both.User.AccountID == "")
+	for _, u := range []cp.User{eva, leo, eva} {
+		out := meet(u, "vendas")
+		c.check("em conflito, a conta é a de quem entrou", out.Account.ID == u.ID && out.User.Conflict && !out.Refused && !out.Blocked)
+	}
+	_, err = c.turn(both.User.ID, false, c.at)
+	c.must(err)
+	for range 2 {
+		out := meet(leo, "vendas")
+		c.check("em conflito e desligada, o login não vale", out.Refused && out.Account.ID == leo.ID && !c.account(leo.ID).Disabled && !c.account(eva.ID).Disabled)
+	}
 	meet(leo, "leo")
 	c.check("resolvido, o login seguinte liga", meet(eva, "vendas").Blocked && !c.account(leo.ID).Disabled)
 	c.check("a conta de outra pessoa mandada", func() bool { meet(ana, "ana2"); return c.sent("ana2", false).User.Conflict }() && !c.account(ana.ID).Disabled)
+
+	// Uma segunda conta com o identificador de quem já está ligada.
+	max, ivo := c.enter("idp-s|m", cp.RoleDev), c.enter("idp-s|i", cp.RoleDev)
+	meet(max, "max")
+	linked := c.sent("max", true).User
+	out = meet(ivo, "max")
+	c.check("a segunda conta é um conflito", out.User.Conflict && !out.Before.Conflict && out.User.AccountID == max.ID && out.Account.ID == ivo.ID && !out.Refused)
+	c.check("e continua sendo no aviso seguinte", func() bool {
+		out, err := c.turn(linked.ID, false, c.at)
+		return err == nil && out.Blocked && out.User.Conflict
+	}())
+	out = meet(ivo, "max")
+	c.check("desligada, nenhuma das duas entra", out.Refused && out.Account.ID == ivo.ID && !c.account(ivo.ID).Disabled && c.account(max.ID).Disabled)
+	c.remove(linked.ID)
+	c.check("nem depois de apagada", meet(ivo, "max").Refused)
+	meet(ivo, "ivo")
+	c.check("com o próprio identificador, entra", !meet(ivo, "ivo").Refused)
+	boss := c.enter("idp-s|boss", cp.RoleAdmin)
+	c.enter("idp-chefe|1", cp.RoleDev)
+	_, err = s.MeetDirectory(ctx, "idp-s", boss.ID, "max", c.at)
+	c.check("recusar o último administrador trancaria a plataforma", errors.Is(err, cp.ErrLastAdmin))
+	c.enter("idp-chefe|1", cp.RoleAdmin)
 
 	// O apagado antes do primeiro login continua recusado; o recriado vale mais que ele.
 	gone := c.sent("gil", true)
@@ -320,6 +387,13 @@ func testDirectoryBrake(t *testing.T, s cp.Store) {
 	list, _, _ := s.FindDirectoryUsers(ctx, "idp-s", cp.DirectoryQuery{Field: cp.DirectoryByID, Value: left, Limit: 1})
 	c.check("a recusada continua ligada", list[0].Active && !c.account(list[0].AccountID).Disabled)
 	c.check("quem não tem conta não conta", !c.sent("sem-conta", false).Blocked)
+	for _, id := range ids {
+		_, err := c.turn(id, true, c.at)
+		c.must(err)
+	}
+	c.must(s.SetUserAccess(ctx, list[0].AccountID, cp.RoleDev, false))
+	_, err := c.turn(left, false, c.at)
+	c.check("religar não devolve a cota", errors.Is(err, cp.ErrDirectoryBrake))
 	c.must(s.SetUserAccess(ctx, list[0].AccountID, cp.RoleDev, true))
 	out, err := c.turn(left, false, c.at)
 	c.check("quem já estava bloqueada não espera", err == nil && out.Blocked && out.User.BlockedAt == nil)
@@ -336,4 +410,94 @@ func testDirectoryBrake(t *testing.T, s cp.Store) {
 	last := c.sent("chefe", true)
 	_, err = c.turn(last.User.ID, false, c.at.Add(3*cp.BrakeWindow))
 	c.check("o último administrador", errors.Is(err, cp.ErrLastAdmin) && !c.account(chief.ID).Disabled)
+}
+
+// Descobrir no login que a pessoa foi desligada não gasta a cota do provedor.
+func testDirectoryBrakeLogin(t *testing.T, s cp.Store) {
+	d := cp.NewDirectory("")
+	d.MaxBlocks = 1
+	c := newSCIMScene(t, s, d)
+	c.sent("tarde", false)
+	late := c.enter("idp-s|tarde", cp.RoleDev)
+	out, err := s.MeetDirectory(ctx, "idp-s", late.ID, "tarde", c.at)
+	c.check("bloqueada no login", err == nil && out.Blocked && out.User.BlockedAt == nil)
+	c.enter("idp-s|ana", cp.RoleDev)
+	_, err = c.turn(c.sent("ana", true).User.ID, false, c.at)
+	c.check("a cota está inteira", err == nil)
+}
+
+func testSweepDirectory(t *testing.T, s cp.Store) {
+	c := newSCIMScene(t, s, cp.NewDirectory(""))
+	year := 365 * 24 * time.Hour
+	count := func() int {
+		// Um registro apagado só se vê pelo que ele recusa: aqui, pelo primeiro login.
+		n := 0
+		for _, external := range []string{"a", "b", "c"} {
+			u := c.enter("idp-s|"+external, cp.RoleDev)
+			if out, err := s.MeetDirectory(ctx, "idp-s", u.ID, external, c.at); err == nil && out.Blocked {
+				n++
+			}
+		}
+		return n
+	}
+	ana := c.enter("idp-s|ana", cp.RoleDev)
+	records := func() int {
+		_, n, err := s.FindDirectoryUsers(ctx, "idp-s", cp.DirectoryQuery{Field: cp.DirectoryByAccount, Value: ana.ID})
+		c.must(err)
+		return n
+	}
+	for range 3 {
+		c.remove(c.sent("ana", true).User.ID)
+	}
+	c.must(s.SweepDirectoryUsers(ctx, "idp-nada", c.at, year, 0))
+	c.must(s.SweepDirectoryUsers(ctx, "idp-s", c.at, year, 9))
+	c.check("na última hora, o freio ainda os conta", records() == 3)
+	c.must(s.SweepDirectoryUsers(ctx, "idp-s", c.at.Add(3*year), year, 9))
+	c.check("fica o último, que explica o bloqueio", records() == 1 && c.account(ana.ID).BlockedByProvider)
+
+	for i, external := range []string{"a", "b", "c"} {
+		out := c.sent(external, true)
+		at := c.at.Add(time.Duration(i) * time.Minute)
+		_, err := s.ChangeDirectoryUser(ctx, "idp-s", out.User.ID, at, func(u *cp.DirectoryUser) error { u.DeletedAt = &at; return nil })
+		c.must(err)
+	}
+	c.sent("viva", true)
+	c.must(s.SweepDirectoryUsers(ctx, "idp-s", c.at.Add(time.Hour), year, 2))
+	c.check("sem conta, só os mais novos", count() == 2)
+	_, total, err := s.FindDirectoryUsers(ctx, "idp-s", cp.DirectoryQuery{})
+	c.check("quem não foi apagado fica", err == nil && total == 1)
+	c.remove(c.sent("velho", true).User.ID)
+	c.must(s.SweepDirectoryUsers(ctx, "idp-s", c.at.Add(year), year, 9))
+	old := c.enter("idp-s|velho", cp.RoleDev)
+	out, err := s.MeetDirectory(ctx, "idp-s", old.ID, "velho", c.at)
+	c.check("depois de um ano, é esquecido", err == nil && !out.Blocked && out.User.ID == "")
+}
+
+// O login e a administração mexem nas mesmas contas: a ordem das travas é uma só.
+func testDirectoryAtOnce(t *testing.T, s cp.Store) {
+	c := newSCIMScene(t, s, cp.NewDirectory(""))
+	admins := []cp.User{c.enter("idp-s|a", cp.RoleAdmin), c.enter("idp-s|b", cp.RoleAdmin), c.enter("idp-s|c", cp.RoleAdmin)}
+	for i := range admins {
+		c.sent(fmt.Sprint("k", i), true)
+	}
+	errs := make(chan error, 2*len(admins)*10)
+	var wg sync.WaitGroup
+	for i, u := range admins {
+		wg.Go(func() {
+			for range 10 {
+				_, err := s.MeetDirectory(ctx, "idp-s", u.ID, fmt.Sprint("k", i), c.at)
+				errs <- err
+			}
+		})
+		wg.Go(func() {
+			for range 10 {
+				errs <- s.SetUserAccess(ctx, u.ID, cp.RoleAdmin, false)
+			}
+		})
+	}
+	wg.Wait()
+	close(errs)
+	for err := range errs {
+		c.must(err)
+	}
 }

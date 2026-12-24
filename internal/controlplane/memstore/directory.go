@@ -1,7 +1,9 @@
 package memstore
 
 import (
+	"cmp"
 	"context"
+	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -12,10 +14,10 @@ import (
 // directory é o SCIM de um provedor. users está na ordem de criação.
 type directory struct {
 	cp.Directory
-	noticeAt time.Time
-	tokens   []directoryToken
-	users    []cp.DirectoryUser
-	logins   map[string]string // identificador do último login, por conta
+	notices map[string]time.Time // o último aviso, por chave
+	tokens  []directoryToken
+	users   []cp.DirectoryUser
+	logins  map[string]string // identificador do último login, por conta
 }
 
 type directoryToken struct {
@@ -48,35 +50,45 @@ func (s *Store) PutDirectory(_ context.Context, d cp.Directory) error {
 	defer s.mu.Unlock()
 	old, saved := s.directoryOf(d.Provider), s.directories[d.Provider]
 	if saved == nil {
-		saved = &directory{logins: map[string]string{}}
+		saved = &directory{logins: map[string]string{}, notices: map[string]time.Time{}}
 		s.directories[d.Provider] = saved
 	}
 	if old.Stopped == cp.GroupsMoved {
-		saved.users, saved.tokens = nil, nil
+		saved.users, saved.tokens, saved.notices = nil, nil, map[string]time.Time{}
 	}
 	if old.Stopped == cp.GroupsMoved || old.Claim != d.Claim {
 		saved.logins = map[string]string{}
 	}
 	d.LastChangeAt, d.Problem, d.ProblemAt = old.LastChangeAt, "", nil
 	d.Issuer, _ = s.issuerOf(d.Provider)
-	saved.Directory, saved.noticeAt = d, time.Time{}
+	saved.Directory = d
 	return nil
 }
 
 // NoteDirectoryProblem anota a última recusa.
-func (s *Store) NoteDirectoryProblem(_ context.Context, provider, problem string, at, since time.Time) (bool, error) {
+func (s *Store) NoteDirectoryProblem(_ context.Context, provider, problem string, at time.Time) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if d := s.directories[provider]; d != nil {
+		d.Problem, d.ProblemAt = problem, &at
+	}
+	return nil
+}
+
+// ClaimDirectoryNotice reserva um aviso.
+func (s *Store) ClaimDirectoryNotice(_ context.Context, provider, key string, at, since time.Time) (bool, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	d := s.directories[provider]
 	if d == nil {
 		return false, nil
 	}
-	d.Problem, d.ProblemAt = problem, &at
-	due := !since.IsZero() && !d.noticeAt.After(since)
-	if due {
-		d.noticeAt = at
+	maps.DeleteFunc(d.notices, func(_ string, last time.Time) bool { return last.Before(at.Add(-cp.NoticeMemory)) })
+	if last, ok := d.notices[key]; ok && last.After(since) {
+		return false, nil
 	}
-	return due, nil
+	d.notices[key] = at
+	return true, nil
 }
 
 // CreateDirectoryToken guarda o token e põe prazo no anterior.
@@ -182,6 +194,12 @@ func (s *Store) ChangeDirectoryUser(_ context.Context, provider, id string, at t
 	return cp.DirectoryChange{}, cp.ErrNotFound
 }
 
+// dropAccess apaga os logins, também os que esperam o segundo fator, e os tokens de API de uma conta.
+func (s *Store) dropAccess(accountID string) {
+	s.dropSessions(accountID)
+	s.apiTokens = slices.DeleteFunc(s.apiTokens, func(t apiToken) bool { return t.OwnerID == accountID })
+}
+
 func (s *Store) liveDirectoryUsers(provider string) []cp.DirectoryUser {
 	d := s.directories[provider]
 	if d == nil {
@@ -204,6 +222,11 @@ func (s *Store) settle(u cp.DirectoryUser, at time.Time, sent bool) (out cp.Dire
 	}
 	if u.AccountID == "" {
 		u.AccountID, u.Conflict = s.accountFor(d, u)
+	} else {
+		u.Conflict = false
+		for id, key := range d.logins {
+			u.Conflict = u.Conflict || d.Claim != cp.SubClaim && key == u.ExternalID && id != u.AccountID
+		}
 	}
 	if u.AccountID != "" {
 		recent := 0
@@ -217,17 +240,15 @@ func (s *Store) settle(u cp.DirectoryUser, at time.Time, sent bool) (out cp.Dire
 			return cp.DirectoryChange{}, err
 		}
 		if out.Blocked || out.Released {
-			u.BlockedAt = nil
-			if out.Blocked && !acc.Disabled {
+			if sent && out.Blocked && !acc.Disabled {
 				u.BlockedAt = &at
 			}
 			acc.BlockedByProvider = out.Blocked
 			acc.Disabled = out.Blocked || acc.BlockedByAdmin
 			s.users[acc.ID] = acc
 		}
-		if out.Blocked {
-			s.dropSessions(acc.ID)
-			s.apiTokens = slices.DeleteFunc(s.apiTokens, func(t apiToken) bool { return t.OwnerID == acc.ID })
+		if u.Off() || out.Released {
+			s.dropAccess(acc.ID)
 		}
 		out.Account = s.withTeams(acc)
 	}
@@ -306,26 +327,92 @@ func (s *Store) MeetDirectory(_ context.Context, provider, accountID, key string
 	if key != "" && d.Claim != cp.SubClaim {
 		d.logins[accountID] = key
 	}
-	var found *cp.DirectoryUser
-	better := func(u cp.DirectoryUser) bool { // a viva antes da apagada, e a já ligada antes da outra
-		if (u.DeletedAt == nil) != (found.DeletedAt == nil) {
-			return u.DeletedAt == nil
+	rank := func(u cp.DirectoryUser) int { // a viva antes da apagada; a desta conta, a de ninguém e a de outra
+		n := 0
+		if u.DeletedAt != nil {
+			n = 3
 		}
-		return u.AccountID != "" || found.AccountID == ""
+		switch u.AccountID {
+		case accountID:
+		case "":
+			n++
+		default:
+			n += 2
+		}
+		return n
 	}
+	var found *cp.DirectoryUser
 	for _, u := range d.users {
-		if (u.AccountID == accountID || u.AccountID == "" && u.ExternalID == key) && (found == nil || better(u)) {
+		if (u.AccountID == accountID || key != "" && u.ExternalID == key) && (found == nil || rank(u) <= rank(*found)) {
 			found = &u
 		}
 	}
 	if found == nil || !d.Enabled && !found.Restored {
 		return out, nil
 	}
-	before := *found
-	found.Confirm()
-	out, err := s.settle(*found, at, false)
+	before, err := *found, error(nil)
+	if found.AccountID != "" && found.AccountID != accountID {
+		found.Conflict = true
+		out.User = *found
+		d.users[slices.IndexFunc(d.users, func(o cp.DirectoryUser) bool { return o.ID == found.ID })] = *found
+	} else {
+		found.Confirm()
+		out, err = s.settle(*found, at, false)
+	}
 	out.Before = before
+	if err == nil && out.User.AccountID != accountID {
+		// Ninguém foi ligado: a conta é a de quem entrou, sem mudança.
+		out.Account, out.Refused = s.withTeams(acc), out.User.Off()
+		if out.Refused && s.lastAdmin(accountID) {
+			return cp.DirectoryChange{}, cp.ErrLastAdmin
+		}
+	}
 	return out, err
+}
+
+// ManagedAccounts são as contas que um provedor desliga e religa.
+func (s *Store) ManagedAccounts(_ context.Context, provider string) ([]string, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := []string{}
+	if d := s.directories[provider]; d != nil {
+		for _, u := range d.users {
+			if u.AccountID != "" && (u.DeletedAt == nil || s.users[u.AccountID].BlockedByProvider) {
+				out = append(out, u.AccountID)
+			}
+		}
+	}
+	slices.Sort(out)
+	return slices.Compact(out), nil
+}
+
+// SweepDirectoryUsers apaga os registros que não recusam mais ninguém.
+func (s *Store) SweepDirectoryUsers(_ context.Context, provider string, at time.Time, keepFor time.Duration, keep int) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	d := s.directories[provider]
+	if d == nil {
+		return nil
+	}
+	loose := slices.DeleteFunc(slices.Clone(d.users), func(u cp.DirectoryUser) bool { return u.DeletedAt == nil || u.AccountID != "" })
+	slices.SortFunc(loose, func(a, b cp.DirectoryUser) int {
+		return cmp.Or(b.DeletedAt.Compare(*a.DeletedAt), cmp.Compare(a.ID, b.ID))
+	})
+	excess := loose[min(keep, len(loose)):]
+	all := slices.Clone(d.users)
+	d.users = slices.DeleteFunc(d.users, func(u cp.DirectoryUser) bool {
+		if u.DeletedAt == nil {
+			return false
+		}
+		replaced := slices.ContainsFunc(all, func(o cp.DirectoryUser) bool {
+			same := u.AccountID != "" && o.AccountID == u.AccountID || u.AccountID == "" && o.ExternalID == u.ExternalID
+			return same && cmp.Or(o.CreatedAt.Compare(u.CreatedAt), cmp.Compare(o.ID, u.ID)) > 0
+		})
+		return replaced && !u.DeletedAt.After(at.Add(-cp.BrakeWindow)) ||
+			u.AccountID == "" && !u.DeletedAt.After(at.Add(-keepFor)) ||
+			slices.ContainsFunc(excess, func(o cp.DirectoryUser) bool { return o.ID == u.ID })
+	})
+	return nil
 }
 
 // ReleaseFromProvider desfaz o bloqueio do provedor.
@@ -338,5 +425,6 @@ func (s *Store) ReleaseFromProvider(_ context.Context, accountID string) error {
 	}
 	acc.BlockedByProvider, acc.Disabled = false, acc.BlockedByAdmin
 	s.users[accountID] = acc
+	s.dropAccess(accountID)
 	return nil
 }
