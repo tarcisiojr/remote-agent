@@ -700,8 +700,11 @@ func TestRenovacaoNaoSePerde(t *testing.T) {
 	e.pass(2 * time.Hour)
 	asked, cancel := context.WithCancel(ctx)
 	defer cancel()
-	e.login.Set(func(s *cptest.MCPLoginState) { s.BeforeRenew = cancel })
-	if _, err := e.Test(asked, e.Admin, srv.ID); !errors.Is(err, context.Canceled) {
+	left := make(chan struct{}) // a renovação só termina depois de quem pediu ir embora
+	e.login.Set(func(s *cptest.MCPLoginState) { s.BeforeRenew = func() { cancel(); <-left } })
+	_, err := e.Test(asked, e.Admin, srv.ID)
+	close(left)
+	if !errors.Is(err, context.Canceled) {
 		t.Errorf("quem pediu desistiu: %v", err)
 	}
 	e.login.Set(func(s *cptest.MCPLoginState) { s.BeforeRenew = nil })
