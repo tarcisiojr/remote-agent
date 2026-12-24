@@ -58,9 +58,9 @@ Quem está no grupo escolhido administra a plataforma inteira. Por isso é uma o
 - **Confira antes quem está no grupo: ligar a opção também tira papéis.** O papel é refeito a cada login por aquele provedor, e quem está fora do grupo vira desenvolvedor, também quem era auditor ou foi feito administrador à mão. O papel de administrador configurado no provedor continua valendo ao lado do grupo.
 - **O último administrador ativo não é rebaixado**, e isso vai para a auditoria (`person.last_admin`). Com o login por senha desligado, uma conta com senha não conta como outro administrador, porque ela não entra.
 - **Sem o campo no token, o papel fica como está.**
-- **Desligar a opção não rebaixa quem já é administrador:** mude o papel em **Pessoas**.
+- **Desligar a opção não rebaixa quem já é administrador:** mude o papel em **Pessoas**. O mesmo vale se os grupos vinham do SCIM e ele foi desligado, ou o endereço do provedor mudou.
 
-**Com os grupos por SCIM**, a opção é mais contida: o grupo promove quem entra e rebaixa, na hora, só quem ele promoveu. Administradores e auditores escolhidos à mão continuam, e o token do login não dá nem tira o papel. Trocar o grupo escolhido, ou tirar alguém dele, vale na hora. Se só essa pessoa consegue administrar, ela fica, e quem administra é avisado.
+**Com os grupos por SCIM**, a opção é mais contida: o grupo promove quem entra e rebaixa, na hora, só quem ele promoveu, que vira **desenvolvedor**, também se antes era auditor. Os administradores escolhidos à mão continuam, e o token do login não dá nem tira o papel. Trocar o grupo escolhido, ou tirar alguém dele, vale na hora. Se só essa pessoa consegue administrar, ela fica, e quem administra é avisado.
 
 ## Trocar o provedor e restaurar um backup
 

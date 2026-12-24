@@ -113,7 +113,7 @@ A cópia não sabe quem foi desligado depois dela. Por isso, a [restauração](b
 2. Em **Configurações → Acesso**, crie outro token e cole-o no provedor.
 3. No provedor, reinicie a sincronização para ele mandar **todas** as pessoas, e não só o que mudou.
 4. Veja se sobrou alguém em **Veio de um backup**.
-5. Se os grupos vinham do SCIM, a restauração os esqueceu e **tirou dos times quem estava por eles**: um deles pode ter perdido o grupo depois da cópia. Quando o provedor os mandar de novo, volte a escolher a origem e cada grupo em **Grupos e times**.
+5. Se os grupos vinham do SCIM, a restauração os esqueceu e **tirou dos times quem estava por eles**: um deles pode ter perdido o grupo depois da cópia. Quem administrava só por um grupo vira desenvolvedor, a não ser que ninguém mais consiga entrar para administrar. Quando o provedor os mandar de novo, volte a escolher a origem e cada grupo em **Grupos e times**.
 
 Se a cópia foi para um ambiente com outro provedor, desligue o SCIM e libere cada pessoa à mão. Se nenhum administrador consegue entrar, veja o [passo no banco](../architecture/04-seguranca.md#papéis-e-times).
 

@@ -411,7 +411,7 @@ function GroupsForm({
             <FieldLabel htmlFor={`${id}-admins`}>Um grupo dá acesso de administrador</FieldLabel>
             <FieldDescription>
               {fromSCIM
-                ? "Quem está nele administra a plataforma inteira, e volta a desenvolvedor na hora em que sai. Os administradores escolhidos à mão continuam. O último administrador ativo mantém o papel."
+                ? "Quem está nele administra a plataforma inteira, e vira desenvolvedor na hora em que sai, mesmo que antes fosse auditor. Os administradores escolhidos à mão continuam. O último administrador ativo mantém o papel."
                 : "Quem está nele administra a plataforma inteira. Quem não está vira desenvolvedor no próximo login por este provedor, também auditores e administradores escolhidos à mão. Só o último administrador ativo mantém o papel."}
             </FieldDescription>
           </FieldContent>

@@ -18,7 +18,7 @@ Com isso, há duas fontes para a mesma pergunta. E um aviso do provedor passa a 
 - **O grupo é guardado antes de os times mudarem**, numa transação que não trava os logins nem os administradores. O pedido espera os times por até 20 segundos; o resto a rotina termina, e o provedor recebe sucesso, porque não há o que repetir.
 - **Mudar uma ligação não tira ninguém na hora.** Quem ficou sem ela sai no próximo login. Um engano na tela não esvazia um time. A exceção é o grupo dos administradores: quem só tinha o papel pelo grupo anterior o perde ao salvar.
 - **Um freio próprio**, de 10 pessoas por hora de fábrica. O aviso que passa dele é recusado inteiro (429), e nada muda. É separado do freio de desligamentos, para um não gastar a cota do outro. Voltar ao grupo não devolve a cota. A recusa vai para a auditoria e tem o próprio aviso.
-- **O papel de administrador segue como opção à parte.** O grupo só rebaixa quem ele promoveu, e nunca o último que consegue entrar. No SCIM, o token não dá nem tira esse papel.
+- **O papel de administrador segue como opção à parte.** O grupo só rebaixa quem ele promoveu, para desenvolvedor, e nunca o último que consegue entrar. Enquanto ele responde pelo papel, ninguém o muda à mão; com a opção ou o SCIM desligado, volta a mandar quem administra. No SCIM, o token não dá nem tira esse papel.
 - **Um membro que não se acha não derruba o pedido:** a pessoa pode chegar depois. A tela diz quem é e por quê. Quem ainda não tem conta entra no time no primeiro login; desligada ou em conflito, não entra.
 - **Sem `members`, um `PUT` não esvazia o grupo.** Um campo esquecido não é um pedido para tirar todos.
 - **Outro endereço (issuer) para tudo**, e conferir apaga os grupos do anterior e solta as ligações.
