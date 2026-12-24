@@ -143,7 +143,7 @@ func (s *Service) move(ctx context.Context, user User, old, moved Sandbox, bp Bl
 	if remember {
 		s.rememberBigger(ctx, user, moved)
 	}
-	s.notifyMoveLost(old, moved, s.now())
+	s.notifyMoveLost(ctx, old, moved, s.now())
 	return nil
 }
 

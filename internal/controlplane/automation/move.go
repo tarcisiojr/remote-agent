@@ -103,7 +103,7 @@ func (a *Service) continueMoved(ctx context.Context, owner cp.User, old, target 
 		task.How = cp.AskedToGoOn
 		if !hasTask || !a.waits(ctx, task, prompt, moveErr) {
 			a.log.Warn("sem vaga para religar a sandbox anterior", "sandbox", old.ID)
-			a.svc.NotifyMoveStuck(old, moveErr)
+			a.svc.NotifyMoveStuck(ctx, old, moveErr)
 		}
 		return
 	}

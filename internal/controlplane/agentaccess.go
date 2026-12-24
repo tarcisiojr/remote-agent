@@ -272,7 +272,7 @@ func (s *Service) watchRepeats(ctx context.Context, sb Sandbox, before, after in
 			s.Audit(ctx, platformUser, "sandbox.access_repeated", sb.ID, fmt.Sprintf("%d renovações seguidas com a mesma credencial", after))
 			s.noteRunning(ctx, sb, repeatedNote)
 			if after == limit {
-				s.Notify(sb.OwnerID, s.retentionText(sb, "não está guardando a credencial nova com que se identifica, e uma cópia da atual não seria percebida. Veja se o disco dela está cheio"))
+				s.Notify(sb.OwnerID, s.retentionText(ctx, sb, "não está guardando a credencial nova com que se identifica, e uma cópia da atual não seria percebida. Veja se o disco dela está cheio"))
 			}
 		})
 	case after == 0 && before >= limit && sb.LastError == repeatedNote: // voltou a guardar

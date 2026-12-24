@@ -254,8 +254,8 @@ func TestSandboxDeTesteRespeitaOTime(t *testing.T) {
 func TestAvisoDaTrocaPresaDizDeQuemEhOLimite(t *testing.T) {
 	b := setupBudgets(t)
 	old := cp.Sandbox{ID: "sbx-1", OwnerID: b.Ana.ID, Title: "Login"}
-	b.Svc.NotifyMoveStuck(old, &cp.TeamRunningLimitError{TeamName: "t1", Limit: 2})
-	b.Svc.NotifyMoveStuck(old, &cp.RunningLimitError{Limit: 3})
+	b.Svc.NotifyMoveStuck(context.Background(), old, &cp.TeamRunningLimitError{TeamName: "t1", Limit: 2})
+	b.Svc.NotifyMoveStuck(context.Background(), old, &cp.RunningLimitError{Limit: 3})
 	b.Svc.Wait()
 	text := strings.Join(b.chat.all(), "|")
 	for _, want := range []string{"o time está no limite de sandboxes ligadas. Espere uma vaga e retome esta", "você já tem 3 sandboxes ligadas, que é o limite. Suspenda uma e retome esta"} {

@@ -234,6 +234,20 @@ func (s *Service) notifyAlert(sb Sandbox, session protocol.SessionInfo, content 
 	s.Notify(sb.OwnerID, text)
 }
 
+// noticeContent é ChatContent para um aviso: sem saber a regra, vale a mais fechada.
+func (s *Service) noticeContent(ctx context.Context, sb Sandbox) bool {
+	content, err := s.ChatContent(ctx, sb)
+	if err != nil {
+		s.log.WarnContext(ctx, "a regra do conteúdo não foi lida; o aviso vai sem ele", "sandbox", sb.ID, "erro", err)
+	}
+	return err == nil && content
+}
+
+// noticeTitle é o nome da sandbox num aviso, como as regras deixam.
+func (s *Service) noticeTitle(ctx context.Context, sb Sandbox) string {
+	return notify.Plain(ChatTitle(sb, s.noticeContent(ctx, sb)))
+}
+
 // WatchAlerts roda NotifyAlerts a cada interval até ctx terminar.
 func (s *Service) WatchAlerts(ctx context.Context, interval time.Duration) {
 	ticker := time.NewTicker(interval)
@@ -249,8 +263,8 @@ func (s *Service) WatchAlerts(ctx context.Context, interval time.Duration) {
 }
 
 // NotifyShare avisa quem recebeu um convite para acompanhar uma sessão.
-func (s *Service) NotifyShare(guestID string, owner User, sb Sandbox, shareID string) {
-	text := "*" + notify.Plain(cmp.Or(owner.Name, owner.Email)) + "* convidou você para acompanhar uma sessão: " + notify.Plain(cmp.Or(sb.Title, sb.ID))
+func (s *Service) NotifyShare(ctx context.Context, guestID string, owner User, sb Sandbox, shareID string) {
+	text := "*" + notify.Plain(cmp.Or(owner.Name, owner.Email)) + "* convidou você para acompanhar uma sessão: " + s.noticeTitle(ctx, sb)
 	s.Notify(guestID, text+s.pageLink("compartilhada", shareID, "Acompanhar"))
 }
 
@@ -266,32 +280,51 @@ func (s *Service) pageLink(page, id, label string) string {
 	return "\n" + notify.Link(strings.TrimRight(base, "/")+"/#/"+page+"/"+url.PathEscape(id), label)
 }
 
+// handoffTitle é o nome do trabalho oferecido, que nasceu do título da sandbox: vazio se a
+// regra o segura, ou se não dá mais para conferi-la.
+func (s *Service) handoffTitle(ctx context.Context, h Handoff) string {
+	sb, err := s.store.GetSandbox(ctx, h.SandboxID)
+	if err != nil {
+		return ""
+	}
+	if content, err := s.ChatContent(ctx, sb); err != nil || !content && !sb.TitleByUser {
+		return ""
+	}
+	return ": " + notify.Plain(h.Title)
+}
+
 // NotifyHandoff avisa a quem o trabalho foi oferecido. O resumo não vai: ele é para
 // ler onde se decide.
-func (s *Service) NotifyHandoff(h Handoff, owner User) {
-	text := "*" + notify.Plain(cmp.Or(owner.Name, owner.Email)) + "* quer passar um trabalho para você: " + notify.Plain(h.Title)
+func (s *Service) NotifyHandoff(ctx context.Context, h Handoff, owner User) {
+	text := "*" + notify.Plain(cmp.Or(owner.Name, owner.Email)) + "* quer passar um trabalho para você" + s.handoffTitle(ctx, h)
 	s.Notify(h.UserID, text+s.pageLink("recebida", h.ID, "Ver a oferta"))
 }
 
 // NotifyHandoffAnswer conta a quem ofereceu o que houve: answer completa a frase que
 // começa com o nome da pessoa.
-func (s *Service) NotifyHandoffAnswer(h Handoff, guest User, answer string) {
-	s.Notify(h.OwnerID, "*"+notify.Plain(cmp.Or(guest.Name, guest.Email))+"* "+answer+": "+notify.Plain(h.Title))
+func (s *Service) NotifyHandoffAnswer(ctx context.Context, h Handoff, guest User, answer string) {
+	s.Notify(h.OwnerID, "*"+notify.Plain(cmp.Or(guest.Name, guest.Email))+"* "+answer+s.handoffTitle(ctx, h))
 }
 
 // NotifySuggestion avisa o dono de que há uma sugestão numa sessão dele. O texto não
 // vai: ele é para ler onde se decide.
-func (s *Service) NotifySuggestion(guest User, sb Sandbox, session string) {
-	text := "*" + notify.Plain(cmp.Or(guest.Name, guest.Email)) + "* sugeriu algo para o agente em " + notify.Plain(cmp.Or(sb.Title, sb.ID)) + ". Nada chega a ele sem você aceitar."
+func (s *Service) NotifySuggestion(ctx context.Context, guest User, sb Sandbox, session string) {
+	text := "*" + notify.Plain(cmp.Or(guest.Name, guest.Email)) + "* sugeriu algo para o agente em " + s.noticeTitle(ctx, sb) + ". Nada chega a ele sem você aceitar."
 	if link := s.SessionURL(sb.ID, session); link != "" {
 		text += "\n" + notify.Link(link, "Abrir a sessão")
 	}
 	s.Notify(sb.OwnerID, text)
 }
 
-// NotifyChange avisa o dono que o agente abriu um MR ou PR para revisão.
-func (s *Service) NotifyChange(sb Sandbox, title, link string) {
-	text := "*" + notify.Plain(cmp.Or(sb.Title, sb.ID)) + "* abriu para revisão: " + notify.Plain(title)
+// NotifyChange avisa o dono que o agente abriu um MR ou PR. O título do MR é o agente que
+// escreve: sem a regra do conteúdo, vai só o link.
+func (s *Service) NotifyChange(ctx context.Context, sb Sandbox, title, link string) {
+	content := s.noticeContent(ctx, sb)
+	what := "um pedido de mudança"
+	if content {
+		what = notify.Plain(title)
+	}
+	text := "*" + notify.Plain(ChatTitle(sb, content)) + "* abriu para revisão: " + what
 	if strings.HasPrefix(link, "https://") {
 		text += "\n" + notify.Link(link, "Ver no servidor de código")
 	}
@@ -341,7 +374,7 @@ func (s *Service) NotifyBlueprint(userID, name, what string) {
 
 // notifyMoveLost conta ao dono o que ele tinha escolhido e a troca de sandbox não
 // levou.
-func (s *Service) notifyMoveLost(old, moved Sandbox, now time.Time) {
+func (s *Service) notifyMoveLost(ctx context.Context, old, moved Sandbox, now time.Time) {
 	var lost []string
 	if old.Size != "" && moved.Size == "" {
 		lost = append(lost, "o tamanho "+notify.Plain(old.Size)+": ela usa os recursos do blueprint novo")
@@ -350,18 +383,18 @@ func (s *Service) notifyMoveLost(old, moved Sandbox, now time.Time) {
 		lost = append(lost, "o pedido de mantê-la ligada, que a política não permite mais")
 	}
 	if len(lost) > 0 {
-		s.Notify(old.OwnerID, s.retentionText(moved, "mudou para uma sandbox com mais recursos e perdeu "+strings.Join(lost, "; e ")))
+		s.Notify(old.OwnerID, s.retentionText(ctx, moved, "mudou para uma sandbox com mais recursos e perdeu "+strings.Join(lost, "; e ")))
 	}
 }
 
 // NotifyMoveStuck avisa o dono que a troca falhou e que a sandbox anterior ficou
 // suspensa por falta de vaga.
-func (s *Service) NotifyMoveStuck(old Sandbox, noRoom error) {
+func (s *Service) NotifyMoveStuck(ctx context.Context, old Sandbox, noRoom error) {
 	why := "o time está no limite de sandboxes ligadas. Espere uma vaga"
 	if full, ok := errors.AsType[*RunningLimitError](noRoom); ok {
 		why = fmt.Sprintf("você já tem %s, que é o limite. Suspenda uma", OnCount(full.Limit))
 	}
-	s.Notify(old.OwnerID, s.retentionText(old, "ficou suspensa: a troca por uma com mais recursos falhou, e "+why+" e retome esta para o agente continuar"))
+	s.Notify(old.OwnerID, s.retentionText(ctx, old, "ficou suspensa: a troca por uma com mais recursos falhou, e "+why+" e retome esta para o agente continuar"))
 }
 
 // NotifyQueueWaiting avisa o dono que as tarefas da fila de um quadro esperam uma

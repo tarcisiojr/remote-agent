@@ -138,9 +138,9 @@ func TestAvisosDeUmTrabalho(t *testing.T) {
 	to := &chat{}
 	e.Svc.UseNotifier(to, "https://app.example.com/")
 	h := cp.Handoff{ID: "hof-1", OwnerID: e.Ana.ID, UserID: e.Bia.ID, Title: "*Login* <https://outro.example.com|clique>", Summary: "texto do resumo"}
-	e.Svc.NotifyHandoff(h, e.Ana)
+	e.Svc.NotifyHandoff(context.Background(), h, e.Ana)
 	e.Svc.Wait()
-	e.Svc.NotifyHandoffAnswer(h, e.Bia, "aceitou o trabalho que você passou")
+	e.Svc.NotifyHandoffAnswer(context.Background(), h, e.Bia, "aceitou o trabalho que você passou")
 	e.Svc.Wait()
 	got := to.all()
 	if len(got) != 2 || !strings.HasPrefix(got[0], e.Bia.ID) || !strings.Contains(got[0], "https://app.example.com/#/recebida/hof-1") || !strings.HasPrefix(got[1], e.Ana.ID) || !strings.Contains(got[1], "aceitou") {

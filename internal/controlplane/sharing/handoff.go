@@ -189,7 +189,7 @@ func (s *Service) OfferHandoff(ctx context.Context, user cp.User, sandboxID stri
 		return nil, err
 	}
 	s.auditHandoff(ctx, user, "sandbox.handoff", h, person.User, "até="+h.ExpiresAt.Format(time.RFC3339))
-	s.audit.NotifyHandoff(h, owner)
+	s.audit.NotifyHandoff(ctx, h, owner)
 	return offered{h, sb, owner, person.User}.offer(), nil
 }
 
@@ -323,7 +323,7 @@ func (s *Service) AcceptHandoff(ctx context.Context, user cp.User, id string, re
 	defer done()
 	s.auditHandoff(ctx, user, "sandbox.handoff_accept", h, got.guest, "")
 	s.audit.Audit(ctx, user, "sandbox.handoff_accept", sb.ID, fmt.Sprintf("de=%s branch=%s", got.owner.Email, h.Branch))
-	s.audit.NotifyHandoffAnswer(h, got.guest, "aceitou o trabalho que você passou")
+	s.audit.NotifyHandoffAnswer(ctx, h, got.guest, "aceitou o trabalho que você passou")
 	return sb, nil
 }
 
@@ -343,7 +343,7 @@ func (s *Service) RefuseHandoff(ctx context.Context, user cp.User, id string) er
 		return err
 	}
 	s.auditHandoff(ctx, user, "sandbox.handoff_refuse", h, user, "")
-	s.audit.NotifyHandoffAnswer(h, user, "recusou o trabalho que você passou")
+	s.audit.NotifyHandoffAnswer(ctx, h, user, "recusou o trabalho que você passou")
 	return nil
 }
 
@@ -470,7 +470,7 @@ func (s *Service) handoffsEnded(ctx context.Context, gone []cp.Handoff, why hand
 		guest := s.person(ctx, h.UserID)
 		s.auditHandoff(ctx, cp.Platform, "sandbox.handoff_end", h, guest, "motivo="+string(why))
 		if why == handoffExpired {
-			s.audit.NotifyHandoffAnswer(h, guest, "não respondeu, e a oferta venceu")
+			s.audit.NotifyHandoffAnswer(ctx, h, guest, "não respondeu, e a oferta venceu")
 		}
 	}
 }

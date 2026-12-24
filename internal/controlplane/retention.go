@@ -1,7 +1,6 @@
 package controlplane
 
 import (
-	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -246,7 +245,7 @@ func (s *Service) keep(ctx context.Context, sb Sandbox, d deletion, now time.Tim
 	if d.hold == HoldUnknown {
 		reason = "pode ter trabalho não enviado: ela não respondeu ao ser suspensa"
 	}
-	s.Notify(sb.OwnerID, s.retentionText(sb, "está suspensa há bastante tempo e "+reason+
+	s.Notify(sb.OwnerID, s.retentionText(ctx, sb, "está suspensa há bastante tempo e "+reason+
 		". Ela continua guardada. Retome-a para enviar o que importa, ou apague-a se não precisar mais"))
 	return nil
 }
@@ -287,7 +286,7 @@ func (s *Service) sendNotice(ctx context.Context, sb Sandbox, d deletion, now ti
 	case d.done:
 		why = "é de uma tarefa concluída, com tudo enviado, e o prazo para apagá-la só passou a valer depois que ela parou"
 	}
-	text := s.retentionText(sb, fmt.Sprintf("%s. Ela será apagada em %s. Para ficar com ela, retome-a ou fixe-a antes disso", why, r.DeleteAt.UTC().Format("02/01/2006")))
+	text := s.retentionText(ctx, sb, fmt.Sprintf("%s. Ela será apagada em %s. Para ficar com ela, retome-a ou fixe-a antes disso", why, r.DeleteAt.UTC().Format("02/01/2006")))
 	if err := s.notifyNow(ctx, sb.OwnerID, text); err != nil {
 		s.log.WarnContext(ctx, "aviso de exclusão não entregue; vou tentar de novo", "sandbox", sb.ID, "erro", err)
 		return nil
@@ -296,8 +295,8 @@ func (s *Service) sendNotice(ctx context.Context, sb Sandbox, d deletion, now ti
 	return s.store.SetSandboxRetention(ctx, sb.ID, r)
 }
 
-func (s *Service) retentionText(sb Sandbox, what string) string {
-	text := "*" + notify.Plain(cmp.Or(sb.Title, sb.ID)) + "* " + what + "."
+func (s *Service) retentionText(ctx context.Context, sb Sandbox, what string) string {
+	text := "*" + s.noticeTitle(ctx, sb) + "* " + what + "."
 	if link := s.SessionURL(sb.ID, ""); link != "" {
 		text += "\n" + notify.Link(link, "Abrir a sandbox")
 	}

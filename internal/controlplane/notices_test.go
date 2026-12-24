@@ -215,11 +215,12 @@ func TestAvisaQuandoOAgentePrecisaDaPessoa(t *testing.T) {
 func TestAvisosDeMRETarefa(t *testing.T) {
 	e := cptest.Setup(t, nil, nil)
 	sb := cptest.RunningSandbox(t, e)
-	e.Svc.NotifyChange(sb, "sem canal", "https://x") // sem canal, nada
+	allowChatContent(t, e)
+	e.Svc.NotifyChange(t.Context(), sb, "sem canal", "https://x") // sem canal, nada
 	c := &chat{err: errors.New("Google Chat fora")}
 	e.Svc.UseNotifier(c, "")
-	e.Svc.NotifyChange(sb, "Corrige o login", "https://gitlab.com/g/p/-/merge_requests/3")
-	e.Svc.NotifyChange(sb, "Sem link", "javascript:alert(1)")
+	e.Svc.NotifyChange(t.Context(), sb, "Corrige o login", "https://gitlab.com/g/p/-/merge_requests/3")
+	e.Svc.NotifyChange(t.Context(), sb, "Sem link", "javascript:alert(1)")
 	e.Svc.NotifyTaskFailed(sb.OwnerID, "Issue 7", "a sandbox não subiu", "https://gitlab.com/g/p/-/issues/7")
 	e.Svc.NotifyTaskFailed(sb.OwnerID, "Agendada", "sem agente", "")
 	e.Svc.NotifyFixStopped(sb.OwnerID, "Issue 8", "a mesma falha voltou", "https://gitlab.com/g/p/-/merge_requests/3")
@@ -272,10 +273,65 @@ func TestAvisoDeConvite(t *testing.T) {
 	e := cptest.Setup(t, nil, nil)
 	to := &chat{}
 	e.Svc.UseNotifier(to, "https://app.example.com/")
-	e.Svc.NotifyShare(e.Bia.ID, e.Ana, cp.Sandbox{ID: "sbx-1", Title: "*Loja* <https://outro.example.com|clique>"}, "shr-1")
+	e.Svc.NotifyShare(t.Context(), e.Bia.ID, e.Ana, cp.Sandbox{ID: "sbx-1", Title: "*Loja* <https://outro.example.com|clique>"}, "shr-1")
 	e.Svc.Wait()
 	got := to.all()
 	if len(got) != 1 || !strings.HasPrefix(got[0], e.Bia.ID) || !strings.Contains(got[0], "https://app.example.com/#/compartilhada/shr-1") || strings.Contains(got[0], "<https://outro") {
 		t.Errorf("aviso: %q", got)
+	}
+}
+
+// O título da sandbox e o do MR são textos que o agente pode escolher: sem a regra do conteúdo,
+// nenhum aviso os leva. O nome que a pessoa deu, sim.
+func TestTextoDoAgenteSoSaiComARegra(t *testing.T) {
+	e := cptest.Setup(t, nil, nil)
+	ctx := t.Context()
+	to := &chat{}
+	e.Svc.UseNotifier(to, "https://app.example.com/")
+	const leak = "vazou-daqui"
+	sb := cptest.RunningSandbox(t, e)
+	title := func(text string, byUser bool) {
+		t.Helper()
+		if err := e.Store.SetSandboxTitle(ctx, sb.ID, text, byUser); err != nil {
+			t.Fatal(err)
+		}
+		got, err := e.Store.GetSandbox(ctx, sb.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		sb = got
+	}
+	all := func() string {
+		t.Helper()
+		to.mu.Lock()
+		to.sent = nil
+		to.mu.Unlock()
+		h := cp.Handoff{ID: "hof-1", SandboxID: sb.ID, OwnerID: e.Ana.ID, UserID: e.Bia.ID, Title: sb.Title}
+		e.Svc.NotifyChange(ctx, sb, "MR "+leak, "https://git.example.com/mr/3")
+		e.Svc.NotifyShare(ctx, e.Bia.ID, e.Ana, sb, "shr-1")
+		e.Svc.NotifySuggestion(ctx, e.Bia, sb, "s1")
+		e.Svc.NotifyHandoff(ctx, h, e.Ana)
+		e.Svc.NotifyHandoffAnswer(ctx, h, e.Bia, "aceitou o trabalho que você passou")
+		e.Svc.NotifyMoveStuck(ctx, sb, &cp.RunningLimitError{Limit: 3})
+		e.Svc.Wait()
+		sent := to.all()
+		if len(sent) != 6 {
+			t.Fatalf("avisos: %q", sent)
+		}
+		return strings.Join(sent, "\n")
+	}
+
+	title(leak, false)
+	if got := all(); strings.Contains(got, leak) || !strings.Contains(got, sb.ID) || !strings.Contains(got, "um pedido de mudança\n<https://git.example.com/mr/3|") {
+		t.Errorf("sem a regra: %s", got)
+	}
+	title("Loja da Ana", true)
+	if got := all(); strings.Contains(got, leak) || strings.Count(got, "Loja da Ana") != 6 {
+		t.Errorf("o nome é da pessoa, e o do MR não: %s", got)
+	}
+	title(leak, false)
+	allowChatContent(t, e)
+	if got := all(); strings.Count(got, leak) != 7 {
+		t.Errorf("com a regra: %s", got)
 	}
 }

@@ -137,7 +137,7 @@ func (s *Service) Suggest(ctx context.Context, user cp.User, shareID, text strin
 	}
 	s.auditSuggestion(ctx, user, "session.suggest", got, o, "")
 	if s.notices.due(got.share, now) {
-		s.audit.NotifySuggestion(got.guest, got.sandbox, got.share.Session)
+		s.audit.NotifySuggestion(ctx, got.guest, got.sandbox, got.share.Session)
 	}
 	return s.suggestion(o, got.guest.Name), nil
 }

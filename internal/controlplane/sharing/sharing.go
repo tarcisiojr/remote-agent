@@ -41,13 +41,13 @@ type Store interface {
 type Platform interface {
 	cp.Auditor
 	// NotifyShare avisa quem recebeu um convite.
-	NotifyShare(guestID string, owner cp.User, sb cp.Sandbox, shareID string)
+	NotifyShare(ctx context.Context, guestID string, owner cp.User, sb cp.Sandbox, shareID string)
 	// NotifySuggestion avisa o dono de que há uma sugestão, sem o texto dela.
-	NotifySuggestion(guest cp.User, sb cp.Sandbox, session string)
+	NotifySuggestion(ctx context.Context, guest cp.User, sb cp.Sandbox, session string)
 	// NotifyHandoff avisa a quem o trabalho foi oferecido, e NotifyHandoffAnswer, quem
 	// ofereceu. Nenhum leva o resumo.
-	NotifyHandoff(h cp.Handoff, owner cp.User)
-	NotifyHandoffAnswer(h cp.Handoff, guest cp.User, answer string)
+	NotifyHandoff(ctx context.Context, h cp.Handoff, owner cp.User)
+	NotifyHandoffAnswer(ctx context.Context, h cp.Handoff, guest cp.User, answer string)
 	// Changes é o que mudou na sandbox ligada, como ela conta agora.
 	Changes(ctx context.Context, user cp.User, sandboxID, path string) (json.RawMessage, error)
 	Accounts() cp.GitAccounts
@@ -252,7 +252,7 @@ func (s *Service) Share(ctx context.Context, user cp.User, sandboxID, session st
 		}
 		s.watching.extend(o.ID, until, s.now())
 		if o.ID == asked[i].ID { // convite novo: só mudar o prazo não avisa de novo
-			s.audit.NotifyShare(o.UserID, owner, sb, o.ID)
+			s.audit.NotifyShare(ctx, o.UserID, owner, sb, o.ID)
 		}
 	}
 	return out, nil
