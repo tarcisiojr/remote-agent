@@ -23,10 +23,11 @@ COPY --from=docker /usr/local/bin/docker /usr/local/bin/docker
 COPY --from=docker /usr/local/libexec/docker/cli-plugins /usr/local/libexec/docker/cli-plugins
 # CAs da empresa, se houver: a instalação do ca-certificates as soma às do sistema.
 COPY deploy/certs/ /usr/local/share/ca-certificates/extra/
-# O upgrade traz as correções que saíram depois da imagem base.
+# O upgrade traz as correções que saíram depois da imagem base. Do OpenSSH vêm o cliente e só
+# o programa do SFTP, que os editores usam: quem atende o SSH é o agentd.
 RUN apt-get update && apt-get upgrade -y \
  && apt-get install -y --no-install-recommends \
-      tmux git curl ca-certificates less procps openssh-client locales \
+      tmux git curl ca-certificates less procps openssh-client openssh-sftp-server locales \
       unzip zip xz-utils zstd bzip2 file patch jq ripgrep python3 python3-venv \
       build-essential pkg-config \
  && sed -i 's/# pt_BR.UTF-8/pt_BR.UTF-8/; s/# en_US.UTF-8/en_US.UTF-8/' /etc/locale.gen \

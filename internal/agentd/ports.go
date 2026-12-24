@@ -62,9 +62,9 @@ func dialLocal(ctx context.Context, port int) (net.Conn, error) {
 }
 
 // splice copia nos dois sentidos; quando um lado termina, fecha os dois.
-func splice(a, b net.Conn) {
+func splice(a, b io.ReadWriteCloser) {
 	done := make(chan struct{}, 2)
-	copyOne := func(dst, src net.Conn) {
+	copyOne := func(dst, src io.ReadWriteCloser) {
 		_, _ = io.Copy(dst, src)
 		_ = dst.Close()
 		_ = src.Close()

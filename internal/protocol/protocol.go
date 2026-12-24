@@ -15,7 +15,8 @@
 // mas os frames binários do outro lado são teclas.
 //
 // Um fluxo de porta (preview) carrega os bytes de uma conexão TCP da sandbox em
-// frames binários, nos dois sentidos, até um dos lados fechar.
+// frames binários, nos dois sentidos, até um dos lados fechar. O do editor da pessoa
+// (TypeOpenEditor) é igual, e do outro lado está o servidor SSH do agentd.
 //
 // Um fluxo de upload usa o mesmo mecanismo: o Relay envia o conteúdo em frames
 // binários, termina com UploadControl{Type: TypeEOF} e o agentd responde com
@@ -71,6 +72,9 @@ const (
 	TypeSuggestInput = "suggest_input"
 	// TypeOpenPort liga um fluxo a uma porta TCP da sandbox (preview).
 	TypeOpenPort = "open_port"
+	// TypeOpenEditor liga um fluxo ao servidor SSH do agentd, para o editor da pessoa. O
+	// agentd diz que o atende com FeatureEditor.
+	TypeOpenEditor = "open_editor"
 	// TypeSetEnv grava (ou, com Unset, apaga) uma variável da pessoa na sandbox
 	// que já está ligada: as demais chegam na criação.
 	TypeSetEnv = "set_env"
@@ -117,6 +121,8 @@ const (
 	// FeatureAttachments: grava os anexos por sessão e atende TypeAttachments e
 	// TypeOpenAttachment.
 	FeatureAttachments = "attachments"
+	// FeatureEditor: atende TypeOpenEditor.
+	FeatureEditor = "editor"
 )
 
 // StatusSessionNotFound é o código WebSocket que fecha o fluxo quando a sessão
@@ -526,6 +532,11 @@ func NewOpenPort(streamID string, port int) ControlMessage {
 	return ControlMessage{Type: TypeOpenPort, StreamID: streamID, Port: port}
 }
 
+// NewOpenEditor pede ao agentd que atenda por SSH o editor da pessoa.
+func NewOpenEditor(streamID string) ControlMessage {
+	return ControlMessage{Type: TypeOpenEditor, StreamID: streamID}
+}
+
 // NewSetEnv pede ao agentd que grave a variável.
 func NewSetEnv(requestID, name, value string) ControlMessage {
 	return ControlMessage{Type: TypeSetEnv, RequestID: requestID, EnvName: name, Text: value}
@@ -643,6 +654,8 @@ func (m ControlMessage) Validate() error {
 		if !ValidPort(m.Port) {
 			return fmt.Errorf("%w: porta %d", ErrInvalidMessage, m.Port)
 		}
+		return requireID("streamId", m.StreamID)
+	case TypeOpenEditor:
 		return requireID("streamId", m.StreamID)
 	case TypeSetEnv:
 		if !envName.MatchString(m.EnvName) || len(m.Text) > MaxEnvValue || (m.Unset && m.Text != "") {

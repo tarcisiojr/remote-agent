@@ -42,6 +42,11 @@ type SandboxInfo struct {
 	Attachments bool `json:"attachments,omitempty"`
 	// Variables diz se o agentd busca as variáveis da sandbox.
 	Variables bool `json:"variables,omitempty"`
+	// Editor diz se o agentd atende o editor da pessoa.
+	Editor bool `json:"editor,omitempty"`
+	// Editors é quantas conexões de editor estão abertas. Quem conta é o Relay: a sandbox não
+	// consegue se manter ligada dizendo que há uma.
+	Editors int `json:"editors,omitempty"`
 }
 
 // agentSession é a conexão de controle de um agentd.
@@ -79,6 +84,8 @@ type Hub struct {
 	replies map[string]chan protocol.ControlMessage
 	// streams são os terminais, anexos e previews abertos, por conexão.
 	streams map[*websocket.Conn]string
+	// editors são as conexões de editor abertas em cada sandbox.
+	editors map[string]int
 }
 
 // NewHub cria um Hub vazio.
@@ -88,6 +95,7 @@ func NewHub() *Hub {
 		pending: make(map[string]*pendingStream),
 		replies: make(map[string]chan protocol.ControlMessage),
 		streams: make(map[*websocket.Conn]string),
+		editors: make(map[string]int),
 	}
 }
 
@@ -119,6 +127,20 @@ func (h *Hub) openStream(sandboxID string, conn *websocket.Conn) (closed func())
 		h.mu.Lock()
 		defer h.mu.Unlock()
 		delete(h.streams, conn)
+	}
+}
+
+// openEditor conta uma conexão de editor; closed a desconta.
+func (h *Hub) openEditor(sandboxID string) (closed func()) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.editors[sandboxID]++
+	return func() {
+		h.mu.Lock()
+		defer h.mu.Unlock()
+		if h.editors[sandboxID]--; h.editors[sandboxID] == 0 {
+			delete(h.editors, sandboxID)
+		}
 	}
 }
 
@@ -157,6 +179,7 @@ func (h *Hub) List() []SandboxInfo {
 		info := s.info
 		info.Sessions = append([]protocol.SessionInfo{}, s.info.Sessions...)
 		info.Ports = append([]int(nil), s.info.Ports...)
+		info.Editors = h.editors[info.ID]
 		out = append(out, info)
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].ID < out[j].ID })

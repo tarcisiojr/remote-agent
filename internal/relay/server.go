@@ -132,6 +132,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /v1/sandboxes/{id}/sessions/{name}/attachments", s.api(s.handleAttachments))
 	mux.HandleFunc("GET /v1/sandboxes/{id}/sessions/{name}/attachments/{file}", s.api(s.handleAttachment))
 	mux.HandleFunc("GET /v1/sandboxes/{id}/ports/{port}", s.api(s.handlePort))
+	mux.HandleFunc("GET /v1/sandboxes/{id}/editor", s.api(s.handleEditor))
 	mux.HandleFunc("PUT /v1/sandboxes/{id}/env/{name}", s.api(s.handleSetEnv))
 	mux.HandleFunc("DELETE /v1/sandboxes/{id}/env/{name}", s.api(s.handleSetEnv))
 	mux.HandleFunc("POST /v1/sandboxes/{id}/sessions/{name}/notes", s.api(s.handleSessionNote))
@@ -237,6 +238,7 @@ func (s *Server) readHello(ctx context.Context, conn *websocket.Conn) (*agentSes
 		Drives:      slices.Contains(msg.Features, protocol.FeatureDrive),
 		RelayDrives: true,
 		Attachments: slices.Contains(msg.Features, protocol.FeatureAttachments),
+		Editor:      slices.Contains(msg.Features, protocol.FeatureEditor),
 		Variables:   slices.Contains(msg.Features, protocol.FeatureVariables),
 	}
 	return &agentSession{info: info, conn: conn, features: msg.Features, expires: make(chan time.Time, 1)}, nil

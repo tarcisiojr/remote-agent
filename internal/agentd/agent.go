@@ -78,6 +78,9 @@ type Config struct {
 	// Browser executa uma ação no navegador da sandbox (browser.Browser.Answer); nil,
 	// ela não o tem, e o Relay fica sabendo pelo hello.
 	Browser func(ctx context.Context, session string, req protocol.BrowserRequest) (json.RawMessage, error)
+	// Editor atende por SSH o editor da pessoa; nil, a sandbox não o aceita, e o Relay fica
+	// sabendo pelo hello.
+	Editor *EditorServer
 }
 
 // Validate confere se a configuração está completa.
@@ -177,6 +180,9 @@ func (a *Agent) connectOnce(ctx context.Context) error {
 	if a.cfg.Browser != nil {
 		features = append(features, protocol.FeatureBrowser)
 	}
+	if a.cfg.Editor != nil {
+		features = append(features, protocol.FeatureEditor)
+	}
 	if a.cfg.RefreshEnv != nil {
 		features = append(features, protocol.FeatureVariables)
 	}
@@ -260,6 +266,8 @@ func (a *Agent) handleControl(ctx context.Context, conn *websocket.Conn, msg pro
 		go a.logErr("anexo não enviado", msg.StreamID, func() error { return a.serveAttachment(ctx, msg) })
 	case protocol.TypeOpenPort:
 		go a.logErr("preview sem conexão", msg.StreamID, func() error { return a.servePort(ctx, msg) })
+	case protocol.TypeOpenEditor:
+		go a.logErr("editor encerrado com erro", msg.StreamID, func() error { return a.serveEditor(ctx, msg) })
 	case protocol.TypeCreateSession, protocol.TypeKillSession, protocol.TypeSendInput:
 		go a.answerSessionCommand(ctx, conn, msg)
 	case protocol.TypeSuggestInput:
