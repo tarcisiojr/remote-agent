@@ -32,6 +32,7 @@ const shared = (p: Partial<SharedSession> = {}): SharedSession => ({
   canSeeChanges: true,
   canSeeAttachments: true,
   previewUp: false,
+  recording: false,
   ...p,
 })
 

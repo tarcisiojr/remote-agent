@@ -34,6 +34,8 @@ export interface SessionInfo {
   input?: PromptState
   /** Sugestões que esperam o dono. */
   suggestions?: number
+  /** A sessão está sendo gravada pela pessoa. */
+  recording?: boolean
 }
 
 /** Parado à espera de uma instrução, trabalhando ou à espera de uma resposta da pessoa. */
@@ -137,6 +139,7 @@ export interface Policy extends Record<LimitedTime, Setting<number>> {
   budget?: { month: string; returnsOn: string }
   review: ReviewPolicy
   fix: FixPolicy
+  recording: RecordingPolicy
   login: { [K in keyof LoginRules]-?: Setting<NonNullable<LoginRules[K]>> }
 }
 
@@ -172,6 +175,58 @@ export interface FixPolicy {
   pipelineFiles: Setting<boolean>
   maxAttempts: Setting<number>
   logKB: Setting<number>
+}
+
+/** Se as pessoas podem gravar as próprias sessões, e quanto se guarda; o que falta herda. O time só desliga e diminui. */
+export interface RecordingRules {
+  enabled?: boolean
+  keepDays?: number
+  /** O tamanho máximo de cada gravação e o das de uma pessoa somadas. */
+  sessionMB?: number
+  personMB?: number
+}
+
+export type RecordingPolicy = { [K in keyof RecordingRules]-?: Setting<NonNullable<RecordingRules[K]>> }
+
+/** Por que uma gravação parou. */
+export type RecordingEnd =
+  "stopped" | "session_ended" | "session_full" | "person_full" | "platform_full" | "not_allowed" | "lost"
+
+/** Uma gravação da pessoa. Pode ser de uma sandbox que não existe mais. */
+export interface Recording {
+  id: string
+  sandboxId: string
+  sandboxTitle: string
+  session: string
+  startedAt: string
+  /** Ainda grava; parada, `end` diz por quê. */
+  recording: boolean
+  end?: RecordingEnd
+  bytes: number
+  durationMs: number
+  expiresAt: string
+}
+
+/** A gravação de uma sessão, para a dona dela. */
+export interface SessionRecording {
+  policy: RecordingPolicy
+  /** A instalação tem onde guardar a chave das gravações. */
+  available: boolean
+  current?: Recording
+  /** A última que parou. */
+  last?: Recording
+}
+
+/** Uma gravação como quem administra a vê: nada diz de que sessão é. */
+export interface StoredRecording {
+  id: string
+  ownerName: string
+  ownerEmail: string
+  startedAt: string
+  recording: boolean
+  bytes: number
+  durationMs: number
+  expiresAt: string
 }
 
 /** A partir de qual gravidade uma falha impede a imagem; em "never", só avisa. */
@@ -575,6 +630,8 @@ export interface TeamPolicy {
   /** Ausente ao salvar, fica como está. */
   review?: ReviewRules
   fix?: FixRules
+  /** Ausente ao salvar, fica como está. */
+  recording?: RecordingRules
   /** Só na organização. Ausente ao salvar, fica como está. */
   login?: LoginRules
 }
@@ -850,6 +907,8 @@ export interface SharedSession {
   previewUp: boolean
   /** Até quando quem recebeu pode conduzir a sessão, se o dono deixou. */
   controlUntil?: string
+  /** O dono está gravando a sessão. */
+  recording: boolean
 }
 
 /** As partes da autoria que se ligam e desligam. */
@@ -3285,6 +3344,18 @@ export interface PlatformApi {
   createMergeRequest(sandboxId: string, req: MergeRequestRequest): Promise<{ iid: number; webUrl: string }>
   /** Só para quem é dono da sandbox. */
   getSessionShares(sandboxId: string, session: string): Promise<SessionShares>
+  getSessionRecording(sandboxId: string, session: string): Promise<SessionRecording>
+  /** Quem acompanha a sessão é avisado antes de a gravação começar. */
+  startRecording(sandboxId: string, session: string): Promise<Recording>
+  stopRecording(sandboxId: string, session: string): Promise<void>
+  /** As da própria pessoa, da mais nova para a mais antiga. */
+  listRecordings(): Promise<Recording[]>
+  /** O conteúdo, em asciicast v2. Fica na auditoria. */
+  getRecordingContent(id: string): Promise<string>
+  recordingDownloadUrl(recording: Recording): string
+  deleteRecording(id: string): Promise<void>
+  /** Quanto ocupam as de todos, para quem administra. */
+  listStoredRecordings(): Promise<StoredRecording[]>
   /** Quem já tem convite fica com o prazo e o nível novos. */
   shareSession(sandboxId: string, session: string, req: ShareRequest): Promise<SessionShare[]>
   setShareAccess(sandboxId: string, session: string, access: ShareAccess): Promise<void>

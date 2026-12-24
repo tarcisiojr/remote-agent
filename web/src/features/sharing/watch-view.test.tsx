@@ -63,6 +63,7 @@ const received: SharedSession = {
   canSeeChanges: false,
   canSeeAttachments: false,
   previewUp: false,
+  recording: false,
 }
 let opened: { handlers: WatchHandlers; close: ReturnType<typeof vi.fn> }[] = []
 const connect = vi.fn((_id: string, handlers: WatchHandlers) => {
@@ -130,6 +131,19 @@ it("mostra de quem é, usa o tamanho do dono e não tem por onde digitar", async
   expect(screen.getByRole("region", { name: "Tela da sessão, só para ver" })).toHaveAttribute("tabindex", "0")
   unmount()
   expect(opened[0].close).toHaveBeenCalledOnce()
+})
+
+it("diz desde a primeira tela que a sessão está sendo gravada, e quando isso muda", async () => {
+  await watch()
+  await screen.findByText(/acompanhando a sessão de Ana/)
+  const notice = "Ana está gravando esta sessão"
+  // Quem a recebe ainda está conectando: o aviso chega antes da tela.
+  act(() => opened[0].handlers.onRecording(true))
+  expect(screen.getByText(notice)).toBeTruthy()
+  act(() => opened[0].handlers.onOutput(new Uint8Array([104])))
+  expect(screen.getByText(notice)).toBeTruthy()
+  act(() => opened[0].handlers.onRecording(false))
+  expect(screen.queryByText(notice)).toBeNull()
 })
 
 it.each([

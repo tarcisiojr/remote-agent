@@ -36,6 +36,7 @@ const session = (p: Partial<SessionView>): SessionView => ({
   preview: [],
   attached: 0,
   unseen: true,
+  recording: false,
   ...p,
 })
 

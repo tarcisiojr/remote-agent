@@ -9,6 +9,7 @@ import {
   SelectValue,
 } from "@/components/ui/select"
 import { useMe } from "@/features/auth/auth-gate"
+import { RecordingsSection } from "@/features/recordings/recordings-section"
 import { cn } from "@/lib/utils"
 import { AccessSection } from "./access-section"
 import { AgentsSection } from "./agents-section"
@@ -65,6 +66,7 @@ export function SettingsPage({
           <ConnectionsSection onShowSandbox={onShowSandbox} onOpenAutomation={() => onSectionChange("automation")} />
         )}
         {current === "secrets" && <SecretsSection key={secretName} initialName={secretName} />}
+        {current === "recordings" && <RecordingsSection />}
         {current === "notifications" && <NotificationsSection />}
         {current === "tokens" && <ApiTokensSection />}
         {current === "logins" && <LoginsSection />}
@@ -87,7 +89,12 @@ export function SettingsPage({
         {current === "network" && <NetworkSection />}
         {current === "theme" && <ThemesSection />}
         {current === "audit" && <AuditSection />}
-        {current === "retention" && <RetentionSection onOpenLimits={() => onSectionChange("limits")} />}
+        {current === "retention" && (
+          <RetentionSection
+            onOpenLimits={() => onSectionChange("limits")}
+            onOpenSecurity={() => onSectionChange("security")}
+          />
+        )}
         {current === "usage" && <UsageSection />}
       </div>
     </div>

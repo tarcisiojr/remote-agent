@@ -12,7 +12,7 @@ import { allows } from "@/lib/permissions"
 import { formatRelative, STATUS_LABEL } from "@/lib/session-status"
 import type { SandboxView, SessionView } from "./model"
 import { canOpenSessions, sessionsByActivity } from "./model"
-import { StatusIcon } from "./status-icon"
+import { RecordingMark, StatusIcon } from "./status-icon"
 
 interface OverviewProps {
   sandboxes: SandboxView[]
@@ -137,6 +137,7 @@ function OverviewRow({ session, now, onOpen }: { session: SessionView; now: Date
         </span>
         {session.background && <span className="shrink-0 text-xs text-muted-foreground">em segundo plano</span>}
         {session.mode === "autonomous" && <span className="shrink-0 text-xs text-muted-foreground">autônoma</span>}
+        {session.recording && <RecordingMark />}
         {session.unseen && !session.alert && <Badge className="h-4 px-1.5 text-[0.6875rem]">saída nova</Badge>}
       </span>
       <span className="text-xs whitespace-nowrap text-muted-foreground">

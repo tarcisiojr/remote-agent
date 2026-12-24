@@ -1,4 +1,12 @@
-import { CircleDashedIcon, CircleDotIcon, CircleIcon, OctagonXIcon, PauseIcon, TerminalSquareIcon } from "lucide-react"
+import {
+  CircleDashedIcon,
+  CircleDotIcon,
+  CircleIcon,
+  VideoIcon,
+  OctagonXIcon,
+  PauseIcon,
+  TerminalSquareIcon,
+} from "lucide-react"
 
 import { Spinner } from "@/components/ui/spinner"
 import { isBusy } from "@/lib/sandbox-state"
@@ -45,5 +53,15 @@ export function UnseenMark() {
       <span aria-hidden className="size-1.5 shrink-0 rounded-full bg-primary" />
       <span className="sr-only">saída nova</span>
     </>
+  )
+}
+
+/** Marca da sessão que está sendo gravada. */
+export function RecordingMark() {
+  return (
+    <span className="inline-flex shrink-0 text-destructive" title="Gravando">
+      <VideoIcon aria-hidden className="size-3.5" />
+      <span className="sr-only">gravando</span>
+    </span>
   )
 }

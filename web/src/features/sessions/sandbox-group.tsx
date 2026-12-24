@@ -36,7 +36,7 @@ import { Highlight, ReasonText } from "./highlight"
 import { canOpenSessions, type SessionView } from "./model"
 import { NewSessionPopover } from "./new-session-popover"
 import type { Reason, SandboxMatch } from "./search"
-import { SandboxStateIcon, StatusIcon, UnseenMark } from "./status-icon"
+import { RecordingMark, SandboxStateIcon, StatusIcon, UnseenMark } from "./status-icon"
 
 /** Uma sandbox da barra lateral, com as sessões que a busca deixou. */
 export function SandboxGroup({
@@ -237,6 +237,7 @@ function SessionRow({
           <Highlight text={s.label} words={words} />
         </span>
         <span className="ml-auto flex shrink-0 items-center gap-1.5 text-xs text-muted-foreground">
+          {s.recording && <RecordingMark />}
           {s.unseen && !s.alert && <UnseenMark />}
           <span
             className={cn(

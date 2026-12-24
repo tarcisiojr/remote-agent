@@ -11,6 +11,7 @@ import type {
 import { effectiveAuthorship } from "./authorship"
 import { effectiveSharing, withPreview } from "./sharing"
 import { DAY, formatDuration, HOUR } from "./duration"
+import { effectiveRecording, RECORDING_FACTORY } from "./recordings"
 
 /** Do mais aberto ao mais fechado. */
 export const LEVELS: readonly Level[] = ["off", "tasks", "all"]
@@ -152,6 +153,7 @@ export function effectiveRules(org: Partial<TeamPolicy> = {}, team: Partial<Team
       maxAttempts: fixLimit("maxAttempts"),
       logKB: fixLimit("logKB"),
     },
+    recording: effectiveRecording(org.recording, team.recording),
     login: {
       maxSeconds: chosen<number>(LOGIN_FACTORY.maxSeconds, org.login?.maxSeconds),
       idleSeconds: chosen<number>(LOGIN_FACTORY.idleSeconds, org.login?.idleSeconds),
@@ -162,7 +164,19 @@ export function effectiveRules(org: Partial<TeamPolicy> = {}, team: Partial<Team
 
 /** O que está mais aberto do que numa instalação nova. */
 export function looserThanFactory(rules: Rules): string[] {
-  const { git, sandbox, sharing, teamAccounts, maintainersEdit, boardMovers, blueprints, review, fix, login } = rules
+  const {
+    git,
+    sandbox,
+    sharing,
+    teamAccounts,
+    maintainersEdit,
+    boardMovers,
+    blueprints,
+    review,
+    fix,
+    recording,
+    login,
+  } = rules
   const { protectDefault, pushOptions } = git
   return [
     protectDefault.value === "off" && "Os agentes podem publicar direto no branch padrão, sem revisão.",
@@ -194,6 +208,10 @@ export function looserThanFactory(rules: Rules): string[] {
       "O dono pode deixar quem acompanha usar a aplicação que roda na sandbox, com o que ela alcança.",
     sharing.chatContent.value &&
       "O que se conversa com os agentes pode sair para o serviço de chat, que o guarda fora da plataforma.",
+    recording.enabled.value &&
+      "Cada pessoa pode gravar as próprias sessões. Uma senha que aparece na tela, e a plataforma não conhece, fica guardada.",
+    recording.keepDays.value > RECORDING_FACTORY.keepDays &&
+      `Uma gravação de sessão fica guardada por ${formatDuration(recording.keepDays.value * DAY)}.`,
     login.maxSeconds.value > LOGIN_FACTORY.maxSeconds &&
       `Um login no navegador vale por ${formatDuration(login.maxSeconds.value)}, e um computador esquecido aberto também.`,
     sharing.maxSeconds.value > DAY && "Um convite para uma sessão pode durar mais de um dia.",

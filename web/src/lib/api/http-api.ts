@@ -30,7 +30,9 @@ import {
   type Playbook,
   type ProfileVersion,
   type SandboxInfo,
+  type Recording,
   type SessionShare,
+  type StoredRecording,
   type QueueItem,
   type ReceivedHandoff,
   type SandboxBrief,
@@ -158,6 +160,10 @@ const handoff = (sandboxId: string) => `${sbx(sandboxId)}/handoff`
 const receivedHandoff = (id: string) => `/v1/handoffs/${encodeURIComponent(id)}`
 const shares = (sandboxId: string, session: string) =>
   `${sbx(sandboxId)}/sessions/${encodeURIComponent(session)}/shares`
+
+const recording = (sandboxId: string, session: string) =>
+  `${sbx(sandboxId)}/sessions/${encodeURIComponent(session)}/recording`
+const recordings = (id: string) => `/v1/recordings/${encodeURIComponent(id)}`
 
 /** Cria a implementação da API que conversa com o control plane. */
 export function createHttpApi(fetcher: typeof fetch = fetch): PlatformApi {
@@ -580,6 +586,14 @@ export function createHttpApi(fetcher: typeof fetch = fetch): PlatformApi {
     cancelQueue: (id) => mutate(`/v1/triggers/${encodeURIComponent(id)}/queue/cancel`, "POST", undefined, fetcher),
     confirmQueue: (id) => mutate(`/v1/triggers/${encodeURIComponent(id)}/queue/confirm`, "POST", undefined, fetcher),
     createMergeRequest: (sandboxId, req) => mutate(`${sbx(sandboxId)}/merge-requests`, "POST", req, fetcher),
+    getSessionRecording: (sandboxId, session) => request(recording(sandboxId, session), undefined, fetcher),
+    startRecording: (sandboxId, session) => mutate(recording(sandboxId, session), "POST", undefined, fetcher),
+    stopRecording: (sandboxId, session) => mutate(recording(sandboxId, session), "DELETE", undefined, fetcher),
+    listRecordings: () => listAll<Recording>("/v1/recordings", fetcher),
+    getRecordingContent: async (id) => (await send(`${recordings(id)}/content`, undefined, fetcher)).text(),
+    recordingDownloadUrl: ({ id }) => `${API_BASE}${recordings(id)}/download`,
+    deleteRecording: (id) => mutate(recordings(id), "DELETE", undefined, fetcher),
+    listStoredRecordings: () => listAll<StoredRecording>("/v1/organization/recordings", fetcher),
     getSessionShares: (sandboxId, session) => request(shares(sandboxId, session), undefined, fetcher),
     shareSession: async (sandboxId, session, req) =>
       (await mutate<{ shares: SessionShare[] }>(shares(sandboxId, session), "POST", req, fetcher)).shares,

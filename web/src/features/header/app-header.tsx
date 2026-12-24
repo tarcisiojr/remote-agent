@@ -12,6 +12,8 @@ import { useProductName } from "@/features/auth/use-product-name"
 import { ChangesSheet } from "@/features/changes/changes-sheet"
 import { useStoppedAccounts } from "@/features/connections/use-connections"
 import { useStoppedMcpLogins } from "@/features/connections/use-mcp-logins"
+import { RecordPopover } from "@/features/recordings/record-popover"
+import { useSessionRecording } from "@/features/recordings/use-recordings"
 import { canOpenSessions, type SandboxView, type SessionView } from "@/features/sessions/model"
 import { SessionTitle } from "@/features/sessions/session-title"
 import { SharePopover } from "@/features/sharing/share-popover"
@@ -72,6 +74,7 @@ export function AppHeader(props: AppHeaderProps) {
   const changes = useRef<PanelHandle>(null)
   const mergeRequest = useRef<PanelHandle>(null)
   const share = useRef<PanelHandle>(null)
+  const record = useRef<PanelHandle>(null)
   const shortcuts = useRef<PanelHandle>(null)
   const space = useHeaderSpace(header)
   const touch = useIsTouch()
@@ -95,6 +98,13 @@ export function AppHeader(props: AppHeaderProps) {
   // Proibido e sem ninguém para tirar, o botão não serve para nada.
   const canShare = shareable && (!sharing || sharing.policy.watch.value || sharing.shares.length > 0)
   const watched = sharing?.shares.some((s) => s.watching) ?? false
+  const recordable = focused && session !== null && sandbox !== null && allows(sandbox, "sandbox:record")
+  const recording = useSessionRecording(session?.sandboxId ?? "", session?.name ?? "", {
+    enabled: recordable,
+    listed: session?.recording,
+  }).data
+  // Gravando, quem diz isso e para é a faixa acima do terminal.
+  const canRecord = recordable && !!recording?.policy.enabled.value && !recording.current
   const available: HeaderAction[] = ["alerts", "overview", "shortcuts"]
   if (session) {
     available.push("changes")
@@ -109,6 +119,9 @@ export function AppHeader(props: AppHeaderProps) {
     // Com alguém olhando, o botão não vai para o menu: quem é dono precisa ver.
     if (canShare && !watched) {
       available.push("share")
+    }
+    if (canRecord) {
+      available.push("record")
     }
   }
   const hidden = focused ? placeActions(space, available) : []
@@ -129,6 +142,8 @@ export function AppHeader(props: AppHeaderProps) {
         return mergeRequest.current?.open()
       case "share":
         return share.current?.open()
+      case "record":
+        return record.current?.open()
       case "shortcuts":
         return shortcuts.current?.open()
       case "attach":
@@ -199,6 +214,16 @@ export function AppHeader(props: AppHeaderProps) {
                   session={session.name}
                   teamIds={[sandbox?.teamId, sandbox?.originTeam].filter((id) => !!id) as string[]}
                   now={now}
+                />
+              )}
+              {canRecord && (
+                <RecordPopover
+                  key={`record/${session.key}`}
+                  ref={record}
+                  menu={hidden.includes("record") ? menu : undefined}
+                  sandboxId={session.sandboxId}
+                  session={session.name}
+                  state={recording}
                 />
               )}
               {sandbox && canOpenSessions(sandbox) && <EndSessionButton session={session} onEnded={props.onEnded} />}

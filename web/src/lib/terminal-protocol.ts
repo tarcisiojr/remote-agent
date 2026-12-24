@@ -64,6 +64,16 @@ export function parseSize(message: string): { cols: number; rows: number } | nul
   }
 }
 
+/** Se a sessão está sendo gravada, se a mensagem de controle for essa. */
+export function parseRecording(message: string): boolean | null {
+  try {
+    const { type, on } = JSON.parse(message) as { type?: string; on?: unknown }
+    return type === "recording" ? on === true : null
+  } catch {
+    return null
+  }
+}
+
 /**
  * Coloca um caminho entre aspas simples para digitá-lo no shell com segurança.
  * Aspas simples internas viram '\'' (fecha, aspa escapada, reabre).

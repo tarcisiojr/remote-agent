@@ -14,6 +14,7 @@ export function makeSession(p: Partial<SessionView> = {}): SessionView {
     preview: [],
     attached: 0,
     unseen: false,
+    recording: false,
     ...p,
   }
 }

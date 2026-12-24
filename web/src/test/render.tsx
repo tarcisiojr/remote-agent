@@ -53,6 +53,7 @@ export const OWNER_CAN = {
     "open",
     "preview",
     "read",
+    "record",
     "rename",
     "resume",
     "share",

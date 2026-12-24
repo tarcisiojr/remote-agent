@@ -2,7 +2,7 @@ import { useCallback, useEffect, useImperativeHandle, useRef, useState, type Ref
 import { useMutation, useQueryClient } from "@tanstack/react-query"
 import { Terminal } from "@xterm/xterm"
 import "@xterm/xterm/css/xterm.css"
-import { EyeIcon, EyeOffIcon, KeyboardIcon } from "lucide-react"
+import { VideoIcon, EyeIcon, EyeOffIcon, KeyboardIcon } from "lucide-react"
 
 import { toast } from "sonner"
 
@@ -29,7 +29,7 @@ import {
   reconnectDelay,
 } from "@/lib/terminal-protocol"
 import type { DriveFactory, WatchFactory, WatchHandlers } from "@/lib/terminal-transport"
-import { fitFont } from "./fit-font"
+import { fitTerminal } from "./fit-font"
 import { SharedParts } from "./shared-parts"
 import { SuggestField } from "./suggest-field"
 import { useSharedSessions } from "./use-sharing"
@@ -66,6 +66,7 @@ export function WatchView({ shareId, now, connect, drive, onLeave }: WatchViewPr
   const share = received.data?.find((s) => s.id === shareId)
   const [state, setState] = useState<State>({ kind: "connecting" })
   const [driving, setDriving] = useState(false)
+  const [recorded, setRecorded] = useState(false)
   const terminal = useRef<TerminalHandle>(null)
   const touch = useIsTouch()
   // O convite some da lista quando acaba; quem mandava a sessão continua no texto.
@@ -121,6 +122,15 @@ export function WatchView({ shareId, now, connect, drive, onLeave }: WatchViewPr
           <EyeIcon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
         )}
         <p className="min-w-52 flex-1 text-pretty">{stripText(last, driving, now)}</p>
+        {/* Sempre na página: o leitor de tela anuncia quando o texto chega. */}
+        <p role="status" className="flex items-center gap-1.5 font-medium">
+          {recorded && (
+            <>
+              <VideoIcon aria-hidden className="size-4 shrink-0 text-destructive" />
+              {last ? `${last.ownerName} está gravando esta sessão` : "Esta sessão está sendo gravada"}
+            </>
+          )}
+        </p>
         <p role="status" className="flex items-center gap-2 text-xs text-muted-foreground">
           {state.kind !== "open" && (
             <>
@@ -158,6 +168,7 @@ export function WatchView({ shareId, now, connect, drive, onLeave }: WatchViewPr
         connect={connect}
         drive={driving ? drive : undefined}
         onState={setState}
+        onRecording={setRecorded}
         onControlEnded={onControlEnded}
       />
       {driving && touch && <TouchControls terminal={terminal} />}
@@ -186,6 +197,7 @@ function Screen({
   connect,
   drive,
   onState,
+  onRecording,
   onControlEnded,
   ref,
 }: {
@@ -194,6 +206,7 @@ function Screen({
   /** Presente, a pessoa digita. */
   drive?: DriveFactory
   onState: (state: State) => void
+  onRecording: (on: boolean) => void
   onControlEnded: (reason: string) => void
   ref: Ref<TerminalHandle>
 }) {
@@ -251,29 +264,7 @@ function Screen({
       term.attachCustomKeyEventHandler(() => false)
     }
 
-    const fit = () => {
-      const screen = host.querySelector<HTMLElement>(".xterm-screen")
-      const size = term.options.fontSize
-      if (!screen || !size || area.clientWidth === 0) {
-        return
-      }
-      const cell = {
-        width: screen.clientWidth / term.cols / size,
-        height: screen.clientHeight / term.rows / size,
-      }
-      const style = getComputedStyle(area)
-      const next = fitFont(
-        term,
-        {
-          width: area.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight),
-          height: area.clientHeight - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom),
-        },
-        cell
-      )
-      if (next !== size) {
-        term.options.fontSize = next
-      }
-    }
+    const fit = () => fitTerminal(term, area, host)
 
     const end = (state: State) => {
       onState(state)
@@ -293,10 +284,15 @@ function Screen({
     }
     const open = () => {
       let first = true
+      let recorded = false
       const handlers: WatchHandlers = {
         onSize: ({ cols, rows }) => {
           term.resize(cols, rows)
           fit()
+        },
+        onRecording: (on) => {
+          recorded = on
+          onRecording(on)
         },
         onOutput: (data) => {
           if (first) {
@@ -304,6 +300,7 @@ function Screen({
             attempt = 0
             term.reset() // a tela inteira vem de novo a cada conexão
             onState({ kind: "open" })
+            onRecording(recorded) // o servidor avisa antes da primeira tela
           }
           term.write(data)
         },
@@ -372,7 +369,7 @@ function Screen({
       sendRef.current = () => false
       term.dispose()
     }
-  }, [shareId, connect, drive, onState, onControlEnded, queryClient])
+  }, [shareId, connect, drive, onState, onRecording, onControlEnded, queryClient])
 
   return (
     <div

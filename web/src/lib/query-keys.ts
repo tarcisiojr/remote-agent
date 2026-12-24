@@ -45,6 +45,10 @@ export const queryKeys = {
   limits: ["limits"],
   limitsPreview: (limits: unknown) => ["limits", "preview", limits],
   retention: ["retention"],
+  recordings: ["recordings"],
+  recordingContent: (id: string) => ["recordings", id, "content"],
+  storedRecordings: ["stored-recordings"],
+  sessionRecording: (sandboxId: string, session: string) => ["session-recording", sandboxId, session],
   retentionPreview: (days: unknown) => ["retention", "preview", days],
   /** Todas as políticas em vigor; a de cada time vem depois. */
   policy: ["policy"],

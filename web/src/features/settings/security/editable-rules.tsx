@@ -25,6 +25,7 @@ import {
 import { DAY, formatDuration, HOUR, MINUTE } from "@/lib/duration"
 import { BLOCK_NAMES, dockerInUse, idleLimit, LEVEL_NAMES, openingOf, SECOND_FACTOR_NAMES } from "@/lib/policy-rules"
 import { queryKeys } from "@/lib/query-keys"
+import { RECORDING_FACTORY } from "@/lib/recordings"
 import {
   BLOCK_FROM,
   blocksMore,
@@ -140,6 +141,31 @@ const FIX_LIMITS: Record<"maxAttempts" | "logKB", LimitText> = {
   },
 }
 
+const RECORDING_SWITCH = {
+  label: "Gravar sessões",
+  help: "Cada pessoa escolhe, em cada sessão, se grava a tela dela, e só ela vê a gravação. Quem acompanha é avisado, e quem administra só sabe que ela existe. Os valores das variáveis são apagados; uma senha que a plataforma não conhece, não.",
+}
+const RECORDING_LIMITS: Record<"keepDays" | "sessionMB" | "personMB", LimitText> = {
+  keepDays: {
+    label: "Prazo das gravações",
+    help: "Conta do começo da gravação. Um prazo menor vale também para as que já existem e apaga as que passaram dele.",
+    steps: [1, 7, 14, 30, 60, 90, 180, 365],
+    names: (n: number) => formatDuration(n * DAY),
+  },
+  sessionMB: {
+    label: "Tamanho de cada gravação",
+    help: "Ao chegar nele, a gravação para, a pessoa é avisada, e o que já foi gravado fica.",
+    steps: [5, 10, 20, 50, 100],
+    names: (n: number) => `${n} MB`,
+  },
+  personMB: {
+    label: "Espaço de cada pessoa",
+    help: "É a soma das gravações dela. Cheio, ela não grava até apagar alguma.",
+    steps: [50, 100, 200, 500, 1000, 2000],
+    names: (n: number) => `${n} MB`,
+  },
+}
+
 const LOGIN_MAX = [HOUR, 4 * HOUR, 8 * HOUR, 12 * HOUR, DAY, 7 * DAY, 30 * DAY]
 const LOGIN_IDLE = [15 * MINUTE, 30 * MINUTE, HOUR, 2 * HOUR, 4 * HOUR, 8 * HOUR, 0]
 
@@ -190,7 +216,7 @@ export function EditableRules({
     queryFn: () => api.countDockerSandboxes(team?.id),
     enabled: counts,
   })
-  const { git = {}, sandbox = {}, blueprints = {}, review = {}, fix = {}, login = {} } = chosen
+  const { git = {}, sandbox = {}, blueprints = {}, review = {}, fix = {}, recording = {}, login = {} } = chosen
   const aboveIs = team ? "Da organização" : "Padrão"
 
   const level = (key: "protectDefault" | "pushOptions") => {
@@ -339,6 +365,21 @@ export function EditableRules({
       own: fix[key],
       to: (value) => ({ fix: { ...fix, [key]: value } }),
     })
+  const recordingLimit = (key: keyof typeof RECORDING_LIMITS) =>
+    limitRule(RECORDING_LIMITS[key], {
+      rule: `recording.${key}`,
+      above: team ? base.recording[key].value : RECORDING_FACTORY[key],
+      setting: policy.recording[key],
+      own: recording[key],
+      to: (value) => ({ recording: { ...recording, [key]: value } }),
+    })
+  const recordingSwitch = switchRule(RECORDING_SWITCH, {
+    rule: "recording.enabled",
+    above: team ? base.recording.enabled.value : RECORDING_FACTORY.enabled,
+    setting: policy.recording.enabled,
+    own: recording.enabled,
+    to: (value) => ({ recording: { ...recording, enabled: value } }),
+  })
   const loginRule = (key: "maxSeconds" | "idleSeconds", names: (seconds: number) => string, steps: number[]) => {
     const { value } = policy.login[key]
     return {
@@ -483,6 +524,14 @@ export function EditableRules({
           <ChoiceRule {...fixSwitch("pipelineFiles")} />
           <ChoiceRule {...fixLimit("maxAttempts")} />
           <ChoiceRule {...fixLimit("logKB")} />
+        </RuleList>
+      </SettingsGroupBlock>
+      <SettingsGroupBlock title="Gravação de sessões">
+        <RuleList>
+          <ChoiceRule {...recordingSwitch} />
+          <ChoiceRule {...recordingLimit("keepDays")} />
+          <ChoiceRule {...recordingLimit("sessionMB")} />
+          <ChoiceRule {...recordingLimit("personMB")} />
         </RuleList>
       </SettingsGroupBlock>
       <SettingsGroupBlock title="Imagens dos blueprints">

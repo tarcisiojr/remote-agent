@@ -345,6 +345,31 @@ export const POLICY_RULES: Record<string, PolicyRule> = {
     closing: "Os convites em vigor que passam do novo prazo são encurtados.",
     opening: "Quem é convidado poderá ver a sessão, e os segredos que aparecerem nela, por mais tempo.",
   },
+  "recording.enabled": {
+    label: "Gravar sessões",
+    value: allowed,
+    closing: "As gravações em andamento param na hora. As que já existem ficam com quem gravou, até o prazo.",
+    opening:
+      "Cada pessoa poderá gravar a tela das próprias sessões, e só ela vê a gravação. Quem acompanha é avisado. Uma senha que apareça na tela, e a plataforma não conheça, fica guardada.",
+  },
+  "recording.keepDays": {
+    label: "Prazo das gravações",
+    value: days,
+    closing: "Vale já para as que existem: as que passaram do novo prazo são apagadas, sem volta.",
+    opening: "As próximas gravações ficarão guardadas por mais tempo, com o que tiver aparecido na tela.",
+  },
+  "recording.sessionMB": {
+    label: "Tamanho de cada gravação",
+    value: (n: number) => `${n} MB`,
+    closing: "Vale já para as que estão em andamento, que param ao chegar nele.",
+    opening: "Cada gravação poderá guardar mais da sessão, e ocupar mais do banco da plataforma.",
+  },
+  "recording.personMB": {
+    label: "Espaço de cada pessoa para gravações",
+    value: (n: number) => `${n} MB`,
+    closing: "Quem já passou dele não grava mais até apagar alguma. Nada é apagado.",
+    opening: "Cada pessoa poderá ocupar mais do banco da plataforma com gravações.",
+  },
   noWebhooks: {
     label: "Webhooks levam o que é dos times",
     value: (closed: boolean) => allowed(!closed),

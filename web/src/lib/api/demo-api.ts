@@ -88,6 +88,7 @@ import { demoVariables } from "./demo-variables"
 import { commandersOf } from "../commanders"
 import { demoPrints, demoPrintTargets, demoPrintUrl } from "./demo-prints"
 import { demoBudgets, nextMonth } from "./demo-budgets"
+import { demoRecordings } from "./demo-recordings"
 import { demoRetention } from "./demo-retention"
 import { effectiveRules } from "../security"
 import { effectiveSharing, withPreview } from "../sharing"
@@ -143,7 +144,7 @@ interface DemoSandbox extends DemoKeeping {
 const verbs = (kind: string, list: string) => list.split(" ").map((v) => `${kind}:${v}`)
 const SANDBOX_CAN = verbs(
   "sandbox",
-  "account activity cost delete handoff keep lend network open preview rename resume share suspend variables variables_free view"
+  "account activity cost delete handoff keep lend network open preview record rename resume share suspend variables variables_free view"
 )
 /** Os quadros de qualquer repositório na demonstração. */
 const demoBoards = (repoUrl: string): BoardChoice[] => {
@@ -275,6 +276,7 @@ function toPublic(s: DemoSession): SessionInfo {
     alert: s.alert,
     mode: s.mode ?? "assisted",
     suggestions: s.suggestions,
+    recording: s.recording,
     input: s.input ?? (s.alert && s.alert.kind !== "done" ? "waiting" : "ready"),
   }
 }
@@ -979,6 +981,15 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
   let schedules: Schedule[] = []
   let limits = structuredClone(DEMO_LIMITS)
   const policyOf = (s: DemoKeeping) => demoPolicy(limits, organization.policy, teams.get(s.teamId ?? "")?.team.policy)
+  const recordings = demoRecordings({
+    now,
+    policyOf: (id) => {
+      const sbx = sandboxes.get(id)
+      if (!sbx) throw new ApiError(404, "not_found", "não encontrado")
+      return policyOf(sbx).recording
+    },
+    titleOf: (id) => sandboxes.get(id)?.title ?? id,
+  })
   const info = (s: DemoSandbox) => toInfo(s, demoLifecycle(s, policyOf(s), now()))
   /** Recusa ligar mais uma sandbox da pessoa além do limite. */
   const takeSlot = () => {
@@ -1665,6 +1676,7 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
     }),
     ...budgets,
     ...demoRetention(),
+    ...recordings.api,
     ...policyFile,
     async me() {
       return {
@@ -2535,6 +2547,7 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
             advanceSession(s, t)
           }
           s.suggestions = pendingSuggestions(sbx.id, s.name).length
+          s.recording = recordings.active(sbx.id, s.name)
         }
         return info(sbx)
       })
@@ -3396,6 +3409,7 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
           canSeeAttachments: true,
           previewPort: 3000,
           previewUp: true,
+          recording: false,
           ...(demoControl && Date.parse(demoControl) > now() && { controlUntil: demoControl }),
         },
       ]

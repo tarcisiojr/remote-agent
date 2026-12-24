@@ -54,6 +54,12 @@
       "personalPlaybooks": true,
       "personalSkills": true
     },
+    "recording": {
+      "enabled": false,
+      "keepDays": 30,
+      "personMB": 200,
+      "sessionMB": 20
+    },
     "review": {
       "enabled": true,
       "forkLogin": false,
@@ -123,6 +129,9 @@
       "personalMcp": false,
       "personalPlaybooks": false,
       "personalSkills": false
+    },
+    "recording": {
+      "enabled": false
     },
     "review": {
       "enabled": false,

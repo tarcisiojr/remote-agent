@@ -7,6 +7,7 @@ import { filesFrom } from "@/lib/attachments"
 import { sessionKey } from "@/lib/session-status"
 import type { TransportFactory } from "@/lib/terminal-transport"
 import { ControlStrip } from "@/features/sharing/control-strip"
+import { RecordingStrip } from "@/features/recordings/recording-strip"
 import { LoginNotice } from "@/features/sharing/login-notice"
 import type { SessionView } from "../sessions/model"
 import { TerminalView, type TerminalHandle } from "./terminal-view"
@@ -135,6 +136,7 @@ function FocusSession({
           e.target.value = ""
         }}
       />
+      <RecordingStrip sandboxId={session.sandboxId} session={session.name} listed={session.recording} now={now} />
       <ControlStrip sandboxId={session.sandboxId} session={session.name} now={now} />
       <TerminalView
         ref={terminalRef}

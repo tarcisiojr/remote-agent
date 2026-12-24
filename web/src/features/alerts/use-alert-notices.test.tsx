@@ -23,6 +23,7 @@ function session(name: string, kind?: AlertKind): SessionView {
     preview: [],
     attached: 0,
     unseen: false,
+    recording: false,
     alert: kind && { kind, text: "texto", at, waiting: kind !== "done" },
   }
 }

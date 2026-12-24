@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button"
 import { FieldGroup } from "@/components/ui/field"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Spinner } from "@/components/ui/spinner"
+import { StoredRecordings } from "@/features/recordings/stored-recordings"
 import { api, type RetentionView } from "@/lib/api"
 import { queryKeys } from "@/lib/query-keys"
 import { AUDIT_DAYS, daysOptions, daysText, retentionTexts, sameDays, TASK_DAYS, USAGE_DAYS } from "@/lib/retention"
@@ -17,7 +18,13 @@ import { LoadError } from "./load-error"
 import { SettingsSection } from "./settings-section"
 
 /** Por quanto tempo a plataforma guarda cada registro. */
-export function RetentionSection({ onOpenLimits }: { onOpenLimits: () => void }) {
+export function RetentionSection({
+  onOpenLimits,
+  onOpenSecurity,
+}: {
+  onOpenLimits: () => void
+  onOpenSecurity: () => void
+}) {
   const query = useQuery({ queryKey: queryKeys.retention, queryFn: () => api.getRetention() })
   return (
     <SettingsSection
@@ -42,6 +49,7 @@ export function RetentionSection({ onOpenLimits }: { onOpenLimits: () => void })
         </button>
         .
       </p>
+      <StoredRecordings onOpenRules={onOpenSecurity} />
     </SettingsSection>
   )
 }

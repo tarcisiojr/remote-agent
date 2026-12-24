@@ -224,7 +224,7 @@ describe("createDemoTransport", () => {
 })
 
 describe("quem acompanha", () => {
-  const watcher = () => ({ onSize: vi.fn(), onOutput: vi.fn(), onClose: vi.fn() })
+  const watcher = () => ({ onSize: vi.fn(), onRecording: vi.fn(), onOutput: vi.fn(), onClose: vi.fn() })
 
   it("recebe a tela e o tamanho dela, e não envia nada", () => {
     const h = watcher()
@@ -235,6 +235,10 @@ describe("quem acompanha", () => {
     ws.onmessage?.({ data: '{"type":"size","cols":100,"rows":30}' })
     ws.onmessage?.({ data: '{"type":"outra"}' })
     ws.onmessage?.({ data: "não é JSON" })
+    expect(h.onRecording).not.toHaveBeenCalled()
+    ws.onmessage?.({ data: '{"type":"recording","on":true}' })
+    ws.onmessage?.({ data: '{"type":"recording","on":false}' })
+    expect(h.onRecording.mock.calls).toEqual([[true], [false]])
     expect(h.onSize).toHaveBeenCalledExactlyOnceWith({ cols: 100, rows: 30 })
     ws.onmessage?.({ data: new TextEncoder().encode("oi").buffer })
     expect(decode(h.onOutput.mock.calls[0][0])).toBe("oi")

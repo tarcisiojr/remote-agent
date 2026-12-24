@@ -26,6 +26,8 @@ export interface SessionView {
   input?: PromptState
   /** Quantas sugestões de quem acompanha esperam resposta. */
   suggestions?: number
+  /** A pessoa está gravando a sessão. */
+  recording: boolean
 }
 
 /** Sandbox com suas sessões já preparadas para exibição. */
@@ -134,6 +136,7 @@ export function toSandboxViews(sandboxes: SandboxInfo[], seen: SeenMap, now: Dat
             mode: s.mode,
             input: s.input,
             suggestions: s.suggestions,
+            recording: s.recording ?? false,
             unseen: hasUnseenOutput(lastActivity, seenAt),
             alert: withSuggestions(toAlertView(s.alert, seenAt), s.suggestions),
           }

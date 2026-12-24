@@ -1,5 +1,5 @@
 import { createEarlyInput } from "./early-input"
-import { parseSize, resizeMessage, terminalUrl, watchUrl } from "./terminal-protocol"
+import { parseRecording, parseSize, resizeMessage, terminalUrl, watchUrl } from "./terminal-protocol"
 
 /** Alvo de um terminal: a sessão e o tamanho inicial. */
 export interface TerminalTarget {
@@ -126,6 +126,8 @@ export function createDemoTransport(target: TerminalTarget, handlers: TransportH
 /** Como a tela de outra pessoa chega. */
 export interface WatchHandlers {
   onSize(size: { cols: number; rows: number }): void
+  /** O dono começou ou parou de gravar a sessão. */
+  onRecording(on: boolean): void
   onOutput(data: Uint8Array): void
   onClose(code: number, reason: string): void
 }
@@ -196,6 +198,10 @@ function openScreen(ws: WebSocket, handlers: WatchHandlers): () => void {
     const size = parseSize(event.data)
     if (size) {
       handlers.onSize(size)
+    }
+    const recorded = parseRecording(event.data)
+    if (recorded !== null) {
+      handlers.onRecording(recorded)
     }
   }
   ws.onclose = (event) => handlers.onClose(event.code, event.reason)
