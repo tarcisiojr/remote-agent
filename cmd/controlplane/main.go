@@ -40,6 +40,10 @@
 //	CP_SCAN_PROXY (a saída de quem a baixa) e CP_SCAN_CA_DIR (pasta com as CAs a mais
 //	em que ele confia, em arquivos .crt)
 //
+// Conversa pelo chat (ver docs/operations/conversa-pelo-chat.md), só para testes:
+//
+//	CP_SLACK_URL e CP_GOOGLE_CHAT_URL (um substituto do serviço; vazio, o de verdade)
+//
 // Webhooks de saída (ver docs/development/webhooks.md), os dois opcionais:
 //
 //	CP_WEBHOOK_ALLOWED_CIDRS (faixas da rede interna que os webhooks alcançam,
@@ -80,9 +84,11 @@ import (
 	"remote-agents/internal/controlplane/auth"
 	"remote-agents/internal/controlplane/automation"
 	"remote-agents/internal/controlplane/blueprints"
+	conversation "remote-agents/internal/controlplane/chat"
 	"remote-agents/internal/controlplane/connections"
 	"remote-agents/internal/controlplane/github"
 	"remote-agents/internal/controlplane/gitlab"
+	"remote-agents/internal/controlplane/googlechat"
 	"remote-agents/internal/controlplane/health"
 	"remote-agents/internal/controlplane/images"
 	"remote-agents/internal/controlplane/mcpservers"
@@ -97,6 +103,7 @@ import (
 	"remote-agents/internal/controlplane/scm"
 	"remote-agents/internal/controlplane/secrets"
 	"remote-agents/internal/controlplane/sharing"
+	"remote-agents/internal/controlplane/slack"
 	"remote-agents/internal/controlplane/teams"
 	"remote-agents/internal/controlplane/telemetry"
 	"remote-agents/internal/controlplane/themes"
@@ -152,6 +159,7 @@ func run(log *slog.Logger) error {
 	defer store.Close()
 	defer turn.cut()
 	publicURL := env("CP_PUBLIC_URL", "http://localhost:5173")
+	hookURL := env("CP_HOOK_BASE_URL", publicURL)
 	store.PublicURL = publicURL
 	if os.Getenv("CP_AUTH_MODE") == "oidc" {
 		store.SSOIssuer = os.Getenv("CP_OIDC_ISSUER_URL")
@@ -297,6 +305,14 @@ func run(log *slog.Logger) error {
 	chat := notify.New(userSecrets)
 	svc.UseNotifier(chat, publicURL)
 	go svc.WatchAlerts(ctx, 15*time.Second)
+	conversations := conversation.New(conversation.Deps{
+		Store: store, Vault: userSecrets, Platform: svc, Live: relay, Typist: relay, Replies: relay, HookURL: hookURL, PublicURL: publicURL, Log: log, Now: time.Now,
+		Providers: []conversation.Provider{
+			slack.New(os.Getenv("CP_SLACK_URL"), conversation.NewClient(nil)),
+			googlechat.New(googlechat.At(os.Getenv("CP_GOOGLE_CHAT_URL")), conversation.NewClient(nil)),
+		},
+	})
+	go conversations.Watch(ctx, 5*time.Second)
 	go svc.WatchBudgets(ctx, 5*time.Minute)
 	go networks.Watch(ctx, time.Minute)
 	authn, err := authenticator(ctx, log, publicURL)
@@ -361,7 +377,8 @@ func run(log *slog.Logger) error {
 		api.AgentTools{Token: must("RELAY_API_TOKEN")},
 		&api.NetworkRoutes{Network: networks, Token: must("RELAY_API_TOKEN")},
 		&api.ImageRoutes{Images: imageService},
-		&api.AutomationRoutes{Automation: automation, HookBaseURL: env("CP_HOOK_BASE_URL", publicURL)},
+		&api.AutomationRoutes{Automation: automation, HookBaseURL: hookURL},
+		&api.ChatRoutes{Chat: conversations},
 	)
 
 	httpSrv, errc := serve(ctx, log, turn, srv.Handler())
@@ -373,7 +390,8 @@ func run(log *slog.Logger) error {
 	turn.retire()
 	drain, wait := turn.drain()
 	shutDown(log, httpSrv, drain, wait, accounts.Close,
-		automation.Wait, // antes do serviço: as tarefas abrem trabalho nele
+		conversations.Wait, // antes das tarefas: responde a quem já mandou uma mensagem
+		automation.Wait,    // antes do serviço: as tarefas abrem trabalho nele
 		hooks.Wait, svc.Wait)
 	return nil
 }

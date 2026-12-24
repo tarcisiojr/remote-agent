@@ -167,6 +167,9 @@ var browserRoutes = []string{
 
 	"GET /themes", "POST /themes", "PUT /themes/active", "GET /themes/{id}/theme.css", "DELETE /themes/{id}",
 	"GET /notifications", "PUT /notifications/google-chat", "DELETE /notifications/google-chat",
+	// Uma conta de chat ligada fala com os agentes depois de o token ser revogado.
+	"GET /chat/channels", "PUT /chat/channels/{service}", "DELETE /chat/channels/{service}", "POST /chat/channels/{service}/test",
+	"GET /chat/accounts", "POST /chat/accounts/{service}/code", "DELETE /chat/accounts/{service}",
 	// Um token vazado não abre a rede das sandboxes.
 	"PUT /blueprints/{id}/network", "DELETE /blueprints/{id}/network",
 	// Aprovar o que um agente propôs é decisão de gente.

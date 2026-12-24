@@ -2234,11 +2234,165 @@
           "activity"
         ]
       },
+      "ChatAccount": {
+        "type": "object",
+        "properties": {
+          "service": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "app": {
+            "type": "string"
+          },
+          "linked": {
+            "type": "boolean"
+          },
+          "as": {
+            "type": "string"
+          },
+          "linkedAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "service",
+          "name",
+          "app",
+          "linked"
+        ]
+      },
+      "ChatAccountList": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ChatAccount"
+            }
+          },
+          "content": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "items",
+          "content"
+        ]
+      },
       "ChatBodyInput": {
         "type": "object",
         "properties": {
           "url": {
             "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
+      "ChatChannel": {
+        "type": "object",
+        "properties": {
+          "service": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "configured": {
+            "type": "boolean"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "app": {
+            "type": "string"
+          },
+          "endpoint": {
+            "type": "string"
+          },
+          "people": {
+            "type": "integer"
+          },
+          "receivedAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "sentAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "failedAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "failure": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "service",
+          "name",
+          "configured",
+          "enabled",
+          "endpoint",
+          "people"
+        ]
+      },
+      "ChatChannels": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ChatChannel"
+            }
+          }
+        },
+        "required": [
+          "items"
+        ]
+      },
+      "ChatCode": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "code",
+          "expiresAt"
+        ]
+      },
+      "ChatSettingsInput": {
+        "type": "object",
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          },
+          "secrets": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            }
           }
         },
         "additionalProperties": false
@@ -9494,6 +9648,12 @@
               "null",
               "integer"
             ]
+          },
+          "chatContent": {
+            "type": [
+              "null",
+              "boolean"
+            ]
           }
         }
       },
@@ -9704,6 +9864,12 @@
               "null",
               "integer"
             ]
+          },
+          "chatContent": {
+            "type": [
+              "null",
+              "boolean"
+            ]
           }
         },
         "additionalProperties": false
@@ -9816,6 +9982,9 @@
           },
           "driveIdleSeconds": {
             "$ref": "#/components/schemas/Setting"
+          },
+          "chatContent": {
+            "$ref": "#/components/schemas/Toggle"
           }
         },
         "required": [
@@ -9829,7 +9998,8 @@
           "maxSeconds",
           "drive",
           "driveSeconds",
-          "driveIdleSeconds"
+          "driveIdleSeconds",
+          "chatContent"
         ]
       },
       "SharingReceived": {
@@ -16474,6 +16644,276 @@
         "summary": "Troca o preço da vCPU·h e do GB·h",
         "tags": [
           "budgets"
+        ]
+      }
+    },
+    "/api/v1/chat/accounts": {
+      "get": {
+        "description": "`content` diz se a organização deixa conversar pelo chat; sem ela, vai só o aviso com o link. Um time ainda pode recusar.\n\nSó pelo navegador: não aceita token de API.",
+        "operationId": "getChatAccounts",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChatAccountList"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Lista os serviços de chat ligados e a conta da pessoa em cada um",
+        "tags": [
+          "chat"
+        ]
+      }
+    },
+    "/api/v1/chat/accounts/{service}": {
+      "delete": {
+        "description": "`service` é `slack` ou `google-chat`.\n\nSó pelo navegador: não aceita token de API.",
+        "operationId": "deleteChatAccountsByService",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "service",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Desfaz a ligação da conta de chat da pessoa",
+        "tags": [
+          "chat"
+        ]
+      }
+    },
+    "/api/v1/chat/accounts/{service}/code": {
+      "post": {
+        "description": "`service` é `slack` ou `google-chat`. A pessoa manda o código ao app, em mensagem direta. Ele vale 10 minutos e uma vez; gerar outro cancela o anterior.\n\nSó pelo navegador: não aceita token de API.",
+        "operationId": "postChatAccountsByServiceCode",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "service",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChatCode"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Gera o código que liga a conta de chat da pessoa",
+        "tags": [
+          "chat"
+        ]
+      }
+    },
+    "/api/v1/chat/channels": {
+      "get": {
+        "description": "`endpoint` é o endereço a cadastrar no serviço. Nenhum segredo volta.\n\nSó pelo navegador: não aceita token de API.",
+        "operationId": "getChatChannels",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChatChannels"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Lista os serviços de chat e como cada um vai",
+        "tags": [
+          "chat"
+        ]
+      }
+    },
+    "/api/v1/chat/channels/{service}": {
+      "delete": {
+        "description": "`service` é `slack` ou `google-chat`. Os segredos são apagados, e as contas ligadas, desfeitas.\n\nSó pelo navegador: não aceita token de API.",
+        "operationId": "deleteChatChannelsByService",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "service",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Remove um serviço de chat",
+        "tags": [
+          "chat"
+        ]
+      },
+      "put": {
+        "description": "`service` é `slack` ou `google-chat`. Os segredos são conferidos no serviço antes de guardados: `signingSecret` e `botToken` no Slack, `serviceAccount` no Google Chat. O que faltar fica como estava. Trocar de app desfaz as contas ligadas.\n\nSó pelo navegador: não aceita token de API.",
+        "operationId": "putChatChannelsByService",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "service",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "allOf": [
+                  {
+                    "$ref": "#/components/schemas/ChatSettingsInput"
+                  },
+                  {
+                    "required": [
+                      "enabled"
+                    ]
+                  }
+                ]
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Liga, desliga ou configura um serviço de chat",
+        "tags": [
+          "chat"
+        ]
+      }
+    },
+    "/api/v1/chat/channels/{service}/test": {
+      "post": {
+        "description": "`service` é `slack` ou `google-chat`.\n\nSó pelo navegador: não aceita token de API.",
+        "operationId": "postChatChannelsByServiceTest",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "service",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Confere os segredos guardados no serviço de chat",
+        "tags": [
+          "chat"
         ]
       }
     },

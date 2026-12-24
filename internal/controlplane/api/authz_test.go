@@ -342,10 +342,13 @@ var adminRoutes = []string{
 	"PUT /agents/custom/{id}", "DELETE /agents/custom/{id}", "PUT /access/providers/{id}", "DELETE /access/providers/{id}",
 	"PUT /access/people/{id}", "POST /access/people/{id}/password", "DELETE /access/people/{id}/logins", "DELETE /access/people/{id}/second-factor", "DELETE /network/hosts/{host}", "POST /network/requests/{id}/approve", "POST /network/requests/{id}/reject", "DELETE /network/grants/{blueprint}/{host}", "DELETE /teams/{id}/network/{host}", "DELETE /themes/{id}", "DELETE /image-exceptions/{id}",
 	"PATCH /code-apps/{id}", "DELETE /code-apps/{id}",
+	"PUT /chat/channels/{service}", "DELETE /chat/channels/{service}", "POST /chat/channels/{service}/test",
 }
 
 // otherRoutes não têm quem as recuse por pessoa, ou são testadas à parte.
 var otherRoutes = map[string]string{
+	"POST /chat/accounts/{service}/code":           "liga a conta à própria pessoa; ver TestChatPelaAPI",
+	"DELETE /chat/accounts/{service}":              "a conta da própria pessoa; ver TestChatPelaAPI",
 	"DELETE /me/logins/{id}":                       "o login é procurado só entre os da pessoa; ver TestOndeEstouConectado",
 	"DELETE /network/requests/{id}":                "o pedido é procurado só entre os de quem pede; ver TestPedidoDeDestinoPelaAPI",
 	"PUT /secrets/{name}":                          "o nome é procurado só entre as variáveis de quem pede",
@@ -421,6 +424,7 @@ var organizationRoutes = map[string]struct {
 	"PUT /image-cleanup":                         {"{}", []string{"admin"}},
 	"DELETE /image-cleanup/leftovers":            {"", []string{"admin"}},
 	"POST /image-cleanup/compact":                {"{}", []string{"admin"}},
+	"GET /chat/channels":                         {"", []string{"admin"}},
 }
 
 // openRoutes atendem qualquer pessoa logada, e por que isso não mostra nem muda o
@@ -485,6 +489,7 @@ var openRoutes = map[string]string{
 	"POST /network/requests":                "pede por um blueprint que a pessoa usa ou por um time dela; ver TestQuemPodePedir e TestQuemPedePeloTime",
 	"GET /usage":                            "o próprio uso; o de um time e o da organização, em TestQuemVeCadaUso",
 	"GET /usage/export":                     "o próprio uso; o de um time e o da organização, em TestQuemVeCadaUso",
+	"GET /chat/accounts":                    "as contas de chat da própria pessoa",
 }
 
 // Toda rota do servidor está em uma das tabelas acima, e só em uma. Uma rota nova
@@ -563,7 +568,7 @@ func checkRoutes(t *testing.T, edit bool) {
 	}
 	for _, name := range adminRoutes {
 		_, path, _ := strings.Cut(name, " ")
-		path = strings.NewReplacer("{id}", "x", "{host}", "x").Replace(path)
+		path = strings.NewReplacer("{id}", "x", "{host}", "x", "{service}", "slack").Replace(path)
 		for _, who := range everyone {
 			if status, body := call(name, path, `{}`, who); (status == http.StatusForbidden) == (who == "admin") {
 				t.Errorf("%s, %s: %d %s", name, who, status, body)

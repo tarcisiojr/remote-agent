@@ -18,6 +18,7 @@ import (
 	"remote-agents/internal/controlplane/access"
 	"remote-agents/internal/controlplane/auth"
 	"remote-agents/internal/controlplane/automation"
+	"remote-agents/internal/controlplane/chat"
 	"remote-agents/internal/controlplane/connections"
 	"remote-agents/internal/controlplane/github"
 	"remote-agents/internal/controlplane/gitlab"
@@ -25,6 +26,7 @@ import (
 	"remote-agents/internal/controlplane/memstore"
 	"remote-agents/internal/controlplane/scm"
 	"remote-agents/internal/controlplane/secrets"
+	"remote-agents/internal/controlplane/slack"
 	"remote-agents/internal/controlplane/storetest"
 	"remote-agents/internal/controlplane/teams"
 	"remote-agents/internal/controlplane/variables"
@@ -112,7 +114,11 @@ func newFaultyHarness(t *testing.T) faultyHarness {
 	srv := New(Config{PublicURL: "/"}, services, authn, relay, log, Themes{}, AgentTools{Token: relayToken},
 		&Integrations{Secrets: sec, Connections: accounts}, &VariableRoutes{Variables: vars}, &MCPServerRoutes{Servers: testMCP(t, db, sec, svc), Token: relayToken}, &AutomationRoutes{Automation: auto},
 		&LoginRoutes{Logins: access.New(svc, db, sec), Secret: sec.LoginSecret},
-		&NetworkRoutes{Network: testNetwork(db, svc, services.Blueprints.Library, log), Token: relayToken}, &ImageRoutes{Images: svc.Images().(*images.Service)})
+		&NetworkRoutes{Network: testNetwork(db, svc, services.Blueprints.Library, log), Token: relayToken}, &ImageRoutes{Images: svc.Images().(*images.Service)},
+		&ChatRoutes{Chat: chat.New(chat.Deps{
+			Store: db, Vault: sec, Platform: svc, Live: liveStore{store: db}, Log: log, Now: time.Now,
+			Providers: []chat.Provider{slack.New("http://127.0.0.1:1", chat.NewClient(nil))},
+		})})
 	ts := httptest.NewServer(handler(t, srv))
 	t.Cleanup(ts.Close)
 	h := faultyHarness{harness: harness{ts: ts, svc: svc, blueprints: services.Blueprints, memories: services.Memories, store: store, authn: authn}, db: db, vault: vault, auto: auto, broken: relay, gl: glServer}
