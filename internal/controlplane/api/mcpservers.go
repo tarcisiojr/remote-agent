@@ -39,7 +39,7 @@ func (m *MCPServerRoutes) Register(mux *http.ServeMux, s *Server) {
 		},
 		route{
 			pattern: "PUT /api/v1/mcp-servers/{id}", summary: "Altera um servidor MCP", handler: m.update, body: mcpservers.Change{}, needs: append(needs, "version"), out: cp.MCPServer{},
-			note: saved + "Um cabeçalho sem `value` fica com o que já tinha, desde que o endereço continue no mesmo servidor. `version` é a que você leu: se alguém mudou o servidor depois, a resposta é 409.",
+			note: saved + "Um cabeçalho sem `value` fica com o que já tinha, desde que o endereço continue no mesmo servidor. Sem `auth`, `clientId`, `clientSecret` ou `scopes`, fica o que já estava; `clientId` vazio tira o client. Mudar o endereço, a credencial ou o client desfaz as conexões de todos, e pede de novo o segredo do client. `version` é a que você leu: se alguém mudou o servidor depois, a resposta é 409.",
 		},
 		route{pattern: "DELETE /api/v1/mcp-servers/{id}", summary: "Apaga um servidor MCP", handler: m.delete},
 		route{

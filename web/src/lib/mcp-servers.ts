@@ -21,7 +21,7 @@ export function withoutMcp(agents: Agent[]): string[] {
 const BLOCKED: Record<McpBlocked, string> = {
   policy: "As regras não aceitam servidores pessoais.",
   network: "O destino não está liberado na rede. Quem administra a plataforma o libera em Configurações → Rede.",
-  secret: "A credencial não está guardada. Edite o servidor e informe os cabeçalhos de novo.",
+  secret: "A credencial não está guardada. Edite o servidor e informe-a de novo.",
   logins:
     "As regras não aceitam servidores com o login de cada pessoa. As conexões que já existem estão paradas, e cada pessoa ainda pode desfazer a sua.",
   issuer:
@@ -53,6 +53,8 @@ const REASONS: Record<McpReason, string> = {
     "O servidor diz ser outro endereço, e o login não foi aceito. Confira se o endereço cadastrado é o que a documentação dele traz.",
   login_metadata: "O servidor de login respondeu com dados incompletos ou que não batem com o endereço dele.",
   login_pkce: "O servidor de login não oferece PKCE com S256, uma proteção que a plataforma exige.",
+  login_origin:
+    "A página de login fica em outro endereço, e o servidor de login não garante de quem é a resposta. Sem isso, um servidor mal-intencionado poderia ficar com o acesso de outro.",
   login_client:
     "O servidor de login não cadastra a plataforma sozinho. Cadastre-a lá, com o endereço de retorno que aparece ao editar o servidor, e informe o client aqui.",
   login_changed:

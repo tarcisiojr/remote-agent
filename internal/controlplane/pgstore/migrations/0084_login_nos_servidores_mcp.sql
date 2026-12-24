@@ -4,8 +4,15 @@ ALTER TABLE mcp_servers
     ADD COLUMN auth      text NOT NULL DEFAULT 'headers' CHECK (auth IN ('headers', 'oauth')),
     ADD COLUMN scopes    text[] NOT NULL DEFAULT '{}',
     ADD COLUMN client_id text NOT NULL DEFAULT '',
-    -- O servidor de login que quem cuida deste aprovou; vazio, ninguém se conecta.
-    ADD COLUMN issuer    text NOT NULL DEFAULT '';
+    -- O segredo do client está no cofre, ou deveria: sem ele, é preciso informá-lo de novo.
+    ADD COLUMN has_secret     boolean NOT NULL DEFAULT false,
+    -- O servidor de login que quem cuida deste aprovou; vazio, ninguém se conecta. Com ele, o
+    -- endereço da página de login e, se o acesso vale para mais que este servidor, para o quê.
+    ADD COLUMN issuer         text NOT NULL DEFAULT '',
+    ADD COLUMN login_host     text NOT NULL DEFAULT '',
+    ADD COLUMN login_resource text NOT NULL DEFAULT '',
+    -- Por que os logins não se renovam, quando só quem cuida do servidor resolve.
+    ADD COLUMN login_problem  text NOT NULL DEFAULT '';
 
 CREATE TABLE mcp_logins (
     id         text PRIMARY KEY,

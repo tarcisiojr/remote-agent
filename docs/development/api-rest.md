@@ -515,11 +515,11 @@ nível faz está em [Perfis e skills](../operations/perfis-e-skills.md).
 | `PUT /profile-items/{id}/dismissed` | Dispensa, só para você, uma skill do time ou da organização |
 | `GET /profiles/{level}/mcp-servers` | Servidores MCP do perfil, sem o valor dos cabeçalhos. `blocked` diz por que um deles não chega às sandboxes: `policy`, `network`, `secret`, `name` (a organização tem um com este nome) ou `team` (um time seu tem) |
 | `POST /profiles/{level}/mcp-servers` | Cadastra `{name, description, url, headers, tools, enabled, unattended}`; `tools` vazia libera todas as ferramentas |
-| `PUT /mcp-servers/{id}` | Altera a partir da `version` lida; se já há outra, responde 409. Um cabeçalho sem `value` fica com o que já tinha, desde que o endereço continue no mesmo servidor |
+| `PUT /mcp-servers/{id}` | Altera a partir da `version` lida; se já há outra, responde 409. Um cabeçalho sem `value` fica com o que já tinha, desde que o endereço continue no mesmo servidor. Sem `auth`, `clientId`, `clientSecret` ou `scopes`, fica o que já estava |
 | `DELETE /mcp-servers/{id}` | Apaga, com os cabeçalhos |
 | `POST /mcp-servers/{id}/test` | Pergunta ao servidor que ferramentas ele tem; `reason` diz por que ele não respondeu, sem repetir a resposta |
-| `PUT /mcp-servers/{id}/issuer` | Aprova o endereço de login que o teste mostrou (`{issuer}`), num servidor com `auth` igual a `oauth`; se ele já indica outro, responde 409 |
-| `POST /mcp-servers/{id}/login` | Começa a conectar a sua conta: responde `{url, host, issuer, scopes}`. A volta é por `/api/auth/mcp`, que leva a `/?mcp_login=<id>` ou `/?mcp_login_error=<motivo>` |
+| `PUT /mcp-servers/{id}/issuer` | Aprova o endereço de login que o teste mostrou (`{issuer, host, resource}`, com `resource` só se ele veio), num servidor com `auth` igual a `oauth`; se ele já indica outro, responde 409 |
+| `POST /mcp-servers/{id}/login` | Começa a conectar a sua conta: responde `{url, host, issuer, scopes}`. A volta é por `/api/auth/mcp/{id}`, que leva a `/?mcp_login=<id>` ou `/?mcp_login_error=<motivo>` |
 | `GET /mcp-authorizations/{id}` | Como essa autorização terminou, só para a sessão que a começou |
 | `PATCH /mcp-servers/{id}/login` | Escolhe se as tarefas sem ninguém por perto usam a sua conexão (`{unattended}`) |
 | `DELETE /mcp-servers/{id}/login` | Desfaz a sua conexão; `revocation` diz o que houve no servidor de login (`revoked`, `failed` ou `manual`) |

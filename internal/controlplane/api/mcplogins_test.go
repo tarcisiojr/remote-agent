@@ -40,8 +40,8 @@ func TestLoginNosServidoresMCPPelaAPI(t *testing.T) {
 		t.Fatalf("%+v %v", list, err)
 	}
 	srv, path := list[0], "/mcp-servers/"+list[0].ID
-	call(admin, "PUT", path+"/issuer", `{"issuer":"https://login.example.com"}`, 409, `"mcp_network"`)
-	call(member, "PUT", path+"/issuer", `{"issuer":"https://login.example.com"}`, 403, "")
+	call(admin, "PUT", path+"/issuer", `{"issuer":"https://login.example.com","host":"login.example.com"}`, 409, `"mcp_network"`)
+	call(member, "PUT", path+"/issuer", `{"issuer":"https://login.example.com","host":"login.example.com"}`, 403, "")
 	call(admin, "PUT", path+"/issuer", `[]`, 400, "")
 	call(member, "POST", path+"/login", "", 409, "não está pronto")
 	call(member, "PATCH", path+"/login", `{"unattended":true}`, 404, "")
@@ -80,7 +80,7 @@ func TestLoginNosServidoresMCPPelaAPI(t *testing.T) {
 
 	stay := &http.Client{Jar: member.Jar, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	for want, c := range map[string]*http.Client{"session": {CheckRedirect: stay.CheckRedirect}, "expired": stay} {
-		resp, err := c.Get(h.ts.URL + MCPReturnPath + "?" + url.Values{"state": {"segredo-do-estado"}, "code": {"segredo-do-codigo"}}.Encode())
+		resp, err := c.Get(h.ts.URL + MCPReturnPath + "/" + srv.ID + "?" + url.Values{"state": {"segredo-do-estado"}, "code": {"segredo-do-codigo"}}.Encode())
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -92,11 +92,11 @@ func TestLoginNosServidoresMCPPelaAPI(t *testing.T) {
 	if strings.Contains(h.logs.String(), "segredo-do-") {
 		t.Error("o código ou o estado foram para o registro")
 	}
-	if status, _ := do(t, http.DefaultClient, "GET", h.ts.URL+MCPClientPath, "", nil); status != http.StatusNotFound {
+	if status, _ := do(t, http.DefaultClient, "GET", h.ts.URL+MCPReturnPath+"/"+srv.ID+"/client.json", "", nil); status != http.StatusNotFound {
 		t.Errorf("sem a opção da instalação, não há documento: %d", status)
 	}
-	h.mcp.UseLogins(mcpservers.LoginDeps{Callback: cptest.MCPLoginCallback, Document: "https://agentes.example.com" + MCPClientPath, Now: time.Now})
-	if status, got := do(t, http.DefaultClient, "GET", h.ts.URL+MCPClientPath, "", nil); status != 200 || !strings.Contains(got, `"client_id":"https://agentes.example.com/api/auth/mcp/client.json"`) {
+	h.mcp.UseLogins(mcpservers.LoginDeps{Callback: cptest.MCPLoginCallback, Documents: true, Now: time.Now})
+	if status, got := do(t, http.DefaultClient, "GET", h.ts.URL+MCPReturnPath+"/"+srv.ID+"/client.json", "", nil); status != 200 || !strings.Contains(got, `"client_id":"https://agentes.example.com/api/auth/mcp/`+srv.ID+`/client.json"`) {
 		t.Errorf("%d %s", status, got)
 	}
 }
@@ -129,7 +129,7 @@ func TestConectarPelaAPI(t *testing.T) {
 	var srv struct{ ID, Issuer string }
 	call(admin, "POST", "/profiles/organization/mcp-servers",
 		`{"name":"docs","description":"Documentação.","url":"`+cptest.MCPLoginServer+`","auth":"oauth","headers":[],"tools":[],"enabled":true,"unattended":false}`, &srv)
-	call(admin, "PUT", "/mcp-servers/"+srv.ID+"/issuer", `{"issuer":"`+cptest.MCPLoginIssuer+`"}`, &srv)
+	call(admin, "PUT", "/mcp-servers/"+srv.ID+"/issuer", `{"issuer":"`+cptest.MCPLoginIssuer+`","host":"login.example.com"}`, &srv)
 	if srv.Issuer != cptest.MCPLoginIssuer {
 		t.Fatalf("%+v", srv)
 	}
@@ -144,7 +144,7 @@ func TestConectarPelaAPI(t *testing.T) {
 	follow := func(c *http.Client) string {
 		t.Helper()
 		stay := &http.Client{Jar: c.Jar, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-		resp, err := stay.Get(h.ts.URL + MCPReturnPath + "?" + back.Encode())
+		resp, err := stay.Get(h.ts.URL + MCPReturnPath + "/" + srv.ID + "?" + back.Encode())
 		if err != nil {
 			t.Fatal(err)
 		}

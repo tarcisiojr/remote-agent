@@ -279,8 +279,8 @@ Um servidor do cadastro junta uma credencial, um destino de rede e um texto de t
 - **Quem cadastra:** o administrador, na organização; ele e os maintainers, no time; cada pessoa, os próprios, se `profiles.personalMcp` deixar. Nenhuma rota aceita token de API, e o agente não tem ferramenta para isso.
 - **Login de cada pessoa** ([ADR 0061](../adr/0061-login-de-cada-pessoa-nos-servidores-mcp.md)): desligado de fábrica (`profiles.mcpLogins`).
   - O token fica no cofre e só vai ao servidor para o qual foi pedido (`resource`). Mudar o endereço, o client ou o servidor de login desfaz as conexões.
-  - O endereço de login vem do servidor, que é de fora. Quem cuida do servidor o aprova, a pessoa o vê antes de sair, e outro só vale com nova aprovação.
-  - PKCE com S256, `state` de uso único preso à pessoa e à sessão, retorno fixo e emissor conferido antes de o código ser enviado. A volta redireciona sem nada do que veio na URL, e o nginx não a registra.
+  - O endereço de login vem do servidor, que é de fora. Quem cuida do servidor o aprova, com a página de login e, se for mais que o servidor, o alcance do acesso. A pessoa o vê antes de sair, e outro só vale com nova aprovação.
+  - PKCE com S256, `state` de uso único preso à pessoa e à sessão, e um endereço de retorno para cada servidor MCP. O emissor é conferido se vem na volta, e é obrigatório de quem o anuncia ou põe a página de login em outra origem. **Não é conferido nos demais:** um servidor de login mal-intencionado e aprovado ainda pode desviar o código de um provedor de cadastro aberto que não manda `iss` ([o limite](../adr/0061-login-de-cada-pessoa-nos-servidores-mcp.md#limite-conhecido)). A volta redireciona sem nada do que veio na URL, e o nginx não a registra.
   - A descoberta passa pela mesma trava de rede, com limite de tamanho e de tempo. Um pedido com segredo não segue redirecionamento.
   - Só as sandboxes do dono o usam, e ele para na que outra pessoa conduz ou já conduziu. Tarefas pedem a escolha da pessoa.
 - **O teste não repete a resposta do servidor:** só o motivo, de uma lista fixa, ou os nomes e as descrições das ferramentas, em texto puro.

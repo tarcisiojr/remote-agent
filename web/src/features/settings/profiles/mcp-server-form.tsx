@@ -24,8 +24,6 @@ interface McpServerFormProps {
   offered?: string[]
   /** As regras aceitam o login de cada pessoa. */
   logins: boolean
-  /** O endereço de retorno a cadastrar no servidor de login. */
-  callbackUrl: string
   onCancel: () => void
   onSaved: (server: McpServer) => void
 }
@@ -39,7 +37,7 @@ interface HeaderDraft {
 const MAX_HEADERS = 8
 
 /** Nome, endereço, credencial e ferramentas permitidas de um servidor MCP. */
-export function McpServerForm({ level, server, offered, logins, callbackUrl, onCancel, onSaved }: McpServerFormProps) {
+export function McpServerForm({ level, server, offered, logins, onCancel, onSaved }: McpServerFormProps) {
   const refresh = useRefreshProfiles()
   const id = server?.id ?? "mcp-new"
   const [name, setName] = useState(server?.name ?? "")
@@ -59,6 +57,9 @@ export function McpServerForm({ level, server, offered, logins, callbackUrl, onC
   const [clientSecret, setClientSecret] = useState("")
   // Para outro endereço ou outro client, o login aprovado e as conexões não servem.
   const drops = !!server?.issuer && (server.url !== url.trim() || !oauth || (server.clientId ?? "") !== clientId.trim())
+  // O segredo guardado só serve ao mesmo client, no mesmo endereço.
+  const sameClient = !!server?.hasSecret && server.clientId === clientId.trim()
+  const lostSecret = sameClient && (!server.ready || server.url !== url.trim())
   const change = (key: number, to: Partial<HeaderDraft>) =>
     setHeaders(headers.map((h) => (h.key === key ? { ...h, ...to } : h)))
   // O valor guardado só serve ao servidor para o qual foi escrito.
@@ -75,7 +76,7 @@ export function McpServerForm({ level, server, offered, logins, callbackUrl, onC
           ? []
           : headers.filter((h) => h.name.trim()).map((h) => ({ name: h.name.trim(), value: h.value })),
         scopes: oauth ? scopes.split(/[\s,]+/).filter(Boolean) : [],
-        ...(oauth && clientId.trim() && { clientId: clientId.trim(), clientSecret }),
+        ...(oauth && { clientId: clientId.trim(), ...(clientId.trim() && clientSecret && { clientSecret }) }),
         tools: tools.split(/[\s,]+/).filter(Boolean),
         enabled: server?.enabled ?? true,
         unattended: server?.unattended ?? false,
@@ -210,10 +211,12 @@ export function McpServerForm({ level, server, offered, logins, callbackUrl, onC
             <FieldSet className="min-w-0">
               <FieldLegend variant="label">Client informado à mão (opcional)</FieldLegend>
               <FieldDescription>
-                Só é preciso se o servidor de login não cadastra a plataforma sozinho: o teste diz. Cadastre-a lá com
-                este endereço de retorno.
+                Só é preciso se o servidor de login não cadastra a plataforma sozinho: o teste diz.{" "}
+                {server?.callbackUrl
+                  ? "Cadastre-a lá com este endereço de retorno, que é só deste servidor."
+                  : "O endereço de retorno a cadastrar lá aparece aqui depois de salvar."}
               </FieldDescription>
-              {callbackUrl && <CopyRow label="Retorno" value={callbackUrl} />}
+              {server?.callbackUrl && <CopyRow label="Retorno" value={server.callbackUrl} />}
               <div className="grid gap-3 sm:grid-cols-2">
                 <Field>
                   <FieldLabel htmlFor={`${id}-client`}>Client ID</FieldLabel>
@@ -233,11 +236,20 @@ export function McpServerForm({ level, server, offered, logins, callbackUrl, onC
                     type="password"
                     autoComplete="off"
                     disabled={!clientId.trim()}
-                    placeholder={server?.clientId && server.clientId === clientId.trim() ? "Escreva para trocar" : ""}
+                    required={lostSecret}
+                    aria-describedby={lostSecret ? `${id}-secret-about` : undefined}
+                    placeholder={sameClient && !lostSecret ? "Guardado; escreva para trocar" : ""}
                     className="font-mono pointer-coarse:h-11"
                     value={clientSecret}
                     onChange={(e) => setClientSecret(e.target.value)}
                   />
+                  {lostSecret && (
+                    <FieldDescription id={`${id}-secret-about`}>
+                      {server.ready
+                        ? "O guardado era do endereço de antes: informe de novo."
+                        : "O de antes não está guardado: informe de novo."}
+                    </FieldDescription>
+                  )}
                 </Field>
               </div>
             </FieldSet>

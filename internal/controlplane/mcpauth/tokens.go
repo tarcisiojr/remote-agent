@@ -2,6 +2,7 @@ package mcpauth
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -179,19 +180,18 @@ func printable(s string) bool {
 const maxSecret = 8 << 10
 
 // Revoke encerra os tokens no servidor (RFC 7009): o de renovação primeiro, que costuma levar
-// o outro.
+// o outro. Uma falha num não impede o outro.
 func (c *Client) Revoke(ctx context.Context, app cp.MCPApp, g cp.MCPGrant) error {
+	var failed error
 	for _, one := range [][2]string{{g.Refresh, "refresh_token"}, {g.Access, "access_token"}} {
 		if one[0] == "" {
 			continue
 		}
 		status, err := c.form(ctx, g.RevokeURL, app, url.Values{"token": {one[0]}, "token_type_hint": {one[1]}}, nil)
-		if err != nil {
-			return err
+		if err == nil && status != http.StatusOK && status != http.StatusNoContent {
+			err = ErrReply
 		}
-		if status != http.StatusOK && status != http.StatusNoContent {
-			return ErrReply
-		}
+		failed = cmp.Or(failed, err)
 	}
-	return nil
+	return failed
 }

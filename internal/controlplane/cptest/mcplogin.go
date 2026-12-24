@@ -15,8 +15,9 @@ import (
 
 // Endereços do servidor MCP e do servidor de login simulados.
 const (
-	MCPLoginServer   = "https://mcp.example.com/mcp"
-	MCPLoginIssuer   = "https://login.example.com"
+	MCPLoginServer = "https://mcp.example.com/mcp"
+	MCPLoginIssuer = "https://login.example.com"
+	// MCPLoginCallback é o começo do endereço de retorno; o id do servidor MCP vem depois.
 	MCPLoginCallback = "https://agentes.example.com/api/auth/mcp"
 )
 
@@ -33,8 +34,9 @@ type MCPLogin struct {
 	codes   map[string]mcpCode
 	grants  []*mcpGrant
 	seq     int
-	asked   map[string]int // pedidos por caminho
-	last    url.Values     // o último pedido de token
+	asked   map[string]int    // pedidos por caminho
+	last    url.Values        // o último pedido de token
+	landed  map[string]string // o endereço de retorno de cada autorização, pelo estado
 }
 
 // MCPLoginState é como os servidores se comportam.
@@ -55,7 +57,7 @@ type MCPLoginState struct {
 	BeforeRenew func()
 }
 
-type mcpCode struct{ user, challenge, client, resource string }
+type mcpCode struct{ user, challenge, client, resource, redirect string }
 
 type mcpGrant struct {
 	user, access, refresh, client string
@@ -65,7 +67,7 @@ type mcpGrant struct {
 // NewMCPLogin cria o login simulado, que se guia pelo relógio dado.
 func NewMCPLogin(now func() time.Time) *MCPLogin {
 	return &MCPLogin{
-		now: now, clients: map[string]string{}, codes: map[string]mcpCode{}, asked: map[string]int{},
+		now: now, clients: map[string]string{}, codes: map[string]mcpCode{}, asked: map[string]int{}, landed: map[string]string{},
 		State: MCPLoginState{Life: time.Hour, Challenge: `Bearer resource_metadata="https://mcp.example.com/.well-known/oauth-protected-resource/mcp", scope="docs:ler"`},
 	}
 }
@@ -153,7 +155,7 @@ func (m *MCPLogin) Approve(t *testing.T, page, user string) url.Values {
 		t.Fatal(err)
 	}
 	q := u.Query()
-	if !strings.HasPrefix(page, MCPLoginIssuer+"/authorize?") || q.Get("redirect_uri") != MCPLoginCallback || q.Get("response_type") != "code" ||
+	if !strings.HasPrefix(page, MCPLoginIssuer+"/authorize?") || !strings.HasPrefix(q.Get("redirect_uri"), MCPLoginCallback+"/mcp-") || q.Get("response_type") != "code" ||
 		q.Get("code_challenge_method") != "S256" || q.Get("code_challenge") == "" || len(q.Get("state")) < 32 || q.Get("resource") != MCPLoginServer {
 		t.Fatalf("página de autorização: %s", page)
 	}
@@ -161,8 +163,16 @@ func (m *MCPLogin) Approve(t *testing.T, page, user string) url.Values {
 	defer m.mu.Unlock()
 	m.seq++
 	code := "codigo-" + strconv.Itoa(m.seq)
-	m.codes[code] = mcpCode{user, q.Get("code_challenge"), q.Get("client_id"), q.Get("resource")}
+	m.codes[code] = mcpCode{user, q.Get("code_challenge"), q.Get("client_id"), q.Get("resource"), q.Get("redirect_uri")}
+	m.landed[q.Get("state")] = q.Get("redirect_uri")
 	return url.Values{"state": {q.Get("state")}, "code": {code}, "iss": {MCPLoginIssuer}}
+}
+
+// Landed é o servidor MCP do endereço de retorno a que a autorização voltou.
+func (m *MCPLogin) Landed(state string) string {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return strings.TrimPrefix(m.landed[state], MCPLoginCallback+"/")
 }
 
 func mcpReply(w http.ResponseWriter, status int, v any) {
@@ -227,7 +237,7 @@ func (m *MCPLogin) register(w http.ResponseWriter, r *http.Request) {
 		Redirects []string `json:"redirect_uris"`
 		Method    string   `json:"token_endpoint_auth_method"`
 	}
-	if json.NewDecoder(r.Body).Decode(&in) != nil || len(in.Redirects) != 1 || in.Redirects[0] != MCPLoginCallback {
+	if json.NewDecoder(r.Body).Decode(&in) != nil || len(in.Redirects) != 1 || !strings.HasPrefix(in.Redirects[0], MCPLoginCallback+"/mcp-") {
 		mcpReply(w, http.StatusBadRequest, map[string]string{"error": "invalid_redirect_uri"})
 		return
 	}
@@ -285,7 +295,7 @@ func (m *MCPLogin) token(w http.ResponseWriter, r *http.Request) {
 				g = one
 			}
 		}
-	} else if code, ok := m.codes[r.PostForm.Get("code")]; ok && code.client == id && code.resource == r.PostForm.Get("resource") && scm.Challenge(r.PostForm.Get("code_verifier")) == code.challenge {
+	} else if code, ok := m.codes[r.PostForm.Get("code")]; ok && code.client == id && code.resource == r.PostForm.Get("resource") && code.redirect == r.PostForm.Get("redirect_uri") && scm.Challenge(r.PostForm.Get("code_verifier")) == code.challenge {
 		delete(m.codes, r.PostForm.Get("code"))
 		g = &mcpGrant{user: code.user, client: id}
 		m.grants = append(m.grants, g)

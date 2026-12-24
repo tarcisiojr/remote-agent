@@ -43,6 +43,8 @@ var (
 	ErrMetadata = errors.New("o servidor de login não segue o que a especificação exige")
 	// ErrPKCE é um que não diz aceitar PKCE com S256.
 	ErrPKCE = errors.New("o servidor de login não aceita PKCE com S256")
+	// ErrOrigin é um que manda a pessoa a outra origem sem se identificar na volta.
+	ErrOrigin = errors.New("a página de login fica em outra origem, e o servidor de login não diz na volta quem respondeu")
 	// ErrRegistration é o cadastro automático recusado.
 	ErrRegistration = errors.New("o servidor de login recusou o cadastro da plataforma")
 )

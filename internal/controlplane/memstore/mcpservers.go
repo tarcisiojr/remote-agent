@@ -3,6 +3,7 @@ package memstore
 import (
 	"cmp"
 	"context"
+	"errors"
 	"maps"
 	"slices"
 	"time"
@@ -74,7 +75,7 @@ func (s *Store) CreateMCPServer(_ context.Context, srv cp.MCPServer, limit int) 
 	srv = copyMCPServer(srv)
 	srv.CreatedAt = time.Now().UTC()
 	srv.UpdatedAt, srv.Seen, srv.Changed = srv.CreatedAt, map[string]string{}, []string{}
-	srv.Noticed, srv.Version = false, 1
+	srv.Noticed, srv.Version, srv.LoginProblem = false, 1, ""
 	s.mcpServers[srv.ID] = srv
 	return nil
 }
@@ -93,7 +94,7 @@ func (s *Store) changeMCPServer(id string, change func(*cp.MCPServer) error) err
 	return nil
 }
 
-// UpdateMCPServer troca tudo, menos o perfil e a data de criação.
+// UpdateMCPServer troca tudo, menos o perfil, a data de criação e LoginProblem.
 func (s *Store) UpdateMCPServer(_ context.Context, srv cp.MCPServer) error {
 	return s.changeMCPServer(srv.ID, func(old *cp.MCPServer) error {
 		for _, other := range s.mcpServers {
@@ -101,7 +102,7 @@ func (s *Store) UpdateMCPServer(_ context.Context, srv cp.MCPServer) error {
 				return cp.ErrConflict
 			}
 		}
-		srv.ProfileRef, srv.CreatedAt, srv.Version, srv.UpdatedAt = old.ProfileRef, old.CreatedAt, old.Version, time.Now().UTC()
+		srv.ProfileRef, srv.CreatedAt, srv.Version, srv.LoginProblem, srv.UpdatedAt = old.ProfileRef, old.CreatedAt, old.Version, old.LoginProblem, time.Now().UTC()
 		*old = srv
 		return nil
 	})
@@ -122,6 +123,20 @@ func (s *Store) SetMCPServerTools(_ context.Context, id string, seen map[string]
 		srv.Seen, srv.Changed, srv.Noticed = seen, changed, noticed
 		return nil
 	})
+}
+
+// SetMCPLoginProblem guarda por que os logins não se renovam.
+func (s *Store) SetMCPLoginProblem(_ context.Context, id, problem string) (bool, error) {
+	changed := false
+	err := s.changeMCPServer(id, func(srv *cp.MCPServer) error {
+		changed = srv.LoginProblem != problem
+		srv.LoginProblem = problem
+		return nil
+	})
+	if errors.Is(err, cp.ErrNotFound) {
+		err = nil
+	}
+	return changed, err
 }
 
 // DeleteMCPServer apaga o registro; os cabeçalhos são do cofre.

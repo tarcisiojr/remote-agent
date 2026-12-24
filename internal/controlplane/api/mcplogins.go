@@ -11,18 +11,12 @@ import (
 )
 
 const (
-	// MCPReturnPath é o endereço fixo para onde os servidores de login dos servidores MCP
-	// devolvem a pessoa. Como em ConnectionReturnPath, a URL traz um código, e a entrada da
+	// MCPReturnPath é o começo do endereço para onde os servidores de login devolvem a pessoa; o
+	// id do servidor MCP vem depois, e o documento que descreve a plataforma, sem segredo nenhum,
+	// fica ao lado, em client.json. Como em ConnectionReturnPath, a URL traz um código, e a entrada da
 	// interface não a registra (deploy/images/web.nginx.conf).
 	MCPReturnPath = "/api/auth/mcp"
-	// MCPClientPath é o documento que descreve a plataforma a eles, sem segredo nenhum.
-	MCPClientPath = "/api/auth/mcp/client.json"
 )
-
-type issuerRequest struct {
-	// Issuer é o que o teste mostrou, e que quem cuida do servidor conferiu.
-	Issuer string `json:"issuer"`
-}
 
 type loginRequest struct {
 	Unattended bool `json:"unattended"`
@@ -34,12 +28,12 @@ type ownLogins struct {
 
 // loginRoutes são as do login de cada pessoa. Tudo é de quem pede, na sessão web dela.
 func (m *MCPServerRoutes) loginRoutes(mux *http.ServeMux, s *Server) {
-	mux.HandleFunc("GET "+MCPReturnPath, m.returnFromLogin(s))
-	mux.HandleFunc("GET "+MCPClientPath, m.clientDocument)
+	mux.HandleFunc("GET "+MCPReturnPath+"/{id}", m.returnFromLogin(s))
+	mux.HandleFunc("GET "+MCPReturnPath+"/{id}/client.json", m.clientDocument)
 	s.routes(mux,
 		route{
-			pattern: "PUT /api/v1/mcp-servers/{id}/issuer", summary: "Aprova o endereço de login de um servidor MCP", handler: m.approve, body: issuerRequest{}, needs: []string{"issuer"}, out: cp.MCPServer{},
-			note: "É o `issuer` que o teste mostrou. O servidor é perguntado de novo: se ele indica outro, a resposta é 409. Trocar o que já foi aprovado desfaz as conexões de todos.",
+			pattern: "PUT /api/v1/mcp-servers/{id}/issuer", summary: "Aprova o endereço de login de um servidor MCP", handler: m.approve, body: mcpservers.Approval{}, needs: []string{"issuer", "host"}, out: cp.MCPServer{},
+			note: "São os valores que o teste mostrou em `login`, com `resource` se ele veio. O servidor é perguntado de novo: se ele indica outros, a resposta é 409. Trocar o `issuer` aprovado desfaz as conexões de todos.",
 		},
 		route{
 			pattern: "POST /api/v1/mcp-servers/{id}/login", summary: "Começa a conectar a sua conta a um servidor MCP", handler: m.connect, status: http.StatusCreated, out: mcpservers.Started{},
@@ -59,9 +53,9 @@ func (m *MCPServerRoutes) loginRoutes(mux *http.ServeMux, s *Server) {
 }
 
 func (m *MCPServerRoutes) approve(w http.ResponseWriter, r *http.Request) {
-	var req issuerRequest
+	var req mcpservers.Approval
 	if DecodeJSON(w, r, &req) {
-		respond(w, http.StatusOK)(m.Servers.Approve(r.Context(), UserFrom(r), r.PathValue("id"), req.Issuer))
+		respond(w, http.StatusOK)(m.Servers.Approve(r.Context(), UserFrom(r), r.PathValue("id"), req))
 	}
 }
 
@@ -91,7 +85,7 @@ func (m *MCPServerRoutes) authorization(w http.ResponseWriter, r *http.Request) 
 
 // clientDocument é público: quem o lê é o servidor de login.
 func (m *MCPServerRoutes) clientDocument(w http.ResponseWriter, r *http.Request) {
-	doc, ok := m.Servers.ClientDocument()
+	doc, ok := m.Servers.ClientDocument(r.PathValue("id"))
 	if !ok {
 		http.NotFound(w, r)
 		return
@@ -114,7 +108,7 @@ func (m *MCPServerRoutes) returnFromLogin(s *Server) http.HandlerFunc {
 		}
 		query := r.URL.Query()
 		id, err := m.Servers.Return(r.Context(), user, login.ID, mcpservers.Answer{
-			State: query.Get("state"), Code: query.Get("code"), Error: query.Get("error"), Issuer: query.Get("iss"),
+			Server: r.PathValue("id"), State: query.Get("state"), Code: query.Get("code"), Error: query.Get("error"), Issuer: query.Get("iss"),
 		})
 		switch {
 		case errors.Is(err, mcpservers.ErrAuthorizationOther):

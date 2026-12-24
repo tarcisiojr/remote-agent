@@ -14,6 +14,7 @@ const CLIENT: Record<McpLoginFound["client"], string> = {
   document: "sozinha, pelo endereço dela",
   automatic: "sozinha, pelo cadastro automático",
   none: "não consegue: informe um client",
+  other: "não consegue: o client informado é de outro servidor de login",
 }
 
 /** O login que o servidor indica, para quem cuida dele conferir antes de as pessoas se conectarem. */
@@ -27,8 +28,9 @@ export function McpLoginAddress({
   onApproved: () => void
 }) {
   const refresh = useRefreshProfiles()
+  const moved = !!server.issuer && server.issuer !== login.issuer
   const approve = useMutation({
-    mutationFn: () => api.approveMcpIssuer(server.id, login.issuer),
+    mutationFn: () => api.approveMcpIssuer(server.id, login),
     onSuccess: async () => {
       await refresh()
       toast.success("Endereço de login aprovado", { description: "Cada pessoa já pode se conectar." })
@@ -45,9 +47,16 @@ export function McpLoginAddress({
         <Fact label="Servidor de login">
           <span className="font-mono break-all">{login.issuer}</span>
         </Fact>
+        {login.resource && (
+          <Fact label="O acesso vale para">
+            <span className="font-mono break-all">{login.resource}</span>
+          </Fact>
+        )}
         {server.issuer && !login.approved && (
           <Fact label="Aprovado antes">
-            <span className="font-mono break-all">{server.issuer}</span>
+            <span className="font-mono break-all">
+              {[server.issuer, server.loginHost, server.loginResource].filter(Boolean).join(", ")}
+            </span>
           </Fact>
         )}
         <Fact label="Permissões">
@@ -59,13 +68,30 @@ export function McpLoginAddress({
         </Fact>
         <Fact label="A plataforma se cadastra">{CLIENT[login.client]}</Fact>
       </dl>
-      {!login.approved && login.client !== "none" && (
+      {login.client === "other" && (
+        <p className="max-w-[65ch] text-sm">
+          Antes de aprovar, cadastre a plataforma neste servidor de login e informe o client dele em Editar.
+        </p>
+      )}
+      {login.resource && !login.approved && (
+        <p className="max-w-[65ch] text-sm">
+          O servidor pede um acesso mais amplo que o endereço cadastrado: ele pode valer também para outros servidores
+          no mesmo lugar.
+        </p>
+      )}
+      {!login.approved && login.client !== "none" && login.client !== "other" && (
         <>
           <p className="max-w-[65ch] text-sm">
             Quem indicou este endereço foi o servidor MCP. Confira na documentação dele se é mesmo{" "}
-            <span className="font-mono wrap-anywhere">{issuerHost(login.issuer)}</span> antes de aprovar: é ali que as
-            pessoas vão pôr a conta delas.
-            {server.issuer && " Aprovar o novo desfaz as conexões de todos."}
+            <span className="font-mono wrap-anywhere">{login.host}</span>
+            {issuerHost(login.issuer) !== login.host && (
+              <>
+                {" "}
+                e se o servidor de login é <span className="font-mono wrap-anywhere">{issuerHost(login.issuer)}</span>
+              </>
+            )}{" "}
+            antes de aprovar: é ali que as pessoas vão pôr a conta delas.
+            {moved && " Aprovar o novo desfaz as conexões de todos."}
           </p>
           <div>
             <Button

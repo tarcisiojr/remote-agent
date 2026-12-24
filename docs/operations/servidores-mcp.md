@@ -63,9 +63,15 @@ Num servidor destes, cada pessoa entra com a própria conta, e os agentes dela a
 2. Em **Novo servidor**, escolha **A conta de cada pessoa (OAuth)** em **Credencial**. **Permissões** pode ficar vazio: a plataforma pede as que o servidor indicar.
 3. Escolha **Testar**. A tela mostra em que endereço as pessoas vão entrar. **Confira-o na documentação do servidor** e escolha **Aprovar este endereço**. Antes disso, ninguém se conecta.
 
-Se o teste disser que o servidor de login **não cadastra a plataforma sozinho**, cadastre-a lá com o endereço de retorno que aparece em **Editar** (`https://<sua plataforma>/api/auth/mcp`). Depois informe o **Client ID** e, se houver, o **Client secret**, que vai para o cofre.
+Se a tela mostrar **O acesso vale para**, o servidor pede um acesso mais amplo que o endereço cadastrado: ele pode valer também para outros servidores no mesmo lugar. Aprove só se confia em todos.
 
-Mudar o endereço ou o client, ou apagar o servidor, **desfaz as conexões de todos**. Se o servidor passar a indicar outro endereço de login, ninguém novo se conecta até alguém aprová-lo.
+Se o teste disser que o servidor de login **não cadastra a plataforma sozinho**, cadastre-a lá com o endereço de retorno que aparece em **Editar** (`https://<sua plataforma>/api/auth/mcp/<id do servidor>`). Cada servidor MCP tem o seu: não o troque pelo de outro. Depois informe o **Client ID** e, se houver, o **Client secret**, que vai para o cofre.
+
+Mudar o endereço ou o client, aprovar outro servidor de login ou apagar o servidor **desfaz as conexões de todos**, e cada pessoa é avisada. Se o servidor passar a indicar outro login, outra página ou um acesso mais amplo, ninguém novo se conecta até alguém aprovar.
+
+Se o segredo do client vencer ou for trocado no servidor de login, quem cuida do servidor é avisado uma vez, e a tela mostra o motivo. Informe o novo em **Editar**: ninguém precisa conectar de novo. **Depois de restaurar um backup**, informe o segredo de novo: ele não volta com o backup.
+
+**O que a aprovação não cobre.** A plataforma confere quem respondeu à autorização quando o servidor de login diz quem é, e exige isso dos que mandam a pessoa a uma página em outro endereço. Um servidor de login mal-intencionado que não diz, e cuja página leva a pessoa a um provedor legítimo, ainda pode receber um acesso desse provedor, se ele deixar qualquer um cadastrar aplicações. Por isso, aprove só um servidor de login que você conhece e, ao autorizar, confira se a página é a do endereço que a plataforma mostrou.
 
 ### Conectar
 
@@ -92,8 +98,8 @@ A plataforma renova o acesso sozinha. Um pedido recusado por falta de permissão
 
 ### Na instalação
 
-- `CP_MCP_CLIENT_METADATA=true` (`mcpServers.clientMetadata` no Helm) diz que a internet alcança `https://<sua plataforma>/api/auth/mcp/client.json`. Alguns servidores de login leem ali quem é a plataforma, sem cadastro. Vem desligado; não há segredo no documento.
-- **Se há outro proxy ou Ingress na frente**, tire do registro dele o caminho `/api/auth/mcp`: a volta traz na URL um código que vale uma vez. O nginx da interface já não o registra.
+- `CP_MCP_CLIENT_METADATA=true` (`mcpServers.clientMetadata` no Helm) diz que a internet alcança `https://<sua plataforma>/api/auth/mcp/<id do servidor>/client.json`. Alguns servidores de login leem ali quem é a plataforma, sem cadastro. Vem desligado; não há segredo no documento.
+- **Se há outro proxy ou Ingress na frente**, tire do registro dele tudo o que começa com `/api/auth/mcp/`: a volta traz na URL um código que vale uma vez. O nginx da interface já não o registra.
 - O servidor de login também precisa ser alcançado pelo control plane. Um interno pede `CP_MCP_ALLOWED_CIDRS`.
 
 ## Tarefas sem ninguém por perto
@@ -122,6 +128,7 @@ A tela dá o motivo, nunca o que o servidor respondeu. O erro da conexão ou do 
 | Diz ser outro endereço | O endereço cadastrado: use o que a documentação do servidor traz |
 | O endereço de login não respondeu | Se ele está no ar e, se for interno, [a faixa liberada](#servidores-internos) |
 | Dados incompletos, ou sem PKCE | Com quem mantém o servidor de login: a plataforma não abre exceção |
+| A página de login fica em outro endereço | Com quem mantém o servidor de login: ele precisa dizer na volta quem respondeu (`iss`, RFC 9207) |
 | Passou a indicar outro endereço de login | Se a mudança é legítima, na documentação do servidor. Só então aprove |
 
 ## Regras (administrador)

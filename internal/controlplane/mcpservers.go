@@ -35,8 +35,17 @@ type MCPServer struct {
 	// ClientID é a plataforma no servidor de login, se alguém a cadastrou lá à mão. O segredo
 	// fica só no cofre.
 	ClientID string `json:"clientId,omitempty"`
+	// HasSecret diz que o client tem um segredo, mesmo que o cofre o tenha perdido.
+	HasSecret bool `json:"hasSecret"`
 	// Issuer é o servidor de login que quem cuida deste aprovou. Sem ele, ninguém se conecta.
 	Issuer string `json:"issuer,omitempty"`
+	// LoginHost é o endereço da página de login aprovada. LoginResource é para o que o acesso
+	// vale, se for mais que este servidor.
+	LoginHost     string `json:"loginHost,omitempty"`
+	LoginResource string `json:"loginResource,omitempty"`
+	// LoginProblem é por que os logins não se renovam, quando só quem cuida do servidor resolve:
+	// MCPProblemClient. Só SetMCPLoginProblem o muda.
+	LoginProblem string `json:"loginProblem,omitempty"`
 	// Tools são as ferramentas permitidas; vazia, todas.
 	Tools   []string `json:"tools"`
 	Enabled bool     `json:"enabled"`
@@ -197,11 +206,14 @@ type MCPServerStore interface {
 	// CreateMCPServer grava um servidor novo. Devolve ErrMCPLimit se o perfil já tem limit
 	// deles, ErrConflict se o nome já existe nele e ErrNotFound se o time não existe.
 	CreateMCPServer(ctx context.Context, s MCPServer, limit int) error
-	// UpdateMCPServer troca tudo, menos o perfil e a data de criação.
+	// UpdateMCPServer troca tudo, menos o perfil, a data de criação e LoginProblem.
 	UpdateMCPServer(ctx context.Context, s MCPServer) error
 	// ReadyMCPServer diz que o cofre tem os cabeçalhos, e sobe a versão: a mudança está salva.
 	ReadyMCPServer(ctx context.Context, id string) error
 	// SetMCPServerTools guarda o resumo das ferramentas, as que mudaram e se alguém foi avisado.
 	SetMCPServerTools(ctx context.Context, id string, seen map[string]string, changed []string, noticed bool) error
+	// SetMCPLoginProblem guarda LoginProblem, e devolve falso se já era este ou se o servidor não
+	// existe: de várias chamadas juntas, só uma vê a mudança.
+	SetMCPLoginProblem(ctx context.Context, id, problem string) (bool, error)
 	DeleteMCPServer(ctx context.Context, id string) error
 }

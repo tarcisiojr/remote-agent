@@ -4,7 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"regexp"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	cp "remote-agents/internal/controlplane"
@@ -17,23 +19,33 @@ import (
 
 // LoginDeps é o que a plataforma empresta aos logins.
 type LoginDeps struct {
-	// Callback é o endereço fixo para onde os servidores de login devolvem a pessoa.
+	// Callback é o começo do endereço para onde os servidores de login devolvem a pessoa. Cada
+	// servidor MCP tem o seu, com o id dele no fim: a resposta de um não serve a outro (RFC 9700,
+	// 4.4.2).
 	Callback string
-	// Document é o endereço público do documento que descreve a plataforma; vazio se a
-	// instalação não é alcançada da internet.
-	Document string
-	Now      func() time.Time
+	// Documents diz que a internet alcança os documentos que descrevem a plataforma.
+	Documents bool
+	Now       func() time.Time
 }
+
+func (d LoginDeps) callback(serverID string) string { return d.Callback + "/" + serverID }
+
+// document é o endereço do que descreve a plataforma a quem faz o login deste servidor.
+func (d LoginDeps) document(serverID string) string { return d.callback(serverID) + "/client.json" }
 
 // logins é o estado dos logins em memória. O que se perde num reinício se refaz: a pessoa
 // começa a autorização de novo. A exceção é unsaved, que só tem algo enquanto o cofre falha.
 type logins struct {
 	LoginDeps
 	work cp.Background
-	// revoking são as revogações de um servidor que mudou: parar a plataforma não as espera.
+	// revoking são as revogações de um servidor que mudou, e revokes, quantas faltam. Parar a
+	// plataforma as espera só por revokeWait.
 	revoking cp.Background
-	mu       sync.Mutex
-	flows    map[string]*flow
+	revokes  atomic.Int64
+	// revokeWait só muda nos testes.
+	revokeWait time.Duration
+	mu         sync.Mutex
+	flows      map[string]*flow
 	// unsaved são os tokens renovados que o cofre ainda não aceitou, por conexão. Os anteriores
 	// já não valem.
 	unsaved map[string]unsaved
@@ -43,17 +55,19 @@ type logins struct {
 }
 
 func newLogins() *logins {
-	return &logins{LoginDeps: LoginDeps{Now: time.Now}, flows: map[string]*flow{}, unsaved: map[string]unsaved{}, paused: map[string]time.Time{}, forced: map[string]time.Time{}}
+	return &logins{LoginDeps: LoginDeps{Now: time.Now}, flows: map[string]*flow{}, unsaved: map[string]unsaved{}, paused: map[string]time.Time{}, forced: map[string]time.Time{}, revokeWait: revokeWait}
 }
 
 // UseLogins liga os logins, antes de a plataforma atender.
 func (s *Service) UseLogins(deps LoginDeps) { s.logins.LoginDeps = deps }
 
-// ClientDocument descreve a plataforma a um servidor de login; falso se a instalação não o
-// publica.
-func (s *Service) ClientDocument() (mcpauth.Document, bool) {
+var serverID = regexp.MustCompile(`^mcp-[a-z0-9]{1,40}$`)
+
+// ClientDocument descreve a plataforma ao servidor de login de um servidor MCP; falso se a
+// instalação não o publica. Ele é público, e não diz se o servidor existe.
+func (s *Service) ClientDocument(id string) (mcpauth.Document, bool) {
 	d := s.logins.LoginDeps
-	return mcpauth.Describe(d.Document, d.Callback, mcpauth.MethodNone), d.Document != ""
+	return mcpauth.Describe(d.document(id), d.callback(id), mcpauth.MethodNone), d.Documents && serverID.MatchString(id)
 }
 
 // Como a plataforma se cadastra no servidor de login.
@@ -62,6 +76,7 @@ const (
 	ClientDocument  = "document"  // pelo endereço do documento dela
 	ClientAutomatic = "automatic" // pelo cadastro automático
 	ClientNone      = "none"      // falta informar o client
+	ClientOther     = "other"     // o client informado é de outro servidor de login
 )
 
 // FoundLogin é onde se faz o login num servidor, como quem cuida dele o confere.
@@ -70,7 +85,9 @@ type FoundLogin struct {
 	// Host é o endereço em que cada pessoa vai autorizar.
 	Host   string   `json:"host"`
 	Scopes []string `json:"scopes"`
-	// Client é como a plataforma se cadastra: given, document, automatic ou none.
+	// Resource é para o que o acesso vale, se for mais que este servidor.
+	Resource string `json:"resource,omitempty"`
+	// Client é como a plataforma se cadastra: given, document, automatic, none ou other.
 	Client string `json:"client"`
 	// CallbackURL é o endereço de retorno a informar no cadastro à mão.
 	CallbackURL string `json:"callbackUrl"`
@@ -117,7 +134,16 @@ func (s *Service) findLogin(ctx context.Context, user cp.User, srv cp.MCPServer)
 	}
 	found := &FoundLogin{
 		Issuer: login.Issuer, Host: login.Host(), Scopes: login.Asks(srv.Scopes, nil), Client: s.clientKind(srv, login),
-		CallbackURL: s.logins.Callback, Approved: srv.Issuer == login.Issuer,
+		CallbackURL: s.logins.callback(srv.ID), Resource: login.Beyond(srv.URL), Approved: approved(srv, login),
+	}
+	if found.Client == ClientGiven {
+		kept, err := s.vault.MCPApp(ctx, srv)
+		if err != nil {
+			return nil, s.vaultDown(ctx, srv, err)
+		}
+		if otherLogin(kept, login) {
+			found.Client = ClientOther
+		}
 	}
 	if srv.Issuer != "" && !found.Approved {
 		return found, &Failure{Reason: ReasonLoginChanged}
@@ -125,11 +151,21 @@ func (s *Service) findLogin(ctx context.Context, user cp.User, srv cp.MCPServer)
 	return found, nil
 }
 
+// approved diz se o login é o que alguém aprovou: o servidor, a página e para o que ele vale.
+func approved(srv cp.MCPServer, login mcpauth.Login) bool {
+	return srv.Issuer == login.Issuer && srv.LoginHost == login.Host() && srv.LoginResource == login.Beyond(srv.URL)
+}
+
+// otherLogin diz que o client informado já foi usado em outro servidor de login.
+func otherLogin(kept cp.MCPApp, login mcpauth.Login) bool {
+	return kept.Issuer != "" && kept.Issuer != login.Issuer
+}
+
 func (s *Service) clientKind(srv cp.MCPServer, login mcpauth.Login) string {
 	switch {
 	case srv.ClientID != "":
 		return ClientGiven
-	case s.logins.Document != "" && login.Documents:
+	case s.logins.Documents && login.Documents:
 		return ClientDocument
 	case login.Register != "":
 		return ClientAutomatic
@@ -137,36 +173,16 @@ func (s *Service) clientKind(srv cp.MCPServer, login mcpauth.Login) string {
 	return ClientNone
 }
 
-// app é a plataforma como o servidor de login a conhece, cadastrada agora se for preciso. Um
-// cadastro só vale no servidor em que foi feito. Quem chama tem a trava do servidor.
+// app é a plataforma como o servidor de login a conhece, cadastrada agora se for preciso.
+// Quem chama tem a trava do servidor.
 func (s *Service) app(ctx context.Context, srv cp.MCPServer, login mcpauth.Login) (cp.MCPApp, error) {
 	kept, err := s.vault.MCPApp(ctx, srv)
 	if err != nil {
 		return cp.MCPApp{}, s.vaultDown(ctx, srv, err)
 	}
-	now, app := s.logins.Now(), cp.MCPApp{}
-	switch kind := s.clientKind(srv, login); {
-	case kind == ClientGiven && kept.ID == "":
-		return app, fmt.Errorf("%w: os dados do client não estão guardados; edite o servidor e informe-os de novo", cp.ErrConflict)
-	case kind == ClientGiven && kept.Issuer != "" && kept.Issuer != login.Issuer:
-		return app, fmt.Errorf("%w: o client informado é do servidor de login de antes; edite o servidor e informe o deste", cp.ErrConflict)
-	case kind == ClientGiven:
-		app = login.Given(kept)
-	case kept.ID != "" && kept.Issuer == login.Issuer && kept.Callback == s.logins.Callback && (kept.ExpiresAt.IsZero() || now.Before(kept.ExpiresAt)):
-		return kept, nil
-	case kind == ClientDocument:
-		app = cp.MCPApp{ID: s.logins.Document, Issuer: login.Issuer, Method: mcpauth.MethodNone, Callback: s.logins.Callback}
-	case kind == ClientAutomatic:
-		if app, err = s.client.auth.NewApp(ctx, login, s.logins.Callback); err != nil {
-			failed := loginFailure(err)
-			s.warn(ctx, srv, failed.cause)
-			return cp.MCPApp{}, failed
-		}
-	default:
-		return app, &Failure{Reason: ReasonLoginClient}
-	}
-	if app == kept {
-		return app, nil
+	app, err := s.appIn(ctx, srv, login, kept)
+	if err != nil || app == kept {
+		return app, err
 	}
 	if err := s.vault.SetMCPApp(ctx, srv, app); err != nil {
 		return cp.MCPApp{}, s.vaultDown(ctx, srv, err)
@@ -174,27 +190,74 @@ func (s *Service) app(ctx context.Context, srv cp.MCPServer, login mcpauth.Login
 	return app, nil
 }
 
-// keepApp guarda o client informado. fresh diz que o de antes não serve mais; sem ele, só o
-// segredo novo entra no lugar.
-func (s *Service) keepApp(ctx context.Context, srv cp.MCPServer, secret string, fresh bool) error {
-	if !fresh && (srv.ClientID == "" || secret == "") {
+// appIn é app sem gravar: kept, o que o cofre tem, pode ainda ser preciso para revogar. Um
+// cadastro só vale no servidor em que foi feito.
+func (s *Service) appIn(ctx context.Context, srv cp.MCPServer, login mcpauth.Login, kept cp.MCPApp) (cp.MCPApp, error) {
+	now, callback := s.logins.Now(), s.logins.callback(srv.ID)
+	switch kind := s.clientKind(srv, login); {
+	case kind == ClientGiven && kept.ID == "":
+		return cp.MCPApp{}, fmt.Errorf("%w: os dados do client não estão guardados; edite o servidor e informe-os de novo", cp.ErrConflict)
+	case kind == ClientGiven && otherLogin(kept, login):
+		return cp.MCPApp{}, fmt.Errorf("%w: o client informado é do servidor de login de antes; edite o servidor e informe o deste", cp.ErrConflict)
+	case kind == ClientGiven:
+		return login.Given(kept), nil
+	case kept.ID != "" && kept.Issuer == login.Issuer && kept.Callback == callback && (kept.ExpiresAt.IsZero() || now.Before(kept.ExpiresAt)):
+		return kept, nil
+	case kind == ClientDocument:
+		return cp.MCPApp{ID: s.logins.document(srv.ID), Issuer: login.Issuer, Method: mcpauth.MethodNone, Callback: callback}, nil
+	case kind == ClientAutomatic:
+		app, err := s.client.auth.NewApp(ctx, login, callback)
+		if err != nil {
+			failed := loginFailure(err)
+			s.warn(ctx, srv, failed.cause)
+			return cp.MCPApp{}, failed
+		}
+		return app, nil
+	}
+	return cp.MCPApp{}, &Failure{Reason: ReasonLoginClient}
+}
+
+// checkSecret diz em srv se o client tem segredo, e recusa a mudança que o perderia: o cofre só
+// o tem para o mesmo endereço, e pode tê-lo perdido numa restauração. another diz que o login
+// de antes não vale mais.
+func (s *Service) checkSecret(ctx context.Context, old cp.MCPServer, srv *cp.MCPServer, secret string, another bool) error {
+	kept := srv.ClientID != "" && srv.ClientID == old.ClientID && old.HasSecret
+	srv.HasSecret = srv.ClientID != "" && (secret != "" || kept)
+	if secret != "" || !kept {
 		return nil
 	}
-	app, err := cp.MCPApp{}, error(nil)
-	switch {
-	case srv.ClientID == "":
-		err = s.vault.DeleteMCPApp(ctx, srv.ID)
-	default:
-		if !fresh {
-			app, err = s.vault.MCPApp(ctx, srv)
+	if !another {
+		app, err := s.vault.MCPApp(ctx, old)
+		if err != nil {
+			return s.vaultDown(ctx, old, err)
 		}
-		if err == nil {
-			// Como se identificar depende de haver segredo: a próxima conexão decide de novo.
-			app.ID, app.Secret, app.Method = srv.ClientID, secret, mcpauth.MethodBasic
-			if secret == "" {
-				app.Method = mcpauth.MethodNone
-			}
-			err = s.vault.SetMCPApp(ctx, srv, app)
+		if app.Secret != "" {
+			return nil
+		}
+	}
+	return fmt.Errorf("%w: informe de novo o segredo do client; o de antes não está guardado, ou era de outro endereço", cp.ErrInvalidInput)
+}
+
+// keepApp guarda o client informado. fresh diz que um cadastro automático não serve mais.
+func (s *Service) keepApp(ctx context.Context, srv cp.MCPServer, secret string, fresh bool) error {
+	if srv.ClientID == "" {
+		if !fresh {
+			return nil
+		}
+		if err := s.vault.DeleteMCPApp(ctx, srv.ID); err != nil {
+			return s.vaultDown(ctx, srv, err)
+		}
+		return s.solved(ctx, srv)
+	}
+	app, err := s.vault.MCPApp(ctx, srv) // vazio, se é o de outro endereço ou de outro client
+	if err == nil && (secret != "" || app.ID == "") {
+		// Como se identificar depende de haver segredo: a próxima conexão decide de novo.
+		app.ID, app.Secret, app.Method = srv.ClientID, secret, mcpauth.MethodBasic
+		if secret == "" {
+			app.Method = mcpauth.MethodNone
+		}
+		if err = s.vault.SetMCPApp(ctx, srv, app); err == nil {
+			return s.solved(ctx, srv)
 		}
 	}
 	if err != nil {
@@ -203,9 +266,32 @@ func (s *Service) keepApp(ctx context.Context, srv cp.MCPServer, secret string, 
 	return nil
 }
 
+// solved esquece o problema do client de antes, e deixa os logins tentarem renovar já.
+func (s *Service) solved(ctx context.Context, srv cp.MCPServer) error {
+	if _, err := s.store.SetMCPLoginProblem(ctx, srv.ID, ""); err != nil {
+		return err
+	}
+	list, err := s.store.MCPServerLogins(ctx, srv.ID)
+	s.logins.mu.Lock()
+	defer s.logins.mu.Unlock()
+	for _, l := range list {
+		delete(s.logins.paused, l.ID)
+	}
+	return err
+}
+
+// Approval é o login que quem cuida do servidor leu no teste.
+type Approval struct {
+	Issuer string `json:"issuer"`
+	// Host é o endereço da página de login.
+	Host string `json:"host"`
+	// Resource é para o que o acesso vale, se o teste disse que é mais que este servidor.
+	Resource string `json:"resource,omitempty"`
+}
+
 // Approve fixa o servidor de login em que as pessoas vão autorizar: o que o servidor MCP indica
 // agora, e que quem cuida dele acabou de ler. Só então alguém se conecta.
-func (s *Service) Approve(ctx context.Context, user cp.User, id, issuer string) (cp.MCPServer, error) {
+func (s *Service) Approve(ctx context.Context, user cp.User, id string, read Approval) (cp.MCPServer, error) {
 	srv, err := s.mine(ctx, user, id)
 	if err != nil {
 		return cp.MCPServer{}, err
@@ -217,11 +303,11 @@ func (s *Service) Approve(ctx context.Context, user cp.User, id, issuer string) 
 	if err != nil {
 		return cp.MCPServer{}, err
 	}
-	login, err := s.discover(ctx, user, srv, issuer)
+	login, err := s.discover(ctx, user, srv, read.Issuer)
 	if err != nil {
 		return cp.MCPServer{}, err
 	}
-	if login.Issuer != issuer {
+	if (Approval{login.Issuer, login.Host(), login.Beyond(srv.URL)}) != read {
 		return cp.MCPServer{}, &Failure{Reason: ReasonLoginChanged}
 	}
 	defer s.lock(id)()
@@ -232,23 +318,52 @@ func (s *Service) Approve(ctx context.Context, user cp.User, id, issuer string) 
 	if now.Version != srv.Version || !now.Ready {
 		return cp.MCPServer{}, fmt.Errorf("%w: o servidor mudou enquanto isso, ou não foi salvo por inteiro; abra-o e teste de novo", cp.ErrConflict)
 	}
-	if now.Issuer != issuer {
-		if err := s.dropLogins(ctx, now); err != nil {
-			return cp.MCPServer{}, err
-		}
-	}
-	if _, err := s.app(ctx, now, login); err != nil {
+	if err := s.enter(ctx, user, now, login); err != nil {
 		return cp.MCPServer{}, err
 	}
-	now.Issuer, now.SavedBy = issuer, user.ID
+	now.Issuer, now.LoginHost, now.LoginResource, now.SavedBy = read.Issuer, read.Host, read.Resource, user.ID
 	if err := s.store.UpdateMCPServer(ctx, now); err != nil {
 		return cp.MCPServer{}, err
 	}
 	if err := s.store.ReadyMCPServer(ctx, id); err != nil { // sobe a versão
 		return cp.MCPServer{}, err
 	}
-	s.record(ctx, user, "issuer", now, "login em "+issuer+", autorizado em "+login.Host())
+	detail := "login em " + read.Issuer + ", autorizado em " + read.Host
+	if read.Resource != "" {
+		detail += ", vale para " + read.Resource
+	}
+	s.record(ctx, user, "issuer", now, detail)
 	return s.store.GetMCPServer(ctx, id)
+}
+
+// enter prepara o cadastro da plataforma no login aprovado. As conexões ao de antes só se
+// desfazem quando nada mais pode recusar o novo, e com o cadastro antigo ainda no cofre, que é
+// preciso para revogá-las.
+func (s *Service) enter(ctx context.Context, user cp.User, srv cp.MCPServer, login mcpauth.Login) error {
+	if srv.Issuer == login.Issuer {
+		_, err := s.app(ctx, srv, login)
+		return err
+	}
+	kept, err := s.vault.MCPApp(ctx, srv)
+	if err != nil {
+		return s.vaultDown(ctx, srv, err)
+	}
+	app, err := s.appIn(ctx, srv, login, kept)
+	if err != nil {
+		return err
+	}
+	if kept.ID != "" { // a prova de que o cofre grava
+		if err := s.vault.SetMCPApp(ctx, srv, kept); err != nil {
+			return s.vaultDown(ctx, srv, err)
+		}
+	}
+	if err := s.dropLogins(ctx, user, srv, droppedChanged); err != nil {
+		return err
+	}
+	if err := s.vault.SetMCPApp(ctx, srv, app); err != nil {
+		return s.vaultDown(ctx, srv, err)
+	}
+	return nil
 }
 
 // Estados de uma conexão.
@@ -469,27 +584,40 @@ func (s *Service) revoke(ctx context.Context, srv cp.MCPServer, g given) string 
 	return RevocationDone
 }
 
-// dropLogins desfaz as conexões de todas as pessoas a um servidor que mudou ou saiu do cadastro.
-// A revogação segue em segundo plano. Quem chama tem a trava dele.
-func (s *Service) dropLogins(ctx context.Context, srv cp.MCPServer) error {
+// O que a pessoa lê quando a conexão dela é desfeita com as dos outros.
+const (
+	droppedChanged = "mudou, e a sua conexão a ele foi desfeita. Para os agentes voltarem a usá-lo, conecte de novo em " + whereToConnect + "."
+	droppedHeaders = "não usa mais o login de cada pessoa, e a sua conexão a ele foi desfeita. Você não precisa fazer nada."
+	droppedGone    = "saiu do cadastro, e a sua conexão a ele foi desfeita."
+)
+
+// dropLogins desfaz as conexões de todas as pessoas a um servidor que mudou ou saiu do cadastro,
+// avisa cada uma e registra quantas foram. A revogação segue em segundo plano. Quem chama tem a
+// trava dele.
+func (s *Service) dropLogins(ctx context.Context, user cp.User, srv cp.MCPServer, why string) error {
 	list, err := s.store.MCPServerLogins(ctx, srv.ID)
 	if err != nil {
 		return err
 	}
 	var all []given
 	for _, l := range list {
-		one, err := s.forget(ctx, srv, l)
-		if err != nil {
-			return err
+		var one given
+		if one, err = s.forget(ctx, srv, l); err != nil {
+			break
 		}
 		all = append(all, one)
+		s.sandboxes.Notify(l.UserID, "O servidor MCP "+srv.Name+" "+why)
 	}
-	if len(all) > 0 {
-		s.logins.revoking.GoFrom(ctx, time.Duration(len(all))*revokeLimit, func(ctx context.Context) {
-			for _, one := range all {
-				s.revoke(ctx, srv, one)
-			}
-		})
+	if len(all) == 0 {
+		return err
 	}
-	return nil
+	s.record(ctx, user, "login_disconnect", srv, fmt.Sprintf("conexões desfeitas com a mudança: %d de %d", len(all), len(list)))
+	s.logins.revokes.Add(int64(len(all)))
+	s.logins.revoking.GoFrom(ctx, time.Duration(len(all))*revokeLimit, func(ctx context.Context) {
+		for _, one := range all {
+			s.revoke(ctx, srv, one)
+			s.logins.revokes.Add(-1)
+		}
+	})
+	return err
 }

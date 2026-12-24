@@ -40,6 +40,7 @@ const server = (p: Partial<McpServer> = {}): McpServer => ({
   enabled: true,
   unattended: false,
   ready: true,
+  hasSecret: false,
   changed: [],
   version: 4,
   savedBy: "Ana",
@@ -274,13 +275,13 @@ const found = (p: Partial<McpLoginFound> = {}): McpLoginFound => ({
   host: "login.example.com",
   scopes: ["docs:ler"],
   client: "automatic",
-  callbackUrl: "https://agentes.example.com/api/auth/mcp",
+  callbackUrl: "https://agentes.example.com/api/auth/mcp/m1",
   approved: false,
   ...p,
 })
 
 it("cadastra com o login de cada pessoa e um client informado à mão", async () => {
-  list([], { callbackUrl: "https://agentes.example.com/api/auth/mcp" })
+  list([])
   api.createMcpServer.mockResolvedValue(oauth({ issuer: undefined, blocked: "issuer" }))
   renderWithQuery(<McpServersBlock level="team-web" />)
   await screen.findByText("Nenhum servidor neste perfil.")
@@ -291,7 +292,7 @@ it("cadastra com o login de cada pessoa e um client informado à mão", async ()
   await userEvent.click(screen.getByRole("combobox", { name: "Credencial" }))
   await userEvent.click(await screen.findByRole("option", { name: "A conta de cada pessoa (OAuth)" }))
   expect(screen.queryByLabelText("Nome do cabeçalho 1")).toBeNull()
-  expect(screen.getByText("https://agentes.example.com/api/auth/mcp")).toBeTruthy()
+  expect(screen.getByText(/aparece aqui depois de salvar/)).toBeTruthy()
   await userEvent.type(field("Permissões (opcional)"), "docs:ler docs:listar")
   expect(field("Client secret").disabled).toBe(true)
   await userEvent.type(field("Client ID"), "acme")
@@ -342,7 +343,7 @@ it("mostra o endereço de login que o servidor indicou e só o aprova a pedido",
   expect(address.getByText("sozinha, pelo cadastro automático")).toBeTruthy()
   list([oauth()])
   await userEvent.click(button("Aprovar este endereço"))
-  await waitFor(() => expect(api.approveMcpIssuer).toHaveBeenCalledWith("m1", ISSUER))
+  await waitFor(() => expect(api.approveMcpIssuer).toHaveBeenCalledWith("m1", found()))
   expect(await screen.findByRole("button", { name: "Conectar a docs" })).toBeTruthy()
   expect(screen.queryByRole("group", { name: "Endereço de login" })).toBeNull()
 })
@@ -446,7 +447,75 @@ it("avisa que mudar o endereço desfaz as conexões", async () => {
     expect(api.updateMcpServer).toHaveBeenCalledWith(
       "m1",
       // Sem escrever o segredo, fica o que está no cofre.
-      expect.objectContaining({ auth: "oauth", clientId: "acme", clientSecret: "" })
+      expect.not.objectContaining({ clientSecret: expect.anything() })
     )
   )
+})
+
+it("mostra o retorno deste servidor e pede de novo o segredo que se perdeu", async () => {
+  const callbackUrl = "https://agentes.example.com/api/auth/mcp/m1"
+  list([oauth({ clientId: "acme", hasSecret: true, callbackUrl })])
+  renderWithQuery(<McpServersBlock level="team-web" />)
+  await open()
+  await userEvent.click(button("Editar"))
+  expect(screen.getByText(callbackUrl)).toBeTruthy()
+  expect(field("Client secret").required).toBe(false)
+  await userEvent.type(field("Endereço"), "/v2")
+  expect(field("Client secret").required).toBe(true)
+  expect(screen.getByText(/era do endereço de antes/)).toBeTruthy()
+})
+
+it("depois de restaurar um backup, diz que o segredo não está guardado", async () => {
+  list([oauth({ clientId: "acme", hasSecret: true, ready: false, blocked: "secret" })])
+  renderWithQuery(<McpServersBlock level="team-web" />)
+  await open()
+  await userEvent.click(button("Editar"))
+  expect(field("Client secret").required).toBe(true)
+  expect(screen.getByText(/O de antes não está guardado/)).toBeTruthy()
+})
+
+it("não oferece aprovar com o client de outro login, e mostra um acesso mais amplo", async () => {
+  list([oauth({ clientId: "acme", loginHost: "login.example.com" })])
+  api.testMcpServer
+    .mockResolvedValueOnce({
+      tools: [],
+      reason: "login_changed",
+      login: found({ issuer: "https://outro.example.net", client: "other" }),
+    })
+    .mockResolvedValueOnce({
+      tools: [],
+      reason: "login_changed",
+      login: found({ host: "entrar.example.net", resource: "https://mcp.example.com" }),
+    })
+  renderWithQuery(<McpServersBlock level="team-web" />)
+  await open()
+  await userEvent.click(button("Testar"))
+  expect(await screen.findByText(/informe o client dele em Editar/)).toBeTruthy()
+  expect(screen.queryByRole("button", { name: "Aprovar este endereço" })).toBeNull()
+  await userEvent.click(button("Testar"))
+  expect(await screen.findByText("https://mcp.example.com")).toBeTruthy()
+  expect(screen.getByText(/um acesso mais amplo/)).toBeTruthy()
+  expect(screen.getByText(/se é mesmo/).textContent).toMatch(/entrar\.example\.net e se o servidor de login é login\./)
+  expect(button("Aprovar este endereço")).toBeTruthy()
+  // Só trocar o servidor de login desfaz as conexões.
+  expect(screen.queryByText(/desfaz as conexões de todos/)).toBeNull()
+})
+
+it("diz a quem cuida, e a quem usa, que o servidor de login recusa o client", async () => {
+  const refused = oauth({
+    loginProblem: "client",
+    loginHost: "entrar.example.net",
+    loginResource: "https://mcp.example.com",
+  })
+  list([refused])
+  const view = renderWithQuery(<McpServersBlock level="team-web" />)
+  await open()
+  expect(screen.getByText(/informe o novo em Editar/)).toBeTruthy()
+  expect(screen.getByText("entrar.example.net")).toBeTruthy()
+  expect(screen.getByText("https://mcp.example.com")).toBeTruthy()
+  view.unmount()
+  list([refused], { canEdit: false, canDelete: false })
+  renderWithQuery(<McpServersBlock level="team-web" />)
+  await open()
+  expect(screen.getByText(/já foi avisado/)).toBeTruthy()
 })

@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 
 	cp "remote-agents/internal/controlplane"
@@ -90,6 +91,34 @@ func testMCPServers(t *testing.T, s cp.Store) {
 	}
 	if err := s.SetMCPServerTools(ctx, "t1", nil, nil, false); err != nil {
 		t.Fatal(err)
+	}
+
+	// O problema dos logins só muda por SetMCPLoginProblem, que diz a um só que mudou.
+	var firsts atomic.Int32
+	var tries sync.WaitGroup
+	for range 5 {
+		tries.Go(func() {
+			if first, err := s.SetMCPLoginProblem(ctx, "t1", cp.MCPProblemClient); err != nil {
+				t.Error(err)
+			} else if first {
+				firsts.Add(1)
+			}
+		})
+	}
+	tries.Wait()
+	now, _ = s.GetMCPServer(ctx, "t1")
+	if now.LoginProblem != cp.MCPProblemClient || firsts.Load() != 1 {
+		t.Errorf("%+v, %d avisos", now, firsts.Load())
+	}
+	now.HasSecret, now.LoginHost, now.LoginResource, now.LoginProblem = true, "entrar.example.com", "https://mcp.example.com", ""
+	if err := s.UpdateMCPServer(ctx, now); err != nil {
+		t.Fatal(err)
+	}
+	if now, _ = s.GetMCPServer(ctx, "t1"); !now.HasSecret || now.LoginHost != "entrar.example.com" || now.LoginResource != "https://mcp.example.com" || now.LoginProblem != cp.MCPProblemClient {
+		t.Errorf("%+v", now)
+	}
+	if first, err := s.SetMCPLoginProblem(ctx, "nenhum", cp.MCPProblemClient); first || err != nil {
+		t.Errorf("servidor que não existe: %t %v", first, err)
 	}
 
 	for what, err := range map[string]error{

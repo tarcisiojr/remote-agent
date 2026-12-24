@@ -46,6 +46,9 @@ const (
 	MCPLoginUnsaved = "unsaved"
 )
 
+// MCPProblemClient é o client informado que o servidor de login passou a recusar.
+const MCPProblemClient = "client"
+
 // MCPLogin é a conexão de uma pessoa a um servidor MCP. Ela é só dela: vale nas sandboxes de
 // que ela é dona.
 type MCPLogin struct {

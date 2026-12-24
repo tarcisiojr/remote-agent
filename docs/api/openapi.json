@@ -4650,15 +4650,6 @@
         },
         "additionalProperties": false
       },
-      "IssuerRequestInput": {
-        "type": "object",
-        "properties": {
-          "issuer": {
-            "type": "string"
-          }
-        },
-        "additionalProperties": false
-      },
       "LevelSetting": {
         "type": "object",
         "properties": {
@@ -5195,7 +5186,19 @@
           "clientId": {
             "type": "string"
           },
+          "hasSecret": {
+            "type": "boolean"
+          },
           "issuer": {
+            "type": "string"
+          },
+          "loginHost": {
+            "type": "string"
+          },
+          "loginResource": {
+            "type": "string"
+          },
+          "loginProblem": {
             "type": "string"
           },
           "tools": {
@@ -5240,6 +5243,7 @@
           "auth",
           "headers",
           "scopes",
+          "hasSecret",
           "tools",
           "enabled",
           "unattended",
@@ -5249,6 +5253,21 @@
           "createdAt",
           "updatedAt"
         ]
+      },
+      "McpserversApprovalInput": {
+        "type": "object",
+        "properties": {
+          "issuer": {
+            "type": "string"
+          },
+          "host": {
+            "type": "string"
+          },
+          "resource": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
       },
       "McpserversAuthorization": {
         "type": "object",
@@ -5303,7 +5322,10 @@
             }
           },
           "clientId": {
-            "type": "string"
+            "type": [
+              "null",
+              "string"
+            ]
           },
           "clientSecret": {
             "type": "string"
@@ -5355,6 +5377,9 @@
             "items": {
               "type": "string"
             }
+          },
+          "resource": {
+            "type": "string"
           },
           "client": {
             "type": "string"
@@ -5426,7 +5451,19 @@
           "clientId": {
             "type": "string"
           },
+          "hasSecret": {
+            "type": "boolean"
+          },
           "issuer": {
+            "type": "string"
+          },
+          "loginHost": {
+            "type": "string"
+          },
+          "loginResource": {
+            "type": "string"
+          },
+          "loginProblem": {
             "type": "string"
           },
           "tools": {
@@ -5476,6 +5513,9 @@
                 "type": "null"
               }
             ]
+          },
+          "callbackUrl": {
+            "type": "string"
           }
         },
         "required": [
@@ -5487,6 +5527,7 @@
           "auth",
           "headers",
           "scopes",
+          "hasSecret",
           "tools",
           "enabled",
           "unattended",
@@ -5520,9 +5561,6 @@
           },
           "logins": {
             "type": "boolean"
-          },
-          "callbackUrl": {
-            "type": "string"
           }
         },
         "required": [
@@ -5694,7 +5732,10 @@
             }
           },
           "clientId": {
-            "type": "string"
+            "type": [
+              "null",
+              "string"
+            ]
           },
           "clientSecret": {
             "type": "string"
@@ -19524,7 +19565,7 @@
         ]
       },
       "put": {
-        "description": "O valor de um cabeçalho nunca volta. Um cabeçalho sem `value` fica com o que já tinha, desde que o endereço continue no mesmo servidor. `version` é a que você leu: se alguém mudou o servidor depois, a resposta é 409.\n\nSó pelo navegador: não aceita token de API.",
+        "description": "O valor de um cabeçalho nunca volta. Um cabeçalho sem `value` fica com o que já tinha, desde que o endereço continue no mesmo servidor. Sem `auth`, `clientId`, `clientSecret` ou `scopes`, fica o que já estava; `clientId` vazio tira o client. Mudar o endereço, a credencial ou o client desfaz as conexões de todos, e pede de novo o segredo do client. `version` é a que você leu: se alguém mudou o servidor depois, a resposta é 409.\n\nSó pelo navegador: não aceita token de API.",
         "operationId": "putMcpServersById",
         "parameters": [
           {
@@ -19593,7 +19634,7 @@
     },
     "/api/v1/mcp-servers/{id}/issuer": {
       "put": {
-        "description": "É o `issuer` que o teste mostrou. O servidor é perguntado de novo: se ele indica outro, a resposta é 409. Trocar o que já foi aprovado desfaz as conexões de todos.\n\nSó pelo navegador: não aceita token de API.",
+        "description": "São os valores que o teste mostrou em `login`, com `resource` se ele veio. O servidor é perguntado de novo: se ele indica outros, a resposta é 409. Trocar o `issuer` aprovado desfaz as conexões de todos.\n\nSó pelo navegador: não aceita token de API.",
         "operationId": "putMcpServersByIdIssuer",
         "parameters": [
           {
@@ -19611,11 +19652,12 @@
               "schema": {
                 "allOf": [
                   {
-                    "$ref": "#/components/schemas/IssuerRequestInput"
+                    "$ref": "#/components/schemas/McpserversApprovalInput"
                   },
                   {
                     "required": [
-                      "issuer"
+                      "issuer",
+                      "host"
                     ]
                   }
                 ]

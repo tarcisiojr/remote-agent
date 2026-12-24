@@ -33,6 +33,8 @@ const TOOLS: Record<string, string> = {
 
 const NOT_CONNECTED: McpLogin = { state: "none", scopes: [], wanted: [], unattended: false }
 const ISSUER = "https://login.example.com"
+/** Cada servidor tem o seu endereço de retorno. */
+const CALLBACK = "https://agentes.example.com/api/auth/mcp"
 const SCOPES = ["tarefas:ler", "tarefas:escrever"]
 
 /** Os servidores MCP da demonstração. Nada sai do navegador: o teste responde com dados de exemplo. */
@@ -56,6 +58,8 @@ export function demoMcpServers(now: () => number, policy: () => Promise<ProfileP
       version: (old?.version ?? 0) + 1,
       changed: old?.url === req.url ? old.changed : [],
       issuer: same ? old.issuer : undefined,
+      loginHost: same ? old.loginHost : undefined,
+      hasSecret: !!req.clientId && (!!given.clientSecret || (same && old.hasSecret)),
       savedBy: "Dev Demonstração",
       createdAt: old?.createdAt ?? at,
       updatedAt: at,
@@ -94,6 +98,7 @@ export function demoMcpServers(now: () => number, policy: () => Promise<ProfileP
     headers: [],
     unattended: true,
   }).issuer = ISSUER
+  servers.get("mcp-tarefas")!.server.loginHost = "login.example.com"
   logins.set("mcp-tarefas", {
     ...NOT_CONNECTED,
     state: "connected",
@@ -130,7 +135,7 @@ export function demoMcpServers(now: () => number, policy: () => Promise<ProfileP
         )
       for (const s of items) {
         s.blocked = blockedBy(s, mcpLogins)
-        if (s.auth === "oauth") s.login = loginOf(s.id)
+        if (s.auth === "oauth") Object.assign(s, { login: loginOf(s.id), callbackUrl: `${CALLBACK}/${s.id}` })
         const over = above(s)
         if (over) s.blocked ??= over.level === "organization" ? "name" : "team"
       }
@@ -141,7 +146,6 @@ export function demoMcpServers(now: () => number, policy: () => Promise<ProfileP
         limit: maxMcpServers,
         allowed: level !== "me" || personalMcp,
         logins: mcpLogins,
-        callbackUrl: "https://agentes.example.com/api/auth/mcp",
       }
     },
     async createMcpServer(level, req) {
@@ -172,7 +176,7 @@ export function demoMcpServers(now: () => number, policy: () => Promise<ProfileP
         host: "login.example.com",
         scopes: server.scopes.length > 0 ? server.scopes : SCOPES,
         client: server.clientId ? ("given" as const) : ("automatic" as const),
-        callbackUrl: "https://agentes.example.com/api/auth/mcp",
+        callbackUrl: `${CALLBACK}/${id}`,
         approved: server.issuer === ISSUER,
       }
       if (login && logins.get(id)?.state !== "connected") return { tools: [], login }
@@ -185,9 +189,9 @@ export function demoMcpServers(now: () => number, policy: () => Promise<ProfileP
       server.changed = []
       return { tools, ...(login && { login }) }
     },
-    async approveMcpIssuer(id, issuer) {
+    async approveMcpIssuer(id, { issuer, host }) {
       const { server } = find(id)
-      Object.assign(server, { issuer, version: server.version + 1 })
+      Object.assign(server, { issuer, loginHost: host, version: server.version + 1 })
       return structuredClone(server)
     },
     async connectMcp(id) {

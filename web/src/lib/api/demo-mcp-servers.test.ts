@@ -69,7 +69,7 @@ it("aprova o login, conecta, escolhe as tarefas e desfaz", async () => {
   expect(await seen()).toMatchObject({ blocked: "issuer", login: { state: "none" } })
   const { login, tools } = await api.testMcpServer(made.id)
   expect([login?.approved, tools]).toEqual([false, []])
-  await api.approveMcpIssuer(made.id, login!.issuer)
+  await api.approveMcpIssuer(made.id, login!)
   expect((await seen())?.blocked).toBeUndefined()
   const { url, host } = await api.connectMcp(made.id)
   expect(host).toBe("login.example.com")

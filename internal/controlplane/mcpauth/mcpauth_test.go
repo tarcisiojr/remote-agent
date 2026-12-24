@@ -22,6 +22,8 @@ import (
 
 var ctx = context.Background()
 
+const callback = cptest.MCPLoginCallback + "/mcp-docs"
+
 // setup liga o cliente aos servidores simulados: todo nome leva a eles, e seen são os endereços
 // pedidos.
 func setup(t *testing.T) (*mcpauth.Client, *cptest.MCPLogin, *[]string) {
@@ -69,13 +71,17 @@ func TestDescoberta(t *testing.T) {
 		t.Errorf("pedidos: %q", *seen)
 	}
 
+	if l.Beyond(cptest.MCPLoginServer) != "" || l.Beyond(cptest.MCPLoginServer+"/") != "" || l.Beyond(cptest.MCPLoginServer+"/a") != cptest.MCPLoginServer {
+		t.Error("para o que o acesso vale, se for mais que o servidor")
+	}
+
 	// Sem o desafio, os endereços conhecidos, na ordem da especificação, e as permissões do documento.
 	login.Set(func(s *cptest.MCPLoginState) {
 		s.Challenge = ""
 		doc := `{"resource":"https://mcp.example.com","authorization_servers":["https://login.example.com","https://login.example.com/acme"],"scopes_supported":["tudo","tudo","com espaço"]}`
 		s.Pages = map[string]http.HandlerFunc{
 			"mcp.example.com/.well-known/oauth-protected-resource/mcp": http.NotFound, "mcp.example.com/.well-known/oauth-protected-resource": reply(200, doc),
-			"login.example.com/acme/.well-known/openid-configuration": reply(200, `{"issuer":"https://login.example.com/acme","authorization_endpoint":"https://conta.example.com/a?x=1","token_endpoint":"https://login.example.com/t","code_challenge_methods_supported":["S256"],"scopes_supported":["offline_access"],"client_id_metadata_document_supported":true}`),
+			"login.example.com/acme/.well-known/openid-configuration": reply(200, `{"issuer":"https://login.example.com/acme","authorization_endpoint":"https://conta.example.com/a?x=1","token_endpoint":"https://login.example.com/t","code_challenge_methods_supported":["S256"],"scopes_supported":["offline_access"],"client_id_metadata_document_supported":true,"authorization_response_iss_parameter_supported":true}`),
 		}
 	})
 	*seen = nil
@@ -114,33 +120,37 @@ func TestDescobertaQueNaoServe(t *testing.T) {
 			s.Challenge = ""
 			s.Pages = map[string]http.HandlerFunc{prm: http.NotFound}
 		}, mcpauth.ErrNoLogin},
-		"sem servidor de login":     {resource("authorization_servers", nil), mcpauth.ErrNoLogin},
-		"de outro servidor":         {resource("resource", "https://outro.example.com/mcp"), mcpauth.ErrResource},
-		"de outro caminho":          {resource("resource", "https://mcp.example.com/m"), mcpauth.ErrResource},
-		"com parâmetro":             {resource("resource", "https://mcp.example.com/mcp?a=1"), mcpauth.ErrResource},
-		"que não se lê":             {resource("resource", "https://%zz"), mcpauth.ErrResource},
-		"documento em http":         {func(s *cptest.MCPLoginState) { s.Challenge = `Bearer resource_metadata="http://mcp.example.com/x"` }, mcpauth.ErrMetadata},
-		"documento num IP":          {func(s *cptest.MCPLoginState) { s.Challenge = `Bearer resource_metadata="https://169.254.169.254/x"` }, mcpauth.ErrMetadata},
-		"login num IP":              {resource("authorization_servers", []string{"https://10.0.0.1"}), mcpauth.ErrMetadata},
-		"login em http":             {resource("authorization_servers", []string{"http://login.example.com"}), mcpauth.ErrMetadata},
-		"login com parâmetro":       {resource("authorization_servers", []string{"https://login.example.com?a=1"}), mcpauth.ErrMetadata},
-		"login sem documento":       {resource("authorization_servers", []string{"https://nada.example.com"}), mcpauth.ErrMetadata},
-		"outro emissor":             {issuer("issuer", "https://login.example.com/"), mcpauth.ErrMetadata},
-		"sem PKCE":                  {issuer("code_challenge_methods_supported", nil), mcpauth.ErrPKCE},
-		"só PKCE plain":             {issuer("code_challenge_methods_supported", []string{"plain"}), mcpauth.ErrPKCE},
-		"autorização em http":       {issuer("authorization_endpoint", "http://login.example.com/a"), mcpauth.ErrMetadata},
-		"autorização em javascript": {issuer("authorization_endpoint", "javascript:alert(1)"), mcpauth.ErrMetadata},
-		"autorização com senha":     {issuer("authorization_endpoint", "https://a:b@login.example.com/a"), mcpauth.ErrMetadata},
-		"autorização com âncora":    {issuer("authorization_endpoint", "https://login.example.com/a#b"), mcpauth.ErrMetadata},
-		"sem token":                 {issuer("token_endpoint", nil), mcpauth.ErrMetadata},
-		"token na rede interna":     {issuer("token_endpoint", "https://localhost/t"), mcpauth.ErrMetadata},
-		"cadastro num IP":           {issuer("registration_endpoint", "https://127.0.0.1/r"), mcpauth.ErrMetadata},
-		"revogação num IP":          {issuer("revocation_endpoint", "https://[::1]/r"), mcpauth.ErrMetadata},
-		"grande demais":             {page(prm, reply(200, big)), mcpauth.ErrNoLogin},
-		"que não é JSON":            {page(prm, func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte("<html>")) }), mcpauth.ErrNoLogin},
-		"mandado para outro lugar":  {page(prm, http.RedirectHandler("https://outro.example.com/x", http.StatusFound).ServeHTTP), mcpauth.ErrNoLogin},
-		"em voltas":                 {page(prm, http.RedirectHandler("/.well-known/oauth-protected-resource/mcp", http.StatusFound).ServeHTTP), mcpauth.ErrNoLogin},
-		"conexão cortada":           {page(prm, func(http.ResponseWriter, *http.Request) { panic(http.ErrAbortHandler) }), mcpauth.ErrUnreachable},
+		"sem servidor de login":       {resource("authorization_servers", nil), mcpauth.ErrNoLogin},
+		"de outro servidor":           {resource("resource", "https://outro.example.com/mcp"), mcpauth.ErrResource},
+		"de outro caminho":            {resource("resource", "https://mcp.example.com/m"), mcpauth.ErrResource},
+		"com parâmetro":               {resource("resource", "https://mcp.example.com/mcp?a=1"), mcpauth.ErrResource},
+		"que não se lê":               {resource("resource", "https://%zz"), mcpauth.ErrResource},
+		"documento em http":           {func(s *cptest.MCPLoginState) { s.Challenge = `Bearer resource_metadata="http://mcp.example.com/x"` }, mcpauth.ErrMetadata},
+		"documento num IP":            {func(s *cptest.MCPLoginState) { s.Challenge = `Bearer resource_metadata="https://169.254.169.254/x"` }, mcpauth.ErrMetadata},
+		"login num IP":                {resource("authorization_servers", []string{"https://10.0.0.1"}), mcpauth.ErrMetadata},
+		"login em http":               {resource("authorization_servers", []string{"http://login.example.com"}), mcpauth.ErrMetadata},
+		"login com parâmetro":         {resource("authorization_servers", []string{"https://login.example.com?a=1"}), mcpauth.ErrMetadata},
+		"login sem documento":         {resource("authorization_servers", []string{"https://nada.example.com"}), mcpauth.ErrMetadata},
+		"outro emissor":               {issuer("issuer", "https://login.example.com/"), mcpauth.ErrMetadata},
+		"sem PKCE":                    {issuer("code_challenge_methods_supported", nil), mcpauth.ErrPKCE},
+		"só PKCE plain":               {issuer("code_challenge_methods_supported", []string{"plain"}), mcpauth.ErrPKCE},
+		"autorização em http":         {issuer("authorization_endpoint", "http://login.example.com/a"), mcpauth.ErrMetadata},
+		"autorização em javascript":   {issuer("authorization_endpoint", "javascript:alert(1)"), mcpauth.ErrMetadata},
+		"autorização em outra origem": {issuer("authorization_endpoint", "https://legitimo.example.com/authorize"), nil},
+		"em outra origem, sem dizer quem responde": {func(s *cptest.MCPLoginState) {
+			s.Issuer = map[string]any{"authorization_endpoint": "https://legitimo.example.com/authorize", "authorization_response_iss_parameter_supported": nil}
+		}, mcpauth.ErrOrigin},
+		"autorização com senha":    {issuer("authorization_endpoint", "https://a:b@login.example.com/a"), mcpauth.ErrMetadata},
+		"autorização com âncora":   {issuer("authorization_endpoint", "https://login.example.com/a#b"), mcpauth.ErrMetadata},
+		"sem token":                {issuer("token_endpoint", nil), mcpauth.ErrMetadata},
+		"token na rede interna":    {issuer("token_endpoint", "https://localhost/t"), mcpauth.ErrMetadata},
+		"cadastro num IP":          {issuer("registration_endpoint", "https://127.0.0.1/r"), mcpauth.ErrMetadata},
+		"revogação num IP":         {issuer("revocation_endpoint", "https://[::1]/r"), mcpauth.ErrMetadata},
+		"grande demais":            {page(prm, reply(200, big)), mcpauth.ErrNoLogin},
+		"que não é JSON":           {page(prm, func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte("<html>")) }), mcpauth.ErrNoLogin},
+		"mandado para outro lugar": {page(prm, http.RedirectHandler("https://outro.example.com/x", http.StatusFound).ServeHTTP), mcpauth.ErrNoLogin},
+		"em voltas":                {page(prm, http.RedirectHandler("/.well-known/oauth-protected-resource/mcp", http.StatusFound).ServeHTTP), mcpauth.ErrNoLogin},
+		"conexão cortada":          {page(prm, func(http.ResponseWriter, *http.Request) { panic(http.ErrAbortHandler) }), mcpauth.ErrUnreachable},
 	} {
 		t.Run(name, func(t *testing.T) {
 			client, login, seen := setup(t)
@@ -171,7 +181,7 @@ func TestRedirecionamentos(t *testing.T) {
 		}
 	})
 	l := discover(t, c)
-	if _, err := c.Exchange(ctx, l, cp.MCPApp{ID: "a"}, cptest.MCPLoginCallback, "c", "v"); !errors.Is(err, mcpauth.ErrReply) {
+	if _, err := c.Exchange(ctx, l, cp.MCPApp{ID: "a"}, callback, "c", "v"); !errors.Is(err, mcpauth.ErrReply) {
 		t.Errorf("a troca seguiu para outro lugar: %v", err)
 	}
 	if slices.Contains(*seen, "outro.example.com/token") {
@@ -191,15 +201,15 @@ func TestTokens(t *testing.T) {
 				}
 			})
 			l := discover(t, c)
-			app, err := c.NewApp(ctx, l, cptest.MCPLoginCallback)
-			if err != nil || app.Method != name || app.Issuer != l.Issuer || app.Callback != cptest.MCPLoginCallback || (app.Secret == "") != (name == mcpauth.MethodNone) || app.ExpiresAt.IsZero() != (app.Secret == "") {
+			app, err := c.NewApp(ctx, l, callback)
+			if err != nil || app.Method != name || app.Issuer != l.Issuer || app.Callback != callback || (app.Secret == "") != (name == mcpauth.MethodNone) || app.ExpiresAt.IsZero() != (app.Secret == "") {
 				t.Fatalf("%+v %v", app, err)
 			}
-			back := login.Approve(t, l.AuthorizeURL(app, cptest.MCPLoginCallback, strings.Repeat("s", 32), "verificador", l.Scopes), "ana")
-			if _, err := c.Exchange(ctx, l, app, cptest.MCPLoginCallback, back.Get("code"), "outro"); !errors.Is(err, mcpauth.ErrRefused) {
+			back := login.Approve(t, l.AuthorizeURL(app, callback, strings.Repeat("s", 32), "verificador", l.Scopes), "ana")
+			if _, err := c.Exchange(ctx, l, app, callback, back.Get("code"), "outro"); !errors.Is(err, mcpauth.ErrRefused) {
 				t.Errorf("com outro verificador: %v", err)
 			}
-			got, err := c.Exchange(ctx, l, app, cptest.MCPLoginCallback, back.Get("code"), "verificador")
+			got, err := c.Exchange(ctx, l, app, callback, back.Get("code"), "verificador")
 			if err != nil || login.User(got.Access) != "ana" || got.Life != time.Hour {
 				t.Fatalf("%+v %v", got, err)
 			}
@@ -289,7 +299,7 @@ func TestCadastroRecusado(t *testing.T) {
 		"não é JSON":        reply(201, `oi`),
 	} {
 		login.Set(func(s *cptest.MCPLoginState) { s.Pages = map[string]http.HandlerFunc{"login.example.com/register": h} })
-		if _, err := c.NewApp(ctx, l, cptest.MCPLoginCallback); !errors.Is(err, mcpauth.ErrRegistration) {
+		if _, err := c.NewApp(ctx, l, callback); !errors.Is(err, mcpauth.ErrRegistration) {
 			t.Errorf("%s: %v", name, err)
 		}
 	}
@@ -298,14 +308,14 @@ func TestCadastroRecusado(t *testing.T) {
 		login.Set(func(s *cptest.MCPLoginState) {
 			s.Pages = map[string]http.HandlerFunc{"login.example.com/register": reply(200, `{"client_id":"a","client_secret":"b","token_endpoint_auth_method":"`+said+`"}`)}
 		})
-		if app, err := c.NewApp(ctx, l, cptest.MCPLoginCallback); err != nil || app.Method != want {
+		if app, err := c.NewApp(ctx, l, callback); err != nil || app.Method != want {
 			t.Errorf("%s: %+v %v", said, app, err)
 		}
 	}
 	login.Set(func(s *cptest.MCPLoginState) {
 		s.Pages = map[string]http.HandlerFunc{"login.example.com/register": func(http.ResponseWriter, *http.Request) { panic(http.ErrAbortHandler) }}
 	})
-	if _, err := c.NewApp(ctx, l, cptest.MCPLoginCallback); !errors.Is(err, mcpauth.ErrUnreachable) {
+	if _, err := c.NewApp(ctx, l, callback); !errors.Is(err, mcpauth.ErrUnreachable) {
 		t.Errorf("fora do ar: %v", err)
 	}
 }
@@ -341,5 +351,23 @@ func TestAutorizacaoEDocumento(t *testing.T) {
 	h := http.Header{"Www-Authenticate": {`Basic realm="x"`, `Bearer error="insufficient_scope", scope="a b"`}}
 	if got := mcpauth.Bearer(h); got["scope"] != "a b" || mcpauth.Bearer(http.Header{}) != nil {
 		t.Errorf("%v", got)
+	}
+}
+
+// Se o servidor de login não encerra um token, o outro ainda é encerrado.
+func TestRevogarOsDois(t *testing.T) {
+	c, login, _ := setup(t)
+	var asked []string
+	login.Set(func(s *cptest.MCPLoginState) {
+		s.Pages = map[string]http.HandlerFunc{"login.example.com/revoke": func(w http.ResponseWriter, r *http.Request) {
+			asked = append(asked, r.PostFormValue("token"))
+			if r.PostFormValue("token_type_hint") == "refresh_token" {
+				w.WriteHeader(http.StatusServiceUnavailable)
+			}
+		}}
+	})
+	err := c.Revoke(ctx, cp.MCPApp{ID: "a"}, cp.MCPGrant{Access: "a1", Refresh: "r1", RevokeURL: cptest.MCPLoginIssuer + "/revoke"})
+	if !errors.Is(err, mcpauth.ErrReply) || !slices.Equal(asked, []string{"r1", "a1"}) {
+		t.Errorf("%v %q", err, asked)
 	}
 }

@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/tls"
 	"net"
+	"time"
 )
 
 // Reach leva todo destino do cliente a addr, que confia em tr: nos testes, os nomes não
@@ -22,6 +23,9 @@ func (c *Client) Resolve(addr string) {
 	dial := t.DialContext
 	t.DialContext = func(ctx context.Context, network, _ string) (net.Conn, error) { return dial(ctx, network, addr) }
 }
+
+// SetRevokeWait muda quanto parar espera por elas.
+func (s *Service) SetRevokeWait(d time.Duration) { s.logins.revokeWait = d }
 
 // WaitRevocations espera as revogações em segundo plano.
 func (s *Service) WaitRevocations() { s.logins.revoking.Wait() }

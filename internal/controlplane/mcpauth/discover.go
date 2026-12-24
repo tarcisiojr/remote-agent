@@ -36,6 +36,16 @@ func (l Login) Host() string {
 	return strings.ToLower(u.Host)
 }
 
+// Beyond é para o que o acesso vale, se for mais que o servidor MCP; vazio, é só ele.
+func (l Login) Beyond(server string) string {
+	of, _ := url.Parse(l.Resource)
+	at, _ := url.Parse(server)
+	if strings.TrimSuffix(of.Path, "/") == strings.TrimSuffix(at.Path, "/") {
+		return ""
+	}
+	return l.Resource
+}
+
 // resourceData é o que um servidor MCP diz do login dele (RFC 9728).
 type resourceData struct {
 	Resource string   `json:"resource"`
@@ -199,6 +209,11 @@ func (c *Client) issuer(ctx context.Context, name string) (Login, error) {
 			if _, err := c.check(endpoint); err != nil {
 				return err
 			}
+		}
+		// Uma página em outra origem pode ser a de um servidor legítimo, que este usaria para
+		// receber um código dele: só serve se a volta sempre disser quem respondeu (RFC 9207).
+		if page, _ := url.Parse(data.Authorize); origin(page) != origin(at) && !data.SaysIssuer {
+			return ErrOrigin
 		}
 		if !slices.Contains(data.Challenges, "S256") {
 			return ErrPKCE

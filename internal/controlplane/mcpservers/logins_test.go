@@ -82,9 +82,14 @@ func (e *loginEnv) approved(t *testing.T, change ...func(*mcpservers.Request)) c
 	return srv
 }
 
+// Approve aprova o servidor de login cuja página fica nele mesmo, e só para este servidor MCP.
+func (e *loginEnv) Approve(ctx context.Context, user cp.User, id, issuer string) (cp.MCPServer, error) {
+	return e.Service.Approve(ctx, user, id, mcpservers.Approval{Issuer: issuer, Host: strings.TrimPrefix(issuer, "https://")})
+}
+
 // back é a volta do navegador, com o que o servidor de login mandou.
 func (e *loginEnv) back(user cp.User, session string, q url.Values) (string, error) {
-	return e.Return(ctx, user, session, mcpservers.Answer{State: q.Get("state"), Code: q.Get("code"), Error: q.Get("error"), Issuer: q.Get("iss")})
+	return e.Return(ctx, user, session, mcpservers.Answer{Server: e.login.Landed(q.Get("state")), State: q.Get("state"), Code: q.Get("code"), Error: q.Get("error"), Issuer: q.Get("iss")})
 }
 
 // connect leva a pessoa até o fim da autorização.
@@ -157,7 +162,7 @@ func TestDoCadastroAoUsoComOLogin(t *testing.T) {
 	}
 	report, err := e.Test(ctx, e.Admin, srv.ID)
 	if err != nil || report.Reason != "" || report.Login == nil || report.Login.Issuer != issuer || report.Login.Host != "login.example.com" || report.Login.Approved ||
-		report.Login.Client != mcpservers.ClientAutomatic || !slices.Equal(report.Login.Scopes, []string{"docs:ler"}) || report.Login.CallbackURL != cptest.MCPLoginCallback || len(report.Tools) != 0 {
+		report.Login.Client != mcpservers.ClientAutomatic || !slices.Equal(report.Login.Scopes, []string{"docs:ler"}) || report.Login.CallbackURL != cptest.MCPLoginCallback+"/"+srv.ID || report.Login.Resource != "" || len(report.Tools) != 0 {
 		t.Fatalf("%+v %+v %v", report, report.Login, err)
 	}
 	if e.login.Asked("/register") != 0 {
@@ -337,7 +342,7 @@ func TestServidorMudaDuranteAAutorizacao(t *testing.T) {
 		"apagado": func(e *loginEnv, srv cp.MCPServer) { _ = e.Delete(ctx, e.Admin, srv.ID) },
 		"client": func(e *loginEnv, srv cp.MCPServer) {
 			r := oauthRequest("docs")
-			r.ClientID = "x"
+			r.ClientID = new("x")
 			_, _ = e.change(e.Admin, srv.ID, r)
 		},
 		"saindo":    func(e *loginEnv, srv cp.MCPServer) { srv.Ready = false; _ = e.Store.UpdateMCPServer(ctx, srv) },
@@ -501,6 +506,12 @@ func TestMudarOServidorDesfazAsConexoes(t *testing.T) {
 	if got, _ := e.Store.MCPServerLogins(ctx, srv.ID); len(got) != 0 || e.login.Users() != "" {
 		t.Errorf("%+v %q", got, e.login.Users())
 	}
+	if told := e.told(); len(told) != 2 || !strings.HasPrefix(told[0], e.Ana.ID+": ") || !strings.HasPrefix(told[1], e.Bia.ID+": ") || !strings.Contains(told[0], "conecte de novo") {
+		t.Errorf("cada pessoa fica sabendo: %q", told)
+	}
+	if got := e.audits(t, "mcp.login_disconnect"); len(got) != 1 || got[0].ActorID != e.Admin.ID || !strings.Contains(got[0].Detail, "2 de 2") {
+		t.Errorf("%+v", got)
+	}
 	if _, err := e.change(e.Admin, srv.ID, mcpservers.Request{Name: "docs", Description: "d", URL: req.URL, Auth: cp.MCPHeaders, Enabled: true}); err != nil {
 		t.Errorf("volta a ser com cabeçalhos: %v", err)
 	}
@@ -542,6 +553,18 @@ func TestLoginQueMudaDeLugar(t *testing.T) {
 	if _, err := e.Approve(ctx, e.Ana, srv.ID, other); !errors.Is(err, cp.ErrForbidden) {
 		t.Errorf("quem não cuida não aprova: %v", err)
 	}
+	e.connected(t, srv.ID, issuer)
+}
+
+// connected confere que a conexão da Ana e o acesso dela sobreviveram.
+func (e *loginEnv) connected(t *testing.T, id, issuer string) {
+	t.Helper()
+	e.WaitRevocations()
+	l, err := e.Store.GetMCPLogin(ctx, id, e.Ana.ID)
+	srv, _ := e.Store.GetMCPServer(ctx, id)
+	if err != nil || l.Reconnect != "" || !l.Serves(srv) || srv.Issuer != issuer || e.login.Users() != e.Ana.Name || len(e.told()) != 0 {
+		t.Errorf("a conexão não sobreviveu: %+v %+v %v %q %q", l, srv, err, e.login.Users(), e.told())
+	}
 }
 
 // O client informado à mão: o segredo fica no cofre, preso ao servidor de login, e trocá-lo não
@@ -555,46 +578,71 @@ func TestClientInformado(t *testing.T) {
 	if _, err := e.Create(ctx, e.Admin, org, bad); !errors.Is(err, cp.ErrInvalidInput) {
 		t.Errorf("segredo sem client: %v", err)
 	}
-	srv := e.approved(t, func(r *mcpservers.Request) { r.ClientID, r.ClientSecret = "acme", "segredo-1" })
+	srv := e.approved(t, func(r *mcpservers.Request) { r.ClientID, r.ClientSecret = new("acme"), "segredo-1" })
 	e.connect(t, e.Ana, srv.ID)
 	sb := e.sandbox(t, "")
 	e.login.AddClient("acme", "segredo-2")
 	e.pass(2 * time.Hour)
 	s := e.open(t, sb.ID, srv.ID)
-	if got, failed := use(t, s, "docs"); !failed || !strings.Contains(got, "não foi possível renovar") {
+	if got, failed := use(t, s, "docs"); !failed || !strings.Contains(got, "não aceita mais o cadastro") {
 		t.Errorf("segredo trocado lá: %q", got)
 	}
+	e.connectionsOf(t, sb.ID, srv.ID)
 	if v := e.view(t, e.Ana); v.State != mcpservers.LoginConnected {
 		t.Errorf("a pessoa não tem o que refazer: %+v", v)
 	}
 	req := oauthRequest("docs")
-	req.ClientID, req.ClientSecret = "acme", "segredo-2"
-	if now, err := e.change(e.Admin, srv.ID, req); err != nil || now.Issuer != issuer {
+	req.ClientID, req.ClientSecret = new("acme"), "segredo-2"
+	if now, err := e.change(e.Admin, srv.ID, req); err != nil || now.Issuer != issuer || now.LoginProblem != "" {
 		t.Fatalf("%+v %v", now, err)
 	}
-	e.pass(time.Minute)
 	if got, failed := use(t, e.open(t, sb.ID, srv.ID), "docs"); failed {
 		t.Errorf("com o segredo novo, volta sozinho: %q", got)
 	}
 	e.noSecrets(t)
 }
 
+// connectionsOf insiste por dias num client recusado: quem cuida fica sabendo uma vez.
+func (e *loginEnv) connectionsOf(t *testing.T, sandboxID, id string) {
+	t.Helper()
+	for range 5 {
+		e.pass(24 * time.Hour)
+		_, _ = use(t, e.open(t, sandboxID, id), "docs")
+	}
+	if told := e.told(); len(told) != 1 || !strings.HasPrefix(told[0], e.Admin.ID+": ") || !strings.Contains(told[0], "recusou o client") {
+		t.Errorf("quem cuida é avisado uma vez: %q", told)
+	}
+	if got := e.audits(t, "mcp.login_failed"); len(got) != 1 {
+		t.Errorf("%+v", got)
+	}
+	if srv, _ := e.Store.GetMCPServer(ctx, id); srv.LoginProblem != cp.MCPProblemClient {
+		t.Errorf("a tela mostra o motivo: %+v", srv)
+	}
+}
+
 // A plataforma alcançada da internet usa o endereço do documento dela, onde ele é aceito.
 func TestClientPeloDocumento(t *testing.T) {
 	e := setupLogin(t)
-	if _, ok := e.ClientDocument(); ok {
+	srv := e.create(t, e.Admin, org, oauthRequest("docs"))
+	if _, ok := e.ClientDocument(srv.ID); ok {
 		t.Error("sem dizer que é alcançada, não há documento")
 	}
-	const document = "https://agentes.example.com/api/auth/mcp/client.json"
-	e.UseLogins(mcpservers.LoginDeps{Callback: cptest.MCPLoginCallback, Document: document, Now: e.clock})
-	if doc, ok := e.ClientDocument(); !ok || doc.ID != document || !slices.Equal(doc.Redirects, []string{cptest.MCPLoginCallback}) || doc.Method != "none" {
+	callback := cptest.MCPLoginCallback + "/" + srv.ID
+	document := callback + "/client.json"
+	e.UseLogins(mcpservers.LoginDeps{Callback: cptest.MCPLoginCallback, Documents: true, Now: e.clock})
+	if doc, ok := e.ClientDocument(srv.ID); !ok || doc.ID != document || !slices.Equal(doc.Redirects, []string{callback}) || doc.Method != "none" {
 		t.Errorf("%+v", doc)
+	}
+	if _, ok := e.ClientDocument("../outro"); ok {
+		t.Error("só com o id de um servidor")
 	}
 	e.login.Set(func(s *cptest.MCPLoginState) {
 		s.Issuer = map[string]any{"client_id_metadata_document_supported": true}
 	})
 	e.login.AddClient(document, "")
-	srv := e.approved(t)
+	if _, err := e.Approve(ctx, e.Admin, srv.ID, issuer); err != nil {
+		t.Fatal(err)
+	}
 	e.connect(t, e.Ana, srv.ID)
 	if e.login.Asked("/register") != 0 {
 		t.Error("não precisava se cadastrar")
@@ -1004,10 +1052,10 @@ func TestListaDizSeAceitaLogins(t *testing.T) {
 	e := setupLogin(t)
 	for _, on := range []bool{true, false} {
 		e.rules(t, func(p *cp.ProfilePolicy) { p.MCPLogins = on })
-		if list, err := e.List(ctx, e.Admin, org); err != nil || list.Logins != on || list.CallbackURL != cptest.MCPLoginCallback {
+		if list, err := e.List(ctx, e.Admin, org); err != nil || list.Logins != on {
 			t.Errorf("quem cuida, com a regra em %v: %+v %v", on, list, err)
 		}
-		if list, err := e.List(ctx, e.Ana, org); err != nil || list.Logins != on || list.CallbackURL != "" {
+		if list, err := e.List(ctx, e.Ana, org); err != nil || list.Logins != on {
 			t.Errorf("quem recebe, com a regra em %v: %+v %v", on, list, err)
 		}
 	}
@@ -1058,7 +1106,7 @@ func TestCadastroDaPlataformaSumiu(t *testing.T) {
 
 	e = setupLogin(t)
 	e.login.AddClient("acme", "segredo-1")
-	srv = e.approved(t, func(r *mcpservers.Request) { r.ClientID, r.ClientSecret = "acme", "segredo-1" })
+	srv = e.approved(t, func(r *mcpservers.Request) { r.ClientID, r.ClientSecret = new("acme"), "segredo-1" })
 	if err := e.vault.DeleteMCPApp(ctx, srv.ID); err != nil {
 		t.Fatal(err)
 	}
@@ -1071,7 +1119,8 @@ func TestCadastroDaPlataformaSumiu(t *testing.T) {
 func TestClientInformadoNaoSegueParaOutroLogin(t *testing.T) {
 	e := setupLogin(t)
 	e.login.AddClient("acme", "segredo-1")
-	srv := e.approved(t, func(r *mcpservers.Request) { r.ClientID, r.ClientSecret = "acme", "segredo-1" })
+	srv := e.approved(t, func(r *mcpservers.Request) { r.ClientID, r.ClientSecret = new("acme"), "segredo-1" })
+	e.connect(t, e.Ana, srv.ID)
 	const other = "https://outro.example.com"
 	e.login.Set(func(s *cptest.MCPLoginState) {
 		s.Resource = map[string]any{"authorization_servers": []string{other}}
@@ -1083,6 +1132,10 @@ func TestClientInformadoNaoSegueParaOutroLogin(t *testing.T) {
 	if _, err := e.Approve(ctx, e.Admin, srv.ID, other); !errors.Is(err, cp.ErrConflict) || !strings.Contains(err.Error(), "informe o deste") {
 		t.Errorf("%v", err)
 	}
+	if report, err := e.Test(ctx, e.Admin, srv.ID); err != nil || report.Login.Client != mcpservers.ClientOther {
+		t.Errorf("a tela não oferece o que vai falhar: %+v %v", report.Login, err)
+	}
+	e.connected(t, srv.ID, issuer)
 }
 
 // O servidor de login esquece a plataforma no meio da autorização: a pessoa lê o motivo, e a
@@ -1129,5 +1182,243 @@ func TestSemAVezNaoRenova(t *testing.T) {
 	}
 	if v := e.view(t, e.Ana); v.State != mcpservers.LoginConnected {
 		t.Errorf("a conexão continua boa para a outra réplica: %+v", v)
+	}
+}
+
+// Uma aprovação que falha, por qualquer motivo, não desfaz a conexão de ninguém.
+func TestAprovacaoQueFalhaNaoDesfazNada(t *testing.T) {
+	const other = "https://outro.example.com"
+	for name, spoil := range map[string]func(*loginEnv, *cptest.MCPLoginState){
+		"cadastro recusado": func(_ *loginEnv, s *cptest.MCPLoginState) { s.Pages["outro.example.com/register"] = http.NotFound },
+		"cadastro fora do ar": func(_ *loginEnv, s *cptest.MCPLoginState) {
+			s.Pages["outro.example.com/register"] = func(http.ResponseWriter, *http.Request) { panic(http.ErrAbortHandler) }
+		},
+		"cofre que não lê":    func(e *loginEnv, _ *cptest.MCPLoginState) { e.vault.read = errors.New("fora") },
+		"cofre que não grava": func(e *loginEnv, _ *cptest.MCPLoginState) { e.vault.setWrite(errors.New("fora")) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			e := setupLogin(t)
+			srv := e.approved(t)
+			e.connect(t, e.Ana, srv.ID)
+			e.login.Set(func(s *cptest.MCPLoginState) { e.moveTo(s, other); spoil(e, s) })
+			if _, err := e.Approve(ctx, e.Admin, srv.ID, other); err == nil {
+				t.Error("deveria falhar")
+			}
+			e.vault.read = nil
+			e.vault.setWrite(nil)
+			e.connected(t, srv.ID, issuer)
+		})
+	}
+
+	e := setupLogin(t)
+	srv := e.approved(t)
+	e.connect(t, e.Ana, srv.ID)
+	e.login.Set(func(s *cptest.MCPLoginState) { e.moveTo(s, other) })
+	if now, err := e.Approve(ctx, e.Admin, srv.ID, other); err != nil || now.Issuer != other || now.LoginHost != "outro.example.com" {
+		t.Fatalf("%+v %v", now, err)
+	}
+	e.WaitRevocations()
+	if _, err := e.Store.GetMCPLogin(ctx, srv.ID, e.Ana.ID); !errors.Is(err, cp.ErrNotFound) || e.login.Users() != "" {
+		t.Errorf("a que dá certo desfaz e revoga, com o cadastro antigo: %v %q", err, e.login.Users())
+	}
+}
+
+// moveTo faz o servidor MCP indicar outro login, que cadastra a plataforma sozinho.
+func (e *loginEnv) moveTo(s *cptest.MCPLoginState, other string) {
+	host := strings.TrimPrefix(other, "https://")
+	reply := func(status int, body string) http.HandlerFunc {
+		return func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(status)
+			_, _ = w.Write([]byte(body))
+		}
+	}
+	s.Resource = map[string]any{"authorization_servers": []string{other}}
+	s.Pages = map[string]http.HandlerFunc{
+		host + "/.well-known/oauth-authorization-server": reply(200, `{"issuer":"`+other+`","authorization_endpoint":"`+other+`/a","token_endpoint":"`+other+`/t","registration_endpoint":"`+other+`/register","code_challenge_methods_supported":["S256"]}`),
+		host + "/register": reply(201, `{"client_id":"novo"}`),
+	}
+}
+
+// A volta que chega pelo endereço de outro servidor MCP não vale: é a de quem mistura dois
+// servidores de login para receber o código de um no outro.
+func TestVoltaPeloEnderecoDeOutroServidor(t *testing.T) {
+	e := setupLogin(t)
+	e.login.Set(func(s *cptest.MCPLoginState) {
+		s.Issuer = map[string]any{"authorization_response_iss_parameter_supported": nil}
+	})
+	srv := e.approved(t)
+	started, err := e.Service.Connect(ctx, e.Ana, web, srv.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	q := e.login.Approve(t, started.URL, e.Ana.Name)
+	id, err := e.Return(ctx, e.Ana, web, mcpservers.Answer{Server: "mcp-outro", State: q.Get("state"), Code: q.Get("code")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := e.Authorization(e.Ana, web, id); got.State != mcpservers.AuthorizationFailed || e.login.Asked("/token") != 0 {
+		t.Errorf("o código não vai a lugar nenhum: %+v, %d pedidos", got, e.login.Asked("/token"))
+	}
+}
+
+// A página de login e o alcance do acesso também são aprovados: se mudam, ninguém se conecta até
+// alguém conferir, e quem já estava conectado continua.
+func TestAPaginaEOAlcanceSaoAprovados(t *testing.T) {
+	for name, c := range map[string]struct {
+		change         func(*cptest.MCPLoginState)
+		host, resource string
+	}{
+		"página": {func(s *cptest.MCPLoginState) {
+			s.Issuer = map[string]any{"authorization_endpoint": "https://entrar.example.com/authorize"}
+		}, "entrar.example.com", ""},
+		"alcance": {func(s *cptest.MCPLoginState) { s.Resource = map[string]any{"resource": "https://mcp.example.com"} }, "login.example.com", "https://mcp.example.com"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			e := setupLogin(t)
+			srv := e.approved(t)
+			e.connect(t, e.Ana, srv.ID)
+			e.login.Set(c.change)
+			if _, err := e.Service.Connect(ctx, e.Bia, web, srv.ID); reason(err) != mcpservers.ReasonLoginChanged {
+				t.Errorf("%v", err)
+			}
+			report, err := e.Test(ctx, e.Admin, srv.ID)
+			if err != nil || report.Login.Approved || report.Login.Host != c.host || report.Login.Resource != c.resource {
+				t.Errorf("%+v %v", report.Login, err)
+			}
+			if _, err := e.Approve(ctx, e.Admin, srv.ID, issuer); reason(err) != mcpservers.ReasonLoginChanged {
+				t.Errorf("aprovar sem ter lido o novo: %v", err)
+			}
+			now, err := e.Service.Approve(ctx, e.Admin, srv.ID, mcpservers.Approval{Issuer: issuer, Host: c.host, Resource: c.resource})
+			if err != nil || now.LoginHost != c.host || now.LoginResource != c.resource {
+				t.Fatalf("%+v %v", now, err)
+			}
+			if _, err := e.Service.Connect(ctx, e.Bia, web, srv.ID); err != nil {
+				t.Error(err)
+			}
+			e.connected(t, srv.ID, issuer)
+		})
+	}
+}
+
+// Quem muda o servidor pela API sem falar do login não o perde. O segredo que o cofre não tem
+// mais, ou que era de outro endereço, é pedido de novo.
+func TestMudarSemFalarDoClient(t *testing.T) {
+	e := setupLogin(t)
+	e.login.AddClient("acme", "segredo-1")
+	srv := e.approved(t, func(r *mcpservers.Request) {
+		r.ClientID, r.ClientSecret, r.Scopes = new("acme"), "segredo-1", []string{"docs:ler"}
+	})
+	e.connect(t, e.Ana, srv.ID)
+	req := mcpservers.Request{Name: "docs", Description: "Outra.", URL: cptest.MCPLoginServer}
+	now, err := e.change(e.Admin, srv.ID, req)
+	if err != nil || now.ClientID != "acme" || !now.HasSecret || now.Enabled || !slices.Equal(now.Scopes, []string{"docs:ler"}) {
+		t.Fatalf("%+v %v", now, err)
+	}
+	e.connected(t, srv.ID, issuer)
+
+	moved := req
+	moved.URL += "/v2"
+	if _, err := e.change(e.Admin, srv.ID, moved); !errors.Is(err, cp.ErrInvalidInput) || !strings.Contains(err.Error(), "segredo do client") {
+		t.Errorf("para outro endereço, o segredo não segue: %v", err)
+	}
+	e.connected(t, srv.ID, issuer)
+	if err := e.vault.DeleteMCPApp(ctx, srv.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.change(e.Admin, srv.ID, req); !errors.Is(err, cp.ErrInvalidInput) || !strings.Contains(err.Error(), "segredo do client") {
+		t.Errorf("o client não vira público em silêncio: %v", err)
+	}
+	e.vault.read = errors.New("fora")
+	if _, err := e.change(e.Admin, srv.ID, req); !errors.Is(err, cp.ErrSecretsUnavailable) {
+		t.Errorf("%v", err)
+	}
+	e.vault.read = nil
+	req.ClientSecret = "segredo-1"
+	if _, err := e.change(e.Admin, srv.ID, req); err != nil {
+		t.Error(err)
+	}
+	req.ClientSecret, req.ClientID, req.Scopes = "", new(""), []string{}
+	if now, err := e.change(e.Admin, srv.ID, req); err != nil || now.ClientID != "" || now.HasSecret || now.Issuer != "" || len(now.Scopes) != 0 {
+		t.Errorf("client vazio o tira: %+v %v", now, err)
+	}
+}
+
+// Parar espera as revogações por um prazo, e diz quantas ficaram.
+func TestPararEsperaAsRevogacoes(t *testing.T) {
+	e := setupLogin(t)
+	srv := e.approved(t)
+	e.connect(t, e.Ana, srv.ID)
+	e.connect(t, e.Bia, srv.ID)
+	arrived, release := make(chan struct{}, 9), make(chan struct{})
+	e.login.Set(func(s *cptest.MCPLoginState) {
+		s.Pages = map[string]http.HandlerFunc{"login.example.com/revoke": func(w http.ResponseWriter, _ *http.Request) {
+			arrived <- struct{}{}
+			<-release
+		}}
+	})
+	if err := e.Delete(ctx, e.Admin, srv.ID); err != nil {
+		t.Fatal(err)
+	}
+	<-arrived
+	e.SetRevokeWait(50 * time.Millisecond)
+	e.Close()
+	if got := e.log.String(); !strings.Contains(got, "sem confirmar todas as revogações") || !strings.Contains(got, "faltam=2") {
+		t.Errorf("%s", got)
+	}
+	e.SetRevokeWait(time.Minute)
+	time.AfterFunc(50*time.Millisecond, func() { close(release) })
+	e.Close()
+	if n := len(arrived); n != 3 {
+		t.Errorf("com prazo, termina as quatro: faltaram %d", 3-n)
+	}
+	if told := e.told(); len(told) != 2 || !strings.Contains(told[0], "saiu do cadastro") {
+		t.Errorf("%q", told)
+	}
+}
+
+// O client que volta a ser aceito, sem ninguém mexer na plataforma, tira o aviso da tela. Se
+// cair de novo, quem cuida é avisado de novo.
+func TestClientQueVoltaASerAceito(t *testing.T) {
+	e := setupLogin(t)
+	e.login.AddClient("acme", "segredo-1")
+	srv := e.approved(t, func(r *mcpservers.Request) { r.ClientID, r.ClientSecret = new("acme"), "segredo-1" })
+	e.connect(t, e.Ana, srv.ID)
+	sb := e.sandbox(t, "")
+	for i, secret := range []string{"outro", "segredo-1", "outro"} {
+		e.login.AddClient("acme", secret)
+		e.pass(2 * time.Hour)
+		if _, failed := use(t, e.open(t, sb.ID, srv.ID), "docs"); failed != (secret == "outro") {
+			t.Errorf("%d: %t", i, failed)
+		}
+		if now, _ := e.Store.GetMCPServer(ctx, srv.ID); (now.LoginProblem != "") != (secret == "outro") {
+			t.Errorf("%d: %q", i, now.LoginProblem)
+		}
+	}
+	if told := e.told(); len(told) != 2 {
+		t.Errorf("%q", told)
+	}
+
+	// Na volta da autorização também.
+	started, err := e.Service.Connect(ctx, e.Bia, web, srv.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.login.AddClient("acme", "segredo-1")
+	if _, err := e.back(e.Bia, web, e.login.Approve(t, started.URL, e.Bia.Name)); err != nil {
+		t.Fatal(err)
+	}
+	if now, _ := e.Store.GetMCPServer(ctx, srv.ID); now.LoginProblem != "" {
+		t.Errorf("%q", now.LoginProblem)
+	}
+	e.login.AddClient("acme", "outro")
+	if started, err = e.Service.Connect(ctx, e.Bia, web, srv.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.back(e.Bia, web, e.login.Approve(t, started.URL, e.Bia.Name)); err != nil {
+		t.Fatal(err)
+	}
+	if now, _ := e.Store.GetMCPServer(ctx, srv.ID); now.LoginProblem != cp.MCPProblemClient {
+		t.Error("a troca recusada também conta")
 	}
 }

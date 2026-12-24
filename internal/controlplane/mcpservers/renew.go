@@ -20,6 +20,10 @@ const (
 	saveLimit = 10 * time.Second
 	// renewPause é quanto se espera depois de uma falha passageira.
 	renewPause = 15 * time.Second
+	// clientPause é a mesma espera quando só quem cuida do servidor resolve.
+	clientPause = 5 * time.Minute
+	// revokeWait é quanto parar a plataforma espera as revogações em andamento.
+	revokeWait = 10 * time.Second
 	// forceGap é quanto se espera para renovar de novo por causa de um 401: quem recusa até o
 	// acesso novo não é por falta de renovar.
 	forceGap = 10 * time.Minute
@@ -175,7 +179,7 @@ func (s *Service) renew(ctx context.Context, srv cp.MCPServer, userID, refused s
 		return "", s.stop(ctx, srv, l, cp.MCPLoginExpired)
 	}
 	if wait := s.logins.wait(l.ID, refused != "" && g.Access == refused, now); wait {
-		return meanwhile(g, refused, now)
+		return meanwhile(srv, g, refused, now)
 	}
 	app, err := s.vault.MCPApp(ctx, srv)
 	if err != nil {
@@ -195,9 +199,14 @@ func (s *Service) renew(ctx context.Context, srv cp.MCPServer, userID, refused s
 	case errors.Is(err, mcpauth.ErrApp) && srv.ClientID == "":
 		s.staleApp(ctx, srv, app)
 		return "", s.stop(ctx, srv, l, cp.MCPLoginClient)
-	case err != nil: // também o client informado que ele recusa: quem cuida troca o segredo
+	case errors.Is(err, mcpauth.ErrApp): // o client informado: quem cuida do servidor troca o segredo
+		s.clientRefused(ctx, srv)
+		srv.LoginProblem = cp.MCPProblemClient
+		return s.later(ctx, srv, l, g, refused, err)
+	case err != nil:
 		return s.later(ctx, srv, l, g, refused, err)
 	}
+	s.clientAccepted(ctx, srv)
 	next := s.granted(got)
 	next.Refresh = cmp.Or(next.Refresh, g.Refresh)
 	next.ClientID, next.Resource, next.TokenURL, next.RevokeURL = g.ClientID, g.Resource, g.TokenURL, g.RevokeURL
@@ -229,22 +238,50 @@ func (l *logins) wait(id string, forced bool, now time.Time) bool {
 
 // meanwhile segue com o acesso atual enquanto ele vale. O recusado volta também: quem o usou
 // fica com a recusa.
-func meanwhile(g cp.MCPGrant, refused string, now time.Time) (string, error) {
+func meanwhile(srv cp.MCPServer, g cp.MCPGrant, refused string, now time.Time) (string, error) {
 	if g.Access != "" && (g.Access == refused || g.ExpiresAt.IsZero() || now.Before(g.ExpiresAt)) {
 		return g.Access, nil
 	}
+	if srv.LoginProblem != "" {
+		return "", holdClient
+	}
 	return "", holdRenewal
+}
+
+// clientRefused guarda que o servidor de login recusa o client informado, e avisa quem cuida do
+// servidor, uma vez até ele voltar a ser aceito: a pessoa não tem o que refazer.
+func (s *Service) clientRefused(ctx context.Context, srv cp.MCPServer) {
+	first, err := s.store.SetMCPLoginProblem(ctx, srv.ID, cp.MCPProblemClient)
+	s.warn(ctx, srv, err)
+	if !first {
+		return
+	}
+	s.record(ctx, cp.Platform, "login_failed", srv, "o servidor de login recusou o client informado")
+	for _, u := range s.keepers(ctx, srv) {
+		s.sandboxes.Notify(u.ID, "O servidor de login do servidor MCP "+srv.Name+" recusou o client informado, e os logins das pessoas não se renovam. Confira o segredo dele lá e informe o novo em Configurações → Perfis e skills → Servidores MCP → Editar.")
+	}
+}
+
+// clientAccepted é o client informado que voltou a servir.
+func (s *Service) clientAccepted(ctx context.Context, srv cp.MCPServer) {
+	if srv.ClientID != "" {
+		_, err := s.store.SetMCPLoginProblem(ctx, srv.ID, "")
+		s.warn(ctx, srv, err)
+	}
 }
 
 // later adia a renovação que falhou sem culpa da pessoa.
 func (s *Service) later(ctx context.Context, srv cp.MCPServer, l cp.MCPLogin, g cp.MCPGrant, refused string, err error) (string, error) {
 	s.warn(ctx, srv, err)
-	now := s.logins.Now()
+	now, pause := s.logins.Now(), renewPause
+	if srv.LoginProblem != "" {
+		pause = clientPause
+	}
 	s.logins.mu.Lock()
-	s.logins.paused[l.ID] = now.Add(renewPause)
+	s.logins.paused[l.ID] = now.Add(pause)
 	delete(s.logins.forced, l.ID) // esta não chegou a renovar
 	s.logins.mu.Unlock()
-	return meanwhile(g, refused, now)
+	return meanwhile(srv, g, refused, now)
 }
 
 // save grava os tokens novos e os tira da memória. Se o cofre falha, eles ficam nela, e a
@@ -294,13 +331,21 @@ func (s *Service) WatchLogins(ctx context.Context, every time.Duration) {
 	}
 }
 
-// Close espera as autorizações e renovações em andamento e tenta pela última vez
-// gravar o que falta. Só depois de a plataforma parar de atender.
+// Close espera as autorizações e renovações em andamento e tenta pela última vez gravar o que
+// falta. As revogações têm um prazo curto, e as que ficam por fazer são registradas: os tokens
+// delas já saíram do cofre. Só depois de a plataforma parar de atender.
 func (s *Service) Close() {
 	s.logins.work.Wait()
 	ctx, cancel := context.WithTimeout(context.Background(), saveLimit)
 	defer cancel()
 	s.SaveLogins(ctx)
+	done := make(chan struct{})
+	go func() { defer close(done); s.logins.revoking.Wait() }()
+	select {
+	case <-done:
+	case <-time.After(s.logins.revokeWait):
+		s.log.Warn("a plataforma parou sem confirmar todas as revogações nos servidores de login; os tokens valem até vencerem ou até a pessoa os revogar lá", "faltam", s.logins.revokes.Load())
+	}
 }
 
 // stop marca a conexão que só a pessoa refaz, apaga os tokens, que não valem mais, e a avisa

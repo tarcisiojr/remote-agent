@@ -18,6 +18,7 @@ O que muda para quem instala e usa o Remote Agents. O formato segue o [Keep a Ch
 - **O aviso no espaço do Google Chat passa a levar só o link**, sem o pedido do agente nem o título da sessão. O título que o agente dá à sandbox ou ao MR também não vai, em nenhum aviso. Para voltar ao que era, ligue **Deixar conversar pelo chat**.
 - **Sandboxes criadas antes da atualização** mandam ao chat só a primeira linha da resposta do agente. Crie outra para receber o texto inteiro.
 - **Se há outro proxy ou Ingress na frente da plataforma**, tire do registro dele o caminho `/api/auth/mcp` antes de ligar a regra: a volta do login traz um código na URL.
+- **Se há outro proxy ou Ingress na frente da plataforma**, tire do registro dele tudo o que começa com `/api/auth/mcp/` antes de ligar a regra: a volta do login traz um código na URL.
 - **Quem envia a política de perfis pela API** (`PUT /profile-policy`) precisa incluir `mcpLogins`.
 - **Restaurar um backup** desfaz as conexões das pessoas aos servidores MCP: cada uma conecta de novo.
 

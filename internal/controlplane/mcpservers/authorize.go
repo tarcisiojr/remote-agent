@@ -93,7 +93,7 @@ func (s *Service) Connect(ctx context.Context, user cp.User, session, id string)
 	if err != nil {
 		return Started{}, err
 	}
-	if login.Issuer != srv.Issuer {
+	if !approved(srv, login) {
 		return Started{}, &Failure{Reason: ReasonLoginChanged}
 	}
 	app, err := s.appFor(ctx, srv, login)
@@ -111,7 +111,7 @@ func (s *Service) Connect(ctx context.Context, user cp.User, session, id string)
 	}
 	f.result = f.ended(AuthorizationWaiting, "")
 	s.logins.open(f)
-	return Started{URL: login.AuthorizeURL(app, s.logins.Callback, state, f.verifier, f.scopes), Host: login.Host(), Issuer: login.Issuer, Scopes: f.scopes}, nil
+	return Started{URL: login.AuthorizeURL(app, s.logins.callback(id), state, f.verifier, f.scopes), Host: login.Host(), Issuer: login.Issuer, Scopes: f.scopes}, nil
 }
 
 // appFor é app com a trava do servidor: duas pessoas ao mesmo tempo fazem um cadastro só.
@@ -182,7 +182,11 @@ func (l *logins) settle(f *flow, result Authorization) {
 }
 
 // Answer é o que veio na volta. Tudo aqui vem da URL.
-type Answer struct{ State, Code, Error, Issuer string }
+type Answer struct {
+	// Server é o servidor MCP do endereço de retorno em que ela chegou.
+	Server                     string
+	State, Code, Error, Issuer string
+}
 
 const (
 	otherIssuer  = "A resposta não veio do servidor de login que foi aprovado, e nada foi enviado a ele. Comece de novo; se repetir, avise quem cuida do servidor."
@@ -205,7 +209,7 @@ func (s *Service) Return(ctx context.Context, user cp.User, session string, answ
 	}
 	switch {
 	// Primeiro, quem respondeu: o código, e até o erro, de outro servidor não são para nós.
-	case answer.Issuer != f.login.Issuer && (answer.Issuer != "" || f.login.SaysIssuer):
+	case answer.Server != f.server.ID, answer.Issuer != f.login.Issuer && (answer.Issuer != "" || f.login.SaysIssuer):
 		s.log.WarnContext(ctx, "volta de outro servidor de login", "servidor", f.server.ID)
 		s.logins.settle(f, f.ended(AuthorizationFailed, otherIssuer))
 	case answer.Code == "" && answer.Error == "access_denied":
@@ -247,13 +251,16 @@ func explainConnect(err error) string {
 }
 
 func (s *Service) connect(ctx context.Context, user cp.User, f *flow, code string) error {
-	got, err := s.client.auth.Exchange(ctx, f.login, f.app, s.logins.Callback, code, f.verifier)
-	if errors.Is(err, mcpauth.ErrApp) {
+	got, err := s.client.auth.Exchange(ctx, f.login, f.app, s.logins.callback(f.server.ID), code, f.verifier)
+	if errors.Is(err, mcpauth.ErrApp) && f.server.ClientID == "" {
 		s.staleApp(ctx, f.server, f.app)
+	} else if errors.Is(err, mcpauth.ErrApp) {
+		s.clientRefused(ctx, f.server)
 	}
 	if err != nil {
 		return err
 	}
+	s.clientAccepted(ctx, f.server)
 	g := s.granted(got)
 	g.ClientID, g.Resource, g.TokenURL, g.RevokeURL = f.app.ID, f.login.Resource, f.login.Token, f.login.Revoke
 	if err := s.keepLogin(ctx, user, f, g, got.Scopes); err != nil {
@@ -274,7 +281,7 @@ func (s *Service) keepLogin(ctx context.Context, user cp.User, f *flow, g cp.MCP
 		return err
 	}
 	// Sem Ready, ele está saindo do cadastro: ninguém apagaria os tokens guardados agora.
-	if !srv.Ready || srv.URL != f.server.URL || srv.Issuer != f.login.Issuer || srv.Auth != cp.MCPOAuth || srv.ClientID != f.server.ClientID {
+	if !srv.Ready || srv.URL != f.server.URL || !approved(srv, f.login) || srv.Auth != cp.MCPOAuth || srv.ClientID != f.server.ClientID {
 		return changedMeanwhile
 	}
 	defer s.lock(loginKey(srv.ID, user.ID))()

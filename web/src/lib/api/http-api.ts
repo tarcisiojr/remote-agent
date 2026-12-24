@@ -540,7 +540,8 @@ export function createHttpApi(fetcher: typeof fetch = fetch): PlatformApi {
     updateMcpServer: (id, req) => mutate(mcpServer(id), "PUT", req, fetcher),
     deleteMcpServer: (id) => mutate(mcpServer(id), "DELETE", undefined, fetcher),
     testMcpServer: (id) => mutate(`${mcpServer(id)}/test`, "POST", undefined, fetcher),
-    approveMcpIssuer: (id, issuer) => mutate(`${mcpServer(id)}/issuer`, "PUT", { issuer }, fetcher),
+    approveMcpIssuer: (id, { issuer, host, resource }) =>
+      mutate(`${mcpServer(id)}/issuer`, "PUT", { issuer, host, resource }, fetcher),
     connectMcp: (id) => mutate(`${mcpServer(id)}/login`, "POST", undefined, fetcher),
     setMcpLoginTasks: (id, unattended) => mutate(`${mcpServer(id)}/login`, "PATCH", { unattended }, fetcher),
     disconnectMcp: (id) => mutate(`${mcpServer(id)}/login`, "DELETE", undefined, fetcher),

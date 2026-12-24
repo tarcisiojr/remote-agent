@@ -418,11 +418,7 @@ func serve(ctx context.Context, log *slog.Logger, turn *turn, handler http.Handl
 // plataforma só é usado se quem instala disse que a internet o alcança.
 func mcpLogins(publicURL string, reachable bool) mcpservers.LoginDeps {
 	base := strings.TrimRight(publicURL, "/")
-	deps := mcpservers.LoginDeps{Callback: base + api.MCPReturnPath, Now: time.Now}
-	if reachable && strings.HasPrefix(base, "https://") {
-		deps.Document = base + api.MCPClientPath
-	}
-	return deps
+	return mcpservers.LoginDeps{Callback: base + api.MCPReturnPath, Documents: reachable && strings.HasPrefix(base, "https://"), Now: time.Now}
 }
 
 // together roda tudo ao mesmo tempo e espera o último.
@@ -439,7 +435,7 @@ func together(all ...func()) func() {
 // A soma cabe no prazo de parada do compose (stop_grace_period) e do chart
 // (terminationGracePeriodSeconds), que é de 3 minutos: até 15 s para os pedidos, 30 s
 // para as tarefas e, antes e depois delas, 1 minuto para as contas (connections.Close) e, junto,
-// 40 s para os logins dos servidores MCP (mcpservers.Close).
+// 50 s para os logins dos servidores MCP (mcpservers.Close).
 const (
 	drainLimit = 15 * time.Second
 	waitLimit  = 30 * time.Second

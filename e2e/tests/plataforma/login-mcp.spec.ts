@@ -1,12 +1,29 @@
 import { randomUUID } from "node:crypto"
 import type { Page } from "@playwright/test"
 
-import { docker, logsOf } from "../support/docker.ts"
-import { configured, containerOf, loginOf, serveLogin, use, type Entry } from "../support/mcp.ts"
-import { platform } from "../support/platform.ts"
-import { toolCallsTo } from "../support/scm.ts"
-import { expect, test } from "../support/test.ts"
-import { signIn } from "../support/ui.ts"
+import type { Api } from "../../support/api.ts"
+import { docker, logsOf } from "../../support/docker.ts"
+import { configured, containerOf, loginOf, serveLogin, use, type Entry } from "../../support/mcp.ts"
+import { platform } from "../../support/platform.ts"
+import { toolCallsTo } from "../../support/scm.ts"
+import { expect, test } from "../../support/test.ts"
+import { signIn } from "../../support/ui.ts"
+
+interface Policy {
+  mcpLogins: boolean
+}
+
+/** Muda só a regra do login, com as outras como estão. */
+async function setLogins(admin: Api, mcpLogins: boolean) {
+  const policy = await admin.send<Policy>("GET", "/api/v1/profile-policy")
+  await admin.send("PUT", "/api/v1/profile-policy", { ...policy, mcpLogins })
+  return policy.mcpLogins
+}
+
+// Muda uma regra da organização, e o fim a devolve ao padrão.
+test.afterEach(async ({ admin }) => {
+  await setLogins(admin, false)
+})
 
 /** Abre o perfil do time e a linha do servidor. */
 async function openServer(page: Page, team: string, name: string) {
@@ -26,9 +43,7 @@ test("cada pessoa entra com a própria conta num servidor MCP, e o token não ch
   await admin.send("POST", `/api/v1/teams/${team.id}/members`, { email: colleague.email, role: "member" })
 
   await test.step("nasce desligado, e a organização liga", async () => {
-    const policy = await admin.send<{ mcpLogins: boolean }>("GET", "/api/v1/profile-policy")
-    expect(policy.mcpLogins).toBe(false)
-    await admin.send("PUT", "/api/v1/profile-policy", { ...policy, mcpLogins: true })
+    expect(await setLogins(admin, true)).toBe(false)
   })
 
   await test.step("quem cuida do time cadastra e aprova o endereço de login", async () => {

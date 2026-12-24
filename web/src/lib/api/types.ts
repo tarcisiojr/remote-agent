@@ -2600,6 +2600,7 @@ export type McpReason =
   | "login_resource"
   | "login_metadata"
   | "login_pkce"
+  | "login_origin"
   | "login_client"
   | "login_changed"
 
@@ -2636,9 +2637,11 @@ export interface McpLoginFound {
   issuer: string
   /** O endereço em que cada pessoa vai autorizar. */
   host: string
+  /** Para o que o acesso vale, se for mais que este servidor. */
+  resource?: string
   scopes: string[]
-  /** Como a plataforma se cadastra; `none` pede um client informado à mão. */
-  client: "given" | "document" | "automatic" | "none"
+  /** Como a plataforma se cadastra; `none` pede um client informado à mão, e `other`, um deste login. */
+  client: "given" | "document" | "automatic" | "none" | "other"
   callbackUrl: string
   approved: boolean
 }
@@ -2680,8 +2683,16 @@ export interface McpServer {
   scopes: string[]
   /** A plataforma no servidor de login, se alguém a cadastrou lá à mão. */
   clientId?: string
+  /** O client tem um segredo, mesmo que o cofre o tenha perdido. */
+  hasSecret: boolean
   /** O servidor de login aprovado. */
   issuer?: string
+  /** O endereço da página de login aprovada. */
+  loginHost?: string
+  /** Para o que o acesso vale, se for mais que este servidor. */
+  loginResource?: string
+  /** O servidor de login recusa o client informado: só quem cuida resolve. */
+  loginProblem?: "client"
   /** As permitidas; vazia, todas. */
   tools: string[]
   enabled: boolean
@@ -2698,6 +2709,8 @@ export interface McpServer {
   blocked?: McpBlocked
   /** A conexão de quem pede, num servidor com o login de cada pessoa. */
   login?: McpLogin
+  /** O endereço de retorno a cadastrar num client informado à mão; só para quem cuida dele. */
+  callbackUrl?: string
   createdAt: string
   updatedAt: string
 }
@@ -2727,8 +2740,6 @@ export interface McpServerList {
   allowed: boolean
   /** As regras aceitam servidores com o login de cada pessoa. */
   logins: boolean
-  /** O endereço de retorno a cadastrar num client informado à mão; só para quem cuida deles. */
-  callbackUrl?: string
 }
 
 export interface McpTool {
@@ -3163,7 +3174,8 @@ export interface PlatformApi {
   /** Pergunta ao servidor que ferramentas ele tem. */
   testMcpServer(id: string): Promise<McpReport>
   /** Aprova o endereço de login que o teste mostrou. */
-  approveMcpIssuer(id: string, issuer: string): Promise<McpServer>
+  /** `read` é o que o teste mostrou. */
+  approveMcpIssuer(id: string, read: Pick<McpLoginFound, "issuer" | "host" | "resource">): Promise<McpServer>
   /** Começa a conectar a pessoa; ela autoriza na página do servidor de login. */
   connectMcp(id: string): Promise<McpLoginStarted>
   setMcpLoginTasks(id: string, unattended: boolean): Promise<McpLogin>

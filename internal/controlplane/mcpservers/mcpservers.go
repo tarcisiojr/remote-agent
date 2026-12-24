@@ -126,11 +126,12 @@ type Request struct {
 	Headers     []Header `json:"headers"`
 	// Auth é headers ou oauth. Sem ele, um servidor novo é headers, e um que existe fica como está.
 	Auth string `json:"auth,omitempty"`
-	// Scopes são as permissões a pedir no login; vazia, as que o servidor disser.
+	// Scopes são as permissões a pedir no login; vazia, as que o servidor disser. Sem ela, ficam
+	// as que já estavam.
 	Scopes []string `json:"scopes,omitempty"`
 	// ClientID e ClientSecret são os da plataforma no servidor de login, se ele não a cadastra
-	// sozinho. Sem o segredo, fica o que já estava no cofre.
-	ClientID     string   `json:"clientId,omitempty"`
+	// sozinho. Sem um deles, fica o que já estava; um client vazio o tira.
+	ClientID     *string  `json:"clientId,omitempty"`
 	ClientSecret string   `json:"clientSecret,omitempty"`
 	Tools        []string `json:"tools"`
 	Enabled      bool     `json:"enabled"`
@@ -162,6 +163,9 @@ type Item struct {
 	Blocked string `json:"blocked,omitempty"`
 	// Login é a conexão de quem pede, num servidor com o login de cada pessoa.
 	Login *LoginView `json:"login,omitempty"`
+	// CallbackURL é o endereço de retorno a cadastrar num client informado à mão. Só vai a quem
+	// cuida do servidor.
+	CallbackURL string `json:"callbackUrl,omitempty"`
 }
 
 // List são os servidores de um perfil.
@@ -175,9 +179,6 @@ type List struct {
 	Allowed bool `json:"allowed"`
 	// Logins diz se as regras aceitam servidores com o login de cada pessoa.
 	Logins bool `json:"logins"`
-	// CallbackURL é o endereço de retorno a cadastrar num client informado à mão. Só vai a
-	// quem cuida dos servidores.
-	CallbackURL string `json:"callbackUrl,omitempty"`
 }
 
 func canManage(user cp.User, ref cp.ProfileRef) error {
@@ -213,9 +214,6 @@ func (s *Service) List(ctx context.Context, user cp.User, ref cp.ProfileRef) (Li
 		Limit: policy.MaxMCPServers, Allowed: ref.Level != cp.ProfilePerson || policy.PersonalMCP,
 		Logins: policy.MCPLogins,
 	}
-	if out.CanEdit {
-		out.CallbackURL = s.logins.Callback
-	}
 	for i, srv := range servers {
 		item := Item{MCPServer: srv}
 		switch {
@@ -242,6 +240,9 @@ func (s *Service) List(ctx context.Context, user cp.User, ref cp.ProfileRef) (Li
 		if srv.Auth == cp.MCPOAuth {
 			if item.Login, err = s.loginView(ctx, user, srv); err != nil {
 				return List{}, err
+			}
+			if out.CanEdit {
+				item.CallbackURL = s.logins.callback(srv.ID)
 			}
 		}
 		out.Items[i] = item
@@ -307,9 +308,17 @@ func fill(srv cp.MCPServer, req Request) (out cp.MCPServer, fresh map[string]str
 		srv.Headers = append(srv.Headers, h.Name)
 	}
 	srv.Auth = cmp.Or(req.Auth, srv.Auth, cp.MCPHeaders)
-	srv.ClientID, srv.Scopes = strings.TrimSpace(req.ClientID), []string{}
-	for _, scope := range req.Scopes {
-		srv.Scopes = append(srv.Scopes, strings.TrimSpace(scope))
+	if srv.Auth != cp.MCPOAuth { // o que ficou de quando pedia o login não segue
+		srv.ClientID, srv.Scopes = "", nil
+	}
+	if req.ClientID != nil {
+		srv.ClientID = strings.TrimSpace(*req.ClientID)
+	}
+	if req.Scopes != nil || srv.Scopes == nil {
+		srv.Scopes = []string{}
+		for _, scope := range req.Scopes {
+			srv.Scopes = append(srv.Scopes, strings.TrimSpace(scope))
+		}
 	}
 	if req.ClientSecret != "" && (srv.ClientID == "" || len(req.ClientSecret) > secrets.MaxValueSize || !httpguts.ValidHeaderFieldValue(req.ClientSecret)) {
 		return srv, nil, fmt.Errorf("%w: o segredo do client precisa de um client, e não pode ter quebra de linha nem passar de %d KB", cp.ErrInvalidInput, secrets.MaxValueSize>>10)
@@ -329,6 +338,7 @@ func (s *Service) Create(ctx context.Context, user cp.User, ref cp.ProfileRef, r
 	if err := complete(srv, values); err != nil {
 		return cp.MCPServer{}, err
 	}
+	srv.HasSecret = req.ClientSecret != ""
 	policy, err := s.policyFor(ctx, ref)
 	if err == nil {
 		err = acceptLogin(policy, srv)
@@ -347,7 +357,7 @@ func (s *Service) Create(ctx context.Context, user cp.User, ref cp.ProfileRef, r
 	}
 	if err != nil {
 		// O cofre pode ter gravado e só a resposta se perdido.
-		return cp.MCPServer{}, errors.Join(err, s.drop(context.WithoutCancel(ctx), srv))
+		return cp.MCPServer{}, errors.Join(err, s.drop(context.WithoutCancel(ctx), user, srv))
 	}
 	s.audit(ctx, user, "create", srv)
 	return s.store.GetMCPServer(ctx, srv.ID)
@@ -461,14 +471,21 @@ func (s *Service) Update(ctx context.Context, user cp.User, id string, req Chang
 	// Para outro endereço, ou outro client, o login aprovado e as conexões não valem.
 	another := srv.URL != old.URL || srv.Auth != old.Auth || srv.ClientID != old.ClientID
 	if another {
-		srv.Issuer = ""
+		srv.Issuer, srv.LoginHost, srv.LoginResource = "", "", ""
+	}
+	if err := s.checkSecret(ctx, old, &srv, req.ClientSecret, another); err != nil {
+		return cp.MCPServer{}, err
 	}
 	srv.Ready, srv.SavedBy = false, user.ID
 	if err := s.store.UpdateMCPServer(ctx, srv); err != nil {
 		return cp.MCPServer{}, taken(err, srv)
 	}
 	if another {
-		if err := s.dropLogins(ctx, old); err != nil {
+		why := droppedChanged
+		if srv.Auth != cp.MCPOAuth {
+			why = droppedHeaders
+		}
+		if err := s.dropLogins(ctx, user, old, why); err != nil {
 			return cp.MCPServer{}, err
 		}
 	}
@@ -508,7 +525,7 @@ func (s *Service) Delete(ctx context.Context, user cp.User, id string) error {
 	}
 	defer s.lock(srv.Holder())()
 	defer s.lock(id)()
-	if err := s.drop(ctx, srv); err != nil {
+	if err := s.drop(ctx, user, srv); err != nil {
 		return err
 	}
 	s.audit(ctx, user, "delete", srv)
@@ -517,14 +534,14 @@ func (s *Service) Delete(ctx context.Context, user cp.User, id string) error {
 
 // drop apaga os cabeçalhos e, sem eles, o registro. Se o cofre não responde, o registro
 // fica, sem chegar a ninguém, para alguém poder apagar de novo.
-func (s *Service) drop(ctx context.Context, srv cp.MCPServer) error {
-	if err := s.empty(ctx, srv); err != nil {
+func (s *Service) drop(ctx context.Context, user cp.User, srv cp.MCPServer) error {
+	if err := s.empty(ctx, user, srv); err != nil {
 		return err
 	}
 	return s.store.DeleteMCPServer(ctx, srv.ID)
 }
 
-func (s *Service) empty(ctx context.Context, srv cp.MCPServer) error {
+func (s *Service) empty(ctx context.Context, user cp.User, srv cp.MCPServer) error {
 	now, err := s.store.GetMCPServer(ctx, srv.ID)
 	if err != nil {
 		return err
@@ -533,7 +550,7 @@ func (s *Service) empty(ctx context.Context, srv cp.MCPServer) error {
 	if err := s.store.UpdateMCPServer(ctx, now); err != nil {
 		return err
 	}
-	if err := s.dropLogins(ctx, now); err != nil {
+	if err := s.dropLogins(ctx, user, now, droppedGone); err != nil {
 		return err
 	}
 	if err := s.vault.DeleteMCPApp(ctx, srv.ID); err != nil {
@@ -556,7 +573,7 @@ func (s *Service) DropTeam(ctx context.Context, teamID string, then func() error
 	}
 	for _, srv := range servers {
 		leave := s.lock(srv.ID)
-		err := s.empty(ctx, srv)
+		err := s.empty(ctx, cp.Platform, srv)
 		leave()
 		if err != nil {
 			return err

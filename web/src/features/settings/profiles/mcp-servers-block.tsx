@@ -9,7 +9,7 @@ import { Skeleton } from "@/components/ui/skeleton"
 import { Spinner } from "@/components/ui/spinner"
 import { useMe } from "@/features/auth/auth-gate"
 import { api, type McpReport, type McpServer } from "@/lib/api"
-import { mcpBlocked, mcpReason, mcpRequest, withoutMcp } from "@/lib/mcp-servers"
+import { issuerHost, mcpBlocked, mcpReason, mcpRequest, withoutMcp } from "@/lib/mcp-servers"
 import { allows } from "@/lib/permissions"
 import { queryKeys } from "@/lib/query-keys"
 import { toastError } from "@/lib/toast-error"
@@ -32,7 +32,7 @@ export function McpServersBlock({ level }: { level: string }) {
   const [created, setCreated] = useState("")
   const add = useRef<HTMLButtonElement>(null)
   const { items = [], canEdit = false, canDelete = false, allowed = true, limit = 0 } = list.data ?? {}
-  const rules = { logins: list.data?.logins ?? false, callbackUrl: list.data?.callbackUrl ?? "" }
+  const logins = list.data?.logins ?? false
   const full = items.length >= limit
   const outside = withoutMcp(agents.data ?? [])
   const close = () => {
@@ -85,7 +85,7 @@ export function McpServersBlock({ level }: { level: string }) {
       {creating && (
         <McpServerForm
           level={level}
-          {...rules}
+          logins={logins}
           onCancel={close}
           onSaved={(server) => {
             setCreated(server.id)
@@ -105,7 +105,7 @@ export function McpServersBlock({ level }: { level: string }) {
               server={s}
               canEdit={canEdit}
               canDelete={canDelete}
-              {...rules}
+              logins={logins}
               initiallyOpen={s.id === created}
             />
           ))}
@@ -122,7 +122,6 @@ interface ServerRowProps {
   canDelete: boolean
   /** As regras aceitam o login de cada pessoa. */
   logins: boolean
-  callbackUrl: string
 }
 
 function ServerRow({ initiallyOpen, ...row }: ServerRowProps & { initiallyOpen: boolean }) {
@@ -170,7 +169,7 @@ function ServerRow({ initiallyOpen, ...row }: ServerRowProps & { initiallyOpen: 
   )
 }
 
-function ServerDetail({ level, server, canEdit, canDelete, logins, callbackUrl }: ServerRowProps) {
+function ServerDetail({ level, server, canEdit, canDelete, logins }: ServerRowProps) {
   const refresh = useRefreshProfiles()
   const uses = allows(useMe(), "agents:use")
   const oauth = server.auth === "oauth"
@@ -202,7 +201,6 @@ function ServerDetail({ level, server, canEdit, canDelete, logins, callbackUrl }
           level={level}
           server={server}
           logins={logins}
-          callbackUrl={callbackUrl}
           offered={test.data?.tools.map((t) => t.name)}
           onCancel={() => {
             setEditing(false)
@@ -239,6 +237,16 @@ function ServerDetail({ level, server, canEdit, canDelete, logins, callbackUrl }
             {server.issuer && (
               <Fact label="Login em">
                 <span className="font-mono break-all">{server.issuer}</span>
+                {server.loginHost && server.loginHost !== issuerHost(server.issuer) && (
+                  <>
+                    , na página <span className="font-mono break-all">{server.loginHost}</span>
+                  </>
+                )}
+              </Fact>
+            )}
+            {server.loginResource && (
+              <Fact label="O acesso vale para">
+                <span className="font-mono break-all">{server.loginResource}</span>
               </Fact>
             )}
           </>
@@ -266,6 +274,15 @@ function ServerDetail({ level, server, canEdit, canDelete, logins, callbackUrl }
         <p className="flex max-w-[65ch] items-start gap-2 text-sm">
           <CircleSlashIcon aria-hidden className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
           {mcpBlocked(server.blocked)}
+        </p>
+      )}
+      {server.loginProblem && (
+        <p className="flex max-w-[65ch] items-start gap-2 text-sm">
+          <CircleAlertIcon aria-hidden className="mt-0.5 size-4 shrink-0 text-destructive" />O servidor de login recusa
+          o cadastro da plataforma, e os acessos não se renovam.{" "}
+          {canEdit
+            ? "Confira o segredo do client lá e informe o novo em Editar. Ninguém precisa conectar de novo."
+            : "Quem cuida deste servidor já foi avisado."}
         </p>
       )}
       {server.changed.length > 0 && (
@@ -359,7 +376,7 @@ function Report({ report, connected }: { report: McpReport; connected: boolean }
         <CircleCheckIcon aria-hidden className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
         {report.login.approved
           ? "O servidor disse onde se faz o login. Conecte-se para ver as ferramentas."
-          : report.login.client === "none"
+          : report.login.client === "none" || report.login.client === "other"
             ? mcpReason("login_client")
             : "O servidor disse onde se faz o login. Confira o endereço."}
       </p>
