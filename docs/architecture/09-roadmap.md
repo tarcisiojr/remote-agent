@@ -48,6 +48,7 @@ A plataforma completa roda no ambiente local com Docker Compose e, pelo chart He
 Na ordem prevista, que pode mudar. O que já entrou está na tabela acima e no [CHANGELOG](../../CHANGELOG.md); quem entrega um item o tira daqui.
 
 - Conversar com a sessão pelo Microsoft Teams.
+- Editor no navegador, para quem não pode usar o da própria máquina.
 
 **Adiado:** Jira e Linear como origem de tarefas, interface em inglês e site de documentação.
 
