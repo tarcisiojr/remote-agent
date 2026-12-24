@@ -158,8 +158,8 @@ func (p *prov) SavedLogins(ctx context.Context, image, volume string) ([]protoco
 	return logins, p.done("saved_logins", err)
 }
 
-func (p *prov) EraseLogin(ctx context.Context, image, volume, file string) error {
-	return p.done("erase_login", p.inner.EraseLogin(ctx, image, volume, file))
+func (p *prov) EraseLogin(ctx context.Context, image, volume string, login protocol.SavedLogin) error {
+	return p.done("erase_login", p.inner.EraseLogin(ctx, image, volume, login))
 }
 
 // Endpoints diz de quem é cada endereço, se o provider souber.

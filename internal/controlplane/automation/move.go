@@ -4,10 +4,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"unicode/utf8"
 
 	cp "remote-agents/internal/controlplane"
+	"remote-agents/internal/protocol"
 )
 
 const (
@@ -20,8 +22,8 @@ const (
 // workspace e a conversa para uma sandbox do blueprint pedido e, quando ela
 // sobe, abre a sessão que continua o trabalho. Uma tarefa passa a apontar para
 // a sandbox nova, e a issue fica sabendo. Se a troca falhar, o agente volta à
-// sandbox anterior, avisado do motivo.
-func (a *Service) MoveSandbox(ctx context.Context, sandboxID, blueprintID, reason string) (cp.Sandbox, error) {
+// sandbox anterior, avisado do motivo. session é a sessão que pediu, como o agente a informa.
+func (a *Service) MoveSandbox(ctx context.Context, sandboxID, session, blueprintID, reason string) (cp.Sandbox, error) {
 	reason = strings.TrimSpace(reason)
 	if reason == "" || utf8.RuneCountInString(reason) > maxMoveReason || strings.ContainsFunc(reason, isControl) {
 		return cp.Sandbox{}, fmt.Errorf("%w: diga em até %d caracteres por que a sandbox atual não basta", cp.ErrInvalidInput, maxMoveReason)
@@ -36,6 +38,10 @@ func (a *Service) MoveSandbox(ctx context.Context, sandboxID, blueprintID, reaso
 	task, hasTask := a.sandboxTask(ctx, sb)
 	// Fora das tarefas, o agentd da sandbox nova retoma a conversa na mesma sessão.
 	return a.svc.MoveSandbox(ctx, owner, sb.ID, blueprintID, !hasTask, func(ctx context.Context, moved cp.Sandbox, err error) {
+		if _, refused := errors.AsType[*cp.MoveRefusedError](err); refused && sb.State == cp.StateRunning {
+			a.stayed(ctx, sb, task, hasTask, session, err)
+			return
+		}
 		target := moved
 		if err != nil {
 			target, err = a.backToOld(ctx, owner, sb, err)
@@ -96,6 +102,36 @@ func (a *Service) backToOld(ctx context.Context, owner cp.User, old cp.Sandbox, 
 	return old, moveErr
 }
 
+// stayed avisa o agente de que a troca nem começou. A sandbox não parou, e a sessão dele, a da
+// tarefa inclusive, segue aberta: não há o que religar, nem sessão a abrir.
+func (a *Service) stayed(ctx context.Context, sb cp.Sandbox, task cp.Task, hasTask bool, session string, moveErr error) {
+	a.log.Warn("a troca de sandbox não começou", "sandbox", sb.ID, "erro", moveErr)
+	live, _, err := a.svc.Live(ctx, sb.ID)
+	open := func(name string) bool {
+		return slices.ContainsFunc(live.Sessions, func(s protocol.SessionInfo) bool { return s.Name == name })
+	}
+	if !open(session) && hasTask {
+		session = sessionName(task)
+	}
+	if !open(session) && len(live.Sessions) == 1 {
+		session = live.Sessions[0].Name
+	}
+	if err == nil && !open(session) {
+		// Com várias, digitar na errada atrapalharia outro trabalho.
+		err = errors.New("não dá para saber que sessão pediu a troca")
+	}
+	if err == nil {
+		a.settle(ctx)
+		err = a.sessions.SendInput(ctx, sb.ID, session, oneLine(movedPrompt(sb, sb, moveErr)))
+	}
+	if err != nil {
+		a.log.Error("não foi possível avisar o agente da troca que não começou", "sandbox", sb.ID, "erro", err)
+	}
+}
+
+// oneLine junta as linhas: na sessão, uma quebra enviaria o texto pela metade.
+func oneLine(text string) string { return strings.Join(strings.Fields(text), " ") }
+
 // continueMoved abre, na sandbox que ficou, a sessão que segue a conversa.
 func (a *Service) continueMoved(ctx context.Context, owner cp.User, old, target cp.Sandbox, task cp.Task, hasTask bool, reason string, moveErr error) {
 	prompt := movedPrompt(old, target, moveErr)
@@ -137,7 +173,7 @@ func (a *Service) tellMoveFailed(ctx context.Context, sb cp.Sandbox, prompt stri
 	}
 	if len(live.Sessions) == 1 {
 		a.settle(ctx)
-		return a.sessions.SendInput(ctx, sb.ID, live.Sessions[0].Name, strings.Join(strings.Fields(prompt), " "))
+		return a.sessions.SendInput(ctx, sb.ID, live.Sessions[0].Name, oneLine(prompt))
 	}
 	// O agente que não sabe continuar recebe o aviso da troca numa conversa nova.
 	cmd, err := a.svc.ContinueCommand(ctx, sb, prompt)

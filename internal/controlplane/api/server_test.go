@@ -71,8 +71,8 @@ func (nopProvider) VolumeSize(context.Context, string, string) (int64, error) { 
 func (nopProvider) SavedLogins(context.Context, string, string) ([]protocol.SavedLogin, error) {
 	return nil, nil
 }
-func (nopProvider) EraseLogin(context.Context, string, string, string) error     { return nil }
-func (nopProvider) SnapshotVolume(context.Context, string, string, string) error { return nil }
+func (nopProvider) EraseLogin(context.Context, string, string, protocol.SavedLogin) error { return nil }
+func (nopProvider) SnapshotVolume(context.Context, string, string, string) error          { return nil }
 
 // fakeRelay registra o que chegou "ao Relay".
 type fakeRelay struct {

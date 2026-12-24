@@ -9,6 +9,7 @@ import (
 
 	"remote-agents/internal/adapter"
 	"remote-agents/internal/controlplane/notify"
+	"remote-agents/internal/controlplane/provider"
 	"remote-agents/internal/protocol"
 )
 
@@ -30,6 +31,9 @@ type AgentLoginData struct {
 	// Accounts são as contas que a pessoa usa: a primeira que se viu e as que ela confirmou.
 	// Vazia nelas é o login que não diz de quem é, que ela aceitou assim mesmo.
 	Accounts []string `json:"accounts,omitempty"`
+	// Known diz que já houve uma conta, mesmo que a pessoa a tenha apagado: daí em diante, uma
+	// que não está em Accounts sempre pergunta.
+	Known bool `json:"known,omitempty"`
 	// Found diz se havia um login na última leitura, e Current, de que conta.
 	Found   bool   `json:"found,omitempty"`
 	Current string `json:"current,omitempty"`
@@ -45,6 +49,10 @@ type AskedLogin struct {
 	From string    `json:"from"`
 	To   string    `json:"to"`
 	At   time.Time `json:"at"`
+	// Fresh diz que não havia login antes, e From não é uma conta: a pessoa apagou o anterior.
+	Fresh bool `json:"fresh,omitempty"`
+	// Odd diz que há ali o que nenhum agente grava, como um link: só dá para apagar.
+	Odd bool `json:"odd,omitempty"`
 }
 
 // AgentLoginStore guarda de que contas são os logins dos agentes.
@@ -90,35 +98,60 @@ func (s *Service) changeAgentLogin(ctx context.Context, userID, agent string, ch
 	return err
 }
 
-// see anota o que se leu e diz se a troca precisa de uma resposta. first é a primeira conta que
-// se conhece, e asks, uma pergunta que ainda não tinha sido feita.
-func (l *AgentLogin) see(found bool, account string, now time.Time) (first, asks bool) {
+// sameAccount é adapter.Adapter.SameAccount.
+type sameAccount func(known, seen string) (account string, same bool)
+
+// see anota o que se leu, nil sem login, e diz se a troca precisa de uma resposta. first é a
+// primeira conta que se conhece, e asks, uma pergunta que ainda não tinha sido feita.
+func (l *AgentLogin) see(login *protocol.SavedLogin, same sameAccount, now time.Time) (first, asks bool) {
 	before := l.Asked
-	from := l.Current
-	if before != nil {
-		from = before.From
-	} else if !l.Found && len(l.Accounts) > 0 {
-		from = l.Accounts[len(l.Accounts)-1] // saiu, e entrou com outra
-	}
-	l.Found, l.Current, l.SeenAt, l.Asked = found, account, now, nil
+	next := AskedLogin{From: l.Current, Fresh: !l.Found, At: now}
 	switch {
-	case !found, slices.Contains(l.Accounts, account):
+	case before != nil:
+		next.From, next.Fresh = before.From, before.Fresh
+	case !l.Found && len(l.Accounts) > 0:
+		next.From, next.Fresh = l.Accounts[len(l.Accounts)-1], false // saiu, e entrou com outra
+	}
+	l.Found, l.Current, l.SeenAt, l.Asked = login != nil, "", now, nil
+	if login == nil {
 		return false, false
-	case len(l.Accounts) == 0:
-		if account != "" { // sem ela, não há com o que comparar depois
-			l.Accounts = []string{account}
+	}
+	l.Current, next.To, next.Odd = login.Account, login.Account, login.Odd
+	switch {
+	case login.Odd:
+	case l.accepts(login.Account, same):
+		return false, false
+	case !l.Known && len(l.Accounts) == 0:
+		if login.Account != "" { // sem ela, não há com o que comparar depois
+			l.Accounts, l.Known = []string{login.Account}, true
 		}
-		return account != "", false
-	case before != nil && before.To == account:
+		return l.Known, false
+	}
+	if before != nil && before.To == next.To && before.Odd == next.Odd {
 		l.Asked = before
 		return false, false
 	}
-	l.Asked = &AskedLogin{From: from, To: account, At: now}
+	l.Asked = &next
 	return false, true
 }
 
-// checkLogins confere de que contas são os logins que a sandbox vai receber. Quem os lê é um
-// container da plataforma: o que uma sandbox dissesse poderia ser mentira. Devolve
+// accepts diz se a conta é uma das que a pessoa aceitou, e guarda a forma que diz mais dela: a
+// que só diz a organização, depois de se saber a pessoa, deixaria passar outra pessoa.
+func (l *AgentLogin) accepts(account string, same sameAccount) bool {
+	if slices.Contains(l.Accounts, account) {
+		return true
+	}
+	for i, known := range l.Accounts {
+		if full, ok := same(known, account); ok {
+			l.Accounts = slices.Clone(l.Accounts)
+			l.Accounts[i] = full
+			return true
+		}
+	}
+	return false
+}
+
+// checkLogins confere de que contas são os logins que a sandbox vai receber. Devolve
 // LoginChangedError enquanto a pessoa não responder.
 func (s *Service) checkLogins(ctx context.Context, sb Sandbox) error {
 	policy, err := s.PolicyFor(ctx, sb.TeamID)
@@ -128,42 +161,64 @@ func (s *Service) checkLogins(ctx context.Context, sb Sandbox) error {
 	if !policy.Sandbox.ConfirmLogin.Value {
 		return nil
 	}
-	saved, err := s.prov.SavedLogins(ctx, s.cfg.SandboxImage, LoginVolume(sb.OwnerID))
+	asked, err := s.readLogins(ctx, sb.OwnerID, " sandbox="+sb.ID, func(a adapter.Adapter) {
+		s.Notify(sb.OwnerID, "*O login do "+notify.Plain(a.Name())+" mudou de conta* · Foi você? Nenhuma sandbox sua liga até você responder, em Configurações, Login dos agentes.")
+	})
 	if err != nil {
 		return fmt.Errorf("não deu para conferir de que conta é o login dos agentes, e por isso a sandbox não ligou: %w", err)
 	}
-	var refusal error
+	if asked != nil {
+		return &LoginChangedError{Agent: asked.Name()}
+	}
+	return nil
+}
+
+// readLogins lê os logins da pessoa e anota o que mudou. Quem os lê é um container da
+// plataforma: o que uma sandbox dissesse poderia ser mentira. asked é o primeiro agente que
+// espera uma resposta, se houver; tell roda em cada pergunta nova, e where vai para a auditoria.
+func (s *Service) readLogins(ctx context.Context, ownerID, where string, tell func(a adapter.Adapter)) (asked adapter.Adapter, err error) {
+	saved, err := s.prov.SavedLogins(ctx, s.cfg.SandboxImage, LoginVolume(ownerID))
+	if err != nil {
+		return nil, err
+	}
 	for _, a := range adapter.All() {
 		if a.LoginFile() == "" {
 			continue
 		}
-		login := protocol.SavedLogin{}
-		i := slices.IndexFunc(saved, func(l protocol.SavedLogin) bool { return l.Agent == a.ID() })
-		if i >= 0 {
-			login = saved[i]
+		var login *protocol.SavedLogin
+		if i := slices.IndexFunc(saved, func(l protocol.SavedLogin) bool { return l.Agent == a.ID() }); i >= 0 {
+			login = &saved[i]
 		}
 		var first, asks bool
 		var now AgentLogin
-		err := s.changeAgentLogin(ctx, sb.OwnerID, a.ID(), func(l *AgentLogin) error {
-			first, asks = l.see(i >= 0, login.Account, s.now().UTC())
+		err := s.changeAgentLogin(ctx, ownerID, a.ID(), func(l *AgentLogin) error {
+			first, asks = l.see(login, a.SameAccount, s.now().UTC())
 			now = *l
 			return nil
 		})
 		if err != nil {
-			return fmt.Errorf("guardando de que conta é o login do %s: %w", a.Name(), err)
+			return nil, fmt.Errorf("guardando de que conta é o login do %s: %w", a.Name(), err)
 		}
 		if first {
-			s.Audit(ctx, platformUser, "agent_login.first", sb.OwnerID, "agente="+a.ID()+" conta="+login.Account)
+			s.Audit(ctx, platformUser, "agent_login.first", ownerID, "agente="+a.ID()+" conta="+now.Current)
 		}
 		if asks {
-			s.Audit(ctx, platformUser, "agent_login.changed", sb.OwnerID, "agente="+a.ID()+" de="+loginName(now.Asked.From)+" para="+loginName(now.Asked.To)+" sandbox="+sb.ID)
-			s.Notify(sb.OwnerID, "*O login do "+notify.Plain(a.Name())+" mudou de conta* · Foi você? Nenhuma sandbox sua liga até você responder, em Configurações, Login dos agentes.")
+			s.Audit(ctx, platformUser, "agent_login.changed", ownerID, "agente="+a.ID()+" de="+now.Asked.before()+" para="+loginName(now.Asked.To)+where)
+			tell(a)
 		}
-		if now.Asked != nil && refusal == nil {
-			refusal = &LoginChangedError{Agent: a.Name()}
+		if now.Asked != nil && asked == nil {
+			asked = a
 		}
 	}
-	return refusal
+	return asked, nil
+}
+
+// before é a conta de antes como a auditoria a mostra.
+func (a AskedLogin) before() string {
+	if a.Fresh {
+		return "nenhuma"
+	}
+	return loginName(a.From)
 }
 
 // loginName é a conta como a auditoria a mostra.
@@ -201,6 +256,10 @@ type AgentLoginView struct {
 	Account string `json:"account"`
 	// Previous é a conta de antes, com State "asked".
 	Previous string `json:"previous,omitempty"`
+	// Fresh diz que não havia login antes: a pessoa apagou o anterior.
+	Fresh bool `json:"fresh,omitempty"`
+	// Odd diz que no lugar do login há o que nenhum agente grava: só dá para apagar.
+	Odd bool `json:"odd,omitempty"`
 	// AskedAt é quando a troca foi percebida, e SeenAt, a última leitura.
 	AskedAt *time.Time `json:"askedAt,omitempty"`
 	SeenAt  *time.Time `json:"seenAt,omitempty"`
@@ -264,7 +323,7 @@ func (v *AgentLoginView) fill(l AgentLogin) {
 	v.SeenAt, v.Account = &l.SeenAt, l.Current
 	switch {
 	case l.Asked != nil:
-		v.State, v.Previous, v.AskedAt = AgentLoginAsked, l.Asked.From, &l.Asked.At
+		v.State, v.Previous, v.AskedAt, v.Fresh, v.Odd = AgentLoginAsked, l.Asked.From, &l.Asked.At, l.Asked.Fresh, l.Asked.Odd
 	case !l.Found:
 		v.State = AgentLoginNone
 	case l.Current == "":
@@ -288,12 +347,15 @@ func (s *Service) ConfirmAgentLogin(ctx context.Context, user User, agent, accou
 		if l.Asked == nil || l.Asked.To != account {
 			return errLoginMoved
 		}
-		from = l.Asked.From
-		l.Accounts, l.Asked = append(l.Accounts, account), nil
+		if l.Asked.Odd {
+			return fmt.Errorf("%w: o que há no lugar do login não é um login, e só dá para apagá-lo", ErrConflict)
+		}
+		from = l.Asked.before()
+		l.Accounts, l.Asked, l.Known = append(l.Accounts, account), nil, true
 		return nil
 	})
 	if err == nil {
-		s.Audit(ctx, user, "agent_login.confirm", user.ID, "agente="+a.ID()+" de="+loginName(from)+" para="+loginName(account))
+		s.Audit(ctx, user, "agent_login.confirm", user.ID, "agente="+a.ID()+" de="+from+" para="+loginName(account))
 	}
 	return err
 }
@@ -323,13 +385,24 @@ func (s *Service) EraseAgentLogin(ctx context.Context, user User, agent, account
 	if err := seen(&list[i]); err != nil {
 		return err
 	}
-	if err := s.prov.EraseLogin(ctx, s.cfg.SandboxImage, LoginVolume(user.ID), a.LoginFile()); err != nil {
+	err = s.prov.EraseLogin(ctx, s.cfg.SandboxImage, LoginVolume(user.ID), protocol.SavedLogin{Agent: a.ID(), Account: account})
+	if errors.Is(err, provider.ErrOtherLogin) {
+		// Uma sandbox o trocou depois da última leitura: a tela passa a mostrar a conta de agora.
+		if _, err := s.readLogins(ctx, user.ID, "", func(adapter.Adapter) {}); err != nil {
+			return fmt.Errorf("o login mudou, e não deu para ler de que conta é: %w", err)
+		}
+		return errLoginMoved
+	}
+	if err != nil {
 		return fmt.Errorf("apagando o login do %s: %w", a.Name(), err)
 	}
 	s.Audit(ctx, user, "agent_login.erase", user.ID, "agente="+a.ID()+" conta="+loginName(account))
 	return s.changeAgentLogin(ctx, user.ID, a.ID(), func(l *AgentLogin) error {
-		l.Accounts = slices.DeleteFunc(l.Accounts, func(known string) bool { return known == account })
-		l.Found, l.Current, l.Asked = false, "", nil
+		l.Accounts = slices.DeleteFunc(l.Accounts, func(known string) bool {
+			_, same := a.SameAccount(known, account)
+			return same
+		})
+		l.Found, l.Current, l.Asked, l.Known = false, "", nil, true
 		return nil
 	})
 }

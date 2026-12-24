@@ -104,11 +104,18 @@ func (s *Service) MoveSandbox(ctx context.Context, user User, id, blueprintID st
 	return created, err
 }
 
+// MoveRefusedError é a troca que nem começou: a sandbox anterior ficou como estava.
+type MoveRefusedError struct{ Err error }
+
+func (e *MoveRefusedError) Error() string { return e.Err.Error() }
+func (e *MoveRefusedError) Unwrap() error { return e.Err }
+
 // move faz a troca em segundo plano. remember deixa o repositório começar no blueprint novo.
 func (s *Service) move(ctx context.Context, user User, old, moved Sandbox, bp Blueprint, agentContinues, remember bool) error {
 	start := time.Now()
 	// Antes de parar a atual: até a pessoa responder, a nova não ligaria.
-	err := s.checkLogins(ctx, moved)
+	refused := s.checkLogins(ctx, moved)
+	err := refused
 	if err == nil {
 		err = s.stopForMove(ctx, old)
 	}
@@ -138,11 +145,19 @@ func (s *Service) move(ctx context.Context, user User, old, moved Sandbox, bp Bl
 		if agentContinues {
 			spec.Env[MovedContinueEnv] = "true"
 		}
+		// De novo, com a anterior já parada: ela mesma poderia ter trocado o login depois da
+		// primeira vez, na hora em que escolheu pedir a troca.
+		err = s.checkLogins(ctx, moved)
+	}
+	if err == nil {
 		s.reserveResources(ctx, moved.ID, spec.CPUs, spec.MemoryMB)
 		ref, err = s.create(ctx, spec)
 	}
 	s.measure(StateProvisioning, start, err)
 	s.finish(ctx, moved.ID, StateProvisioning, ref, err)
+	if refused != nil {
+		return &MoveRefusedError{Err: refused}
+	}
 	if err != nil {
 		return fmt.Errorf("criando a sandbox nova: %w", err)
 	}

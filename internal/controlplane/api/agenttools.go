@@ -244,7 +244,7 @@ func (s *Server) agentServer(ctx context.Context, sandboxID, session string) *mc
 		s.addRepoBlueprintTools(srv, sandboxID)
 	}
 	if s.automation != nil && !isPart { // uma parte não vira outra sandbox
-		s.addMoveTool(srv, sandboxID)
+		s.addMoveTool(srv, sandboxID, session)
 	}
 	s.addSplitTools(srv, sandboxID, part, isPart)
 
@@ -517,7 +517,7 @@ func (s *Server) handleRejectProposal(w http.ResponseWriter, r *http.Request) {
 
 // addMoveTool deixa o agente pedir uma sandbox maior sem esperar ninguém: só
 // mexe nos recursos da própria pessoa, dentro dos limites do administrador.
-func (s *Server) addMoveTool(srv *mcp.Server, sandboxID string) {
+func (s *Server) addMoveTool(srv *mcp.Server, sandboxID, session string) {
 	additive := false
 	mcp.AddTool(srv, &mcp.Tool{
 		Name: "move_to_blueprint",
@@ -527,7 +527,7 @@ func (s *Server) addMoveTool(srv *mcp.Server, sandboxID string) {
 			"Esta sessão termina logo depois da chamada: não comece outra coisa.",
 		Annotations: &mcp.ToolAnnotations{Title: "Trocar por uma sandbox maior", DestructiveHint: &additive},
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in moveSandboxInput) (*mcp.CallToolResult, moveSandboxOutput, error) {
-		moved, err := s.automation.MoveSandbox(ctx, sandboxID, in.Blueprint, in.Reason)
+		moved, err := s.automation.MoveSandbox(ctx, sandboxID, session, in.Blueprint, in.Reason)
 		if err != nil {
 			return nil, moveSandboxOutput{}, s.agentError(ctx, sandboxID, err)
 		}

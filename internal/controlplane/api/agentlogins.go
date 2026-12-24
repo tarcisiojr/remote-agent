@@ -24,11 +24,11 @@ func (s *Server) agentLoginRoutes(mux *http.ServeMux) {
 		},
 		route{
 			pattern: "POST /api/v1/agent-logins/{agent}/confirm", summary: "Confirma que foi a própria pessoa que trocou de conta", handler: s.answerAgentLogin(s.svc.ConfirmAgentLogin),
-			note: "`account` é a conta que a tela mostrou, e pode ser vazia. Se o login mudou de novo, a resposta é 409.", body: agentLoginAnswer{}, needs: []string{"account"},
+			note: "`account` é a conta que a tela mostrou, e pode ser vazia. Se o login mudou de novo, ou com `odd` na lista, a resposta é 409.", body: agentLoginAnswer{}, needs: []string{"account"},
 		},
 		route{
 			pattern: "POST /api/v1/agent-logins/{agent}/erase", summary: "Apaga o login guardado de um agente", handler: s.answerAgentLogin(s.svc.EraseAgentLogin),
-			note: "A conta dele deixa de ser aceita sem perguntar. A pessoa entra de novo na próxima sandbox.", body: agentLoginAnswer{}, needs: []string{"account"},
+			note: "A conta dele deixa de ser aceita sem perguntar, mesmo que fosse a única. A pessoa entra de novo na próxima sandbox. Se o login guardado já é de outra conta, nada é apagado, e a resposta é 409.", body: agentLoginAnswer{}, needs: []string{"account"},
 		},
 	)
 }

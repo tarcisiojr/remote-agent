@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"path"
 	"time"
 
 	"remote-agents/internal/protocol"
@@ -31,6 +30,9 @@ var ErrVolumeDoubt = errors.New(VolumeDoubtText + "; quem administra a plataform
 // VolumeDoubtText é o começo de ErrVolumeDoubt, que fica no banco e pelo qual o
 // control plane e a interface (volumeInDoubt) o reconhecem: não pode mudar.
 const VolumeDoubtText = "não dá para saber se o volume é o original"
+
+// ErrOtherLogin recusa apagar um login que já é de outra conta.
+var ErrOtherLogin = errors.New("o login guardado já é de outra conta")
 
 // ErrRemoving indica um volume que ainda existe, mas já está sendo removido.
 var ErrRemoving = errors.New("o volume está sendo removido; tente de novo em instantes")
@@ -167,8 +169,9 @@ type Provider interface {
 	// SavedLogins diz de que conta é cada login guardado no volume da pessoa, lido num
 	// container da plataforma, sem rede e fora das sandboxes. Sem o volume, não há nenhum.
 	SavedLogins(ctx context.Context, image, volume string) ([]protocol.SavedLogin, error)
-	// EraseLogin apaga do volume o arquivo de login file, de adapter.LoginFile.
-	EraseLogin(ctx context.Context, image, volume, file string) error
+	// EraseLogin apaga do volume o login do agente, se ele ainda é da conta de login; senão,
+	// ErrOtherLogin.
+	EraseLogin(ctx context.Context, image, volume string, login protocol.SavedLogin) error
 }
 
 // loginsTimeout é quanto se espera pela leitura ou pela limpeza dos logins. Cobre baixar a
@@ -177,13 +180,9 @@ const loginsTimeout = 2 * time.Minute
 
 const loginsScript = "exec " + agentdPath + " " + protocol.LoginsCommand + " /from"
 
-// eraseLoginScript apaga o arquivo sem seguir um link posto no lugar da pasta dele.
-func eraseLoginScript(file string) string {
-	target := "/to/" + file
-	if dir := path.Dir(target); dir != "/to" {
-		return "if [ -d " + shell.Quote(dir) + " ] && [ ! -L " + shell.Quote(dir) + " ]; then rm -rf -- " + shell.Quote(target) + "; else rm -rf -- " + shell.Quote(dir) + "; fi"
-	}
-	return "rm -rf -- " + shell.Quote(target)
+// eraseLoginScript confere a conta e apaga, no mesmo container.
+func eraseLoginScript(login protocol.SavedLogin) string {
+	return "exec " + agentdPath + " " + protocol.EraseLoginCommand + " /to " + shell.Quote(login.Agent) + " " + shell.Quote(login.Account)
 }
 
 // parseLogins lê a saída de loginsScript.
@@ -199,10 +198,13 @@ func parseLogins(code int, out []byte) ([]protocol.SavedLogin, error) {
 }
 
 func erased(code int, err error) error {
-	if err == nil && code != 0 {
-		err = fmt.Errorf("a limpeza do login terminou com código %d", code)
+	switch {
+	case err != nil || code == 0:
+		return err
+	case code == protocol.OtherLoginExit:
+		return ErrOtherLogin
 	}
-	return err
+	return fmt.Errorf("a limpeza do login terminou com código %d", code)
 }
 
 // size são os recursos que a Spec pede.

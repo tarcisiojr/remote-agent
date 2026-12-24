@@ -543,13 +543,13 @@ func (d *Docker) SavedLogins(ctx context.Context, image, volume string) ([]proto
 }
 
 // EraseLogin apaga um login do volume da pessoa.
-func (d *Docker) EraseLogin(ctx context.Context, image, volume, file string) error {
+func (d *Docker) EraseLogin(ctx context.Context, image, volume string, login protocol.SavedLogin) error {
 	ctx, cancel := context.WithTimeout(ctx, loginsTimeout)
 	defer cancel()
 	if found, err := d.VolumeExists(ctx, volume); err != nil || !found {
 		return err
 	}
-	return erased(d.runHelper(ctx, image, volume, volume, eraseLoginScript(file)))
+	return erased(d.runHelper(ctx, image, volume, volume, eraseLoginScript(login)))
 }
 
 // runHelper roda um script num container temporário, sem rede, com a origem em

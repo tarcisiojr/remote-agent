@@ -347,7 +347,7 @@ func TestTrocaDeSandboxMantemOMRDoAgente(t *testing.T) {
 	ctx := context.Background()
 	p := setupPrinting(t, &cp.TriggerPrints{})
 	bigger(t, p.AutoEnv)
-	_, err := p.Auto.MoveSandbox(ctx, p.task.SandboxID, "maior", "preciso de Docker")
+	_, err := p.Auto.MoveSandbox(ctx, p.task.SandboxID, "", "maior", "preciso de Docker")
 	p.must(err)
 	p.Auto.Wait()
 	p.Svc.Wait()

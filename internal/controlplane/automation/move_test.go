@@ -51,7 +51,7 @@ func TestAgenteTrocaPorSandboxMaiorSemPerderATarefa(t *testing.T) {
 	tr, task := runningTask(t, a)
 	old := task.SandboxID
 
-	moved, err := a.Auto.MoveSandbox(ctx, old, "maior", "o projeto sobe Postgres e Keycloak com Docker")
+	moved, err := a.Auto.MoveSandbox(ctx, old, "", "maior", "o projeto sobe Postgres e Keycloak com Docker")
 	if err != nil || moved.ID == old || moved.Blueprint != "maior" {
 		t.Fatalf("MoveSandbox = %+v, %v", moved, err)
 	}
@@ -94,11 +94,11 @@ func TestTrocaDeSandboxRecusaPedidosRuins(t *testing.T) {
 		"mesmo blueprint": {"linux-claude", "mais memória"},
 		"inexistente":     {"nao-existe", "mais memória"},
 	} {
-		if _, err := a.Auto.MoveSandbox(ctx, task.SandboxID, call[0], call[1]); err == nil {
+		if _, err := a.Auto.MoveSandbox(ctx, task.SandboxID, "", call[0], call[1]); err == nil {
 			t.Errorf("%s: deveria recusar", name)
 		}
 	}
-	if _, err := a.Auto.MoveSandbox(ctx, "sbx-nao-existe", "maior", "mais memória"); err == nil {
+	if _, err := a.Auto.MoveSandbox(ctx, "sbx-nao-existe", "", "maior", "mais memória"); err == nil {
 		t.Error("sandbox inexistente")
 	}
 }
@@ -110,7 +110,7 @@ func TestTrocaQueFalhaVoltaParaASandboxAnterior(t *testing.T) {
 	tr, task := runningTask(t, a)
 	a.Prov.Fail["copy"] = errors.New("disco cheio")
 
-	if _, err := a.Auto.MoveSandbox(ctx, task.SandboxID, "maior", "preciso de Docker"); err != nil {
+	if _, err := a.Auto.MoveSandbox(ctx, task.SandboxID, "", "maior", "preciso de Docker"); err != nil {
 		t.Fatal(err)
 	}
 	a.Svc.Wait()
@@ -133,7 +133,7 @@ func TestTrocaForaDeTarefaContinuaAConversaMaisRecente(t *testing.T) {
 	ctx := context.Background()
 	sb := cptest.RunningSandbox(t, a.Env)
 
-	moved, err := a.Auto.MoveSandbox(ctx, sb.ID, "maior", "compilar o projeto precisa de mais memória")
+	moved, err := a.Auto.MoveSandbox(ctx, sb.ID, "", "maior", "compilar o projeto precisa de mais memória")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -161,7 +161,7 @@ func TestTrocaQueFalhaForaDeTarefaAvisaNaSessaoQueVoltou(t *testing.T) {
 	sb := cptest.RunningSandbox(t, a.Env)
 	a.Prov.Fail["copy"] = errors.New("disco cheio")
 
-	if _, err := a.Auto.MoveSandbox(ctx, sb.ID, "maior", "preciso de Docker"); err != nil {
+	if _, err := a.Auto.MoveSandbox(ctx, sb.ID, "", "maior", "preciso de Docker"); err != nil {
 		t.Fatal(err)
 	}
 	a.Svc.Wait()
@@ -183,7 +183,7 @@ func TestTrocaQueFalhaSemSessaoAbreUmaQueContinua(t *testing.T) {
 	sb := cptest.RunningSandbox(t, a.Env)
 	a.Prov.Fail["create"] = errors.New("sem memória")
 
-	if _, err := a.Auto.MoveSandbox(ctx, sb.ID, "maior", "preciso de Docker"); err != nil {
+	if _, err := a.Auto.MoveSandbox(ctx, sb.ID, "", "maior", "preciso de Docker"); err != nil {
 		t.Fatal(err)
 	}
 	a.Svc.Wait()
@@ -203,7 +203,7 @@ func TestTrocaLevaAOrigemMesmoSemOGatilho(t *testing.T) {
 	if err := a.Store.DeleteTrigger(ctx, tr.ID); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := a.Auto.MoveSandbox(ctx, task.SandboxID, "maior", "preciso de Docker"); err != nil {
+	if _, err := a.Auto.MoveSandbox(ctx, task.SandboxID, "", "maior", "preciso de Docker"); err != nil {
 		t.Fatal(err)
 	}
 	a.Svc.Wait()
@@ -229,7 +229,7 @@ func TestTrocaQueNaoConsegueSeguirMarcaATarefa(t *testing.T) {
 		bigger(t, a)
 		tr, task := runningTask(t, a)
 		c.prepare(a)
-		if _, err := a.Auto.MoveSandbox(ctx, task.SandboxID, "maior", "preciso de Docker"); err != nil {
+		if _, err := a.Auto.MoveSandbox(ctx, task.SandboxID, "", "maior", "preciso de Docker"); err != nil {
 			t.Fatal(err)
 		}
 		a.Svc.Wait()
@@ -247,7 +247,7 @@ func TestTrocaSegueMesmoSemPoderComentarNaIssue(t *testing.T) {
 	bigger(t, a)
 	tr, task := runningTask(t, a)
 	a.Commenter.Err = scm.ErrUnauthorized
-	moved, err := a.Auto.MoveSandbox(ctx, task.SandboxID, "maior", "preciso de Docker")
+	moved, err := a.Auto.MoveSandbox(ctx, task.SandboxID, "", "maior", "preciso de Docker")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -296,7 +296,7 @@ func TestTrocaQueFalhaSemVagaParaVoltarAvisaODono(t *testing.T) {
 	a.Svc.UseNotifier(sent, "")
 	sb := cptest.RunningSandbox(t, a.Env)
 	a.Prov.Fail["copy"] = errors.New("disco cheio")
-	if _, err := a.Auto.MoveSandbox(ctx, sb.ID, "maior", "preciso de Docker"); err != nil {
+	if _, err := a.Auto.MoveSandbox(ctx, sb.ID, "", "maior", "preciso de Docker"); err != nil {
 		t.Fatal(err)
 	}
 	a.Svc.Wait()

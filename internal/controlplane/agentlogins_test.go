@@ -151,9 +151,132 @@ func TestNaoFuiEuApagaOLogin(t *testing.T) {
 	if sb := openSandbox(t, e, e.Ana); sb.State != cp.StateRunning || claudeState(t, e, e.Ana).State != cp.AgentLoginKnown {
 		t.Errorf("a de sempre volta sem perguntar: %+v", sb)
 	}
-	// Desfazer uma confirmação: a conta deixa de valer.
+}
+
+// Apagada a única conta conhecida, a próxima pergunta, seja de quem for.
+func TestDepoisDeApagarAProximaContaPergunta(t *testing.T) {
+	ctx := context.Background()
+	e := cptest.Setup(t, nil, nil)
+	e.Prov.SetLogin(e.Ana.ID, "claude", "org-a")
+	openSandbox(t, e, e.Ana)
 	if err := e.Svc.EraseAgentLogin(ctx, e.Ana, "claude", "org-a"); err != nil {
 		t.Fatal(err)
+	}
+	if sb := openSandbox(t, e, e.Ana); sb.State != cp.StateRunning {
+		t.Errorf("sem login, ela liga: %+v", sb)
+	}
+	for _, account := range []string{"org-b", "org-a"} {
+		e.Prov.SetLogin(e.Ana.ID, "claude", account)
+		sb, got := openSandbox(t, e, e.Ana), claudeState(t, e, e.Ana)
+		if sb.State != cp.StateFailed || got.State != cp.AgentLoginAsked || !got.Fresh || got.Previous != "" || got.Account != account {
+			t.Errorf("%s: %+v %+v", account, sb, got)
+		}
+	}
+	if got := auditOf(t, e, "agent_login.changed"); len(got) != 2 || !strings.Contains(got[0].Detail, "de=nenhuma") {
+		t.Errorf("auditoria: %+v", got)
+	}
+	if err := e.Svc.ConfirmAgentLogin(ctx, e.Ana, "claude", "org-a"); err != nil {
+		t.Fatal(err)
+	}
+	if sb := openSandbox(t, e, e.Ana); sb.State != cp.StateRunning {
+		t.Errorf("depois da resposta: %+v", sb)
+	}
+}
+
+// Entre a leitura e o clique, uma sandbox pode ter posto outro login no lugar.
+func TestApagarNaoTiraOLoginDeOutraConta(t *testing.T) {
+	ctx := context.Background()
+	e := cptest.Setup(t, nil, nil)
+	for _, account := range []string{"org-a", "org-b"} {
+		e.Prov.SetLogin(e.Ana.ID, "claude", account)
+		openSandbox(t, e, e.Ana)
+	}
+	e.Prov.SetLogin(e.Ana.ID, "claude", "org-a")
+	if err := e.Svc.EraseAgentLogin(ctx, e.Ana, "claude", "org-b"); !errors.Is(err, cp.ErrConflict) {
+		t.Errorf("a pessoa quis apagar outra: %v", err)
+	}
+	if got := claudeState(t, e, e.Ana); got.State != cp.AgentLoginKnown || got.Account != "org-a" || len(e.Prov.Logins[cp.LoginVolume(e.Ana.ID)]) != 1 {
+		t.Errorf("a tela passa a dizer a de agora: %+v", got)
+	}
+	if len(auditOf(t, e, "agent_login.erase")) != 0 {
+		t.Error("nada foi apagado")
+	}
+	e.Prov.SetLogin(e.Ana.ID, "claude", "org-b")
+	e.Prov.Fail["logins"] = errors.New("sem resposta")
+	if err := e.Svc.EraseAgentLogin(ctx, e.Ana, "claude", "org-a"); err == nil || errors.Is(err, cp.ErrConflict) {
+		t.Errorf("sem ler a de agora: %v", err)
+	}
+}
+
+// Um link no lugar do login não é uma conta que se aceite: só dá para apagar.
+func TestOQueNaoEUmLoginNaoSeConfirma(t *testing.T) {
+	ctx := context.Background()
+	e := cptest.Setup(t, nil, nil)
+	odd := func() {
+		e.Prov.SetLogin(e.Ana.ID, "claude", "")
+		e.Prov.Logins[cp.LoginVolume(e.Ana.ID)][0].Odd = true
+	}
+	odd()
+	if sb := openSandbox(t, e, e.Ana); sb.State != cp.StateFailed || !claudeState(t, e, e.Ana).Odd {
+		t.Errorf("nem na primeira vez: %+v", sb)
+	}
+	if err := e.Svc.ConfirmAgentLogin(ctx, e.Ana, "claude", ""); !errors.Is(err, cp.ErrConflict) || !strings.Contains(err.Error(), "apagá-lo") {
+		t.Errorf("confirmar: %v", err)
+	}
+	if err := e.Svc.EraseAgentLogin(ctx, e.Ana, "claude", ""); err != nil {
+		t.Fatal(err)
+	}
+	e.Prov.SetLogin(e.Ana.ID, "claude", "") // este é um login, que só não diz a conta
+	openSandbox(t, e, e.Ana)
+	if err := e.Svc.ConfirmAgentLogin(ctx, e.Ana, "claude", ""); err != nil {
+		t.Fatal(err)
+	}
+	odd()
+	if sb := openSandbox(t, e, e.Ana); sb.State != cp.StateFailed {
+		t.Errorf("aceitar o que não diz a conta não aceita um link: %+v", sb)
+	}
+}
+
+// Uma versão do agente passa a dizer a pessoa, ou deixa de dizer: a conta é a mesma.
+func TestAContaQueDizMaisNaoEOutra(t *testing.T) {
+	e := cptest.Setup(t, nil, nil)
+	for _, c := range []struct {
+		account string
+		want    cp.SandboxState
+	}{
+		{"org-a", cp.StateRunning}, {"org-a/ana", cp.StateRunning}, {"org-a", cp.StateRunning},
+		{"org-a/bia", cp.StateFailed}, // a que não diz a pessoa não abre a porta a outra
+		{"org-a/ana", cp.StateRunning}, {"org-b", cp.StateFailed},
+	} {
+		e.Prov.SetLogin(e.Ana.ID, "claude", c.account)
+		if sb := openSandbox(t, e, e.Ana); sb.State != c.want {
+			t.Errorf("%s: %+v", c.account, sb)
+		}
+	}
+}
+
+// A sandbox que pede a troca ainda está ligada na primeira conferência, e escolhe a hora.
+func TestTrocaDeSandboxConfereDeNovoComAAnteriorParada(t *testing.T) {
+	ctx := context.Background()
+	e := cptest.Setup(t, nil, nil)
+	withBigger(t, e)
+	e.Prov.SetLogin(e.Ana.ID, "claude", "org-a")
+	sb := cptest.RunningSandbox(t, e)
+	e.Prov.Hook = func(call string) {
+		if strings.HasPrefix(call, "stop ") {
+			e.Prov.SetLogin(e.Ana.ID, "claude", "org-b")
+		}
+	}
+	created := len(e.Prov.Specs)
+	var r result
+	if _, err := e.Svc.MoveSandbox(ctx, e.Ana, sb.ID, "maior", true, r.done); err != nil {
+		t.Fatal(err)
+	}
+	e.Svc.Wait()
+	var changed *cp.LoginChangedError
+	var refused *cp.MoveRefusedError
+	if !errors.As(r.err, &changed) || errors.As(r.err, &refused) || len(e.Prov.Specs) != created {
+		t.Errorf("a nova não pode receber o login trocado: %v", r.err)
 	}
 }
 

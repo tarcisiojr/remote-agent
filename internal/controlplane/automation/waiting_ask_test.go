@@ -368,7 +368,7 @@ func TestTrocaQueEsperaVagaNaoEConferidaComoPedido(t *testing.T) {
 			})
 		}
 	}
-	if _, err := a.Auto.MoveSandbox(ctx, task.SandboxID, "maior", "preciso de Docker"); err != nil {
+	if _, err := a.Auto.MoveSandbox(ctx, task.SandboxID, "", "maior", "preciso de Docker"); err != nil {
 		t.Fatal(err)
 	}
 	if got := settled(t, a, tr, 7); got.State != cp.TaskWaiting || got.How != cp.AskedToGoOn {

@@ -14,7 +14,7 @@ func testAgentLogins(t *testing.T, s cp.Store) {
 	bia, _ := s.UpsertUser(ctx, cp.User{Subject: "bia", Email: "bia@x.com", Name: "Bia"})
 	at := time.Date(2030, 1, 2, 3, 4, 5, 0, time.UTC)
 	login := cp.AgentLogin{Agent: "claude", AgentLoginData: cp.AgentLoginData{
-		Accounts: []string{"org-a", ""}, Found: true, Current: "org-b", SeenAt: at, Asked: &cp.AskedLogin{From: "org-a", To: "org-b", At: at},
+		Accounts: []string{"org-a", ""}, Known: true, Found: true, Current: "org-b", SeenAt: at, Asked: &cp.AskedLogin{From: "org-a", To: "org-b", At: at, Fresh: true, Odd: true},
 	}}
 	if list, err := s.AgentLogins(ctx, ana.ID); err != nil || len(list) != 0 {
 		t.Fatalf("sem nada: %+v %v", list, err)

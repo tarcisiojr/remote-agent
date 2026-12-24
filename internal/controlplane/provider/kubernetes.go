@@ -889,13 +889,13 @@ func (k *Kubernetes) SavedLogins(ctx context.Context, image, volume string) ([]p
 }
 
 // EraseLogin apaga um login do volume da pessoa.
-func (k *Kubernetes) EraseLogin(ctx context.Context, image, volume, file string) error {
+func (k *Kubernetes) EraseLogin(ctx context.Context, image, volume string, login protocol.SavedLogin) error {
 	ctx, cancel := context.WithTimeout(ctx, loginsTimeout)
 	defer cancel()
 	if found, err := k.VolumeExists(ctx, volume); err != nil || !found {
 		return err
 	}
-	return erased(k.runHelper(ctx, image, eraseLoginScript(file), volume, volume))
+	return erased(k.runHelper(ctx, image, eraseLoginScript(login), volume, volume))
 }
 
 // runHelper roda um script num pod temporário com os volumes em /from (somente

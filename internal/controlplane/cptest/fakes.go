@@ -14,7 +14,6 @@ import (
 	"testing"
 	"time"
 
-	"remote-agents/internal/adapter"
 	cp "remote-agents/internal/controlplane"
 	"remote-agents/internal/controlplane/memstore"
 	"remote-agents/internal/controlplane/provider"
@@ -249,17 +248,21 @@ func (f *Provider) SavedLogins(_ context.Context, _, volume string) ([]protocol.
 	return f.Logins[volume], f.Fail["logins"]
 }
 
-// EraseLogin tira de Logins o do agente dono do arquivo.
-func (f *Provider) EraseLogin(_ context.Context, _, volume, file string) error {
-	if err := f.Record("erase-login " + volume + " " + file); err != nil {
+// EraseLogin tira de Logins o do agente, se ainda é da conta dita.
+func (f *Provider) EraseLogin(_ context.Context, _, volume string, login protocol.SavedLogin) error {
+	if err := f.Record("erase-login " + volume + " " + login.Agent); err != nil {
 		return err
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.Logins[volume] = slices.DeleteFunc(f.Logins[volume], func(l protocol.SavedLogin) bool {
-		a, _ := adapter.ByID(l.Agent)
-		return a.LoginFile() == file
-	})
+	i := slices.IndexFunc(f.Logins[volume], func(l protocol.SavedLogin) bool { return l.Agent == login.Agent })
+	if i < 0 {
+		return nil
+	}
+	if f.Logins[volume][i].Account != login.Account {
+		return provider.ErrOtherLogin
+	}
+	f.Logins[volume] = slices.Delete(slices.Clone(f.Logins[volume]), i, i+1)
 	return nil
 }
 
@@ -540,6 +543,8 @@ type Sessions struct {
 	InputErr  error
 	InputErrs int // quantas das próximas entregas falham
 	CreateErr error
+	// Open são as sessões que já existem, "sandbox|nome": o agentd recusa abrir outra igual.
+	Open map[string]bool
 	// Answer é o que o agente faz assim que recebe a mensagem, antes de quem a
 	// entregou continuar.
 	Answer func()
@@ -557,6 +562,9 @@ func (f *Sessions) CreateSession(_ context.Context, sandboxID, name string, laun
 	defer f.mu.Unlock()
 	if f.CreateErr != nil {
 		return "", f.CreateErr
+	}
+	if f.Open[sandboxID+"|"+name] {
+		return "", errors.New("sessão já existe")
 	}
 	f.Created = append(f.Created, sandboxID+"|"+name+"|"+launch.Command)
 	f.Agents = append(f.Agents, launch.Agent)
