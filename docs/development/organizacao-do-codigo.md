@@ -93,7 +93,7 @@ As dependências seguem as setas, nunca o contrário. `controlplane` não conhec
 | Rota na API | Uma linha em `s.routes`, que vira a especificação ([API REST](api-rest.md#quem-pode-o-quê)), e `make openapi` |
 | Regra de segurança | O campo em `TeamPolicy`; em `rules.go`, o valor com a origem; em `rulechanges.go`, quando ele afrouxa. Os testes dos dois falham enquanto faltar. Se o padrão muda quem já usa, uma migração grava o valor antigo. Na interface, `web/src/lib/security.ts` e `web/src/features/settings/security`. Depois, a tabela do [guia](../operations/politicas-de-seguranca.md) Ela entra também nos perfis de `policyfile/profiles` e, com nome e efeito ao fechar, em `web/src/lib/policy-rules.ts`; os testes falham enquanto faltar |
 | Lista na API | Ver [API REST](api-rest.md#para-criar-uma-lista) |
-| Outro agente além do Claude Code | Ainda não há uma interface: ela nasce com o segundo agente. `internal/claudecode` mostra o que precisa ser abstraído |
+| Outro agente da plataforma | Um `adapter.Adapter` em `internal/adapter`, na lista `builtin` ([interface](../architecture/05-adaptadores-e-contexto.md#interface-no-código)). Se ele divide o login entre as sandboxes, `LoginFile` e `LoginAccount` dizem onde ler [de que conta é](../operations/login-dos-agentes.md) |
 
 ### Migrações do banco
 

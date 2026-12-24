@@ -28,6 +28,8 @@ Os dois se mudam em **Configurações → Uso**: [preço e orçamento](orcamento
 
 Se o agente não começa a ler a mudança em 5 minutos, a revisão termina e o MR ou PR recebe um aviso. O mais comum é ele estar parado num pedido de login ou de confirmação, que ninguém vê numa revisão. Resolva numa sandbox comum e comente para pedir outra.
 
+Se o [login do agente mudou de conta](login-dos-agentes.md), a revisão nem começa: termina com o motivo até o dono do gatilho responder.
+
 **Claude Code com conta Team ou Enterprise:** a organização pode distribuir configurações, como o endereço que recebe a telemetria. O Claude Code confia na organização da conta e as aplica [sem perguntar](https://code.claude.com/docs/en/server-managed-settings#security-approval-dialogs), nem quando elas mudam. A plataforma só informa a cada sandbox qual é a conta e a organização do login. A sandbox do revisor continua alcançando apenas os destinos do agente.
 
 Se dois gatilhos do mesmo repositório têm o revisor ligado, só um revisa cada mudança.

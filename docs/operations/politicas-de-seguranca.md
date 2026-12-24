@@ -17,6 +17,7 @@ O que os agentes podem fazer é decidido pela organização. Cada time pode fech
 | Duração de cada acesso pelo editor, em segundos | `sandbox.editorSeconds` | 900 (15 minutos) a 43200 (12 horas) | 28800 (8 horas) | 28800 |
 | Entregar às sandboxes do time as [variáveis dele](variaveis.md) | `sandbox.teamVariables` | `true`, `false` | `true` | `true` |
 | Deixar as tarefas de gatilhos e agendamentos receberem as [variáveis da pessoa](variaveis.md#nas-tarefas-de-issues-e-agendamentos) que o dono escolher | `sandbox.taskVariables` | `true`, `false` | `true` | `true` |
+| Conferir de que [conta é o login dos agentes](login-dos-agentes.md) e perguntar se mudou | `sandbox.confirmLogin` | `true`, `false` | `true` | `true` |
 | Impedir imagens com falhas de segurança | `blueprints.blockFrom` | `never`, `critical`, `high`, `medium` | `critical` | `never` |
 | Contar também as falhas sem correção | `blueprints.unfixed` | `true`, `false` | `false` | `false` |
 | Impedir imagens não verificadas | `blueprints.unverified` | `true`, `false` | `false` | `false` |
@@ -46,7 +47,7 @@ As três de `login` são só da organização: um login não é de um time. As c
 
 O campo ausente herda: no time, da organização; na organização, o padrão de instalação nova da tabela. Os branches do time se somam aos da organização.
 
-**Ao atualizar uma instalação que já tem pessoas, nada muda.** Para proteger o branch padrão ou impedir imagens com falhas, a organização precisa ligar a regra.
+**Ao atualizar uma instalação que já tem pessoas, só a conferência da [conta do login dos agentes](login-dos-agentes.md) começa ligada.** O resto não muda. Para proteger o branch padrão ou impedir imagens com falhas, a organização precisa ligar a regra.
 
 ## Onde mudar
 

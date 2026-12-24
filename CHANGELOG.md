@@ -4,6 +4,14 @@ O que muda para quem instala e usa o Remote Agents. O formato segue o [Keep a Ch
 
 ## [Não lançado]
 
+### Adicionado
+
+- **Aviso quando o login do agente muda de conta.** Antes de ligar uma sandbox, a plataforma confere de que conta é o login que ela vai receber. Se mudou, pergunta se foi você, e nenhuma sandbox sua liga até a resposta. Uma tarefa ou revisão sem ninguém olhando termina na hora, com um aviso. Em **Configurações → Login dos agentes** está a conta de cada um, só pelo id: o token nunca é guardado. Como funciona e o que não impede: [login dos agentes](docs/operations/login-dos-agentes.md).
+
+### O que muda ao atualizar
+
+- **A conferência vem ligada**, também em quem já usa a plataforma. A primeira conta vista é aceita sem perguntar. Um administrador a desliga em **Configurações → Segurança**.
+
 ### Corrigido
 
 - **Revisor de código:** quando o servidor não resolve uma conversa que não vale mais, o log do control plane diz o motivo. Antes ela continuava aberta sem explicação. No github.com, um token *fine-grained* não conseguiu resolvê-las: [o que a conta precisa](docs/operations/revisor-de-codigo.md#o-que-aparece-no-mr-ou-pr).

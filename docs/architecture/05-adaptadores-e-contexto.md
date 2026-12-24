@@ -38,10 +38,11 @@ O blueprint define o **ambiente**; o agente é escolhido em cada sessão, entre 
 | `Attach` | `claude attach <id>`, para os agentes em segundo plano | não há |
 | `WithTools`, `LauncherOptions` | Platform MCP por `--mcp-config`, também nos launchers | lido da configuração que o `agentd` grava |
 | `Env` | pasta de configuração da sandbox e de login compartilhada | nenhuma |
+| `LoginFile`, `LoginAccount`, `AccountHint` | `.credentials.json`; o id da organização e o da conta; `claude auth status` | nenhum: o login acaba com a sandbox |
 | `SkillsDir` | `/etc/claude-code/.claude/skills`, a pasta gerenciada | `/etc/remote-agents/skills`, na chave `skills` da configuração |
 | `MCPConfig` | O arquivo de `--mcp-config` | A chave `mcp` da configuração |
 
-Um agente cadastrado usa o adaptador da base dele (`Base`); sem base, o genérico, que só abre o agente e não conhece skills: recebe um índice delas nas instruções. O que só o Claude Code faz dentro da sandbox (hooks dos alertas, [saber se ele espera uma instrução](#saber-se-o-agente-espera-uma-instrução), agentes em segundo plano e retomada depois de suspender) continua nos tipos `Claude*` do `agentd`.
+Um agente cadastrado usa o adaptador da base dele (`Base`); sem base, o genérico, que só abre o agente e não conhece skills: recebe um índice delas nas instruções. Se ele divide o login (`stateEnv`), a plataforma não sabe [de que conta é](../operations/login-dos-agentes.md), e a tela diz isso. O que só o Claude Code faz dentro da sandbox (hooks dos alertas, [saber se ele espera uma instrução](#saber-se-o-agente-espera-uma-instrução), agentes em segundo plano e retomada depois de suspender) continua nos tipos `Claude*` do `agentd`.
 
 ### Destino
 
