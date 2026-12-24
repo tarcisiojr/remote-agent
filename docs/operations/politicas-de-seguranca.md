@@ -13,6 +13,8 @@ O que os agentes podem fazer é decidido pela organização. Cada time pode fech
 | Abrir no navegador as portas da sandbox | `sandbox.preview` | `true`, `false` | `true` | `true` |
 | Deixar o agente usar o navegador da sandbox | `sandbox.browser` | `true`, `false` | `true` | `true` |
 | Deixar o agente [publicar prints no MR](navegador.md#deixar-o-agente-publicar) sem ninguém olhar antes | `sandbox.publishPrints` | `true`, `false` | `false` | `false` |
+| Deixar a pessoa abrir a sandbox dela no [editor da própria máquina](editor.md) | `sandbox.editor` | `true`, `false` | `false` | `false` |
+| Duração de cada acesso pelo editor, em segundos | `sandbox.editorSeconds` | 900 (15 minutos) a 43200 (12 horas) | 28800 (8 horas) | 28800 |
 | Entregar às sandboxes do time as [variáveis dele](variaveis.md) | `sandbox.teamVariables` | `true`, `false` | `true` | `true` |
 | Deixar as tarefas de gatilhos e agendamentos receberem as [variáveis da pessoa](variaveis.md#nas-tarefas-de-issues-e-agendamentos) que o dono escolher | `sandbox.taskVariables` | `true`, `false` | `true` | `true` |
 | Impedir imagens com falhas de segurança | `blueprints.blockFrom` | `never`, `critical`, `high`, `medium` | `critical` | `never` |
@@ -62,7 +64,7 @@ Em **Configurações → Segurança**, com a organização em **Regras de**, que
 | Perfil | O que traz |
 |---|---|
 | **Padrão** | O valor de uma instalação nova em todas as regras |
-| **Restrito** | Fecha Docker, preview, navegador, prints publicados pelo agente, variáveis de time, variáveis da pessoa nas tarefas, revisor, correção do CI, gravação de sessões, convites, com as mudanças, os anexos e o preview que eles mostram, controle, passar o trabalho adiante, webhooks do que é dos times, contas de time, quadro, skills, playbooks e [servidores MCP](servidores-mcp.md) pessoais, servidores MCP com o login de cada pessoa e tokens de API; limita o [login no navegador](login.md) a 8 horas, e a 30 minutos sem uso; exige o [segundo fator](segundo-fator.md) de quem entra com senha; espera só 3 minutos pelo dono ausente no controle de uma sessão; protege o branch padrão e recusa as opções de push em todas as sandboxes; impede imagens com falhas médias ou piores e as não verificadas |
+| **Restrito** | Fecha Docker, preview, navegador, prints publicados pelo agente, editor na máquina da pessoa, variáveis de time, variáveis da pessoa nas tarefas, revisor, correção do CI, gravação de sessões, convites, com as mudanças, os anexos e o preview que eles mostram, controle, passar o trabalho adiante, webhooks do que é dos times, contas de time, quadro, skills, playbooks e [servidores MCP](servidores-mcp.md) pessoais, servidores MCP com o login de cada pessoa e tokens de API; limita o [login no navegador](login.md) a 8 horas, e a 30 minutos sem uso; exige o [segundo fator](segundo-fator.md) de quem entra com senha; espera só 3 minutos pelo dono ausente no controle de uma sessão; protege o branch padrão e recusa as opções de push em todas as sandboxes; impede imagens com falhas médias ou piores e as não verificadas |
 
 O nome do perfil não garante nada: leia a comparação. O Restrito não traz valor para os branches protegidos por nome, a contagem das falhas sem correção, a label dos MRs, a recusa de [tokens pessoais](conectar-por-oauth.md#exigir-a-aplicação), que antes precisa da aplicação de cada servidor, e os outros prazos, quantidades e tamanhos, que ficam como estão. Ele só fecha: um prazo de login menor que o dele, já escolhido pela organização, também fica.
 
@@ -71,6 +73,7 @@ O nome do perfil não garante nada: leia a comparação. O Restrito não traz va
 - **Sandboxes novas de blueprints com Docker ou navegador.** As que já têm Docker continuam com ele; o navegador para também nas abertas. A comparação diz quantas têm Docker hoje.
 - **Sandboxes novas de blueprints cuja imagem em uso não passa na regra.** As que já existem, abertas ou suspensas, continuam. A comparação diz quantos blueprints em uso ficariam impedidos pela imagem deles; os agentes cadastrados e o navegador têm imagens próprias, que ela não conta. O prazo de uma semana só vale para uma falha publicada depois de a imagem ser verificada.
 - **Revisões de código.** As da fila param. A que já começou pode seguir até o fim do prazo dela, mas não publica mais nada.
+- **Editores ligados.** Caem na hora, e ninguém liga outro.
 - **Variáveis de time.** As sessões novas abrem sem elas, e o que depende de uma, como um registro de pacotes privado, falha ali. Os valores continuam guardados e voltam se a regra for reaberta.
 - **Variáveis da pessoa nas tarefas.** As de gatilhos e agendamentos seguem sem nenhuma, mesmo as já escolhidas. Um agente cuja chave é uma variável da pessoa deixa de funcionar nelas.
 - **A correção do CI.** O agente não recebe mais falhas; a correção que ele já começou segue.

@@ -13,7 +13,7 @@ As imagens são para `linux/amd64` e `linux/arm64`. O chart publicado aponta cad
 
 **As imagens dos agentes não são publicadas.** O Claude Code é software proprietário, que o projeto não pode redistribuir; a do OpenCode segue a mesma regra, porque a plataforma não privilegia um agente. [Construa as suas](#imagens-dos-agentes).
 
-As imagens publicadas só levam software livre: Debian e Alpine, os binários do Docker, o mise, o nginx e o código deste repositório. A `dockerd` e a `sandbox` incluem programas sob GPL, sem alteração; o código-fonte deles está nos repositórios do [Debian](https://snapshot.debian.org) e do [Alpine](https://gitlab.alpinelinux.org/alpine/aports).
+As imagens publicadas só levam software livre: Debian e Alpine, os binários do Docker, o mise, o nginx e o código deste repositório. A `dockerd` e a `sandbox` incluem programas sob GPL, sem alteração; o código-fonte deles está nos repositórios do [Debian](https://snapshot.debian.org) e do [Alpine](https://gitlab.alpinelinux.org/alpine/aports). A `web` leva também o [`ra-editor`](editor.md), o programa para a máquina das pessoas, coberto pela mesma assinatura.
 
 ### Compatibilidade
 

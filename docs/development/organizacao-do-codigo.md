@@ -12,6 +12,7 @@ Cada processo tem um `cmd/` que só lê a configuração e monta as partes.
 | `relay` | `internal/relay` | Liga o navegador e o control plane às sandboxes |
 | `agentd` | `internal/agentd` | Roda dentro da sandbox |
 | `egress` | `internal/egress` | Proxy de saída |
+| `ra-editor` | `internal/editorcli` | Roda na máquina da pessoa e liga o editor dela à sandbox |
 
 Um processo não importa o pacote de outro. O que eles compartilham fica em pacotes neutros: `protocol` (mensagens e caminhos), `claudecode` (linha de comando e variáveis do Claude Code), `agenttoken`, `tlsconf`, `netguard` (que endereços de rede são da internet, internos ou proibidos), `ids`, `logging` (registros e número do pedido), `httpwatch` (acompanha os pedidos HTTP), `standby` (a vez da réplica ativa; `standby/remote` a leva ao Relay) e `metrics`.
 
@@ -22,10 +23,10 @@ Só `metrics` conhece a biblioteca do Prometheus. No control plane, `telemetry` 
 ```mermaid
 flowchart TB
     main[cmd/controlplane] --> api
-    api[api<br/>HTTP e ferramentas MCP] --> automation & blueprints & connections & memory & profiles & mcpservers & access & scim & teams & sharing & recordings & tokens & themes & webhooks & chat & cp
+    api[api<br/>HTTP e ferramentas MCP] --> automation & blueprints & connections & memory & profiles & mcpservers & access & scim & teams & sharing & recordings & editor & tokens & themes & webhooks & chat & cp
     automation --> blueprints
     teams --> policyfile --> cp
-    automation & blueprints & connections & memory & profiles & mcpservers & access & scim & teams & sharing & recordings & tokens & themes & webhooks & chat --> cp
+    automation & blueprints & connections & memory & profiles & mcpservers & access & scim & teams & sharing & recordings & editor & tokens & themes & webhooks & chat --> cp
     mcpservers --> mcpauth
     mcpauth & mcpservers & webhooks & chat --> outbound
     cp[controlplane<br/>domínio comum e ciclo de vida das sandboxes] --> scm & provider
@@ -47,6 +48,7 @@ As dependências seguem as setas, nunca o contrário. `controlplane` não conhec
 | `policyfile` | As regras de segurança num arquivo: leitura, comparação e os perfis prontos |
 | `sharing` | Convites para acompanhar uma sessão: quem recebe, quando acabam e quem está vendo. Também as sugestões que o dono aceita, o controle que ele dá e os trabalhos passados adiante |
 | `recordings` | As gravações de sessões: começar e parar, o que se apaga e se retira da tela, a cifra, os limites, o prazo e a leitura. O aviso a quem acompanha é de `sharing`, ligado pela montagem; quais segredos apagar, de `controlplane` (`KnownSecrets`) |
+| `editor` | O editor da máquina da pessoa: o código, a credencial, as conexões e quando acabam (ADR 0065) |
 | `tokens` | Tokens de API e as regras deles |
 | `webhooks` | Webhooks de saída: quem cria, a assinatura, a conferência do destino e a entrega. Quem põe os eventos na fila é o store |
 | `chat` | A [conversa pelo chat](../operations/conversa-pelo-chat.md): canais, contas ligadas, fios, comandos e entregas. Não conhece nenhum serviço |

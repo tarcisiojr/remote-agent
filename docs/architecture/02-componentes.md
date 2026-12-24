@@ -151,6 +151,7 @@ API do Relay para a interface:
 | `POST /v1/sandboxes/{id}/uploads?name=&session=` | Anexo (corpo bruto, até 25 MB), guardado na pasta da sessão; devolve o caminho na sandbox |
 | `GET /v1/sandboxes/{id}/sessions/{name}/attachments[/{file}]?born=` | Lista os anexos da sessão nascida em `born`, ou envia um deles (só o control plane chama; ADR 0042). 409 `sandbox_outdated` se o `agentd` não o conhece. Interrompido, aborta a conexão |
 | `GET /v1/sandboxes/{id}/ports/{port}` | WebSocket ligado a uma porta TCP da sandbox, para o preview (só o control plane chama; ADR 0010) |
+| `GET /v1/sandboxes/{id}/editor` | WebSocket ligado ao servidor SSH do `agentd`, para o editor da pessoa (ADR 0065) |
 | `GET /v1/sandboxes/{id}/workspace?path=` | O que mudou no workspace (commits, arquivos e o diário do agente) ou, com `path`, o diff de um arquivo. Resposta de até 768 KB: o diff grande vem cortado |
 | `PUT`, `DELETE /v1/sandboxes/{id}/env/{name}` | Grava ou apaga, na sandbox ligada, uma variável que a pessoa salvou depois de criá-la (`{"value"}`); o agentd a escreve em `~/.remote-agents/env`. É o caminho dos `agentd` anteriores às variáveis de time |
 | `POST /v1/sandboxes/{id}/variables` | Avisa a sandbox ligada de que as variáveis dela mudaram; o `agentd` busca os valores no control plane, pelo Relay (ADR 0039) |
