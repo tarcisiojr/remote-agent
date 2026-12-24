@@ -22,3 +22,6 @@ func (c *Client) Resolve(addr string) {
 	dial := t.DialContext
 	t.DialContext = func(ctx context.Context, network, _ string) (net.Conn, error) { return dial(ctx, network, addr) }
 }
+
+// WaitRevocations espera as revogações em segundo plano.
+func (s *Service) WaitRevocations() { s.logins.revoking.Wait() }

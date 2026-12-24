@@ -85,6 +85,10 @@ type Access struct {
 	session string
 	server  cp.MCPServer
 	limits  limits
+	// login é a conexão da pessoa, num servidor que pede o login dela, e held, por que ela não
+	// é usada agora.
+	login cp.MCPLogin
+	held  error
 }
 
 // Open confere, a cada pedido, se a sandbox que o Relay autenticou ainda alcança o servidor:
@@ -113,7 +117,13 @@ func (s *Service) Open(ctx context.Context, sandboxID, session, id string) (*Acc
 	if err != nil {
 		return nil, err
 	}
-	return &Access{s, sb, owner, session, servers[i], limitsOf(policy)}, nil
+	a := &Access{service: s, sandbox: sb, owner: owner, session: session, server: servers[i], limits: limitsOf(policy)}
+	if a.server.Auth == cp.MCPOAuth {
+		if a.login, a.held, err = s.loginFor(ctx, sb, session, a.server); err != nil {
+			return nil, err
+		}
+	}
+	return a, nil
 }
 
 // gatewayNote é o que o agente lê de todo servidor do cadastro.
@@ -122,8 +132,12 @@ const gatewayNote = "Servidor MCP do cadastro da plataforma Remote Agents. O que
 // Server atende o agente. Só as ferramentas passam: os recursos, os prompts e o que o
 // servidor pediria à pessoa ficam de fora.
 func (a *Access) Server() *mcp.Server {
+	about := gatewayNote + a.server.Description
+	if a.held != nil {
+		about += "\n\nSem ferramentas agora: " + a.held.Error() + "."
+	}
 	srv := mcp.NewServer(&mcp.Implementation{Name: a.server.Name, Version: "1"}, &mcp.ServerOptions{
-		Instructions: gatewayNote + a.server.Description,
+		Instructions: about,
 		Capabilities: &mcp.ServerCapabilities{Tools: &mcp.ToolCapabilities{}},
 	})
 	srv.AddReceivingMiddleware(func(next mcp.MethodHandler) mcp.MethodHandler {
@@ -173,7 +187,11 @@ func (a *Access) ready(ctx context.Context) (headers map[string]string, leave fu
 	if !cp.HostWithin(hosts, a.server.Host()) {
 		return nil, nil, &Failure{Reason: ReasonNetwork}
 	}
-	headers, err = a.service.headers(ctx, a.server)
+	headers, err = a.credential(ctx)
+	var known hold
+	if errors.As(err, &known) {
+		return nil, nil, known
+	}
 	if err != nil {
 		return nil, nil, errors.New("a plataforma não conseguiu ler a credencial deste servidor; avise quem cuida dele")
 	}
@@ -182,6 +200,48 @@ func (a *Access) ready(ctx context.Context) (headers map[string]string, leave fu
 		return nil, nil, errBusy
 	}
 	return headers, leave, nil
+}
+
+// credential são os cabeçalhos do cadastro ou o token da pessoa.
+func (a *Access) credential(ctx context.Context) (map[string]string, error) {
+	if a.server.Auth != cp.MCPOAuth {
+		return a.service.headers(ctx, a.server)
+	}
+	if a.held != nil {
+		return nil, a.held
+	}
+	token, err := a.service.access(ctx, a.server, a.login, "")
+	return bearer(token), err
+}
+
+func bearer(token string) map[string]string {
+	return map[string]string{"Authorization": "Bearer " + token}
+}
+
+// send faz o pedido. Se o servidor não aceitou o token da pessoa, renova e repete uma vez: um
+// 401 vem antes de ele atender.
+func (s *Service) send(ctx context.Context, srv cp.MCPServer, login cp.MCPLogin, headers map[string]string, do func(headers map[string]string) error) error {
+	err := do(headers)
+	var f *Failure
+	if srv.Auth != cp.MCPOAuth || !errors.As(err, &f) {
+		return err
+	}
+	if len(f.scopes) > 0 {
+		s.want(ctx, srv, login, f.scopes)
+		return &Failure{Reason: ReasonScope}
+	}
+	if !f.refused {
+		return err
+	}
+	old := headers["Authorization"][len("Bearer "):]
+	token, renewed := s.access(ctx, srv, login, old)
+	if renewed != nil {
+		return renewed
+	}
+	if token == old {
+		return err
+	}
+	return do(bearer(token))
 }
 
 func (s *Service) headers(ctx context.Context, srv cp.MCPServer) (map[string]string, error) {
@@ -196,12 +256,19 @@ func (s *Service) headers(ctx context.Context, srv cp.MCPServer) (map[string]str
 }
 
 func (a *Access) tools(ctx context.Context) ([]*mcp.Tool, error) {
+	if a.held != nil { // o motivo está nas instruções, e a sessão do agente abre sem erro
+		return []*mcp.Tool{}, nil
+	}
 	headers, leave, err := a.ready(ctx)
 	if err != nil {
 		return nil, err
 	}
 	defer leave()
-	all, err := a.service.client.tools(ctx, a.server, headers, a.limits)
+	var all []*mcp.Tool
+	err = a.service.send(ctx, a.server, a.login, headers, func(headers map[string]string) (err error) {
+		all, err = a.service.client.tools(ctx, a.server, headers, a.limits)
+		return err
+	})
 	if err != nil {
 		a.service.failed(ctx, a.server, err)
 		return nil, err
@@ -236,7 +303,11 @@ func (a *Access) call(ctx context.Context, params *mcp.CallToolParamsRaw) (*mcp.
 	if len(params.Arguments) > 0 {
 		out.Arguments = params.Arguments
 	}
-	answer, err := a.service.client.call(ctx, a.server, headers, a.limits, out)
+	var answer *mcp.CallToolResult
+	err = a.service.send(ctx, a.server, a.login, headers, func(headers map[string]string) (err error) {
+		answer, err = a.service.client.call(ctx, a.server, headers, a.limits, out)
+		return err
+	})
 	a.service.failed(ctx, a.server, err)
 	return answer, err
 }

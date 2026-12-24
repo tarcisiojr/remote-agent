@@ -32,7 +32,7 @@ var openDetails = []string{
 	"team.variable_put", "team.variable_delete",
 	// As dos servidores pessoais (mcp.personal_*) ficam de fora. Do lado do servidor, todos são a
 	// mesma conta: só aqui se sabe quem usou o quê.
-	"mcp.create", "mcp.update", "mcp.delete", "mcp.changed", "mcp.use",
+	"mcp.create", "mcp.update", "mcp.delete", "mcp.changed", "mcp.use", "mcp.issuer", "mcp.login_connect", "mcp.login_disconnect", "mcp.login_failed", "mcp.login_tasks",
 	"platform.key_changed", "images.cleanup", "images.cleanup_mode", "images.compact", "limits.update", "agents.update", "agents.save", "network.allow", "network.block", "network.remove", "network.identity",
 	"network.request", "network.withdraw", "network.approve", "network.reject", "network.grant_revoke", "network.grant_expire",
 	"notifications.google_chat", "chat.channel", "chat.link", "chat.unlink", "chat.message", "chat.mute", "theme.install",
@@ -56,7 +56,8 @@ var closedDetails = []string{
 	"image.new_flaw", "image.signature_failed",
 	"image_exception.create", "image_exception.expire", "image_exception.revoke",
 	"login.local_disable", "login.local_enable",
-	"mcp.personal_changed", "mcp.personal_create", "mcp.personal_delete", "mcp.personal_update", "mcp.personal_use",
+	"mcp.personal_changed", "mcp.personal_create", "mcp.personal_delete", "mcp.personal_issuer", "mcp.personal_login_connect", "mcp.personal_login_disconnect",
+	"mcp.personal_login_failed", "mcp.personal_login_tasks", "mcp.personal_update", "mcp.personal_use",
 	"memory.create", "memory.delete", "memory.disable", "memory.enable", "memory.update",
 	"profile.personal_create", "profile.personal_delete", "profile.personal_restore", "profile.personal_state", "profile.personal_update",
 	"sandbox.connection", "sandbox.delete_cancel", "sandbox.lost", "sandbox.lost_all", "sandbox.pin", "sandbox.profile_failed", "sandbox.recover", "sandbox.rename", "sandbox.resume", "sandbox.stopped_outside", "sandbox.suspend", "sandbox.suspend_access", "sandbox.suspend_done", "sandbox.suspend_idle", "sandbox.unpin", "sandbox.variable_free", "sandbox.variable_hold",

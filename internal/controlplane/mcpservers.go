@@ -25,8 +25,18 @@ type MCPServer struct {
 	Name        string `json:"name"`
 	Description string `json:"description"`
 	URL         string `json:"url"`
+	// Auth é de onde vem a credencial: MCPHeaders, a do cadastro, ou MCPOAuth, o login de cada
+	// pessoa (ADR 0061).
+	Auth string `json:"auth"`
 	// Headers são só os nomes dos cabeçalhos que a plataforma acrescenta.
 	Headers []string `json:"headers"`
+	// Scopes são as permissões a pedir no login; vazia, as que o servidor disser.
+	Scopes []string `json:"scopes"`
+	// ClientID é a plataforma no servidor de login, se alguém a cadastrou lá à mão. O segredo
+	// fica só no cofre.
+	ClientID string `json:"clientId,omitempty"`
+	// Issuer é o servidor de login que quem cuida deste aprovou. Sem ele, ninguém se conecta.
+	Issuer string `json:"issuer,omitempty"`
 	// Tools são as ferramentas permitidas; vazia, todas.
 	Tools   []string `json:"tools"`
 	Enabled bool     `json:"enabled"`
@@ -131,6 +141,16 @@ func (s MCPServer) Check() error {
 		return bad("o nome usa letras minúsculas, números e hífens, até %d, e não pode ser o das ferramentas da plataforma", maxMCPName)
 	case strings.TrimSpace(s.Description) == "" || utf8.RuneCountInString(s.Description) > maxMCPDescription || strings.ContainsFunc(s.Description, unicode.IsControl):
 		return bad("descreva o servidor numa linha de até %d caracteres", maxMCPDescription)
+	case s.Auth != MCPHeaders && s.Auth != MCPOAuth:
+		return bad("auth é %s ou %s", MCPHeaders, MCPOAuth)
+	case s.Auth == MCPOAuth && len(s.Headers) > 0:
+		return bad("um servidor com o login de cada pessoa não leva cabeçalhos")
+	case s.Auth != MCPOAuth && (len(s.Scopes) > 0 || s.ClientID != ""):
+		return bad("as permissões e o client são só de um servidor com o login de cada pessoa")
+	case len(CleanMCPScopes(s.Scopes)) != len(s.Scopes):
+		return bad("são até %d permissões, sem espaços e sem repetir", maxMCPScopes)
+	case len(s.ClientID) > maxMCPURL || strings.ContainsFunc(s.ClientID, func(r rune) bool { return r <= ' ' || r > '~' }):
+		return bad("o client não pode ter espaços nem passar de %d caracteres", maxMCPURL)
 	case len(s.Headers) > maxMCPHeaders:
 		return bad("são até %d cabeçalhos", maxMCPHeaders)
 	case len(s.Tools) > maxMCPTools:

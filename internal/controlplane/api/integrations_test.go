@@ -26,6 +26,7 @@ import (
 	"remote-agents/internal/controlplane/connections"
 	"remote-agents/internal/controlplane/github"
 	"remote-agents/internal/controlplane/gitlab"
+	"remote-agents/internal/controlplane/mcpservers"
 	"remote-agents/internal/controlplane/memstore"
 	"remote-agents/internal/controlplane/scm"
 	"remote-agents/internal/controlplane/secrets"
@@ -174,6 +175,7 @@ type fullHarness struct {
 	secrets   *secrets.Store
 	lab       *fakeGitLabAPI
 	logs      *strings.Builder
+	mcp       *mcpservers.Service
 }
 
 // connect conecta uma conta pela API, liberada para todos os repositórios se o
@@ -226,15 +228,16 @@ func newFullHarness(t *testing.T) fullHarness {
 	authn := auth.NewDev("/api/auth/callback")
 	relay := &fakeRelay{}
 	rotations := scm.NewRotations()
+	servers := testMCP(t, store, sec, svc)
 	srv := New(Config{PublicURL: "/", AllowedOrigins: []string{"http://localhost:5173"}, GitTransport: rotations.Transport(nil)}, services, authn, relay, log,
 		&Integrations{Secrets: sec, Connections: connections.New(store, sec, registry, svc, log)},
 		&AutomationRoutes{Automation: auto, HookBaseURL: "https://agents.empresa"},
 		AgentTools{Token: relayToken}, &VariableRoutes{Variables: variables.New(store, sec, svc)},
-		&MCPServerRoutes{Servers: testMCP(t, store, sec, svc), Token: relayToken},
+		&MCPServerRoutes{Servers: servers, Token: relayToken},
 	)
 	ts := httptest.NewServer(handler(t, srv))
 	t.Cleanup(ts.Close)
-	return fullHarness{harness: harness{ts: ts, svc: svc, blueprints: services.Blueprints, memories: services.Memories, store: store, relay: relay, authn: authn}, gl: glServer, gh: ghServer, sessions: sessions, auto: auto, secrets: sec, lab: lab, logs: logs, rotations: rotations}
+	return fullHarness{harness: harness{ts: ts, svc: svc, blueprints: services.Blueprints, memories: services.Memories, store: store, relay: relay, authn: authn}, gl: glServer, gh: ghServer, sessions: sessions, auto: auto, secrets: sec, lab: lab, logs: logs, rotations: rotations, mcp: servers}
 }
 
 func TestSegredosPelaAPI(t *testing.T) {

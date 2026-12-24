@@ -11,6 +11,7 @@ import (
 	cp "remote-agents/internal/controlplane"
 	"remote-agents/internal/controlplane/blueprints"
 	"remote-agents/internal/controlplane/connections"
+	"remote-agents/internal/controlplane/mcpservers"
 	"remote-agents/internal/controlplane/network"
 	"remote-agents/internal/controlplane/sharing"
 	"remote-agents/internal/controlplane/themes"
@@ -89,6 +90,7 @@ func writeDomainError(w http.ResponseWriter, err error) {
 	var image *cp.ImageError
 	var trial *blueprints.TrialRunningError
 	var restricted *network.Refusal
+	var login *mcpservers.Failure
 	switch {
 	case errors.As(err, &trial):
 		writeJSON(w, http.StatusConflict, errorBody{Error: errorDetail{
@@ -122,7 +124,13 @@ func writeDomainError(w http.ResponseWriter, err error) {
 		writeError(w, status, token.Provider.ID+"_rejected", err.Error())
 	case errors.Is(err, connections.ErrTokensOff):
 		writeError(w, http.StatusConflict, "personal_tokens_off", err.Error())
-	case errors.Is(err, connections.ErrAuthorizationExpired):
+	case errors.As(err, &login):
+		status := http.StatusBadGateway // o servidor de fora não serviu
+		if login.Reason == mcpservers.ReasonNetwork || login.Reason == mcpservers.ReasonLoginClient || login.Reason == mcpservers.ReasonLoginChanged {
+			status = http.StatusConflict // quem cuida do servidor resolve
+		}
+		writeError(w, status, "mcp_"+string(login.Reason), login.Error())
+	case errors.Is(err, connections.ErrAuthorizationExpired), errors.Is(err, mcpservers.ErrAuthorizationExpired):
 		writeError(w, http.StatusGone, "authorization_expired", err.Error())
 	case errors.Is(err, connections.ErrIdentityChange):
 		writeError(w, http.StatusConflict, "identity_change", err.Error())

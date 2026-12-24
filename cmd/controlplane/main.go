@@ -49,6 +49,7 @@
 //	CP_WEBHOOK_ALLOWED_CIDRS (faixas da rede interna que os webhooks alcançam,
 //	separadas por vírgula) e CP_WEBHOOK_PROXY (proxy de saída das entregas)
 //	CP_MCP_ALLOWED_CIDRS e CP_MCP_PROXY (o mesmo, para os servidores MCP do cadastro)
+//	CP_MCP_CLIENT_METADATA (true se os servidores de login da internet alcançam CP_PUBLIC_URL)
 //
 // Reserva (ver docs/operations/alta-disponibilidade.md), só no Kubernetes:
 //
@@ -74,6 +75,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -341,6 +343,8 @@ func run(log *slog.Logger) error {
 	importAccounts(ctx, accounts, log)
 	vars := variables.New(store, userSecrets, svc)
 	servers := mcpservers.New(store, userSecrets, svc, networks, mcpClient, log)
+	servers.UseLogins(mcpLogins(publicURL, os.Getenv("CP_MCP_CLIENT_METADATA") == "true"))
+	go servers.WatchLogins(ctx, time.Minute)
 	people := teams.New(store, svc, accounts, vars, servers)
 	people.WouldBlock = imageService.WouldBlock
 	profiles := profiles.New(store, svc, library, relay, log)
@@ -389,7 +393,7 @@ func run(log *slog.Logger) error {
 	}
 	turn.retire()
 	drain, wait := turn.drain()
-	shutDown(log, httpSrv, drain, wait, accounts.Close,
+	shutDown(log, httpSrv, drain, wait, together(accounts.Close, servers.Close),
 		conversations.Wait, // antes das tarefas: responde a quem já mandou uma mensagem
 		automation.Wait,    // antes do serviço: as tarefas abrem trabalho nele
 		hooks.Wait, svc.Wait)
@@ -410,9 +414,32 @@ func serve(ctx context.Context, log *slog.Logger, turn *turn, handler http.Handl
 	return srv, errc
 }
 
+// mcpLogins são os endereços fixos dos logins nos servidores MCP. O documento que descreve a
+// plataforma só é usado se quem instala disse que a internet o alcança.
+func mcpLogins(publicURL string, reachable bool) mcpservers.LoginDeps {
+	base := strings.TrimRight(publicURL, "/")
+	deps := mcpservers.LoginDeps{Callback: base + api.MCPReturnPath, Now: time.Now}
+	if reachable && strings.HasPrefix(base, "https://") {
+		deps.Document = base + api.MCPClientPath
+	}
+	return deps
+}
+
+// together roda tudo ao mesmo tempo e espera o último.
+func together(all ...func()) func() {
+	return func() {
+		var wg sync.WaitGroup
+		for _, one := range all {
+			wg.Go(one)
+		}
+		wg.Wait()
+	}
+}
+
 // A soma cabe no prazo de parada do compose (stop_grace_period) e do chart
 // (terminationGracePeriodSeconds), que é de 3 minutos: até 15 s para os pedidos, 30 s
-// para as tarefas e, antes e depois delas, 1 minuto para as contas (connections.Close).
+// para as tarefas e, antes e depois delas, 1 minuto para as contas (connections.Close) e, junto,
+// 40 s para os logins dos servidores MCP (mcpservers.Close).
 const (
 	drainLimit = 15 * time.Second
 	waitLimit  = 30 * time.Second

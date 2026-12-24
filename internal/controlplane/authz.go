@@ -192,6 +192,10 @@ const (
 	ManageOwnMCP Action = "profile:mcp_manage"
 	// DeleteOwnMCP apaga os servidores MCP da própria pessoa, com a credencial.
 	DeleteOwnMCP Action = "profile:mcp_delete"
+	// ConnectMCP autoriza a plataforma num servidor MCP com a conta da própria pessoa.
+	ConnectMCP Action = "profile:mcp_connect"
+	// DisconnectMCP vê e desfaz as conexões da própria pessoa.
+	DisconnectMCP Action = "profile:mcp_disconnect"
 
 	ViewConnection Action = "connection:view"
 	// EditConnection muda uma conta de código, inclusive o token.
@@ -358,6 +362,8 @@ var rules = map[Action][]Relation{
 	DeleteProfile: {IsOwner, IsFormerOwner},
 	ManageOwnMCP:  {IsOwner},
 	DeleteOwnMCP:  {IsOwner, IsFormerOwner},
+	ConnectMCP:    {IsOwner},
+	DisconnectMCP: {IsOwner, IsFormerOwner},
 
 	// Quem deixou de operar agentes ainda pode apagar os tokens que deixou.
 	ViewConnection:   {IsOwner, IsFormerOwner},

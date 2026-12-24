@@ -44,7 +44,7 @@ func TestMigracaoDosPlaybooksComBancoPopulado(t *testing.T) {
 		MaxMCPServers: 10, MaxMCPKB: 1024, MCPSeconds: 60}); org != want {
 		t.Errorf("organização: %+v", org)
 	}
-	if with != (cp.TeamProfilePolicy{Commands: true, PersonalPlaybooks: true}) || without != cp.DefaultTeamProfilePolicy {
+	if with != (cp.TeamProfilePolicy{Commands: true, PersonalPlaybooks: true, MCPLogins: true}) || without != cp.DefaultTeamProfilePolicy {
 		t.Errorf("times: %+v %+v", with, without)
 	}
 	if tr.Instructions != "soltas" || tr.Playbook != nil {

@@ -4,6 +4,7 @@
 package mcpservers
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -23,16 +24,24 @@ import (
 // Store é o que o serviço guarda e consulta.
 type Store interface {
 	cp.MCPServerStore
+	cp.MCPLoginStore
 	cp.ProfilePolicies
 	GetUser(ctx context.Context, id string) (cp.User, error)
 	ListUsers(ctx context.Context) ([]cp.User, error)
 }
 
-// Vault guarda o valor dos cabeçalhos.
+// Vault guarda o valor dos cabeçalhos, o cadastro nos servidores de login e os tokens das
+// pessoas.
 type Vault interface {
 	MCPHeaders(ctx context.Context, s cp.MCPServer) (map[string]string, bool, error)
 	SetMCPHeaders(ctx context.Context, s cp.MCPServer, values map[string]string) error
 	DeleteMCPHeaders(ctx context.Context, id string) error
+	MCPApp(ctx context.Context, s cp.MCPServer) (cp.MCPApp, error)
+	SetMCPApp(ctx context.Context, s cp.MCPServer, app cp.MCPApp) error
+	DeleteMCPApp(ctx context.Context, serverID string) error
+	MCPGrant(ctx context.Context, l cp.MCPLogin) (cp.MCPGrant, error)
+	SetMCPGrant(ctx context.Context, l cp.MCPLogin, g cp.MCPGrant) error
+	DeleteMCPGrant(ctx context.Context, loginID string) error
 }
 
 // Sandboxes é o que o serviço usa do ciclo de vida das sandboxes.
@@ -43,6 +52,9 @@ type Sandboxes interface {
 	Notify(userID, text string)
 	// DriverNames são as outras pessoas que já conduziram a sandbox.
 	DriverNames(ctx context.Context, sandboxID string) []string
+	// Lent diz se alguém além do dono conduz ou já conduziu a sandbox; na dúvida, sim.
+	Lent(ctx context.Context, sb cp.Sandbox) bool
+	PolicyFor(ctx context.Context, teamID string) (cp.Policy, error)
 }
 
 // Networks diz a que destinos uma sandbox chega.
@@ -62,12 +74,13 @@ type Service struct {
 	locks     sync.Map // por perfil ou servidor: uma mudança de cada vez, no banco e no cofre
 	busy      counter
 	refusals  refusals
+	logins    *logins
 	log       *slog.Logger
 }
 
 // New cria o serviço.
 func New(store Store, vault Vault, sandboxes Sandboxes, networks Networks, client *Client, log *slog.Logger) *Service {
-	return &Service{store: store, vault: vault, sandboxes: sandboxes, networks: networks, client: client, log: log}
+	return &Service{store: store, vault: vault, sandboxes: sandboxes, networks: networks, client: client, logins: newLogins(), log: log}
 }
 
 // warn registra uma falha do cofre ou da rede: quem usa só lê um motivo fixo, e quem opera a
@@ -111,9 +124,17 @@ type Request struct {
 	Description string   `json:"description"`
 	URL         string   `json:"url"`
 	Headers     []Header `json:"headers"`
-	Tools       []string `json:"tools"`
-	Enabled     bool     `json:"enabled"`
-	Unattended  bool     `json:"unattended"`
+	// Auth é headers ou oauth. Sem ele, um servidor novo é headers, e um que existe fica como está.
+	Auth string `json:"auth,omitempty"`
+	// Scopes são as permissões a pedir no login; vazia, as que o servidor disser.
+	Scopes []string `json:"scopes,omitempty"`
+	// ClientID e ClientSecret são os da plataforma no servidor de login, se ele não a cadastra
+	// sozinho. Sem o segredo, fica o que já estava no cofre.
+	ClientID     string   `json:"clientId,omitempty"`
+	ClientSecret string   `json:"clientSecret,omitempty"`
+	Tools        []string `json:"tools"`
+	Enabled      bool     `json:"enabled"`
+	Unattended   bool     `json:"unattended"`
 }
 
 // Change é um servidor mudado a partir da versão que a pessoa leu.
@@ -129,6 +150,8 @@ const (
 	BlockedSecret  = "secret"  // faltam os cabeçalhos no cofre
 	BlockedName    = "name"    // a organização tem um ligado com este nome
 	BlockedTeam    = "team"    // um time da pessoa tem: nas sandboxes dele, vale o do time
+	BlockedLogins  = "logins"  // as regras não aceitam o login de cada pessoa
+	BlockedIssuer  = "issuer"  // falta aprovar o servidor de login
 )
 
 // Item é um servidor na lista.
@@ -137,6 +160,8 @@ type Item struct {
 	// SavedBy é o nome de quem o salvou. Só quem cuida dele o recebe.
 	SavedBy string `json:"savedBy,omitempty"`
 	Blocked string `json:"blocked,omitempty"`
+	// Login é a conexão de quem pede, num servidor com o login de cada pessoa.
+	Login *LoginView `json:"login,omitempty"`
 }
 
 // List são os servidores de um perfil.
@@ -189,8 +214,12 @@ func (s *Service) List(ctx context.Context, user cp.User, ref cp.ProfileRef) (Li
 			item.Blocked = BlockedPolicy
 		case !srv.Ready:
 			item.Blocked = BlockedSecret
+		case srv.Auth == cp.MCPOAuth && !policy.MCPLogins:
+			item.Blocked = BlockedLogins
 		case !unknown && !cp.HostWithin(hosts, srv.Host()):
 			item.Blocked = BlockedNetwork
+		case srv.Auth == cp.MCPOAuth && srv.Issuer == "":
+			item.Blocked = BlockedIssuer
 		default:
 			item.Blocked = above[srv.Name]
 		}
@@ -200,6 +229,11 @@ func (s *Service) List(ctx context.Context, user cp.User, ref cp.ProfileRef) (Li
 				return List{}, err
 			}
 			item.SavedBy = u.Name
+		}
+		if srv.Auth == cp.MCPOAuth {
+			if item.Login, err = s.loginView(ctx, user, srv); err != nil {
+				return List{}, err
+			}
 		}
 		out.Items[i] = item
 	}
@@ -263,6 +297,14 @@ func fill(srv cp.MCPServer, req Request) (out cp.MCPServer, fresh map[string]str
 		}
 		srv.Headers = append(srv.Headers, h.Name)
 	}
+	srv.Auth = cmp.Or(req.Auth, srv.Auth, cp.MCPHeaders)
+	srv.ClientID, srv.Scopes = strings.TrimSpace(req.ClientID), []string{}
+	for _, scope := range req.Scopes {
+		srv.Scopes = append(srv.Scopes, strings.TrimSpace(scope))
+	}
+	if req.ClientSecret != "" && (srv.ClientID == "" || len(req.ClientSecret) > secrets.MaxValueSize || !httpguts.ValidHeaderFieldValue(req.ClientSecret)) {
+		return srv, nil, fmt.Errorf("%w: o segredo do client precisa de um client, e não pode ter quebra de linha nem passar de %d KB", cp.ErrInvalidInput, secrets.MaxValueSize>>10)
+	}
 	return srv, fresh, srv.Check()
 }
 
@@ -279,6 +321,9 @@ func (s *Service) Create(ctx context.Context, user cp.User, ref cp.ProfileRef, r
 		return cp.MCPServer{}, err
 	}
 	policy, err := s.policyFor(ctx, ref)
+	if err == nil {
+		err = acceptLogin(policy, srv)
+	}
 	if err != nil {
 		return cp.MCPServer{}, err
 	}
@@ -287,7 +332,11 @@ func (s *Service) Create(ctx context.Context, user cp.User, ref cp.ProfileRef, r
 	if err := s.store.CreateMCPServer(ctx, srv, policy.MaxMCPServers); err != nil {
 		return cp.MCPServer{}, taken(err, srv)
 	}
-	if err := s.keep(ctx, srv, values); err != nil {
+	err = s.keepApp(ctx, srv, req.ClientSecret, true)
+	if err == nil {
+		err = s.keep(ctx, srv, values)
+	}
+	if err != nil {
 		// O cofre pode ter gravado e só a resposta se perdido.
 		return cp.MCPServer{}, errors.Join(err, s.drop(context.WithoutCancel(ctx), srv))
 	}
@@ -302,6 +351,14 @@ func (s *Service) policyFor(ctx context.Context, ref cp.ProfileRef) (cp.ProfileP
 		err = fmt.Errorf("%w: a organização não aceita servidores MCP pessoais", cp.ErrConflict)
 	}
 	return policy, err
+}
+
+// acceptLogin recusa o servidor com o login de cada pessoa onde as regras não o aceitam.
+func acceptLogin(policy cp.ProfilePolicy, srv cp.MCPServer) error {
+	if srv.Auth == cp.MCPOAuth && !policy.MCPLogins {
+		return fmt.Errorf("%w: as regras não aceitam servidores MCP com o login de cada pessoa", cp.ErrConflict)
+	}
+	return nil
 }
 
 func taken(err error, srv cp.MCPServer) error {
@@ -373,7 +430,11 @@ func (s *Service) Update(ctx context.Context, user cp.User, id string, req Chang
 	}
 	// Desligar, ou tirar das tarefas, vale mesmo onde a regra não aceita mais o servidor.
 	if srv.Enabled {
-		if _, err := s.policyFor(ctx, srv.ProfileRef); err != nil {
+		policy, err := s.policyFor(ctx, srv.ProfileRef)
+		if err == nil {
+			err = acceptLogin(policy, srv)
+		}
+		if err != nil {
 			return cp.MCPServer{}, err
 		}
 	}
@@ -388,9 +449,22 @@ func (s *Service) Update(ctx context.Context, user cp.User, id string, req Chang
 	if srv.URL != old.URL {
 		srv.Seen, srv.Changed, srv.Noticed = nil, nil, false // é outro servidor: o que se conferiu não vale
 	}
+	// Para outro endereço, ou outro client, o login aprovado e as conexões não valem.
+	another := srv.URL != old.URL || srv.Auth != old.Auth || srv.ClientID != old.ClientID
+	if another {
+		srv.Issuer = ""
+	}
 	srv.Ready, srv.SavedBy = false, user.ID
 	if err := s.store.UpdateMCPServer(ctx, srv); err != nil {
 		return cp.MCPServer{}, taken(err, srv)
+	}
+	if another {
+		if err := s.dropLogins(ctx, old); err != nil {
+			return cp.MCPServer{}, err
+		}
+	}
+	if err := s.keepApp(ctx, srv, req.ClientSecret, another || !old.Ready); err != nil {
+		return cp.MCPServer{}, err
 	}
 	if err := s.keep(ctx, srv, values); err != nil {
 		return cp.MCPServer{}, err
@@ -450,6 +524,12 @@ func (s *Service) empty(ctx context.Context, srv cp.MCPServer) error {
 	if err := s.store.UpdateMCPServer(ctx, now); err != nil {
 		return err
 	}
+	if err := s.dropLogins(ctx, now); err != nil {
+		return err
+	}
+	if err := s.vault.DeleteMCPApp(ctx, srv.ID); err != nil {
+		return s.vaultDown(ctx, srv, err)
+	}
 	if err := s.vault.DeleteMCPHeaders(ctx, srv.ID); err != nil {
 		return s.vaultDown(ctx, srv, err)
 	}
@@ -488,7 +568,7 @@ func (s *Service) audit(ctx context.Context, user cp.User, verb string, srv cp.M
 	if len(srv.Tools) > 0 {
 		tools = fmt.Sprintf("%d ferramentas", len(srv.Tools))
 	}
-	s.record(ctx, user, verb, srv, fmt.Sprintf("%s, cabeçalhos: %d, %s, ligado=%t, tarefas=%t", srv.Origin(), len(srv.Headers), tools, srv.Enabled, srv.Unattended))
+	s.record(ctx, user, verb, srv, fmt.Sprintf("%s, credencial=%s, cabeçalhos: %d, %s, ligado=%t, tarefas=%t", srv.Origin(), srv.Auth, len(srv.Headers), tools, srv.Enabled, srv.Unattended))
 }
 
 func (s *Service) record(ctx context.Context, user cp.User, verb string, srv cp.MCPServer, extra string) {
@@ -531,6 +611,9 @@ func (s *Service) ForSandbox(ctx context.Context, sb cp.Sandbox, owner cp.User) 
 		}
 		// O nome é do nível de cima mesmo que ele não chegue agora: outro não toma o lugar dele.
 		names[srv.Name] = true
+		if srv.Auth == cp.MCPOAuth && (!policy.MCPLogins || srv.Issuer == "") {
+			continue
+		}
 		if srv.Ready && (!alone || srv.Unattended) {
 			out = append(out, srv)
 		}

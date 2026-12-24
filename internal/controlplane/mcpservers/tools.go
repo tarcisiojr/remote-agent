@@ -31,6 +31,8 @@ type Report struct {
 	Tools []Tool `json:"tools"`
 	// Reason é por que ele não respondeu; vazio, respondeu.
 	Reason Reason `json:"reason,omitempty"`
+	// Login é onde se faz o login, num servidor que pede o de cada pessoa.
+	Login *FoundLogin `json:"login,omitempty"`
 }
 
 // maxShown é quanto da descrição de uma ferramenta a tela recebe.
@@ -54,8 +56,24 @@ func (s *Service) Test(ctx context.Context, user cp.User, id string) (Report, er
 	if !cp.HostWithin(hosts, srv.Host()) {
 		return Report{Tools: []Tool{}, Reason: ReasonNetwork}, nil
 	}
-	headers, err := s.headers(ctx, srv)
-	if err != nil {
+	var headers map[string]string
+	var login cp.MCPLogin
+	var found *FoundLogin
+	if srv.Auth == cp.MCPOAuth {
+		if found, err = s.findLogin(ctx, user, srv); err != nil {
+			var failed *Failure
+			if !errors.As(err, &failed) {
+				return Report{}, err
+			}
+			return Report{Tools: []Tool{}, Reason: failed.Reason, Login: found}, nil
+		}
+		// As ferramentas só aparecem com a conta de quem testa.
+		var token string
+		if login, token, err = s.ownToken(ctx, user, srv); err != nil || token == "" {
+			return Report{Tools: []Tool{}, Login: found}, err
+		}
+		headers = bearer(token)
+	} else if headers, err = s.headers(ctx, srv); err != nil {
 		return Report{}, err
 	}
 	leave, ok := s.busy.enter("teste:" + user.ID)
@@ -63,14 +81,22 @@ func (s *Service) Test(ctx context.Context, user cp.User, id string) (Report, er
 		return Report{}, fmt.Errorf("%w: %w", cp.ErrConflict, errBusy)
 	}
 	defer leave()
-	found, err := s.client.tools(ctx, srv, headers, limitsOf(policy))
+	var tools []*mcp.Tool
+	err = s.send(ctx, srv, login, headers, func(headers map[string]string) (err error) {
+		tools, err = s.client.tools(ctx, srv, headers, limitsOf(policy))
+		return err
+	})
+	var waits hold
+	if errors.As(err, &waits) { // o login de quem testa precisa ser refeito, e a tela já diz
+		return Report{Tools: []Tool{}, Login: found}, nil
+	}
 	if err != nil {
 		var failed *Failure
 		if !errors.As(err, &failed) {
 			failed = &Failure{Reason: ReasonRejected} // o texto do erro é do servidor
 		}
 		s.warn(ctx, srv, failed.cause)
-		return Report{Tools: []Tool{}, Reason: failed.Reason}, nil
+		return Report{Tools: []Tool{}, Reason: failed.Reason, Login: found}, nil
 	}
 	defer s.lock(id)()
 	now, err := s.store.GetMCPServer(ctx, id)
@@ -80,10 +106,10 @@ func (s *Service) Test(ctx context.Context, user cp.User, id string) (Report, er
 	if now.URL != srv.URL {
 		return Report{}, fmt.Errorf("%w: o servidor mudou durante o teste; teste de novo", cp.ErrConflict)
 	}
-	seen := prints(found)
+	seen := prints(tools)
 	changed := append(differs(now, seen), now.Changed...)
-	out := Report{Tools: []Tool{}}
-	for _, t := range found {
+	out := Report{Tools: []Tool{}, Login: found}
+	for _, t := range tools {
 		if cp.ValidMCPTool(t.Name) {
 			out.Tools = append(out.Tools, Tool{t.Name, plain(t.Description), srv.Allows(t.Name), slices.Contains(changed, t.Name)})
 		}
@@ -121,6 +147,11 @@ func differs(srv cp.MCPServer, now map[string]string) []string {
 		return out
 	}
 	for _, name := range slices.Sorted(maps.Keys(now)) {
+		// Com o login de cada pessoa, cada conta pode ver ferramentas diferentes: uma que falta na
+		// conferência pode ser só de outra conta.
+		if srv.Auth == cp.MCPOAuth && srv.Seen[name] == "" {
+			continue
+		}
 		if srv.Allows(name) && srv.Seen[name] != now[name] {
 			out = append(out, name)
 		}

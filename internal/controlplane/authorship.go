@@ -234,6 +234,18 @@ func (s *Service) DriverNames(ctx context.Context, sandboxID string) []string {
 	return names
 }
 
+// Lent diz se alguém além do dono conduz ou já conduziu a sandbox: o agente pode estar fazendo
+// o que essa pessoa pediu. Na dúvida, sim.
+func (s *Service) Lent(ctx context.Context, sb Sandbox) bool {
+	drivers, err := s.store.SandboxDrivers(ctx, sb.ID)
+	if err != nil || slices.ContainsFunc(drivers, func(u User) bool { return u.ID != sb.OwnerID }) {
+		return true
+	}
+	// O controle já dado conta antes da primeira tecla, que o Relay leva um instante para contar.
+	open, err := s.store.SessionDrives(ctx, DriveFilter{SandboxID: sb.ID})
+	return err != nil || slices.ContainsFunc(open, func(d SessionDrive) bool { return d.UserID != sb.OwnerID })
+}
+
 // Unattended diz se quem chama trabalha sem ninguém por perto. A origem da sandbox o
 // servidor sabe; a sessão é ela quem diz. Uma sessão que não se reconhece conta como de
 // tarefa se alguma já rodou ali, e na dúvida também.

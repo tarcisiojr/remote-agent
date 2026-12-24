@@ -31,10 +31,10 @@ func (m *MCPServerRoutes) Register(mux *http.ServeMux, s *Server) {
 	s.routes(mux,
 		route{
 			pattern: "GET /api/v1/profiles/{level}/mcp-servers", summary: "Lista os servidores MCP de um perfil", handler: m.list, out: mcpservers.List{},
-			note: level + " `blocked` diz por que um servidor ligado não chega às sandboxes: `policy` (regras), `network` (destino), `secret` (sem credencial), `name` (a organização tem um com este nome) ou `team` (um time seu tem).",
+			note: level + " `blocked` diz por que um servidor ligado não chega às sandboxes: `policy` (regras), `network` (destino), `secret` (sem credencial), `name` (a organização tem um com este nome), `team` (um time seu tem), `logins` (as regras não aceitam o login de cada pessoa) ou `issuer` (falta aprovar o endereço de login). `login` é a sua conexão, num servidor com `auth` igual a `oauth`.",
 		},
 		route{
-			pattern: "POST /api/v1/profiles/{level}/mcp-servers", summary: "Cadastra um servidor MCP", handler: m.create, note: level + " " + saved + "`tools` vazia libera todas as ferramentas.",
+			pattern: "POST /api/v1/profiles/{level}/mcp-servers", summary: "Cadastra um servidor MCP", handler: m.create, note: level + " " + saved + "`tools` vazia libera todas as ferramentas. Com `auth` igual a `oauth`, cada pessoa usa o próprio login: não há cabeçalhos, e `clientId` e `clientSecret` só são precisos se o servidor de login não cadastra a plataforma sozinho.",
 			body: mcpservers.Request{}, needs: needs, status: http.StatusCreated, out: cp.MCPServer{},
 		},
 		route{
@@ -44,9 +44,10 @@ func (m *MCPServerRoutes) Register(mux *http.ServeMux, s *Server) {
 		route{pattern: "DELETE /api/v1/mcp-servers/{id}", summary: "Apaga um servidor MCP", handler: m.delete},
 		route{
 			pattern: "POST /api/v1/mcp-servers/{id}/test", summary: "Pergunta ao servidor MCP que ferramentas ele tem", handler: m.test, status: http.StatusOK, out: mcpservers.Report{},
-			note: "`reason` diz por que ele não respondeu: `network`, `address`, `no_answer`, `tls`, `denied`, `rejected`, `protocol` ou `too_big`. A resposta crua nunca é repetida.",
+			note: "`reason` diz por que ele não respondeu: `network`, `address`, `no_answer`, `tls`, `denied`, `rejected`, `protocol` ou `too_big`. Num servidor com o login de cada pessoa, `login` traz o endereço de login a aprovar, `reason` pode ser também `login_*`, e as ferramentas só aparecem se você estiver conectado. A resposta crua nunca é repetida.",
 		},
 	)
+	m.loginRoutes(mux, s)
 	handler := mcp.NewStreamableHTTPHandler(func(r *http.Request) *mcp.Server {
 		return r.Context().Value(accessKey{}).(*mcpservers.Access).Server()
 	}, &mcp.StreamableHTTPOptions{Stateless: true, JSONResponse: true, MaxRequestBodyBytes: maxBodySize})

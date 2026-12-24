@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"strings"
 	"sync"
 	"time"
 
@@ -12,6 +13,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	cp "remote-agents/internal/controlplane"
+	"remote-agents/internal/controlplane/mcpauth"
 	"remote-agents/internal/controlplane/outbound"
 	"remote-agents/internal/standby"
 )
@@ -42,6 +44,15 @@ var text = map[Reason]string{
 	ReasonRejected: "o servidor recusou o pedido",
 	ReasonProtocol: "a resposta não é a de um servidor MCP",
 	ReasonTooBig:   "a resposta passa do tamanho que a organização aceita",
+
+	ReasonLoginDown:     "o servidor de login não respondeu, ou o endereço dele não pode ser alcançado",
+	ReasonNoLogin:       "o servidor não diz onde se faz o login",
+	ReasonLoginResource: "o login que o servidor indica é de outro endereço",
+	ReasonLoginMetadata: "o servidor de login não segue o que a especificação exige",
+	ReasonLoginPKCE:     "o servidor de login não aceita PKCE com S256",
+	ReasonLoginClient:   "o servidor de login não cadastrou a plataforma sozinho; quem cuida do servidor precisa informar o client",
+	ReasonLoginChanged:  "o servidor passou a indicar um endereço de login que ninguém aprovou; quem cuida dele precisa conferir",
+	ReasonScope:         "falta uma permissão no login da pessoa; peça a ela que autorize de novo em " + whereToConnect,
 }
 
 // Failure é um pedido que o servidor não atendeu.
@@ -49,6 +60,9 @@ type Failure struct {
 	Reason Reason
 	// cause é o erro da conexão, só para o registro da plataforma.
 	cause error
+	// refused diz que o servidor não aceitou o token (401), e scopes, o que faltou nele (403).
+	refused bool
+	scopes  []string
 }
 
 func (f *Failure) Error() string { return text[f.Reason] }
@@ -67,6 +81,7 @@ const legacyProtocol = "2025-06-18"
 type Client struct {
 	guard     outbound.Guard
 	transport *http.Transport
+	auth      *mcpauth.Client
 }
 
 // NewClient lê a configuração da instalação: as faixas internas liberadas e o proxy de
@@ -78,7 +93,7 @@ func NewClient(allowedCIDRs, proxy string) (*Client, error) {
 	}
 	transport.DisableKeepAlives = false // os pedidos de uma sessão usam a mesma conexão
 	transport.IdleConnTimeout = 30 * time.Second
-	return &Client{guard: guard, transport: transport}, nil
+	return &Client{guard: guard, transport: transport, auth: mcpauth.New(guard, transport)}, nil
 }
 
 // WrapDial troca como os pedidos conectam (ver outbound.WrapDial). Chame antes de usar.
@@ -105,6 +120,9 @@ type trip struct {
 	left  int64
 	why   Reason
 	cause error // o erro da conexão, para o registro da plataforma
+	// Ver Failure.
+	refused bool
+	scopes  []string
 }
 
 func (t *trip) fail(why Reason) {
@@ -149,12 +167,24 @@ func (t *trip) RoundTrip(r *http.Request) (*http.Response, error) {
 	switch code := resp.StatusCode; {
 	case r.Method == http.MethodDelete: // encerrar a sessão é opcional
 	case code == http.StatusUnauthorized || code == http.StatusForbidden:
+		t.denied(resp)
 		t.fail(ReasonDenied)
 	case code < 200 || code > 299:
 		t.fail(ReasonRejected)
 	}
 	resp.Body = &counted{resp.Body, t}
 	return resp, nil
+}
+
+// denied guarda o que o servidor disse do token que recusou.
+func (t *trip) denied(resp *http.Response) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if resp.StatusCode == http.StatusUnauthorized {
+		t.refused = true
+	} else if said := mcpauth.Bearer(resp.Header); said["error"] == "insufficient_scope" {
+		t.scopes = cp.CleanMCPScopes(strings.Fields(said["scope"]))
+	}
 }
 
 var errTooBig = errors.New("resposta grande demais")
@@ -210,7 +240,7 @@ func explain(ctx context.Context, err error, t *trip, m mask) error {
 	case err == nil:
 		return nil
 	case why != "":
-		return &Failure{why, t.cause}
+		return &Failure{Reason: why, cause: t.cause, refused: t.refused, scopes: t.scopes}
 	case ctx.Err() != nil:
 		return &Failure{Reason: ReasonNoAnswer}
 	case errors.As(err, &answered):

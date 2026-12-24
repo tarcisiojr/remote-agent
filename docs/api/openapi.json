@@ -4650,6 +4650,15 @@
         },
         "additionalProperties": false
       },
+      "IssuerRequestInput": {
+        "type": "object",
+        "properties": {
+          "issuer": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
       "LevelSetting": {
         "type": "object",
         "properties": {
@@ -5097,6 +5106,15 @@
           "enabled"
         ]
       },
+      "LoginRequestInput": {
+        "type": "object",
+        "properties": {
+          "unattended": {
+            "type": "boolean"
+          }
+        },
+        "additionalProperties": false
+      },
       "LoginRules": {
         "type": "object",
         "properties": {
@@ -5159,11 +5177,26 @@
           "url": {
             "type": "string"
           },
+          "auth": {
+            "type": "string"
+          },
           "headers": {
             "type": "array",
             "items": {
               "type": "string"
             }
+          },
+          "scopes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "clientId": {
+            "type": "string"
+          },
+          "issuer": {
+            "type": "string"
           },
           "tools": {
             "type": "array",
@@ -5204,7 +5237,9 @@
           "name",
           "description",
           "url",
+          "auth",
           "headers",
+          "scopes",
           "tools",
           "enabled",
           "unattended",
@@ -5213,6 +5248,31 @@
           "version",
           "createdAt",
           "updatedAt"
+        ]
+      },
+      "McpserversAuthorization": {
+        "type": "object",
+        "properties": {
+          "state": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          },
+          "server": {
+            "type": "string"
+          },
+          "level": {
+            "type": "string"
+          },
+          "teamId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "state",
+          "server",
+          "level"
         ]
       },
       "McpserversChangeInput": {
@@ -5233,6 +5293,21 @@
               "$ref": "#/components/schemas/McpserversHeaderInput"
             }
           },
+          "auth": {
+            "type": "string"
+          },
+          "scopes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "clientId": {
+            "type": "string"
+          },
+          "clientSecret": {
+            "type": "string"
+          },
           "tools": {
             "type": "array",
             "items": {
@@ -5250,6 +5325,55 @@
           }
         },
         "additionalProperties": false
+      },
+      "McpserversDisconnected": {
+        "type": "object",
+        "properties": {
+          "revocation": {
+            "type": "string"
+          },
+          "issuer": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "revocation",
+          "issuer"
+        ]
+      },
+      "McpserversFoundLogin": {
+        "type": "object",
+        "properties": {
+          "issuer": {
+            "type": "string"
+          },
+          "host": {
+            "type": "string"
+          },
+          "scopes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "client": {
+            "type": "string"
+          },
+          "callbackUrl": {
+            "type": "string"
+          },
+          "approved": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "issuer",
+          "host",
+          "scopes",
+          "client",
+          "callbackUrl",
+          "approved"
+        ]
       },
       "McpserversHeaderInput": {
         "type": "object",
@@ -5284,11 +5408,26 @@
           "url": {
             "type": "string"
           },
+          "auth": {
+            "type": "string"
+          },
           "headers": {
             "type": "array",
             "items": {
               "type": "string"
             }
+          },
+          "scopes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "clientId": {
+            "type": "string"
+          },
+          "issuer": {
+            "type": "string"
           },
           "tools": {
             "type": "array",
@@ -5327,6 +5466,16 @@
           },
           "blocked": {
             "type": "string"
+          },
+          "login": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/McpserversLoginView"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -5335,7 +5484,9 @@
           "name",
           "description",
           "url",
+          "auth",
           "headers",
+          "scopes",
           "tools",
           "enabled",
           "unattended",
@@ -5376,6 +5527,111 @@
           "allowed"
         ]
       },
+      "McpserversLoginView": {
+        "type": "object",
+        "properties": {
+          "state": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "scopes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "wanted": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "unattended": {
+            "type": "boolean"
+          },
+          "since": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "state",
+          "scopes",
+          "wanted",
+          "unattended"
+        ]
+      },
+      "McpserversOwnLogin": {
+        "type": "object",
+        "properties": {
+          "serverId": {
+            "type": "string"
+          },
+          "server": {
+            "type": "string"
+          },
+          "level": {
+            "type": "string"
+          },
+          "teamId": {
+            "type": "string"
+          },
+          "url": {
+            "type": "string"
+          },
+          "issuer": {
+            "type": "string"
+          },
+          "idle": {
+            "type": "boolean"
+          },
+          "state": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "scopes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "wanted": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "unattended": {
+            "type": "boolean"
+          },
+          "since": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "serverId",
+          "server",
+          "level",
+          "url",
+          "issuer",
+          "idle",
+          "state",
+          "scopes",
+          "wanted",
+          "unattended"
+        ]
+      },
       "McpserversReport": {
         "type": "object",
         "properties": {
@@ -5387,6 +5643,16 @@
           },
           "reason": {
             "type": "string"
+          },
+          "login": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/McpserversFoundLogin"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -5411,6 +5677,21 @@
               "$ref": "#/components/schemas/McpserversHeaderInput"
             }
           },
+          "auth": {
+            "type": "string"
+          },
+          "scopes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "clientId": {
+            "type": "string"
+          },
+          "clientSecret": {
+            "type": "string"
+          },
           "tools": {
             "type": "array",
             "items": {
@@ -5425,6 +5706,32 @@
           }
         },
         "additionalProperties": false
+      },
+      "McpserversStarted": {
+        "type": "object",
+        "properties": {
+          "url": {
+            "type": "string"
+          },
+          "host": {
+            "type": "string"
+          },
+          "issuer": {
+            "type": "string"
+          },
+          "scopes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "url",
+          "host",
+          "issuer",
+          "scopes"
+        ]
       },
       "McpserversTool": {
         "type": "object",
@@ -6416,6 +6723,20 @@
           "revision"
         ]
       },
+      "OwnLogins": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/McpserversOwnLogin"
+            }
+          }
+        },
+        "required": [
+          "items"
+        ]
+      },
       "PageInfo": {
         "type": "object",
         "properties": {
@@ -7385,6 +7706,9 @@
           "personalMcp": {
             "type": "boolean"
           },
+          "mcpLogins": {
+            "type": "boolean"
+          },
           "maxMcpServers": {
             "type": "integer"
           },
@@ -7405,6 +7729,7 @@
           "personalPlaybooks",
           "maxPlaybooks",
           "personalMcp",
+          "mcpLogins",
           "maxMcpServers",
           "maxMcpKb",
           "mcpSeconds"
@@ -7438,6 +7763,9 @@
             "type": "integer"
           },
           "personalMcp": {
+            "type": "boolean"
+          },
+          "mcpLogins": {
             "type": "boolean"
           },
           "maxMcpServers": {
@@ -10764,13 +11092,17 @@
           },
           "personalMcp": {
             "type": "boolean"
+          },
+          "mcpLogins": {
+            "type": "boolean"
           }
         },
         "required": [
           "personalSkills",
           "commands",
           "personalPlaybooks",
-          "personalMcp"
+          "personalMcp",
+          "mcpLogins"
         ]
       },
       "TeamProfilePolicyInput": {
@@ -10786,6 +11118,9 @@
             "type": "boolean"
           },
           "personalMcp": {
+            "type": "boolean"
+          },
+          "mcpLogins": {
             "type": "boolean"
           }
         },
@@ -19070,6 +19405,82 @@
         ]
       }
     },
+    "/api/v1/mcp-authorizations/{id}": {
+      "get": {
+        "description": "Só pelo navegador: não aceita token de API.",
+        "operationId": "getMcpAuthorizationsById",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/McpserversAuthorization"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Diz como terminou uma autorização num servidor MCP",
+        "tags": [
+          "mcp-authorizations"
+        ]
+      }
+    },
+    "/api/v1/mcp-logins": {
+      "get": {
+        "description": "Também as de servidores que você não recebe mais, para poder desfazê-las.\n\nSó pelo navegador: não aceita token de API.",
+        "operationId": "getMcpLogins",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OwnLogins"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Lista as suas conexões a servidores MCP",
+        "tags": [
+          "mcp-logins"
+        ]
+      }
+    },
     "/api/v1/mcp-servers/{id}": {
       "delete": {
         "description": "Só pelo navegador: não aceita token de API.",
@@ -19173,9 +19584,215 @@
         ]
       }
     },
+    "/api/v1/mcp-servers/{id}/issuer": {
+      "put": {
+        "description": "É o `issuer` que o teste mostrou. O servidor é perguntado de novo: se ele indica outro, a resposta é 409. Trocar o que já foi aprovado desfaz as conexões de todos.\n\nSó pelo navegador: não aceita token de API.",
+        "operationId": "putMcpServersByIdIssuer",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "allOf": [
+                  {
+                    "$ref": "#/components/schemas/IssuerRequestInput"
+                  },
+                  {
+                    "required": [
+                      "issuer"
+                    ]
+                  }
+                ]
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MCPServer"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Aprova o endereço de login de um servidor MCP",
+        "tags": [
+          "mcp-servers"
+        ]
+      }
+    },
+    "/api/v1/mcp-servers/{id}/login": {
+      "delete": {
+        "description": "Ela para na hora. `revocation` diz o que houve no servidor de login: `revoked`, `failed` (ele não confirmou) ou `manual` (ele não oferece, e resta revogar lá).\n\nSó pelo navegador: não aceita token de API.",
+        "operationId": "deleteMcpServersByIdLogin",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/McpserversDisconnected"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Desfaz a sua conexão a um servidor MCP",
+        "tags": [
+          "mcp-servers"
+        ]
+      },
+      "patch": {
+        "description": "`unattended` libera as tarefas que rodam sem ninguém por perto. Nasce desligado, e o servidor e as regras também precisam deixar.\n\nSó pelo navegador: não aceita token de API.",
+        "operationId": "patchMcpServersByIdLogin",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "allOf": [
+                  {
+                    "$ref": "#/components/schemas/LoginRequestInput"
+                  },
+                  {
+                    "required": [
+                      "unattended"
+                    ]
+                  }
+                ]
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/McpserversLoginView"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Escolhe se as tarefas usam a sua conexão",
+        "tags": [
+          "mcp-servers"
+        ]
+      },
+      "post": {
+        "description": "Mostre `host` à pessoa antes de abrir `url`: é onde ela vai autorizar. A volta é por `/?mcp_login=\u003cid\u003e` ou `/?mcp_login_error=\u003cmotivo\u003e` (`session`, `other` ou `expired`), no mesmo login em que começou.\n\nSó pelo navegador: não aceita token de API.",
+        "operationId": "postMcpServersByIdLogin",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/McpserversStarted"
+                }
+              }
+            },
+            "description": "Created"
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Começa a conectar a sua conta a um servidor MCP",
+        "tags": [
+          "mcp-servers"
+        ]
+      }
+    },
     "/api/v1/mcp-servers/{id}/test": {
       "post": {
-        "description": "`reason` diz por que ele não respondeu: `network`, `address`, `no_answer`, `tls`, `denied`, `rejected`, `protocol` ou `too_big`. A resposta crua nunca é repetida.\n\nSó pelo navegador: não aceita token de API.",
+        "description": "`reason` diz por que ele não respondeu: `network`, `address`, `no_answer`, `tls`, `denied`, `rejected`, `protocol` ou `too_big`. Num servidor com o login de cada pessoa, `login` traz o endereço de login a aprovar, `reason` pode ser também `login_*`, e as ferramentas só aparecem se você estiver conectado. A resposta crua nunca é repetida.\n\nSó pelo navegador: não aceita token de API.",
         "operationId": "postMcpServersByIdTest",
         "parameters": [
           {
@@ -23243,7 +23860,8 @@
                       "personalMcp",
                       "maxMcpServers",
                       "maxMcpKb",
-                      "mcpSeconds"
+                      "mcpSeconds",
+                      "mcpLogins"
                     ]
                   }
                 ]
@@ -23497,7 +24115,7 @@
     },
     "/api/v1/profiles/{level}/mcp-servers": {
       "get": {
-        "description": "`level` é `me` (os seus), `organization` ou o id de um time. `blocked` diz por que um servidor ligado não chega às sandboxes: `policy` (regras), `network` (destino), `secret` (sem credencial), `name` (a organização tem um com este nome) ou `team` (um time seu tem).\n\nSó pelo navegador: não aceita token de API.",
+        "description": "`level` é `me` (os seus), `organization` ou o id de um time. `blocked` diz por que um servidor ligado não chega às sandboxes: `policy` (regras), `network` (destino), `secret` (sem credencial), `name` (a organização tem um com este nome), `team` (um time seu tem), `logins` (as regras não aceitam o login de cada pessoa) ou `issuer` (falta aprovar o endereço de login). `login` é a sua conexão, num servidor com `auth` igual a `oauth`.\n\nSó pelo navegador: não aceita token de API.",
         "operationId": "getProfilesByLevelMcpServers",
         "parameters": [
           {
@@ -23538,7 +24156,7 @@
         ]
       },
       "post": {
-        "description": "`level` é `me` (os seus), `organization` ou o id de um time. O valor de um cabeçalho nunca volta. `tools` vazia libera todas as ferramentas.\n\nSó pelo navegador: não aceita token de API.",
+        "description": "`level` é `me` (os seus), `organization` ou o id de um time. O valor de um cabeçalho nunca volta. `tools` vazia libera todas as ferramentas. Com `auth` igual a `oauth`, cada pessoa usa o próprio login: não há cabeçalhos, e `clientId` e `clientSecret` só são precisos se o servidor de login não cadastra a plataforma sozinho.\n\nSó pelo navegador: não aceita token de API.",
         "operationId": "postProfilesByLevelMcpServers",
         "parameters": [
           {
@@ -30320,7 +30938,8 @@
                       "personalSkills",
                       "commands",
                       "personalPlaybooks",
-                      "personalMcp"
+                      "personalMcp",
+                      "mcpLogins"
                     ]
                   }
                 ]

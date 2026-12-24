@@ -585,6 +585,7 @@ type Store interface {
 	ConnectionStore
 	VariableStore
 	MCPServerStore
+	MCPLoginStore
 	TaskVariableStore
 	CodeAppStore
 	LimitStore

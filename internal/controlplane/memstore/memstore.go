@@ -100,6 +100,7 @@ type Store struct {
 	variables  map[string]cp.Variable
 	mcpServers map[string]cp.MCPServer
 	chat       chatData
+	mcpLogins  map[string]cp.MCPLogin
 }
 
 // New cria um Store vazio.
@@ -144,6 +145,7 @@ func New() *Store {
 		budgets:       map[string]teamBudget{},
 		variables:     map[string]cp.Variable{},
 		mcpServers:    map[string]cp.MCPServer{},
+		mcpLogins:     map[string]cp.MCPLogin{},
 		loginGroups:   map[string]cp.LoginGroups{}, groupsNoticeAt: map[string]time.Time{},
 		recovery:    map[string][]string{},
 		loginSteps:  map[string]loginStep{},

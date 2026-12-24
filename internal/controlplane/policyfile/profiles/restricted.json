@@ -35,6 +35,7 @@
     "noWebhooks": true,
     "profiles": {
       "commands": false,
+      "mcpLogins": false,
       "personalMcp": false,
       "personalPlaybooks": false,
       "personalSkills": false

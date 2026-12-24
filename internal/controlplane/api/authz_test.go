@@ -270,8 +270,10 @@ var routeAccess = map[string]struct {
 	"PUT /mcp-servers/{id}":                      {mcpBody, []string{"maintainer", "admin"}},
 	"DELETE /mcp-servers/{id}":                   {"", []string{"maintainer", "admin"}},
 	"POST /mcp-servers/{id}/test":                {"", []string{"maintainer", "admin"}},
+	"PUT /mcp-servers/{id}/issuer":               {`{"issuer":"https://login.example.com"}`, []string{"maintainer", "admin"}},
+	"POST /mcp-servers/{id}/login":               {"", []string{"dona", "membro", "maintainer", "admin"}},
 	"GET /teams/{id}/profile-policy":             {"", []string{"dona", "membro", "maintainer", "admin"}},
-	"PUT /teams/{id}/profile-policy":             {`{"personalSkills":true,"commands":false,"personalPlaybooks":true,"personalMcp":true}`, []string{"admin"}},
+	"PUT /teams/{id}/profile-policy":             {`{"personalSkills":true,"commands":false,"personalPlaybooks":true,"personalMcp":true,"mcpLogins":true}`, []string{"admin"}},
 	"GET /sandboxes/{id}/profile":                {"", []string{"dona"}},
 	"POST /sandboxes/{id}/profile":               {"", []string{"dona"}},
 	"GET /connections/{id}/repositories":         {"", []string{"dona"}},
@@ -359,6 +361,9 @@ var otherRoutes = map[string]string{
 	"GET /connection-authorizations/{id}":          "a autorização é procurada só entre as da sessão de quem pede; ver TestConectarPelaAplicacaoNaAPI",
 	"POST /connection-authorizations/{id}/confirm": "a autorização é procurada só entre as da sessão de quem pede",
 	"DELETE /connection-authorizations/{id}":       "a autorização é procurada só entre as da sessão de quem pede",
+	"PATCH /mcp-servers/{id}/login":                "a conexão é procurada só entre as de quem pede; ver TestLoginNosServidoresMCPPelaAPI",
+	"DELETE /mcp-servers/{id}/login":               "a conexão é procurada só entre as de quem pede; ver TestLoginNosServidoresMCPPelaAPI",
+	"GET /mcp-authorizations/{id}":                 "a autorização é procurada só entre as da sessão de quem pede; ver TestLoginNosServidoresMCPPelaAPI",
 }
 
 // organizationRoutes não recebem id e são só de quem cuida da organização: 403
@@ -466,6 +471,7 @@ var openRoutes = map[string]string{
 	"GET /variables":                        "só os nomes das variáveis da pessoa",
 	"PUT /variables":                        "guarda uma variável da própria pessoa",
 	"GET /secrets":                          "só os nomes das variáveis da pessoa",
+	"GET /mcp-logins":                       "só as conexões da pessoa; ver TestLoginNosServidoresMCPPelaAPI",
 	"GET /connections":                      "só as contas da pessoa",
 	"POST /connections":                     "conecta uma conta à própria pessoa",
 	"GET /connections/match":                "procura só entre as contas da pessoa",

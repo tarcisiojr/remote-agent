@@ -8,7 +8,7 @@ import (
 
 func TestServidorMCPValido(t *testing.T) {
 	ok := MCPServer{
-		ProfileRef: ProfileRef{Level: ProfileTeam, TeamID: "web"}, Name: "busca", Description: "Busca na documentação.",
+		ProfileRef: ProfileRef{Level: ProfileTeam, TeamID: "web"}, Name: "busca", Auth: MCPHeaders, Description: "Busca na documentação.",
 		URL: "https://MCP.example.com:8443/v1/mcp", Headers: []string{"Authorization", "X-Api-Key"}, Tools: []string{"docs.search"},
 	}
 	if err := ok.Check(); err != nil {
@@ -47,6 +47,13 @@ func TestServidorMCPValido(t *testing.T) {
 		"cabeçalhos demais":    func(s *MCPServer) { s.Headers = make([]string, 9) },
 		"ferramenta inválida":  func(s *MCPServer) { s.Tools = []string{"apagar tudo"} },
 		"ferramentas demais":   func(s *MCPServer) { s.Tools = make([]string, 201) },
+		"credencial estranha":  func(s *MCPServer) { s.Auth = "basic" },
+		"login com cabeçalho":  func(s *MCPServer) { s.Auth = MCPOAuth },
+		"permissão sem login":  func(s *MCPServer) { s.Scopes = []string{"ler"} },
+		"client sem login":     func(s *MCPServer) { s.ClientID = "acme" },
+		"permissão em branco":  func(s *MCPServer) { s.Auth, s.Headers, s.Scopes = MCPOAuth, nil, []string{"ler tudo"} },
+		"permissão repetida":   func(s *MCPServer) { s.Auth, s.Headers, s.Scopes = MCPOAuth, nil, []string{"ler", "ler"} },
+		"client com espaço":    func(s *MCPServer) { s.Auth, s.Headers, s.ClientID = MCPOAuth, nil, "a b" },
 	} {
 		s := ok
 		change(&s)

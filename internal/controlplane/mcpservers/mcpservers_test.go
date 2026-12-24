@@ -125,6 +125,7 @@ func (n *networks) TargetHosts(context.Context, cp.NetworkTarget) ([]string, err
 // vault é um cofre que falha sob demanda.
 type vault struct {
 	*secrets.Store
+	mu                  sync.Mutex
 	read, write, remove error
 }
 
@@ -147,6 +148,54 @@ func (v *vault) DeleteMCPHeaders(ctx context.Context, id string) error {
 		return v.remove
 	}
 	return v.Store.DeleteMCPHeaders(ctx, id)
+}
+
+// setWrite muda a falha com pedidos em andamento.
+func (v *vault) setWrite(err error) {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	v.write = err
+}
+
+func (v *vault) writing() error {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	return v.write
+}
+
+func (v *vault) MCPApp(ctx context.Context, s cp.MCPServer) (cp.MCPApp, error) {
+	if v.read != nil {
+		return cp.MCPApp{}, v.read
+	}
+	return v.Store.MCPApp(ctx, s)
+}
+
+func (v *vault) SetMCPApp(ctx context.Context, s cp.MCPServer, app cp.MCPApp) error {
+	if err := v.writing(); err != nil {
+		return err
+	}
+	return v.Store.SetMCPApp(ctx, s, app)
+}
+
+func (v *vault) MCPGrant(ctx context.Context, l cp.MCPLogin) (cp.MCPGrant, error) {
+	if v.read != nil {
+		return cp.MCPGrant{}, v.read
+	}
+	return v.Store.MCPGrant(ctx, l)
+}
+
+func (v *vault) SetMCPGrant(ctx context.Context, l cp.MCPLogin, g cp.MCPGrant) error {
+	if err := v.writing(); err != nil {
+		return err
+	}
+	return v.Store.SetMCPGrant(ctx, l, g)
+}
+
+func (v *vault) DeleteMCPGrant(ctx context.Context, id string) error {
+	if v.remove != nil {
+		return v.remove
+	}
+	return v.Store.DeleteMCPGrant(ctx, id)
 }
 
 // sandboxes guarda os avisos, que o serviço de verdade manda em segundo plano.

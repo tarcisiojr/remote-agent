@@ -518,9 +518,15 @@ nível faz está em [Perfis e skills](../operations/perfis-e-skills.md).
 | `PUT /mcp-servers/{id}` | Altera a partir da `version` lida; se já há outra, responde 409. Um cabeçalho sem `value` fica com o que já tinha, desde que o endereço continue no mesmo servidor |
 | `DELETE /mcp-servers/{id}` | Apaga, com os cabeçalhos |
 | `POST /mcp-servers/{id}/test` | Pergunta ao servidor que ferramentas ele tem; `reason` diz por que ele não respondeu, sem repetir a resposta |
+| `PUT /mcp-servers/{id}/issuer` | Aprova o endereço de login que o teste mostrou (`{issuer}`), num servidor com `auth` igual a `oauth`; se ele já indica outro, responde 409 |
+| `POST /mcp-servers/{id}/login` | Começa a conectar a sua conta: responde `{url, host, issuer, scopes}`. A volta é por `/api/auth/mcp`, que leva a `/?mcp_login=<id>` ou `/?mcp_login_error=<motivo>` |
+| `GET /mcp-authorizations/{id}` | Como essa autorização terminou, só para a sessão que a começou |
+| `PATCH /mcp-servers/{id}/login` | Escolhe se as tarefas sem ninguém por perto usam a sua conexão (`{unattended}`) |
+| `DELETE /mcp-servers/{id}/login` | Desfaz a sua conexão; `revocation` diz o que houve no servidor de login (`revoked`, `failed` ou `manual`) |
+| `GET /mcp-logins` | As suas conexões, também as de servidores que você não recebe mais |
 | `GET /profile-preview` | O que o agente de uma sandbox nova receberia, com `teamId` e `blueprint` |
 | `GET /profile-policy` | Regras da organização para os perfis |
-| `PUT /profile-policy` | Altera (administrador). Todas as regras são obrigatórias, inclusive as dos playbooks (`personalPlaybooks`, `maxPlaybooks`) e as dos servidores MCP (`personalMcp`, `maxMcpServers`, `maxMcpKb`, `mcpSeconds`) |
+| `PUT /profile-policy` | Altera (administrador). Todas as regras são obrigatórias, inclusive as dos playbooks (`personalPlaybooks`, `maxPlaybooks`) e as dos servidores MCP (`personalMcp`, `maxMcpServers`, `maxMcpKb`, `mcpSeconds`, `mcpLogins`) |
 | `GET /teams/{id}/profile-policy` | O que o time restringe |
 | `PUT /teams/{id}/profile-policy` | Altera (administrador) |
 | `GET /sandboxes/{id}/profile` | O que a sandbox recebeu e se há perfil novo (`outdated`) |

@@ -110,6 +110,9 @@ type ProfilePolicy struct {
 	MaxPlaybooks int `json:"maxPlaybooks"`
 	// PersonalMCP deixa cada pessoa cadastrar servidores MCP para as sandboxes dela.
 	PersonalMCP bool `json:"personalMcp"`
+	// MCPLogins aceita no catálogo servidores que pedem o login de cada pessoa. Nasce desligada:
+	// com ela, a plataforma guarda tokens de contas pessoais.
+	MCPLogins bool `json:"mcpLogins"`
 	// MaxMCPServers limita os servidores de cada perfil; MaxMCPKB e MCPSeconds, o tamanho e a
 	// demora de cada resposta de um deles.
 	MaxMCPServers int `json:"maxMcpServers"`
@@ -152,10 +155,12 @@ type TeamProfilePolicy struct {
 	// PersonalPlaybooks deixa usar os pessoais no que é do time.
 	PersonalPlaybooks bool `json:"personalPlaybooks"`
 	PersonalMCP       bool `json:"personalMcp"`
+	// MCPLogins deixa usar no que é do time os servidores com o login de cada pessoa.
+	MCPLogins bool `json:"mcpLogins"`
 }
 
 // DefaultTeamProfilePolicy é a do time que só segue a organização.
-var DefaultTeamProfilePolicy = TeamProfilePolicy{PersonalSkills: true, Commands: true, PersonalPlaybooks: true, PersonalMCP: true}
+var DefaultTeamProfilePolicy = TeamProfilePolicy{PersonalSkills: true, Commands: true, PersonalPlaybooks: true, PersonalMCP: true, MCPLogins: true}
 
 // Restrict aplica a escolha do time sobre as regras da organização.
 func (p ProfilePolicy) Restrict(team TeamProfilePolicy) ProfilePolicy {
@@ -163,6 +168,7 @@ func (p ProfilePolicy) Restrict(team TeamProfilePolicy) ProfilePolicy {
 	p.Commands = p.Commands && team.Commands
 	p.PersonalPlaybooks = p.PersonalPlaybooks && team.PersonalPlaybooks
 	p.PersonalMCP = p.PersonalMCP && team.PersonalMCP
+	p.MCPLogins = p.MCPLogins && team.MCPLogins
 	return p
 }
 

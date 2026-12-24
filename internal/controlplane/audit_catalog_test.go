@@ -18,8 +18,9 @@ import (
 // composedActions são as ações montadas em pedaços, que a leitura do código não junta.
 var composedActions = map[string][]string{
 	`actions(srv.Level) + verb`: {
-		"mcp.create", "mcp.update", "mcp.delete", "mcp.changed",
-		"mcp.personal_create", "mcp.personal_update", "mcp.personal_delete", "mcp.personal_changed",
+		"mcp.create", "mcp.update", "mcp.delete", "mcp.changed", "mcp.issuer", "mcp.login_connect", "mcp.login_disconnect", "mcp.login_failed", "mcp.login_tasks",
+		"mcp.personal_create", "mcp.personal_update", "mcp.personal_delete", "mcp.personal_changed", "mcp.personal_issuer",
+		"mcp.personal_login_connect", "mcp.personal_login_disconnect", "mcp.personal_login_failed", "mcp.personal_login_tasks",
 	},
 	`actions(a.server.Level) + "use"`: {"mcp.use", "mcp.personal_use"},
 	`s.auditName("create")`:           {"connection.create", "team.connection_create"},

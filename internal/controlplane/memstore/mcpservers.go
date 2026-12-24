@@ -14,7 +14,8 @@ import (
 // como no banco.
 func copyMCPServer(s cp.MCPServer) cp.MCPServer {
 	list := func(in []string) []string { return append([]string{}, in...) }
-	s.Headers, s.Tools, s.Changed = list(s.Headers), list(s.Tools), list(s.Changed)
+	s.Headers, s.Tools, s.Changed, s.Scopes = list(s.Headers), list(s.Tools), list(s.Changed), list(s.Scopes)
+	s.Auth = cmp.Or(s.Auth, cp.MCPHeaders) // como o padrão da coluna
 	if s.Seen = maps.Clone(s.Seen); s.Seen == nil {
 		s.Seen = map[string]string{}
 	}
@@ -131,5 +132,6 @@ func (s *Store) DeleteMCPServer(_ context.Context, id string) error {
 		return cp.ErrNotFound
 	}
 	delete(s.mcpServers, id)
+	s.dropMCPLogins()
 	return nil
 }

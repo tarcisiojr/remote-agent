@@ -340,6 +340,86 @@ func (s *Store) DeleteMCPHeaders(ctx context.Context, id string) error {
 	return s.kv.Delete(ctx, mcpPath(id))
 }
 
+// mcpAppPath e mcpLoginPath ficam sob mcp/, que o backup não leva.
+func mcpAppPath(serverID string) string  { return "mcp/apps/" + serverID }
+func mcpLoginPath(loginID string) string { return "mcp/logins/" + loginID }
+
+// MCPApp devolve a plataforma como o servidor de login a conhece; vazia, não há cadastro. Ela é
+// gravada com o endereço do servidor MCP: se é outro, é como se não houvesse.
+func (s *Store) MCPApp(ctx context.Context, srv cp.MCPServer) (cp.MCPApp, error) {
+	data, err := s.kv.Read(ctx, mcpAppPath(srv.ID))
+	if err != nil || data["holder"] != srv.Holder() || data["url"] != srv.URL || srv.ClientID != "" && data["clientId"] != srv.ClientID {
+		return cp.MCPApp{}, err
+	}
+	return cp.MCPApp{
+		ID: data["clientId"], Secret: data["clientSecret"], Issuer: data["issuer"], Method: data["method"], Callback: data["callback"], ExpiresAt: readTime(data["expiresAt"]),
+	}, nil
+}
+
+// SetMCPApp grava o cadastro da plataforma no servidor de login.
+func (s *Store) SetMCPApp(ctx context.Context, srv cp.MCPServer, app cp.MCPApp) error {
+	return s.kv.Write(ctx, mcpAppPath(srv.ID), map[string]string{
+		"holder": srv.Holder(), "url": srv.URL, "clientId": app.ID, "clientSecret": app.Secret, "issuer": app.Issuer, "method": app.Method,
+		"callback": app.Callback, "expiresAt": writeTime(app.ExpiresAt),
+	})
+}
+
+// DeleteMCPApp apaga o cadastro.
+func (s *Store) DeleteMCPApp(ctx context.Context, serverID string) error {
+	return s.kv.Delete(ctx, mcpAppPath(serverID))
+}
+
+// mcpLoginData é a quem os tokens pertencem.
+func mcpLoginData(l cp.MCPLogin) map[string]string {
+	return map[string]string{"user": l.UserID, "server": l.ServerID, "url": l.URL, "issuer": l.Issuer}
+}
+
+// MCPGrant devolve os tokens da conexão; vazio, não há. Eles são gravados com a pessoa, o
+// servidor, o endereço e o servidor de login: se não são os dela, é como se não houvesse.
+func (s *Store) MCPGrant(ctx context.Context, l cp.MCPLogin) (cp.MCPGrant, error) {
+	data, err := s.kv.Read(ctx, mcpLoginPath(l.ID))
+	if err != nil {
+		return cp.MCPGrant{}, err
+	}
+	for name, value := range mcpLoginData(l) {
+		if data[name] != value {
+			return cp.MCPGrant{}, nil
+		}
+	}
+	return cp.MCPGrant{
+		Access: data["access"], Refresh: data["refresh"], RenewAt: readTime(data["renewAt"]), ExpiresAt: readTime(data["expiresAt"]),
+		ClientID: data["clientId"], Resource: data["resource"], TokenURL: data["tokenUrl"], RevokeURL: data["revokeUrl"],
+	}, nil
+}
+
+// SetMCPGrant grava os tokens da conexão.
+func (s *Store) SetMCPGrant(ctx context.Context, l cp.MCPLogin, g cp.MCPGrant) error {
+	data := mcpLoginData(l)
+	maps.Copy(data, map[string]string{
+		"access": g.Access, "refresh": g.Refresh, "renewAt": writeTime(g.RenewAt), "expiresAt": writeTime(g.ExpiresAt),
+		"clientId": g.ClientID, "resource": g.Resource, "tokenUrl": g.TokenURL, "revokeUrl": g.RevokeURL,
+	})
+	return s.kv.Write(ctx, mcpLoginPath(l.ID), data)
+}
+
+// DeleteMCPGrant apaga os tokens e todas as versões deles.
+func (s *Store) DeleteMCPGrant(ctx context.Context, loginID string) error {
+	return s.kv.Delete(ctx, mcpLoginPath(loginID))
+}
+
+func readTime(s string) time.Time {
+	at, _ := time.Parse(time.RFC3339, s)
+	return at
+}
+
+// writeTime escreve vazio para o zero.
+func writeTime(at time.Time) string {
+	if at.IsZero() {
+		return ""
+	}
+	return at.UTC().Format(time.RFC3339)
+}
+
 func notifyPath(userID string) string { return "users/" + userID + "/notify" }
 
 // ChatWebhook devolve o webhook do Google Chat em que a pessoa recebe os

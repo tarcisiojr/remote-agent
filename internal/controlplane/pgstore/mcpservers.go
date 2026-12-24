@@ -9,12 +9,14 @@ import (
 )
 
 const mcpServerCols = `i.id, i.level, coalesce(i.owner_id::text, ''), coalesce(i.team_id, ''), i.name, i.description, i.url, i.headers, i.tools,
-	i.enabled, i.unattended, i.ready, i.seen, i.changed, i.noticed, i.version, coalesce(i.saved_by::text, ''), i.created_at, i.updated_at`
+	i.enabled, i.unattended, i.ready, i.seen, i.changed, i.noticed, i.version, coalesce(i.saved_by::text, ''), i.created_at, i.updated_at,
+	i.auth, i.scopes, i.client_id, i.issuer`
 
 func scanMCPServer(row pgx.CollectableRow) (cp.MCPServer, error) {
 	var s cp.MCPServer
 	err := row.Scan(&s.ID, &s.Level, &s.OwnerID, &s.TeamID, &s.Name, &s.Description, &s.URL, &s.Headers, &s.Tools,
-		&s.Enabled, &s.Unattended, &s.Ready, &s.Seen, &s.Changed, &s.Noticed, &s.Version, &s.SavedBy, &s.CreatedAt, &s.UpdatedAt)
+		&s.Enabled, &s.Unattended, &s.Ready, &s.Seen, &s.Changed, &s.Noticed, &s.Version, &s.SavedBy, &s.CreatedAt, &s.UpdatedAt,
+		&s.Auth, &s.Scopes, &s.ClientID, &s.Issuer)
 	return s, err
 }
 
@@ -67,9 +69,10 @@ func (s *Store) CreateMCPServer(ctx context.Context, srv cp.MCPServer, limit int
 		if total >= limit {
 			return cp.ErrMCPLimit
 		}
-		_, err := tx.Exec(ctx, `INSERT INTO mcp_servers (id, level, owner_id, team_id, name, description, url, headers, tools, enabled, unattended, ready, saved_by)
-			VALUES ($1, $2, NULLIF($3, '')::uuid, NULLIF($4, ''), $5, $6, $7, coalesce($8, '{}'::text[]), coalesce($9, '{}'::text[]), $10, $11, $12, NULLIF($13, '')::uuid)`,
-			srv.ID, srv.Level, srv.OwnerID, srv.TeamID, srv.Name, srv.Description, srv.URL, srv.Headers, srv.Tools, srv.Enabled, srv.Unattended, srv.Ready, srv.SavedBy)
+		_, err := tx.Exec(ctx, `INSERT INTO mcp_servers (id, level, owner_id, team_id, name, description, url, headers, tools, enabled, unattended, ready, saved_by, auth, scopes, client_id, issuer)
+			VALUES ($1, $2, NULLIF($3, '')::uuid, NULLIF($4, ''), $5, $6, $7, coalesce($8, '{}'::text[]), coalesce($9, '{}'::text[]), $10, $11, $12, NULLIF($13, '')::uuid, coalesce(NULLIF($14, ''), 'headers'), coalesce($15, '{}'::text[]), $16, $17)`,
+			srv.ID, srv.Level, srv.OwnerID, srv.TeamID, srv.Name, srv.Description, srv.URL, srv.Headers, srv.Tools, srv.Enabled, srv.Unattended, srv.Ready, srv.SavedBy,
+			srv.Auth, srv.Scopes, srv.ClientID, srv.Issuer)
 		return mapErr(err)
 	})
 }
@@ -78,8 +81,9 @@ func (s *Store) CreateMCPServer(ctx context.Context, srv cp.MCPServer, limit int
 func (s *Store) UpdateMCPServer(ctx context.Context, srv cp.MCPServer) error {
 	return s.changeOne(ctx, `UPDATE mcp_servers SET name = $2, description = $3, url = $4, headers = coalesce($5, '{}'::text[]), tools = coalesce($6, '{}'::text[]),
 		enabled = $7, unattended = $8, ready = $9, seen = coalesce($10, '{}'::jsonb), changed = coalesce($11, '{}'::text[]), saved_by = NULLIF($12, '')::uuid, noticed = $13,
-		updated_at = clock_timestamp() WHERE id = $1`,
-		srv.ID, srv.Name, srv.Description, srv.URL, srv.Headers, srv.Tools, srv.Enabled, srv.Unattended, srv.Ready, srv.Seen, srv.Changed, srv.SavedBy, srv.Noticed)
+		auth = coalesce(NULLIF($14, ''), 'headers'), scopes = coalesce($15, '{}'::text[]), client_id = $16, issuer = $17, updated_at = clock_timestamp() WHERE id = $1`,
+		srv.ID, srv.Name, srv.Description, srv.URL, srv.Headers, srv.Tools, srv.Enabled, srv.Unattended, srv.Ready, srv.Seen, srv.Changed, srv.SavedBy, srv.Noticed,
+		srv.Auth, srv.Scopes, srv.ClientID, srv.Issuer)
 }
 
 // ReadyMCPServer diz que o cofre tem os cabeçalhos.
