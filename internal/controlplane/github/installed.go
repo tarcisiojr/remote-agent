@@ -146,6 +146,12 @@ func (c *installed) MergeRequestBranch(ctx context.Context, base, token, project
 	})
 }
 
+func (c *installed) OpenChanges(ctx context.Context, base, token, project, branch string) ([]scm.Change, error) {
+	return use(ctx, c, token, project, readPulls, func(token string) ([]scm.Change, error) {
+		return c.Client.OpenChanges(ctx, base, token, project, branch)
+	})
+}
+
 func (c *installed) DefaultBranch(ctx context.Context, base, token, project string) (string, error) {
 	return use(ctx, c, token, project, readRepo, func(token string) (string, error) { return c.Client.DefaultBranch(ctx, base, token, project) })
 }

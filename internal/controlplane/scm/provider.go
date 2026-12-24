@@ -34,6 +34,9 @@ type Client interface {
 	LabelMergeRequest(ctx context.Context, base, token, project string, iid int, label string) error
 	// MergeRequestBranch devolve o branch de origem, ou vazio se ele não é do projeto.
 	MergeRequestBranch(ctx context.Context, base, token, project string, iid int) (string, error)
+	// OpenChanges traz os MRs ou PRs abertos que saem do branch, do mais novo para o mais
+	// antigo. O de um fork vem marcado.
+	OpenChanges(ctx context.Context, base, token, project, branch string) ([]Change, error)
 	// DefaultBranch devolve o branch padrão, ou vazio se o repositório ainda não
 	// tem nenhum. Se o servidor não o disser, é um erro.
 	DefaultBranch(ctx context.Context, base, token, project string) (string, error)

@@ -45,8 +45,13 @@ func (b RepoBase) serves(o RepoBase) bool {
 }
 
 // wantsRepoBase: sem cópia instantânea, a base gastaria o disco que se quer
-// poupar; e um blueprint salvo já traz o repositório.
+// poupar; e um blueprint salvo já traz o repositório. Uma parte de uma tarefa
+// dividida fica de fora, para receber e para dar: a cópia guarda também os commits
+// de branches que ela não pode ver.
 func (s *Service) wantsRepoBase(sb Sandbox, bp Blueprint) bool {
+	if _, part := sb.Part(); part {
+		return false
+	}
 	return !sb.Locked() && sb.RepoURL != "" && bp.TemplateVolume == "" && s.prov.InstantCopy()
 }
 

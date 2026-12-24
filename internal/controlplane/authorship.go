@@ -406,15 +406,35 @@ type AgentMergeRequest struct {
 // OpenAgentMergeRequest abre o MR do agente, com o rodapé que a política pede.
 // warning conta o que não deu certo num MR que abriu.
 func (s *Service) OpenAgentMergeRequest(ctx context.Context, owner User, sb Sandbox, req AgentMergeRequest) (mr scm.CreatedMR, warning string, err error) {
-	mark, policy := s.SessionMark(ctx, sb, req.Session), s.AuthorshipFor(ctx, sb.TeamID)
-	if err := s.checkPartChange(ctx, sb, req.SourceBranch); err != nil {
+	if err := s.checkPartChange(ctx, sb, req.SourceBranch, req.TargetBranch); err != nil {
 		return scm.CreatedMR{}, "", err
 	}
+	return s.openAgentChange(ctx, owner, sb, req, "")
+}
+
+// OpenPartMergeRequest abre o MR do trabalho de uma parte, que a pessoa pediu na interface.
+// O texto é do agente, e não dela: valem as mesmas regras do MR que o agente abre.
+func (s *Service) OpenPartMergeRequest(ctx context.Context, user User, sb Sandbox, req AgentMergeRequest) error {
+	_, _, err := s.openAgentChange(ctx, user, sb, req, user.Name)
+	return err
+}
+
+// openAgentChange abre o MR com o texto de um agente. asked é quem mandou publicar; vazio,
+// foi o próprio agente.
+func (s *Service) openAgentChange(ctx context.Context, owner User, sb Sandbox, req AgentMergeRequest, asked string) (mr scm.CreatedMR, warning string, err error) {
+	mark, policy := s.SessionMark(ctx, sb, req.Session), s.AuthorshipFor(ctx, sb.TeamID)
 	req.ByAgent = true
-	opened, err := s.openMergeRequest(ctx, owner, sb, req.MergeRequest, " "+s.AuthorDetail(ctx, sb.ID, req.Session), func(c Connection) string {
+	note := " " + s.AuthorDetail(ctx, sb.ID, req.Session)
+	if asked != "" {
+		note += " aberto a pedido da pessoa"
+	}
+	opened, err := s.openMergeRequest(ctx, owner, sb, req.MergeRequest, note, func(c Connection) string {
 		if c.TeamID != "" { // no servidor, tudo aparece como o robô: o rodapé não é opcional
 			policy.MergeRequest.Value = true
 			mark = s.TeamMark(ctx, mark, owner)
+		}
+		if asked != "" {
+			mark = mark.AskedBy(asked)
 		}
 		return policy.Compose(policy.MergeRequest, mark, req.Description, req.Link)
 	})

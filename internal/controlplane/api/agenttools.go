@@ -184,9 +184,17 @@ type proposeOutput struct {
 // agentServer monta as ferramentas da sandbox; session é a sessão que chama,
 // informada pela própria sandbox (vazia se o agente não se identifica).
 func (s *Server) agentServer(ctx context.Context, sandboxID, session string) *mcp.Server {
-	instructions, remembers := agentInstructions, s.memoryEnabled(ctx, sandboxID)
-	if remembers {
-		instructions = memoryInstructions + instructions
+	instructions := agentInstructions
+	part, isPart := s.agentPart(ctx, sandboxID)
+	if isPart {
+		instructions += partInstructions
+	}
+	remembers, saves := s.memoryAccess(ctx, sandboxID)
+	switch {
+	case saves:
+		instructions = memoryInstructions + saveInstructions + "\n\n" + instructions
+	case remembers:
+		instructions = memoryInstructions + "\n\n" + instructions
 	}
 	browses := s.svc.AgentHasBrowser(ctx, sandboxID)
 	if browses {
@@ -232,8 +240,9 @@ func (s *Server) agentServer(ctx context.Context, sandboxID, session string) *mc
 		return nil, out, nil
 	})
 
-	s.addRepoBlueprintTools(srv, sandboxID)
-	part, isPart := s.agentPart(ctx, sandboxID)
+	if !isPart { // o blueprint levaria o que uma parte tem às sandboxes das outras
+		s.addRepoBlueprintTools(srv, sandboxID)
+	}
 	if s.automation != nil && !isPart { // uma parte não vira outra sandbox
 		s.addMoveTool(srv, sandboxID)
 	}
@@ -324,7 +333,7 @@ func (s *Server) agentServer(ctx context.Context, sandboxID, session string) *mc
 		return nil, openSessionOutput{Name: name}, nil
 	})
 	if remembers {
-		s.addMemoryTools(srv, sandboxID)
+		s.addMemoryTools(srv, sandboxID, saves)
 	}
 	s.addTitleTool(srv, sandboxID)
 	s.addHumanTools(srv, sandboxID, session)

@@ -124,7 +124,7 @@ var browserRoutes = []string{
 	"GET /sandboxes/{id}/editor", "POST /sandboxes/{id}/editor", "DELETE /sandboxes/{id}/editor/{accessId}",
 	"POST /editor/access", "DELETE /editor/access", "GET /editor/connect",
 	// Pôr agentes para trabalhar em paralelo com a conta da pessoa.
-	"GET /splits", "POST /splits", "GET /splits/{id}", "POST /splits/{id}/confirm", "POST /splits/{id}/continue", "POST /splits/{id}/cancel", "POST /splits/{id}/separate",
+	"GET /splits", "GET /splits/room", "POST /splits", "GET /splits/{id}", "POST /splits/{id}/confirm", "POST /splits/{id}/continue", "POST /splits/{id}/cancel", "POST /splits/{id}/separate",
 	"DELETE /splits/{id}", "POST /splits/{id}/parts/{part}/retry", "POST /splits/{id}/parts/{part}/skip", "POST /splits/{id}/parts/{part}/finish",
 	"POST /sandboxes/{id}/previews", "GET /sandboxes/{id}/previews/{port}",
 	// Credenciais: segredos, contas de código, senha, tokens e o webhook.

@@ -96,7 +96,7 @@ func (s *Service) step(ctx context.Context, sp cp.Split, now view) error {
 		var err error
 		switch {
 		case p.State.Ended() && !p.Released:
-			err = s.release(ctx, sp, *p)
+			err = s.release(ctx, sp, *p, now)
 		case p.Live():
 			err = s.follow(ctx, sp, *p, now)
 		}
@@ -140,14 +140,14 @@ func (s *Service) fail(ctx context.Context, sp cp.Split, p cp.SplitPart, reason 
 		failed = true
 	})
 	if err == nil && failed {
-		s.svc.NotifySplit(sp.OwnerID, sp.Title, fmt.Sprintf("%q falhou: %s", p.Title, reason))
+		s.svc.NotifySplit(ctx, sp, "uma parte falhou e espera você", fmt.Sprintf(": %q, porque %s", p.Title, reason))
 	}
 	return err
 }
 
 // release desliga a sandbox de quem terminou, também a que ainda estava nascendo quando a
-// pessoa cancelou.
-func (s *Service) release(ctx context.Context, sp cp.Split, p cp.SplitPart) error {
+// pessoa cancelou. A de quem falhou ou concluiu espera a pessoa sair dela.
+func (s *Service) release(ctx context.Context, sp cp.Split, p cp.SplitPart, now view) error {
 	sb, err := s.store.GetSandbox(ctx, p.SandboxID)
 	switch {
 	case errors.Is(err, cp.ErrNotFound):
@@ -159,11 +159,41 @@ func (s *Service) release(ctx context.Context, sp cp.Split, p cp.SplitPart) erro
 		if p.State == cp.PartDone && sp.State != cp.SplitCanceled && p.EndedAt != nil && s.now().Sub(*p.EndedAt) < releaseAfter {
 			return nil
 		}
+		if (p.State == cp.PartDone || p.State == cp.PartFailed) && sp.State != cp.SplitCanceled && s.occupied(p, now) {
+			return nil
+		}
 		if err := s.svc.SuspendForSplit(ctx, sb.ID); err != nil {
 			return err
 		}
 	}
 	return s.mark(ctx, sp.ID, p, func(p *cp.SplitPart) { p.Released = true })
+}
+
+// occupied diz se alguém usa a sandbox de uma parte que terminou. Sem saber, espera um tempo.
+// Na de uma parte pronta, só conta quem está ligado: o agente dela ainda pode estar ocupado.
+func (s *Service) occupied(p cp.SplitPart, now view) bool {
+	live, connected := now.live[p.SandboxID]
+	if !now.known || !connected || !live.Reported {
+		return p.EndedAt != nil && s.now().Sub(*p.EndedAt) < readyTimeout
+	}
+	return attended(live) || p.State == cp.PartFailed && s.working(live)
+}
+
+// attended diz se há alguém ligado à sandbox.
+func attended(live cp.LiveSandbox) bool {
+	for _, n := range live.Terminals {
+		if n > 0 {
+			return true
+		}
+	}
+	return slices.ContainsFunc(live.Sessions, func(i protocol.SessionInfo) bool { return i.Attached > 0 })
+}
+
+// working diz se alguma sessão trabalha, ou trabalhou há pouco.
+func (s *Service) working(live cp.LiveSandbox) bool {
+	return slices.ContainsFunc(live.Sessions, func(i protocol.SessionInfo) bool {
+		return i.Busy || i.Input == protocol.InputBusy || s.now().Sub(i.LastActivity) < quietAfter
+	})
 }
 
 // follow confere a parte que ocupa uma sandbox: abre o agente quando ela sobe, e percebe o
@@ -181,7 +211,7 @@ func (s *Service) follow(ctx context.Context, sp cp.Split, p cp.SplitPart, now v
 		return s.fail(ctx, sp, p, "a sandbox falhou: "+sb.LastError)
 	case cp.StateDeleting:
 		return s.fail(ctx, sp, p, "a sandbox dela foi apagada")
-	case cp.StateSuspended:
+	case cp.StateSuspending, cp.StateSuspended, cp.StateResuming: // religada depressa, só se vê uma delas
 		if p.Paused {
 			return nil
 		}
@@ -323,7 +353,7 @@ func (s *Service) advance(ctx context.Context, id string) (cp.Split, error) {
 		return s.store.GetSplit(ctx, id)
 	}
 	if err == nil && sp.State == cp.SplitDone {
-		s.svc.NotifySplit(sp.OwnerID, sp.Title, outcome(sp))
+		s.svc.NotifySplit(ctx, sp, outcome(sp), "")
 	}
 	return sp, err
 }
@@ -460,18 +490,8 @@ func (s *Service) yieldParent(ctx context.Context, sp cp.Split, err error, now v
 	}
 	sb, err := s.store.GetSandbox(ctx, sp.Parent)
 	live, connected := now.live[sp.Parent]
-	if err != nil || sb.OwnerID != sp.OwnerID || sb.State != cp.StateRunning || sb.Pinned || !connected || !live.Reported {
+	if err != nil || sb.OwnerID != sp.OwnerID || sb.State != cp.StateRunning || sb.Pinned || !connected || !live.Reported || attended(live) || s.working(live) {
 		return
-	}
-	for _, n := range live.Terminals {
-		if n > 0 {
-			return
-		}
-	}
-	for _, i := range live.Sessions {
-		if i.Busy || i.Attached > 0 || i.Input == protocol.InputBusy || s.now().Sub(i.LastActivity) < quietAfter {
-			return
-		}
 	}
 	if err := s.svc.SuspendForSplit(ctx, sb.ID); err != nil {
 		s.log.WarnContext(ctx, "a sandbox de origem não cedeu a vaga", "divisao", sp.ID, "sandbox", sb.ID, "erro", err)

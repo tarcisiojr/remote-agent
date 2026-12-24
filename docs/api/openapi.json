@@ -11201,6 +11201,33 @@
           "parallel"
         ]
       },
+      "SplitRoom": {
+        "type": "object",
+        "properties": {
+          "need": {
+            "type": "integer"
+          },
+          "have": {
+            "type": "integer"
+          },
+          "reserved": {
+            "type": "integer"
+          },
+          "limit": {
+            "type": "integer"
+          },
+          "missing": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "need",
+          "have",
+          "reserved",
+          "limit",
+          "missing"
+        ]
+      },
       "SplitRules": {
         "type": "object",
         "properties": {
@@ -11316,6 +11343,12 @@
           },
           "changeUrl": {
             "type": "string"
+          },
+          "pastChanges": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
           },
           "released": {
             "type": "boolean"
@@ -11497,6 +11530,12 @@
           },
           "stopping": {
             "type": "boolean"
+          },
+          "leftOut": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
           },
           "cost": {
             "anyOf": [
@@ -31155,6 +31194,59 @@
         ]
       }
     },
+    "/api/v1/splits/room": {
+      "get": {
+        "description": "Conta as que você tem e as que as outras tarefas divididas ainda vão criar.\n\nSó pelo navegador: não aceita token de API.",
+        "operationId": "getSplitsRoom",
+        "parameters": [
+          {
+            "description": "Quantas partes",
+            "in": "query",
+            "name": "parts",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "`true` para um MR por parte, sem a etapa final",
+            "in": "query",
+            "name": "separate",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SplitRoom"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Diz se uma tarefa dividida cabe agora nas suas sandboxes",
+        "tags": [
+          "splits"
+        ]
+      }
+    },
     "/api/v1/splits/{id}": {
       "delete": {
         "description": "As sandboxes das partes ficam.\n\nSó pelo navegador: não aceita token de API.",
@@ -31270,7 +31362,7 @@
     },
     "/api/v1/splits/{id}/confirm": {
       "post": {
-        "description": "Vale o que vem no pedido, e não o que o agente escreveu. O repositório, a conta, o time, o blueprint e o tamanho são os da sandbox de origem.\n\nSó pelo navegador: não aceita token de API.",
+        "description": "Vale o que vem no pedido, e não o que o agente escreveu. Sem `base`, as partes saem do branch padrão do repositório. O repositório, a conta, o time, o blueprint e o tamanho são os da sandbox de origem.\n\nSó pelo navegador: não aceita token de API.",
         "operationId": "postSplitsByIdConfirm",
         "parameters": [
           {
@@ -31369,7 +31461,7 @@
     },
     "/api/v1/splits/{id}/parts/{part}/finish": {
       "post": {
-        "description": "Para o agente que não avisa sozinho. O branch da parte precisa estar enviado.\n\nSó pelo navegador: não aceita token de API.",
+        "description": "Para o agente que não avisa sozinho, ou para a parte que falhou e a pessoa terminou à mão. A sandbox precisa estar ligada, com o branch da parte enviado.\n\nSó pelo navegador: não aceita token de API.",
         "operationId": "postSplitsByIdPartsByPartFinish",
         "parameters": [
           {
@@ -31501,7 +31593,7 @@
     },
     "/api/v1/splits/{id}/separate": {
       "post": {
-        "description": "Abre, como rascunho e em nome da pessoa, o MR das partes prontas que ainda não têm um. Repetir abre só os que faltaram.\n\nSó pelo navegador: não aceita token de API.",
+        "description": "Abre, como rascunho e identificado como trabalho de agente a pedido da pessoa, o MR das partes prontas que ainda não têm um. Repetir abre só os que faltaram. `leftOut` traz os branches cuja sandbox foi apagada, que a plataforma não abre.\n\nSó pelo navegador: não aceita token de API.",
         "operationId": "postSplitsByIdSeparate",
         "parameters": [
           {

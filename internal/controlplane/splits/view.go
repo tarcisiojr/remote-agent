@@ -46,6 +46,9 @@ type View struct {
 	Join *PartView `json:"join,omitempty"`
 	// Stopping diz que ainda há sandbox desligando.
 	Stopping bool `json:"stopping,omitempty"`
+	// LeftOut são os branches prontos que ficaram sem MR porque a sandbox foi apagada: a
+	// plataforma não os abre, e a pessoa pode abri-los no servidor de código.
+	LeftOut []string `json:"leftOut,omitempty"`
 	// Cost é o gasto de todas as partes, com o das tentativas refeitas. Só na divisão aberta.
 	Cost *cp.SandboxCost `json:"cost,omitempty"`
 }
@@ -98,6 +101,9 @@ func (s *Service) views(ctx context.Context, list []cp.Split) ([]View, error) {
 		}
 		for _, p := range sp.Parts {
 			v.Parts = append(v.Parts, partView(sp, p, states, live))
+			if _, exists := states[p.SandboxID]; sp.Separate && p.State == cp.PartDone && p.Commit != "" && p.ChangeURL == "" && !exists {
+				v.LeftOut = append(v.LeftOut, p.Ref(sp.ID).Branch())
+			}
 		}
 		if sp.Join.Key != "" {
 			v.Join = new(partView(sp, sp.Join, states, live))

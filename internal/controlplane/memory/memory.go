@@ -191,9 +191,12 @@ func (s *Service) Delete(ctx context.Context, user cp.User, id string) error {
 // outros repositórios e as de outros times não aparecem.
 type AgentView struct {
 	Enabled bool
-	Repo    string
-	Notes   []cp.Memory
-	owner   cp.User
+	// ReadOnly diz que o agente lê e não grava: o de uma parte de uma tarefa dividida, cuja
+	// nota chegaria às outras e à etapa final sem ninguém a ler antes.
+	ReadOnly bool
+	Repo     string
+	Notes    []cp.Memory
+	owner    cp.User
 }
 
 // ForAgent devolve as notas que o agente da sandbox pode ler.
@@ -202,7 +205,8 @@ func (s *Service) ForAgent(ctx context.Context, sandboxID string) (AgentView, er
 	if err != nil {
 		return AgentView{}, err
 	}
-	out := AgentView{Repo: cp.RepoKey(sb.RepoURL), owner: owner}
+	part, isPart := sb.Part()
+	out := AgentView{Repo: cp.RepoKey(sb.RepoURL), owner: owner, ReadOnly: isPart && !part.Joins()}
 	if out.Enabled, err = s.store.MemoryEnabled(ctx, owner.ID); err != nil || !out.Enabled {
 		return out, err
 	}
@@ -247,6 +251,9 @@ func (s *Service) AgentSave(ctx context.Context, sandboxID string, general bool,
 	}
 	if !mem.Enabled {
 		return cp.Memory{}, fmt.Errorf("%w: a memória está desligada nas configurações", cp.ErrConflict)
+	}
+	if mem.ReadOnly {
+		return cp.Memory{}, fmt.Errorf("%w: uma parte de uma tarefa dividida não grava na memória; conte o que aprendeu em finish_part", cp.ErrConflict)
 	}
 	if err := req.validate(); err != nil {
 		return cp.Memory{}, err

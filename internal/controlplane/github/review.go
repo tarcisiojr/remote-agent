@@ -12,32 +12,60 @@ import (
 	"remote-agents/internal/controlplane/scm"
 )
 
+// pull é um PR como a API o devolve.
+type pull struct {
+	Number  int      `json:"number"`
+	Title   string   `json:"title"`
+	Body    string   `json:"body"`
+	HTMLURL string   `json:"html_url"`
+	State   string   `json:"state"`
+	Draft   bool     `json:"draft"`
+	Head    pullHead `json:"head"`
+	Base    pullHead `json:"base"`
+	User    struct {
+		Login string `json:"login"`
+	} `json:"user"`
+}
+
+func (pr pull) change(project string) scm.Change {
+	return scm.Change{
+		IID: pr.Number, Title: pr.Title, Description: pr.Body, URL: pr.HTMLURL, Author: pr.User.Login,
+		SourceBranch: pr.Head.Ref, TargetBranch: pr.Base.Ref, Head: pr.Head.SHA, Base: pr.Base.SHA,
+		Draft: pr.Draft, Open: pr.State == "open", Fork: pr.Head.branchIn(project) == "", Ref: fmt.Sprintf("refs/pull/%d/head", pr.Number),
+	}
+}
+
 // GetChange lê o PR.
 func (c *Client) GetChange(ctx context.Context, base, token, project string, number int) (scm.Change, error) {
 	repo, err := repoPath(project)
 	if err != nil {
 		return scm.Change{}, err
 	}
-	var pr struct {
-		Title   string   `json:"title"`
-		Body    string   `json:"body"`
-		HTMLURL string   `json:"html_url"`
-		State   string   `json:"state"`
-		Draft   bool     `json:"draft"`
-		Head    pullHead `json:"head"`
-		Base    pullHead `json:"base"`
-		User    struct {
-			Login string `json:"login"`
-		} `json:"user"`
-	}
+	var pr pull
 	if err := c.do(ctx, base, token, http.MethodGet, fmt.Sprintf("%s/pulls/%d", repo, number), nil, &pr); err != nil {
 		return scm.Change{}, err
 	}
-	return scm.Change{
-		IID: number, Title: pr.Title, Description: pr.Body, URL: pr.HTMLURL, Author: pr.User.Login,
-		SourceBranch: pr.Head.Ref, TargetBranch: pr.Base.Ref, Head: pr.Head.SHA, Base: pr.Base.SHA,
-		Draft: pr.Draft, Open: pr.State == "open", Fork: pr.Head.branchIn(project) == "", Ref: fmt.Sprintf("refs/pull/%d/head", number),
-	}, nil
+	pr.Number = number
+	return pr.change(project), nil
+}
+
+// OpenChanges procura os PRs abertos do branch. Filtrado pelo dono, o de um fork não vem.
+func (c *Client) OpenChanges(ctx context.Context, base, token, project, branch string) ([]scm.Change, error) {
+	repo, err := repoPath(project)
+	if err != nil {
+		return nil, err
+	}
+	owner, _, _ := strings.Cut(project, "/")
+	var list []pull
+	query := url.Values{"state": {"open"}, "head": {owner + ":" + branch}, "sort": {"created"}, "direction": {"desc"}, "per_page": {"100"}}
+	if err := c.do(ctx, base, token, http.MethodGet, repo+"/pulls?"+query.Encode(), nil, &list); err != nil {
+		return nil, err
+	}
+	out := []scm.Change{}
+	for _, pr := range list {
+		out = append(out, pr.change(project))
+	}
+	return out, nil
 }
 
 // ChangeFiles lê o diff do PR. O GitHub não devolve o de um arquivo grande demais.

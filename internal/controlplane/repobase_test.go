@@ -207,3 +207,44 @@ func TestBaseQueSumiuNaoEntregaUmVazio(t *testing.T) {
 	}
 	cptest.WaitState(t, e, sb.ID, cp.StateRunning)
 }
+
+// A base guarda o clone inteiro, com os commits dos branches das outras partes: uma parte não
+// a recebe nem a deixa.
+func TestUmaParteNaoUsaABase(t *testing.T) {
+	e := setupBases(t)
+	ctx := context.Background()
+	birth := func(task string) {
+		t.Helper()
+		if err := e.Store.CreateTeam(ctx, cp.Team{ID: task, Name: task}); err != nil { // só um nome livre
+			t.Fatal(err)
+		}
+		sp := cp.Split{ID: "spl-" + task, OwnerID: e.Ana.ID, State: cp.SplitRunning, SplitData: cp.SplitData{Title: task, RepoURL: autoRepo, Parts: []cp.SplitPart{{Key: "p1", State: cp.PartWaiting, Attempt: 1}}}}
+		version, err := e.Store.PutSplit(ctx, sp)
+		if err != nil {
+			t.Fatal(err)
+		}
+		sp.Version = version
+		if _, err = e.Svc.CreateSandbox(ctx, e.Ana, cp.CreateSandboxRequest{Blueprint: "linux-claude", RepoURL: autoRepo, Part: &cp.PartBirth{Task: "spl-" + task + "-p1-1", Place: func(string) cp.Split { return sp }}}); err != nil {
+			t.Fatal(err)
+		}
+		e.Svc.Wait()
+	}
+	birth("a1")
+	if all := bases(t, e); len(all) != 0 {
+		t.Fatalf("a parte deixou a base: %+v", all)
+	}
+	cptest.RunningSandboxOn(t, e, e.Ana, autoRepo)
+	if all := bases(t, e); len(all) != 1 {
+		t.Fatalf("a de uma pessoa deixa: %+v", all)
+	}
+	birth("b2")
+	if spec := e.Prov.Specs[len(e.Prov.Specs)-1]; spec.TemplateVolume != "" {
+		t.Errorf("a parte nasceu da base: %q", spec.TemplateVolume)
+	}
+	if spec := func() string {
+		cptest.RunningSandboxOn(t, e, e.Ana, autoRepo)
+		return e.Prov.Specs[len(e.Prov.Specs)-1].TemplateVolume
+	}(); spec == "" {
+		t.Error("a de uma pessoa nasce da base")
+	}
+}

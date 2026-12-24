@@ -84,6 +84,10 @@ func (f *fakeGitLabAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write([]byte(`{"url":"/uploads/0123456789abcdef0123456789abcdef/print.png"}`))
 	case r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/merge_requests/9"):
 		_, _ = w.Write([]byte(`{"iid":9,"title":"Muda a loja","state":"opened","web_url":"https://gitlab/mr/9","source_branch":"agent/x","source_project_id":1,"target_project_id":1}`))
+	case r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/merge_requests") && strings.HasPrefix(r.URL.Query().Get("source_branch"), cp.SplitBranches):
+		_, _ = w.Write([]byte(`[]`))
+	case r.Method == http.MethodGet && r.URL.Path == "/api/v4/projects/acme/dividida":
+		_, _ = w.Write([]byte(`{"default_branch":"main"}`))
 	case r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/merge_requests"):
 		_, _ = w.Write([]byte(`[{"iid":9,"title":"Muda a loja","web_url":"https://gitlab/mr/9","source_branch":"agent/x","source_project_id":1,"target_project_id":1}]`))
 	case strings.HasSuffix(r.URL.Path, "/merge_requests"):
@@ -120,6 +124,10 @@ func fakeGitHubAPI(w http.ResponseWriter, r *http.Request) {
 	case "POST /api/v3/repos/dono/api/issues", "POST /api/v3/repos/dono/api/pulls":
 		w.WriteHeader(http.StatusUnprocessableEntity)
 		_, _ = w.Write([]byte(`{"message":"Validation Failed"}`))
+	case "GET /api/v3/repos/empresa/api":
+		_, _ = w.Write([]byte(`{"default_branch":"main"}`))
+	case "GET /api/v3/repos/empresa/api/pulls":
+		_, _ = w.Write([]byte(`[]`))
 	case "POST /api/v3/repos/empresa/api/pulls":
 		w.WriteHeader(http.StatusCreated)
 		_ = json.NewEncoder(w).Encode(map[string]any{"number": 7, "html_url": "https://github/pull/7"})
@@ -203,6 +211,18 @@ func (h fullHarness) putAccount(t *testing.T, c cp.Connection, token string) {
 	}
 }
 
+// exampleHost leva ao servidor de teste o que vai a git.example.com: só um endereço https
+// passa pelas rotas.
+type exampleHost struct{ *httptest.Server }
+
+func (e exampleHost) RoundTrip(r *http.Request) (*http.Response, error) {
+	if r.URL.Host == "git.example.com" {
+		r = r.Clone(r.Context())
+		r.URL.Scheme, r.URL.Host = "http", strings.TrimPrefix(e.URL, "http://")
+	}
+	return e.Client().Transport.RoundTrip(r)
+}
+
 func newFullHarness(t *testing.T) fullHarness {
 	t.Helper()
 	logs := &strings.Builder{} // slog não escreve em paralelo
@@ -212,7 +232,7 @@ func newFullHarness(t *testing.T) fullHarness {
 	lab := &fakeGitLabAPI{}
 	glServer := httptest.NewServer(lab)
 	t.Cleanup(glServer.Close)
-	gl := gitlab.NewWithHTTP(glServer.Client())
+	gl := gitlab.NewWithHTTP(&http.Client{Transport: exampleHost{glServer}})
 	ghServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		lab.record(r)
 		fakeGitHubAPI(w, r)

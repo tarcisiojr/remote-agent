@@ -201,3 +201,21 @@ func TestInstrucoesDoGatilho(t *testing.T) {
 		t.Errorf("criar com instrução inválida: %v", err)
 	}
 }
+
+// A nota de uma parte chegaria às outras e à etapa final sem ninguém a ler antes.
+func TestUmaParteSoLe(t *testing.T) {
+	ctx := context.Background()
+	a := cptest.Setup(t, nil, nil)
+	if err := a.Memories.SetEnabled(ctx, a.Ana, true); err != nil {
+		t.Fatal(err)
+	}
+	for key, want := range map[string]error{"p1": cp.ErrConflict, cp.JoinKey: nil} {
+		sb := cp.Sandbox{ID: "sbx-" + key, OwnerID: a.Ana.ID, Blueprint: "linux-claude", RepoURL: "https://git.example.com/acme/api", State: cp.StateRunning, OriginTask: "spl-a1-" + key + "-1"}
+		if err := a.Store.CreateSandbox(ctx, sb, cp.Quota{}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := a.Memories.AgentSave(ctx, sb.ID, false, note("De "+key)); !errors.Is(err, want) {
+			t.Errorf("%s gravou: %v", key, err)
+		}
+	}
+}

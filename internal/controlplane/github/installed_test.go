@@ -75,6 +75,7 @@ func TestPermissaoDeCadaOperacao(t *testing.T) {
 		"CommentMergeRequest": {pulls, func() error { return c.CommentMergeRequest(ctx, base, ref, repo, 1, "x") }},
 		"LabelMergeRequest":   {pulls, func() error { return c.LabelMergeRequest(ctx, base, ref, repo, 1, "x") }},
 		"MergeRequestBranch":  {readPulls, func() error { return only(c.MergeRequestBranch(ctx, base, ref, repo, 1)) }},
+		"OpenChanges":         {readPulls, func() error { return only(c.OpenChanges(ctx, base, ref, repo, "x")) }},
 		"DefaultBranch":       {repoOnly, func() error { return only(c.DefaultBranch(ctx, base, ref, repo)) }},
 		"MoveIssue":           {moves, func() error { return only(c.MoveIssue(ctx, base, ref, repo, 1, "Feito")) }},
 		"Boards":              {boards, func() error { return only(c.Boards(ctx, base, ref, repo)) }},

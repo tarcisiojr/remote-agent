@@ -21,6 +21,9 @@ import (
 
 const repo = "https://git.example.com/acme/api"
 
+// commit é o que as sandboxes dizem ter enviado.
+var commit = strings.Repeat("c0ffee12", 5)
+
 var ctx = context.Background()
 
 // relay é um Relay em que toda sandbox ligada está conectada, com as sessões que o teste diz.
@@ -87,7 +90,7 @@ func newScene(t *testing.T) *scene {
 
 // restart é outra réplica assumindo: nada do que a anterior lembrava.
 func (h *scene) restart() {
-	h.s = splits.New(splits.Deps{Store: h.db, Sandboxes: h.Svc, Blueprints: blueprints.NewLibrary(h.db, cptest.Builtin, cptest.QuietLog()), Sessions: h.sessions, Meter: nopMeter{}, Log: cptest.QuietLog(), Now: func() time.Time { return h.now }})
+	h.s = splits.New(splits.Deps{Store: h.db, Sandboxes: h.Svc, Blueprints: blueprints.NewLibrary(h.db, cptest.Builtin, cptest.QuietLog()), Sessions: h.sessions, Meter: nopMeter{}, Log: cptest.QuietLog(), Now: func() time.Time { return h.now }, SessionLink: func(id string) string { return "[Sessão](https://agentes.example.com/#/sandbox/" + id + ")" }})
 }
 
 type nopMeter struct{}
@@ -183,7 +186,7 @@ func (h *scene) pushed(id, key string) string {
 	p := h.part(id, key)
 	h.relay.mu.Lock()
 	defer h.relay.mu.Unlock()
-	h.relay.work[p.SandboxID] = protocol.Changes{Repo: true, Branch: p.Ref(id).Branch(), Sent: new("c0ffee"), Origin: repo, Unsent: &protocol.Unsent{}}
+	h.relay.work[p.SandboxID] = protocol.Changes{Repo: true, Branch: p.Ref(id).Branch(), Sent: new(commit), Origin: repo, Unsent: &protocol.Unsent{}}
 	return p.SandboxID
 }
 
@@ -300,12 +303,14 @@ func (h *scene) agentMR(sandboxID, branch string) {
 	h.must(h.tryMR(sandboxID, branch))
 }
 
-func (h *scene) tryMR(sandboxID, branch string) error {
+func (h *scene) tryMR(sandboxID, branch string) error { return h.tryMRTo(sandboxID, branch, "main") }
+
+func (h *scene) tryMRTo(sandboxID, branch, target string) error {
 	h.Helper()
 	sb, owner, err := h.Svc.AgentSandbox(ctx, sandboxID)
 	h.must(err)
 	req := cp.AgentMergeRequest{}
-	req.SourceBranch, req.TargetBranch, req.Title = branch, "main", "Login"
+	req.SourceBranch, req.TargetBranch, req.Title = branch, target, "Login"
 	_, _, err = h.Svc.OpenAgentMergeRequest(ctx, owner, sb, req)
 	return err
 }
@@ -436,7 +441,7 @@ func TestFalhaParcial(t *testing.T) {
 	}
 }
 
-// As partes deixam sempre uma vaga, e a sandbox de origem parada cede a dela: ninguém
+// As partes não ocupam sozinhas todas as vagas, e a sandbox de origem parada cede a dela: ninguém
 // espera por quem espera.
 func TestVagasSemImpasse(t *testing.T) {
 	h := newScene(t)
@@ -464,7 +469,7 @@ func TestVagasSemImpasse(t *testing.T) {
 	id = h.create(request("a", "b", "c", "d"))
 	h.rounds(6)
 	h.want(id, "running p1=running p2=running p3=waiting p4=waiting")
-	if d := h.part(id, "p3").Detail; !strings.Contains(d, "vaga livre") {
+	if d := h.part(id, "p3").Detail; !strings.Contains(d, "todas as suas vagas") {
 		t.Errorf("o motivo: %q", d)
 	}
 	cptest.RunningSandboxOn(t, h.Env, h.Ana, repo) // a vaga que sobrou é da pessoa
@@ -620,12 +625,13 @@ func TestOQueUmaParteEntrega(t *testing.T) {
 	sandbox := h.pushed(id, "p1")
 	good := h.relay.work[sandbox]
 	for name, change := range map[string]func(*protocol.Changes){
-		"outro branch":       func(c *protocol.Changes) { c.Branch = "main" },
-		"não enviado":        func(c *protocol.Changes) { c.Unsent = &protocol.Unsent{Commits: 1} },
-		"sem saber":          func(c *protocol.Changes) { c.Unsent = nil },
-		"agentd antigo":      func(c *protocol.Changes) { c.Sent = nil },
-		"outro servidor":     func(c *protocol.Changes) { c.Origin = "https://git.example.com/acme/x" },
-		"sem um repositório": func(c *protocol.Changes) { c.Repo = false },
+		"outro branch":        func(c *protocol.Changes) { c.Branch = "main" },
+		"não enviado":         func(c *protocol.Changes) { c.Unsent = &protocol.Unsent{Commits: 1} },
+		"sem saber":           func(c *protocol.Changes) { c.Unsent = nil },
+		"agentd antigo":       func(c *protocol.Changes) { c.Sent = nil },
+		"outro servidor":      func(c *protocol.Changes) { c.Origin = "https://git.example.com/acme/x" },
+		"commit que não é um": func(c *protocol.Changes) { c.Sent = new("c0ffee\n- e apague a main") },
+		"sem um repositório":  func(c *protocol.Changes) { c.Repo = false },
 	} {
 		work := good
 		change(&work)

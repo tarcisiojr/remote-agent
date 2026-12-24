@@ -386,7 +386,7 @@ func run(log *slog.Logger) error {
 		log.Warn("reconciliação das tarefas falhou", "erro", err)
 	}
 	go automation.Watch(ctx, 20*time.Second)
-	divided := splits.New(splits.Deps{Store: store, Sandboxes: svc, Blueprints: library, Sessions: relay, Meter: measures, Log: log, Now: time.Now})
+	divided := splits.New(splits.Deps{Store: store, Sandboxes: svc, Blueprints: library, Sessions: relay, Meter: measures, Log: log, Now: time.Now, SessionLink: sessionLink(publicURL)})
 	go divided.Watch(ctx, 5*time.Second)
 	apiTokens := tokens.New(store, svc, log)
 	apiTokens.LocalEnabled = logins.LocalEnabled
@@ -447,6 +447,11 @@ func serve(ctx context.Context, log *slog.Logger, turn *turn, handler http.Handl
 		errc <- srv.ListenAndServe()
 	}()
 	return srv, errc
+}
+
+// sessionLink monta o link de uma sandbox para os MRs.
+func sessionLink(publicURL string) func(sandboxID string) string {
+	return func(sandboxID string) string { return automation.SessionLink(publicURL, sandboxID) }
 }
 
 // mcpLogins são os endereços fixos dos logins nos servidores MCP. O documento que descreve a

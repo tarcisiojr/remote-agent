@@ -112,9 +112,10 @@ func (s *Server) handleDeleteMemory(w http.ResponseWriter, r *http.Request) {
 }
 
 // memoryInstructions vem antes das demais: alguns clients cortam textos longos.
-const memoryInstructions = `Memória: antes de começar uma tarefa, chame list_memory e leia com read_memory só as notas que interessam. Ao terminar, grave com save_memory o que economizaria tempo na próxima vez.
-
-`
+const (
+	memoryInstructions = "Memória: antes de começar uma tarefa, chame list_memory e leia com read_memory só as notas que interessam."
+	saveInstructions   = " Ao terminar, grave com save_memory o que economizaria tempo na próxima vez."
+)
 
 const (
 	scopeRepo    = "repository"
@@ -166,18 +167,18 @@ func toMemoryEntry(m cp.Memory) memoryEntry {
 	return memoryEntry{ID: m.ID, Scope: scope, Title: m.Title, Summary: m.Summary, UpdatedAt: m.UpdatedAt.Format(time.DateOnly)}
 }
 
-// memoryEnabled decide se as ferramentas de memória aparecem para o agente.
-func (s *Server) memoryEnabled(ctx context.Context, sandboxID string) bool {
+// memoryAccess decide se as ferramentas de memória aparecem para o agente, e se ele grava.
+func (s *Server) memoryAccess(ctx context.Context, sandboxID string) (reads, saves bool) {
 	mem, err := s.memories.ForAgent(ctx, sandboxID)
 	if err != nil {
 		_ = s.agentError(ctx, sandboxID, err)
 	}
-	return mem.Enabled
+	return mem.Enabled, mem.Enabled && !mem.ReadOnly
 }
 
 // addMemoryTools revela a memória aos poucos: primeiro o índice, depois só as
 // notas que o agente abrir.
-func (s *Server) addMemoryTools(srv *mcp.Server, sandboxID string) {
+func (s *Server) addMemoryTools(srv *mcp.Server, sandboxID string, saves bool) {
 	closed, additive := false, false
 	mcp.AddTool(srv, &mcp.Tool{
 		Name: "list_memory",
@@ -222,6 +223,9 @@ func (s *Server) addMemoryTools(srv *mcp.Server, sandboxID string) {
 		return nil, out, nil
 	})
 
+	if !saves {
+		return
+	}
 	mcp.AddTool(srv, &mcp.Tool{
 		Name: "save_memory",
 		Description: "Grava uma nota para os próximos agentes da pessoa. Use para o que você descobriu e não está na documentação do " +

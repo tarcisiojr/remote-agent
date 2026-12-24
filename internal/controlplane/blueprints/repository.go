@@ -17,6 +17,11 @@ func (s *Service) agentRepo(ctx context.Context, sandboxID string) (cp.Sandbox, 
 	if err != nil {
 		return sb, owner, "", err
 	}
+	// O blueprint serve às próximas sandboxes, também às de outras partes: levaria até elas
+	// os commits que o git lhes esconde.
+	if _, part := sb.Part(); part {
+		return sb, owner, "", fmt.Errorf("%w: uma parte de uma tarefa dividida não muda o blueprint do repositório", cp.ErrConflict)
+	}
 	if sb.RepoURL == "" {
 		return sb, owner, "", fmt.Errorf("%w: esta sandbox não tem um repositório", cp.ErrInvalidInput)
 	}

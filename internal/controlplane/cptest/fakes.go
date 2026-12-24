@@ -632,6 +632,7 @@ type Commenter struct {
 	mu       sync.Mutex
 	Err      error
 	Comments []string
+	Empty    bool   // o repositório ainda não tem commits
 	Opener   string // quem escreveu as issues; vazio, "visitante"
 	// Edit muda a issue que GetIssue devolve; nil, não muda.
 	Edit func(iid int, issue *scm.Issue) error
@@ -723,6 +724,9 @@ func (f *Commenter) Permissions(context.Context, string, string, []string) (scm.
 
 // DefaultBranch devolve main.
 func (f *Commenter) DefaultBranch(context.Context, string, string, string) (string, error) {
+	if f.Empty {
+		return "", f.Err
+	}
 	return "main", f.Err
 }
 

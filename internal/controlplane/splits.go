@@ -12,7 +12,6 @@ import (
 	"unicode/utf8"
 
 	"remote-agents/internal/controlplane/notify"
-	"remote-agents/internal/controlplane/scm"
 	"remote-agents/internal/ids"
 )
 
@@ -146,8 +145,10 @@ type SplitPart struct {
 	// vazio, ela não mudou nada.
 	Summary string `json:"summary,omitempty"`
 	Commit  string `json:"commit,omitempty"`
-	// ChangeURL é o MR que ela abriu.
-	ChangeURL string `json:"changeUrl,omitempty"`
+	// ChangeURL é o MR que ela abriu, e PastChanges, os das tentativas anteriores: refazer
+	// não os fecha.
+	ChangeURL   string   `json:"changeUrl,omitempty"`
+	PastChanges []string `json:"pastChanges,omitempty"`
 	// Released diz que a plataforma já desligou a sandbox de quem terminou: religada pela
 	// pessoa, ela fica ligada.
 	Released bool `json:"released,omitempty"`
@@ -172,11 +173,14 @@ func (p *SplitPart) Again() error {
 	if p.Attempt >= maxPartAttempts {
 		return fmt.Errorf("%w: esta parte já foi refeita vezes demais", ErrConflict)
 	}
-	past := p.Past
+	past, changes := p.Past, p.PastChanges
 	if p.SandboxID != "" {
 		past = append(slices.Clone(past), p.SandboxID)
 	}
-	*p = SplitPart{Key: p.Key, Title: p.Title, Text: p.Text, State: PartWaiting, Attempt: p.Attempt + 1, Past: past}
+	if p.ChangeURL != "" {
+		changes = append(slices.Clone(changes), p.ChangeURL)
+	}
+	*p = SplitPart{Key: p.Key, Title: p.Title, Text: p.Text, State: PartWaiting, Attempt: p.Attempt + 1, Past: past, PastChanges: changes}
 	return nil
 }
 
@@ -266,6 +270,23 @@ func (s Split) Active() bool { return s.State == SplitRunning || s.State == Spli
 // quem já terminou.
 func (s Split) Open() bool {
 	return s.Active() || slices.ContainsFunc(s.All(), func(p *SplitPart) bool { return p.SandboxID != "" && !p.Released })
+}
+
+// ToCome é quantas sandboxes a divisão ainda vai criar.
+func (s Split) ToCome() int {
+	if !s.Active() {
+		return 0
+	}
+	n := 0
+	for _, p := range s.Parts {
+		if p.State == PartWaiting {
+			n++
+		}
+	}
+	if !s.Separate && (s.Join.Key == "" || s.Join.State == PartWaiting) {
+		n++
+	}
+	return n
 }
 
 // Failed conta as partes que falharam e esperam a pessoa decidir.
@@ -378,20 +399,21 @@ func (b PartBirth) inherit(sb *Sandbox) {
 	}
 }
 
-// PartsShareError é a espera de uma parte para não tomar a última vaga. É um ErrConflict.
+// PartsShareError é a espera de uma parte quando as outras já usam o que podem do limite. É um ErrConflict.
 type PartsShareError struct{ Team string }
 
 func (e *PartsShareError) Error() string {
 	if e.Team != "" {
-		return "as partes deixam uma vaga livre no time " + e.Team + "; esta começa quando outra terminar"
+		return "as partes não ocupam sozinhas todas as vagas do time " + e.Team + "; esta começa quando outra terminar"
 	}
-	return "as partes deixam uma vaga livre para as suas outras sandboxes; esta começa quando outra terminar"
+	return "as partes não ocupam sozinhas todas as suas vagas; esta começa quando outra terminar"
 }
 
 func (e *PartsShareError) Unwrap() error { return ErrConflict }
 
 // PartRoom é Room para uma parte. As partes de uma pessoa, e as de um time, nunca ocupam
-// a última vaga de um limite maior que um: o resto do trabalho não espera por elas.
+// sozinhas todas as vagas de um limite maior que um. As outras sandboxes ligadas não entram
+// na conta: com elas, a origem ligada e um limite de dois parariam todas as partes.
 func (s *Service) PartRoom(ctx context.Context, ownerID, teamID string) error {
 	limits, err := s.Limits(ctx)
 	if err != nil {
@@ -429,22 +451,61 @@ func full(all []Sandbox, limit int, mine func(Sandbox) bool) bool {
 	return limit > 1 && n >= limit-1
 }
 
-// SplitFits diz se as sandboxes de uma divisão nova cabem no limite da pessoa, que conta
-// também as suspensas: sem isso, a etapa final esperaria para sempre.
-func (s *Service) SplitFits(ctx context.Context, ownerID string, more int) error {
+// SplitRoom é a conta das sandboxes da pessoa para uma divisão nova.
+type SplitRoom struct {
+	// Need são as que ela vai criar: uma por parte e a da etapa final.
+	Need int `json:"need"`
+	// Have são as que a pessoa já tem, também as suspensas.
+	Have int `json:"have"`
+	// Reserved são as que as outras divisões em andamento ainda vão criar.
+	Reserved int `json:"reserved"`
+	Limit    int `json:"limit"`
+	// Missing é quantas faltam; zero, cabe.
+	Missing int `json:"missing"`
+}
+
+// SplitRoom faz a conta para uma divisão de tantas partes, sem criar nada.
+func (s *Service) SplitRoom(ctx context.Context, ownerID string, parts int, separate bool) (SplitRoom, error) {
 	limits, err := s.Limits(ctx)
 	if err != nil {
-		return err
+		return SplitRoom{}, err
 	}
 	list, err := s.store.ListSandboxes(ctx, OwnedBy(ownerID))
 	if err != nil {
+		return SplitRoom{}, err
+	}
+	splits, err := s.store.ListSplits(ctx, ownerID)
+	if err != nil {
+		return SplitRoom{}, err
+	}
+	room := SplitRoom{Need: parts, Limit: limits.SandboxesPerUser}
+	if !separate {
+		room.Need++
+	}
+	for _, sb := range list {
+		if sb.Pool == "" && sb.State != StateDeleting {
+			room.Have++
+		}
+	}
+	for _, sp := range splits {
+		room.Reserved += sp.ToCome()
+	}
+	room.Missing = max(0, room.Have+room.Reserved+room.Need-room.Limit)
+	return room, nil
+}
+
+// SplitFits recusa a divisão nova que não cabe no limite da pessoa: a etapa final esperaria
+// para sempre.
+func (s *Service) SplitFits(ctx context.Context, ownerID string, parts int, separate bool) error {
+	room, err := s.SplitRoom(ctx, ownerID, parts, separate)
+	if err != nil || room.Missing == 0 {
 		return err
 	}
-	have := len(slices.DeleteFunc(list, func(sb Sandbox) bool { return sb.Pool != "" || sb.State == StateDeleting }))
-	if have+more > limits.SandboxesPerUser {
-		return fmt.Errorf("%w: esta tarefa precisa de %d sandboxes, e você tem %d de %d; apague as que não usa, divida em menos partes ou fale com a administração", ErrConflict, more, have, limits.SandboxesPerUser)
+	reserved := ""
+	if room.Reserved > 0 {
+		reserved = fmt.Sprintf(", e as outras tarefas divididas ainda vão criar %d", room.Reserved)
 	}
-	return nil
+	return fmt.Errorf("%w: esta tarefa precisa de %d sandboxes, e você tem %d de %d%s; apague as que não usa, divida em menos partes ou fale com a administração", ErrConflict, room.Need, room.Have, room.Limit, reserved)
 }
 
 // LiveSandboxes é o estado ao vivo de todas; o erro diz que não se sabe.
@@ -485,9 +546,9 @@ func (s *Service) SplitCost(ctx context.Context, sandboxIDs []string) (SandboxCo
 	return SandboxCost{Cost: new(price.Cost(sum)), Currency: price.Currency, UnknownResources: sum.Unknown}, nil
 }
 
-// checkPartChange diz se o agente de uma parte pode abrir este MR: só do branch dela, só um
-// e, na tarefa que se junta no fim, só a etapa final.
-func (s *Service) checkPartChange(ctx context.Context, sb Sandbox, source string) error {
+// checkPartChange diz se o agente de uma parte pode abrir este MR: só do branch dela, para o
+// destino que a pessoa escolheu, só um e, na tarefa que se junta no fim, só a etapa final.
+func (s *Service) checkPartChange(ctx context.Context, sb Sandbox, source, target string) error {
 	ref, ok := sb.Part()
 	if !ok {
 		return nil
@@ -510,7 +571,35 @@ func (s *Service) checkPartChange(ctx context.Context, sb Sandbox, source string
 	case p.ChangeURL != "":
 		return fmt.Errorf("%w: esta parte já abriu o MR %s; envie as mudanças para o mesmo branch", ErrConflict, p.ChangeURL)
 	}
+	want := sp.Base
+	if want == "" {
+		if want, err = s.RepoDefaultBranch(ctx, sb); err != nil {
+			return err
+		}
+	}
+	if target != want {
+		return fmt.Errorf("%w: o destino do MR desta tarefa é o branch %s, que a pessoa escolheu", ErrInvalidInput, want)
+	}
 	return nil
+}
+
+// PartChange procura no servidor o MR aberto do branch da parte; vazio, não há. É para
+// quando ele abriu e a gravação do endereço falhou.
+func (s *Service) PartChange(ctx context.Context, sb Sandbox, ref PartRef) (string, error) {
+	place, err := s.printPlace(ctx, sb)
+	if err != nil {
+		return "", err
+	}
+	list, err := place.provider.Client.OpenChanges(ctx, place.account.BaseURL, place.account.Token, place.project, ref.Branch())
+	if err != nil {
+		return "", &SCMError{place.provider.ID, err}
+	}
+	for _, c := range list {
+		if c.Open && !c.Fork && c.SourceBranch == ref.Branch() {
+			return c.URL, nil
+		}
+	}
+	return "", nil
 }
 
 // notePartChange guarda na divisão o MR que saiu de uma parte.
@@ -561,22 +650,23 @@ func CheckBranch(name string) error { return validateBranch(name) }
 // RepoDefaultBranch pergunta ao servidor de código o branch padrão do repositório da
 // sandbox, com a conta dela.
 func (s *Service) RepoDefaultBranch(ctx context.Context, sb Sandbox) (string, error) {
-	p, account, err := s.repoAccount(ctx, sb)
+	place, err := s.printPlace(ctx, sb)
 	if err != nil {
 		return "", err
 	}
-	project, err := scm.ProjectPath(sb.RepoURL, account.BaseURL)
+	name, err := s.branches.Get(ctx, place.provider.Client, place.account.BaseURL, place.account.Token, place.project)
 	if err != nil {
-		return "", fmt.Errorf("%w: %w", ErrInvalidInput, err)
-	}
-	name, err := s.branches.Get(ctx, p.Client, account.BaseURL, account.Token, project)
-	if err != nil {
-		return "", &SCMError{p.ID, err}
+		return "", &SCMError{place.provider.ID, err}
 	}
 	return name, nil
 }
 
-// NotifySplit avisa a pessoa do que aconteceu com uma tarefa dividida.
-func (s *Service) NotifySplit(ownerID, title, news string) {
-	s.Notify(ownerID, "*Tarefa dividida* · "+notify.Plain(title)+": "+notify.Plain(news))
+// NotifySplit avisa a pessoa do que aconteceu com uma tarefa dividida. O título e o que
+// detail conta podem ser de um agente: a regra do conteúdo diz se saem da plataforma.
+func (s *Service) NotifySplit(ctx context.Context, sp Split, news, detail string) {
+	title := RepoName(sp.RepoURL)
+	if s.noticeContent(ctx, Sandbox{ID: sp.ID, OwnerID: sp.OwnerID, TeamID: sp.TeamID, OriginTeam: sp.Ceiling.OriginTeam}) {
+		title, news = sp.Title, news+detail
+	}
+	s.Notify(sp.OwnerID, "*Tarefa dividida* · "+notify.Plain(title)+": "+notify.Plain(news))
 }

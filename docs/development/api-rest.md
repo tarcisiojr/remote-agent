@@ -299,8 +299,9 @@ Endereços relativos a `/api/v1`.
 | `POST /handoffs/{id}/refuse` | Recusa; a oferta e o resumo são apagados |
 | `GET /splits` | As tarefas divididas de quem pede, com o estado e as partes de cada uma. Aceita `state` |
 | `POST /splits` | Cria uma tarefa dividida e começa (202): `title`, `repoUrl`, `blueprint` e `parts` (`title` e `text` de cada uma). Passa pelas mesmas regras de uma sandbox nova, conferidas de novo em cada parte. Só pelo navegador, como todas as rotas de `/splits` |
+| `GET /splits/room` | Se uma tarefa dividida cabe agora nas sandboxes de quem pede: `parts` (obrigatório) e `separate`. Devolve `need`, `have`, `reserved` (as que as outras tarefas divididas ainda vão criar), `limit` e `missing` |
 | `GET /splits/{id}` | Uma tarefa dividida: o estado, o branch, a sandbox, o gasto e o MR ou PR de cada parte e da etapa final |
-| `POST /splits/{id}/confirm` | A pessoa confirma a divisão que um agente propôs, com o que ela mudou. Sem isso, nada começa |
+| `POST /splits/{id}/confirm` | A pessoa confirma a divisão que um agente propôs, com o que ela mudou. Sem isso, nada começa. Sem `base`, as partes saem do branch padrão |
 | `POST /splits/{id}/continue` | Continua a que voltou de um backup, parada |
 | `POST /splits/{id}/cancel` | Cancela a tarefa inteira, com as partes que ainda iam começar |
 | `POST /splits/{id}/separate` | Fica com um MR ou PR por parte, sem a etapa final |

@@ -159,3 +159,18 @@ func TestDuplicarPassaPelaLista(t *testing.T) {
 	check("a organização recusa", personal.ID, true)
 	check("o que não veio de um repositório", "linux-claude", false)
 }
+
+// O blueprint do repositório chegaria às sandboxes das outras partes.
+func TestUmaParteNaoMudaOBlueprint(t *testing.T) {
+	e := roomy(t)
+	ctx := context.Background()
+	for _, key := range []string{"p1", cp.JoinKey} {
+		sb := cp.Sandbox{ID: "sbx-" + key, OwnerID: e.Ana.ID, Blueprint: "linux-claude", RepoURL: autoRepo, State: cp.StateRunning, OriginTask: "spl-a1-" + key + "-1"}
+		if err := e.Store.CreateSandbox(ctx, sb, cp.Quota{}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := e.Blueprints.AgentCreate(ctx, sb.ID, blueprints.SaveRequest{Name: "API"}); !errors.Is(err, cp.ErrConflict) {
+			t.Errorf("%s criou: %v", key, err)
+		}
+	}
+}

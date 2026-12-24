@@ -2,7 +2,9 @@ package api
 
 import (
 	"context"
+	"fmt"
 	"net/http"
+	"strconv"
 
 	cp "remote-agents/internal/controlplane"
 	"remote-agents/internal/controlplane/splits"
@@ -19,10 +21,16 @@ func (s *Server) splitRoutes(mux *http.ServeMux) {
 			note: "Cada parte ganha uma sandbox e um branch. Com `sandboxId`, o repositório, a conta, o time, o blueprint e o tamanho são os daquela sandbox, e os do pedido são ignorados. As partes contam nos limites e no orçamento, e esperam vaga.",
 			body: splits.Request{}, needs: []string{"title", "parts"}, status: http.StatusAccepted, out: splits.View{},
 		},
+		route{
+			pattern: "GET /api/v1/splits/room", summary: "Diz se uma tarefa dividida cabe agora nas suas sandboxes", handler: s.handleSplitRoom,
+			note:  "Conta as que você tem e as que as outras tarefas divididas ainda vão criar.",
+			query: []param{{name: "parts", about: "Quantas partes", required: true}, {name: "separate", about: "`true` para um MR por parte, sem a etapa final"}},
+			out:   cp.SplitRoom{},
+		},
 		route{pattern: "GET /api/v1/splits/{id}", summary: "Mostra uma tarefa dividida, com o gasto dela", handler: s.handleSplit, out: splits.View{}},
 		route{
 			pattern: "POST /api/v1/splits/{id}/confirm", summary: "Confirma a divisão que um agente propôs", handler: s.handleConfirmSplit,
-			note: "Vale o que vem no pedido, e não o que o agente escreveu. O repositório, a conta, o time, o blueprint e o tamanho são os da sandbox de origem.",
+			note: "Vale o que vem no pedido, e não o que o agente escreveu. Sem `base`, as partes saem do branch padrão do repositório. O repositório, a conta, o time, o blueprint e o tamanho são os da sandbox de origem.",
 			body: splits.Request{}, needs: []string{"title", "parts"}, status: http.StatusAccepted, out: splits.View{},
 		},
 		route{pattern: "POST /api/v1/splits/{id}/continue", summary: "Continua a tarefa dividida que voltou de um backup", handler: s.splitAction((*splits.Service).Continue)},
@@ -32,7 +40,7 @@ func (s *Server) splitRoutes(mux *http.ServeMux) {
 		},
 		route{
 			pattern: "POST /api/v1/splits/{id}/separate", summary: "Fica com um MR por parte, sem a etapa que as junta", handler: s.handleSeparateSplit,
-			note: "Abre, como rascunho e em nome da pessoa, o MR das partes prontas que ainda não têm um. Repetir abre só os que faltaram.", out: splits.View{},
+			note: "Abre, como rascunho e identificado como trabalho de agente a pedido da pessoa, o MR das partes prontas que ainda não têm um. Repetir abre só os que faltaram. `leftOut` traz os branches cuja sandbox foi apagada, que a plataforma não abre.", out: splits.View{},
 		},
 		route{pattern: "DELETE /api/v1/splits/{id}", summary: "Apaga o registro de uma tarefa dividida que terminou", handler: s.splitAction((*splits.Service).Delete), note: "As sandboxes das partes ficam."},
 		route{
@@ -42,7 +50,7 @@ func (s *Server) splitRoutes(mux *http.ServeMux) {
 		route{pattern: "POST " + part + "/skip", summary: "Segue sem uma parte", handler: s.partAction((*splits.Service).Skip)},
 		route{
 			pattern: "POST " + part + "/finish", summary: "Dá uma parte por concluída", handler: s.partAction((*splits.Service).Finish),
-			note: "Para o agente que não avisa sozinho. O branch da parte precisa estar enviado.",
+			note: "Para o agente que não avisa sozinho, ou para a parte que falhou e a pessoa terminou à mão. A sandbox precisa estar ligada, com o branch da parte enviado.",
 		},
 	)
 }
@@ -58,6 +66,16 @@ func (s *Server) handleSplits(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleSplit(w http.ResponseWriter, r *http.Request) {
 	respond(w, http.StatusOK)(s.splits.View(r.Context(), UserFrom(r), r.PathValue("id")))
+}
+
+func (s *Server) handleSplitRoom(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	parts, err := strconv.Atoi(q.Get("parts"))
+	if err != nil {
+		writeDomainError(w, fmt.Errorf("%w: diga quantas partes", cp.ErrInvalidInput))
+		return
+	}
+	respond(w, http.StatusOK)(s.splits.Room(r.Context(), UserFrom(r), parts, q.Get("separate") == "true"))
 }
 
 func (s *Server) handleCreateSplit(w http.ResponseWriter, r *http.Request) {

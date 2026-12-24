@@ -3,7 +3,10 @@ package controlplane
 import (
 	"errors"
 	"fmt"
+	"strings"
 	"testing"
+
+	"remote-agents/internal/controlplane/gitpush"
 )
 
 func TestRegrasDaTarefaDividida(t *testing.T) {
@@ -75,5 +78,20 @@ func TestDeQueParteEUmaSandbox(t *testing.T) {
 	}
 	if one.Writes("refs/heads/main") || one.Writes("refs/tags/agent/spl-a1/p1-1") || !one.Writes("refs/heads/agent/spl-a1/p1-1") {
 		t.Error("o que uma parte publica")
+	}
+}
+
+// Um push que a plataforma não leu até o fim pode mexer em mais do que mostrou.
+func TestPushIlegivelDeUmaParte(t *testing.T) {
+	part, ok := PartOf("spl-a1-p1-1")
+	if !ok {
+		t.Fatal("não reconheceu a parte")
+	}
+	own := gitpush.Push{Updates: []gitpush.Update{{Ref: "refs/heads/" + part.Branch()}}}
+	if why := part.refusePush(own, nil).Why; why != "" {
+		t.Errorf("no branch dela: %s", why)
+	}
+	if why := part.refusePush(own, errors.New("passou do limite")).Why; !strings.Contains(why, "ler o push inteiro") {
+		t.Errorf("sem ler até o fim: %q", why)
 	}
 }

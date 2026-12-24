@@ -40,6 +40,8 @@ type Deps struct {
 	Meter      cp.Meter
 	Log        *slog.Logger
 	Now        func() time.Time
+	// SessionLink é o link da sandbox que vai no MR, se a política o deixar sair.
+	SessionLink func(sandboxID string) string
 }
 
 // Service cria, acompanha e reúne as tarefas divididas. Ele não lembra de nada: cada rodada
@@ -52,13 +54,14 @@ type Service struct {
 	meter      cp.Meter
 	log        *slog.Logger
 	now        func() time.Time
+	link       func(sandboxID string) string
 	turn       sync.Mutex // uma rodada por vez
 	wake       chan struct{}
 }
 
 // New cria o serviço.
 func New(d Deps) *Service {
-	return &Service{store: d.Store, svc: d.Sandboxes, blueprints: d.Blueprints, sessions: d.Sessions, meter: d.Meter, log: d.Log, now: d.Now, wake: make(chan struct{}, 1)}
+	return &Service{store: d.Store, svc: d.Sandboxes, blueprints: d.Blueprints, sessions: d.Sessions, meter: d.Meter, log: d.Log, now: d.Now, link: d.SessionLink, wake: make(chan struct{}, 1)}
 }
 
 // PartRequest é uma parte como a pessoa ou o agente a escreve.
@@ -91,9 +94,10 @@ type Request struct {
 	Variables *cp.VariableChoice `json:"variables,omitempty"`
 }
 
-// write põe na divisão o que se escreve dela.
+// write põe na divisão o que se escreve dela. Sem Base, vale o padrão do repositório: quem
+// tem outro valor a propor o põe no pedido antes.
 func (r Request) write(d *cp.SplitData) error {
-	d.Title, d.Goal, d.Separate, d.Base = r.Title, r.Goal, r.Separate, cmp.Or(r.Base, d.Base)
+	d.Title, d.Goal, d.Separate, d.Base = r.Title, r.Goal, r.Separate, r.Base
 	d.Parts = make([]cp.SplitPart, len(r.Parts))
 	for i, p := range r.Parts {
 		d.Parts[i] = cp.SplitPart{Title: p.Title, Text: p.Text}
@@ -145,6 +149,7 @@ func (s *Service) Create(ctx context.Context, user cp.User, req Request) (View, 
 		if sp, err = from(sb); err != nil {
 			return View{}, err
 		}
+		req.Base = cmp.Or(req.Base, sp.Base)
 	}
 	if err := req.write(&sp.SplitData); err != nil {
 		return View{}, err
@@ -152,7 +157,8 @@ func (s *Service) Create(ctx context.Context, user cp.User, req Request) (View, 
 	return s.start(ctx, user, sp)
 }
 
-// Confirm começa a divisão que um agente propôs, como a pessoa a deixou. O repositório, a
+// Confirm começa a divisão que um agente propôs, exatamente como a pessoa a deixou: o branch
+// vazio é o padrão do repositório, e não o da proposta. O repositório, a
 // conta, o time, o blueprint e o tamanho são os da sandbox de origem, e não os do pedido.
 func (s *Service) Confirm(ctx context.Context, user cp.User, id string, req Request) (View, error) {
 	sp, err := s.get(ctx, user, cp.EditSplit, id)
@@ -174,11 +180,10 @@ func (s *Service) start(ctx context.Context, user cp.User, sp cp.Split) (View, e
 	if err := s.check(ctx, user, &sp); err != nil {
 		return View{}, err
 	}
-	need := len(sp.Parts)
-	if !sp.Separate {
-		need++
+	if err := s.checkHistory(ctx, sp); err != nil {
+		return View{}, err
 	}
-	if err := s.svc.SplitFits(ctx, sp.OwnerID, need); err != nil {
+	if err := s.svc.SplitFits(ctx, sp.OwnerID, len(sp.Parts), sp.Separate); err != nil {
 		return View{}, err
 	}
 	sp.State = cp.SplitRunning
@@ -243,6 +248,27 @@ func (s *Service) check(ctx context.Context, user cp.User, sp *cp.Split) error {
 	}
 	sp.ConnectionID = conn.ID
 	return nil
+}
+
+// checkHistory recusa o repositório sem commits: cada parte criaria um histórico próprio, e
+// eles não se juntam. Sem o branch padrão, também não há de onde partir nem para onde ir.
+func (s *Service) checkHistory(ctx context.Context, sp cp.Split) error {
+	name, err := s.svc.RepoDefaultBranch(ctx, cp.Sandbox{OwnerID: sp.OwnerID, TeamID: sp.TeamID, ConnectionID: sp.ConnectionID, RepoURL: sp.RepoURL})
+	switch {
+	case err == nil && name == "":
+		return fmt.Errorf("%w: o repositório ainda está vazio; envie um primeiro commit antes de dividir a tarefa", cp.ErrInvalidInput)
+	case err != nil && sp.Base == "":
+		return err
+	}
+	return nil
+}
+
+// Room diz se uma divisão de tantas partes cabe agora nas sandboxes da pessoa.
+func (s *Service) Room(ctx context.Context, user cp.User, parts int, separate bool) (cp.SplitRoom, error) {
+	if parts < 0 || parts > cp.MaxSplitParts {
+		return cp.SplitRoom{}, fmt.Errorf("%w: número de partes inválido", cp.ErrInvalidInput)
+	}
+	return s.svc.SplitRoom(ctx, user.ID, parts, separate)
 }
 
 // checkBase confere o branch de onde as partes saem. O de outra parte não serve: elas não o
@@ -409,8 +435,8 @@ func (s *Service) Skip(ctx context.Context, user cp.User, id, key string) error 
 	return err
 }
 
-// Finish é a pessoa dando por concluída uma parte cujo agente não avisou. Serve a qualquer
-// agente, também ao que não usa as ferramentas da plataforma.
+// Finish é a pessoa dando por concluída uma parte cujo agente não avisou, ou que falhou e ela
+// terminou à mão. Serve a qualquer agente, também ao que não usa as ferramentas da plataforma.
 func (s *Service) Finish(ctx context.Context, user cp.User, id, key string) error {
 	sp, err := s.get(ctx, user, cp.EditSplit, id)
 	if err != nil {
@@ -420,8 +446,8 @@ func (s *Service) Finish(ctx context.Context, user cp.User, id, key string) erro
 	if err != nil {
 		return err
 	}
-	if p.State != cp.PartRunning {
-		return fmt.Errorf("%w: só uma parte em andamento pode ser concluída", cp.ErrConflict)
+	if p.State != cp.PartRunning && p.State != cp.PartFailed || p.SandboxID == "" {
+		return fmt.Errorf("%w: só uma parte com sandbox, em andamento ou que falhou, pode ser concluída", cp.ErrConflict)
 	}
 	ref := p.Ref(id)
 	commit, err := s.sent(ctx, user, sp, p.SandboxID, ref)
@@ -429,13 +455,16 @@ func (s *Service) Finish(ctx context.Context, user cp.User, id, key string) erro
 		return err
 	}
 	_, err = s.part(ctx, user, id, key, "split.part_finish", func(_ *cp.Split, p *cp.SplitPart) error {
+		if p.State == cp.PartFailed && p.Attempt == ref.Attempt {
+			p.State = cp.PartRunning // terminada à mão
+		}
 		return s.finish(p, ref, "A pessoa deu esta parte por concluída.", commit)
 	})
 	return err
 }
 
 // KeepSeparate troca o MR único por um por parte: a etapa final não roda, e a plataforma
-// abre os que faltam das partes prontas, em nome da pessoa.
+// abre os que faltam das partes prontas, a pedido da pessoa.
 func (s *Service) KeepSeparate(ctx context.Context, user cp.User, id string) (View, error) {
 	sp, err := s.change(ctx, user, cp.EditSplit, id, func(sp *cp.Split) error {
 		switch {
@@ -465,7 +494,8 @@ func (s *Service) KeepSeparate(ctx context.Context, user cp.User, id string) (Vi
 	return s.View(ctx, user, id)
 }
 
-// openChanges abre o MR das partes prontas que não têm um. Repetir não abre outro.
+// openChanges abre o MR das partes prontas que não têm um. Repetir não abre outro. A parte
+// cuja sandbox foi apagada fica de fora, e View.LeftOut a mostra.
 func (s *Service) openChanges(ctx context.Context, user cp.User, sp cp.Split) error {
 	target := sp.Base
 	for _, p := range sp.Parts {
@@ -473,20 +503,55 @@ func (s *Service) openChanges(ctx context.Context, user cp.User, sp cp.Split) er
 			continue
 		}
 		sb, err := s.svc.Get(ctx, user, cp.OpenSandbox, p.SandboxID)
-		if errors.Is(err, cp.ErrNotFound) { // sem a sandbox, o branch ainda está no servidor
+		if errors.Is(err, cp.ErrNotFound) {
+			continue
+		}
+		ref := p.Ref(sp.ID)
+		known := false
+		if err == nil {
+			known, err = s.knownChange(ctx, sb, ref)
+		}
+		if known {
 			continue
 		}
 		if err == nil && target == "" {
 			target, err = s.svc.RepoDefaultBranch(ctx, sb)
 		}
 		if err == nil {
-			_, err = s.svc.OpenMergeRequest(ctx, user, sb, scm.MergeRequest{SourceBranch: p.Ref(sp.ID).Branch(), TargetBranch: target, Title: p.Title, Description: p.Summary})
+			err = s.svc.OpenPartMergeRequest(ctx, user, sb, cp.AgentMergeRequest{
+				MergeRequest: scm.MergeRequest{SourceBranch: ref.Branch(), TargetBranch: target, Title: p.Title, Description: p.Summary},
+				Session:      partSession, Link: s.sessionLink(sb.ID),
+			})
 		}
 		if err != nil {
 			return fmt.Errorf("abrindo o MR de %q: %w", p.Title, err)
 		}
 	}
 	return nil
+}
+
+func (s *Service) sessionLink(sandboxID string) string {
+	if s.link == nil {
+		return ""
+	}
+	return s.link(sandboxID)
+}
+
+// knownChange procura o MR que já saiu do branch da parte e o guarda: se a gravação do
+// endereço falhou, abrir de novo seria recusado.
+func (s *Service) knownChange(ctx context.Context, sb cp.Sandbox, ref cp.PartRef) (bool, error) {
+	address, err := s.svc.PartChange(ctx, sb, ref)
+	if err != nil || address == "" {
+		return false, err
+	}
+	_, err = cp.ChangeSplit(ctx, s.store, ref.Split, func(sp *cp.Split) error {
+		p, err := sp.Find(ref.Key)
+		if err == nil && p.Attempt == ref.Attempt {
+			p.ChangeURL = address
+		}
+		return err
+	})
+	return err == nil, err
 }
 
 // List traz as divisões da pessoa.

@@ -61,6 +61,11 @@ func TestBranchEComentarioDoPR(t *testing.T) {
 			_, _ = w.Write([]byte(`{"head":{"ref":"agent/issue-3","repo":{"full_name":"Dono/API"}}}`))
 		case "GET /api/v3/repos/dono/api/pulls/2": // o fork foi apagado
 			_, _ = w.Write([]byte(`{"head":{"ref":"agent/issue-3","repo":null}}`))
+		case "GET /api/v3/repos/dono/api/pulls":
+			if q := r.URL.Query(); q.Get("head") != "dono:agent/issue-3" || q.Get("state") != "open" {
+				t.Errorf("a busca: %s", r.URL.RawQuery)
+			}
+			_, _ = w.Write([]byte(`[{"number":7,"state":"open","html_url":"https://x/7","head":{"ref":"agent/issue-3","repo":{"full_name":"dono/api"}}},{"number":8,"state":"open","head":{"ref":"agent/issue-3","repo":null}}]`))
 		case "POST /api/v3/repos/dono/api/issues/1/comments":
 			_ = json.NewDecoder(r.Body).Decode(&comment)
 			w.WriteHeader(http.StatusCreated)
@@ -78,6 +83,15 @@ func TestBranchEComentarioDoPR(t *testing.T) {
 	for number, want := range map[int]string{1: "agent/issue-3", 2: ""} {
 		if got, err := c.MergeRequestBranch(ctx, ts.URL, "bom", "dono/api", number); err != nil || got != want {
 			t.Errorf("PR %d: %q %v", number, got, err)
+		}
+	}
+	open, err := c.OpenChanges(ctx, ts.URL, "bom", "dono/api", "agent/issue-3")
+	if err != nil || len(open) != 2 || open[0].IID != 7 || open[0].URL != "https://x/7" || !open[0].Open || open[0].Fork || !open[1].Fork {
+		t.Errorf("os PRs do branch: %+v %v", open, err)
+	}
+	for _, project := range []string{"dono", "dono/outro"} {
+		if _, err := c.OpenChanges(ctx, ts.URL, "bom", project, "x"); err == nil {
+			t.Errorf("%s: buscou", project)
 		}
 	}
 	if err := c.CommentIssue(ctx, ts.URL, "bom", "dono/api", 1, "olá"); err != nil || comment["body"] != "olá" {

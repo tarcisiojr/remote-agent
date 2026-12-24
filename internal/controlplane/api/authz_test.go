@@ -487,6 +487,7 @@ var openRoutes = map[string]string{
 	"GET /shared-sessions":                  "só os convites da pessoa; ver TestConviteSoApareceParaQuemORecebeu",
 	"GET /recordings":                       "só as da pessoa; ver TestGravarPelaAPI",
 	"GET /splits":                           "só as da própria pessoa; ver TestQuemVeEQuemMexe, em splits",
+	"GET /splits/room":                      "a conta das sandboxes da própria pessoa; ver TestContaDasSandboxes, em splits",
 	"POST /splits":                          "cria para a própria pessoa; ver TestQuemVeEQuemMexe, em splits",
 	"GET /handoffs":                         "só as ofertas à pessoa; ver TestConviteSoApareceParaQuemORecebeu",
 	"GET /blueprints":                       "os da instalação e os que a pessoa alcança",

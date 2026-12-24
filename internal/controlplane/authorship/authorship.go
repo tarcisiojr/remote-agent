@@ -92,6 +92,12 @@ func (m Mark) ForTeamAccount(name string) Mark {
 	return m
 }
 
+// AskedBy é a marca do que o agente fez sozinho e a pessoa mandou publicar.
+func (m Mark) AskedBy(name string) Mark {
+	m.requestedBy = person(name)
+	return m
+}
+
 // RequestedFooter é a linha do que a própria pessoa abre com a conta do time.
 func RequestedFooter(name string) string {
 	return "Aberto a pedido de " + requester(name) + "."

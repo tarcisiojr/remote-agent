@@ -74,11 +74,11 @@ parte() {
 }
 JUNTAR="Junte o trabalho deles num branch só"
 juntar() {
-  local branch other
+  local branch other commit
   [[ $TAREFA =~ Crie\ o\ branch\ ([^ ]+) ]] && branch=${BASH_REMATCH[1]} && git switch -qc "$branch" || return
-  for other in $(grep -oE '^- agent/[^:]+' <<< "$TAREFA" | cut -c3-); do
-    git fetch -q origin "$other" && git merge -q --no-ff -m "feat: juntar ${other##*/}" FETCH_HEAD || return
-  done
+  while IFS=' ,' read -r other _ commit; do
+    git fetch -q origin "$other" && git merge -q --no-ff -m "feat: juntar ${other##*/}" "$commit" || return
+  done < <(grep -oE '^- agent/[^ ,]+, commit [0-9a-f]+' <<< "$TAREFA" | cut -c3-)
   git push -q origin HEAD
   usar open_merge_request '{"source_branch":"'"$branch"'","target_branch":"main","title":"Junta as partes","description":"Tudo junto."}'
   usar split_parts '{}' | grep -o 'envio fora do branch [a-z]*' | sort | uniq -c > /tmp/relatos
