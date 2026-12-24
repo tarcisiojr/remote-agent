@@ -218,7 +218,10 @@ test("tudo volta em outra plataforma, com a credencial usável", async ({ person
   const without = { ...server, version, headers: [{ name: "Authorization" }] }
   expect((await ana.fetch("PUT", `/api/v1/mcp-servers/${mcpId}`, without)).ok()).toBe(false)
   await ana.send("PUT", `/api/v1/mcp-servers/${mcpId}`, { ...server, version })
-  expect(await ana.send("POST", `/api/v1/mcp-servers/${mcpId}/test`)).toMatchObject({ tools: [{ name: "apagar" }, { name: "buscar" }] })
+  // Logo ao subir, o proxy de saída ainda não tem a lista de rede, e a plataforma pede para esperar.
+  const testMcp = () => ana.fetch("POST", `/api/v1/mcp-servers/${mcpId}/test`)
+  await expect.poll(async () => (await (await testMcp()).text()).includes("network_not_ready"), { timeout: 30_000 }).toBe(false)
+  expect(await (await testMcp()).json()).toMatchObject({ tools: [{ name: "apagar" }, { name: "buscar" }] })
   expect(await ana.send("GET", `/api/v1/triggers/${trigger.id}/webhook`)).toMatchObject({ secret: trigger.secret })
 
   // A tarefa que esperava pode ter sido feita depois da cópia: só começa se uma pessoa
