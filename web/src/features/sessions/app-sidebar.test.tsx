@@ -14,6 +14,7 @@ const { api } = vi.hoisted(() => ({
   api: {
     logout: vi.fn(),
     listProposals: vi.fn(),
+    listSplits: vi.fn(),
     getProductName: vi.fn(),
     createSession: vi.fn(),
     listAgents: vi.fn(),
@@ -67,6 +68,7 @@ function wrap(ui: ReactNode, me = admin) {
 beforeEach(() => {
   vi.clearAllMocks()
   api.listProposals.mockResolvedValue([{ id: "p1" }, { id: "p2" }])
+  api.listSplits.mockResolvedValue([{ id: "spl-1", state: "proposed", parts: [] }])
   api.getProductName.mockResolvedValue("")
   api.logout.mockResolvedValue({ logoutUrl: "" })
 })
@@ -74,6 +76,7 @@ beforeEach(() => {
 it("lista as sandboxes e as sessões, e escolhe uma", async () => {
   const onSelect = vi.fn()
   const onOpenSettings = vi.fn()
+  const onOpenSplits = vi.fn()
   const fix = session({})
   const pergunta = session({
     key: "sbx-1/q",
@@ -99,6 +102,8 @@ it("lista as sandboxes e as sessões, e escolhe uma", async () => {
       onWatch={vi.fn()}
       onReceive={vi.fn()}
       onOpenSettings={onOpenSettings}
+      onOpenSplits={onOpenSplits}
+      splitsActive={false}
       settingsActive={false}
     />
   )
@@ -114,6 +119,9 @@ it("lista as sandboxes e as sessões, e escolhe uma", async () => {
   expect(onSelect).toHaveBeenCalledWith(fix)
   await userEvent.click(screen.getByRole("button", { name: /Configurações/ }))
   expect(onOpenSettings).toHaveBeenCalled()
+  expect(screen.getByLabelText("1 tarefa dividida espera você")).toBeTruthy()
+  await userEvent.click(screen.getByRole("button", { name: /Tarefas divididas/ }))
+  expect(onOpenSplits).toHaveBeenCalled()
 })
 
 it("cria uma sessão pelo +", async () => {
@@ -132,6 +140,8 @@ it("cria uma sessão pelo +", async () => {
       onWatch={vi.fn()}
       onReceive={vi.fn()}
       onOpenSettings={vi.fn()}
+      onOpenSplits={vi.fn()}
+      splitsActive={false}
       settingsActive
     />
   )
@@ -165,6 +175,8 @@ it("escolhe o agente da sessão quando há mais de um homologado", async () => {
       onWatch={vi.fn()}
       onReceive={vi.fn()}
       onOpenSettings={vi.fn()}
+      onOpenSplits={vi.fn()}
+      splitsActive={false}
       settingsActive
     />
   )
@@ -192,6 +204,8 @@ it("mostra o carregamento, a lista vazia, troca o tema e sai", async () => {
       onWatch={vi.fn()}
       onReceive={vi.fn()}
       onOpenSettings={vi.fn()}
+      onOpenSplits={vi.fn()}
+      splitsActive={false}
       settingsActive={false}
     />
   )
@@ -209,6 +223,8 @@ it("mostra o carregamento, a lista vazia, troca o tema e sai", async () => {
       onWatch={vi.fn()}
       onReceive={vi.fn()}
       onOpenSettings={vi.fn()}
+      onOpenSplits={vi.fn()}
+      splitsActive={false}
       settingsActive={false}
     />
   )
@@ -238,6 +254,8 @@ it("abre a barra recolhida para mostrar a sandbox pedida", async () => {
           onWatch={vi.fn()}
           onReceive={vi.fn()}
           onOpenSettings={vi.fn()}
+          onOpenSplits={vi.fn()}
+          splitsActive={false}
           settingsActive={false}
           reveal="sbx-1"
           onRevealed={onRevealed}
@@ -264,6 +282,8 @@ it("o auditor não cria sandbox, e a de outra pessoa não abre", async () => {
       onWatch={vi.fn()}
       onReceive={vi.fn()}
       onOpenSettings={vi.fn()}
+      onOpenSplits={vi.fn()}
+      splitsActive={false}
       settingsActive={false}
     />,
     { role: "auditor", can: ["audit:read"] }

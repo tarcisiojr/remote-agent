@@ -122,6 +122,9 @@ export const queryKeys = {
   sharedFileDiff: (shareId: string, path: string) => ["shared-changes", shareId, path],
   sharedAttachments: (shareId: string) => ["shared-attachments", shareId],
   handoff: (sandboxId: string) => ["handoff", sandboxId],
+  /** Alcança a lista e cada uma. */
+  splits: ["splits"],
+  split: (id: string) => ["splits", id],
   receivedHandoffs: ["received-handoffs"],
   sandboxPrompt: (sandboxId: string) => ["sandbox-prompt", sandboxId],
   sandboxBrief: (sandboxId: string) => ["sandbox-brief", sandboxId],

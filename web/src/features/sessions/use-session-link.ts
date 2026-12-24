@@ -16,10 +16,12 @@ interface Options {
   onWatch: (shareId: string) => void
   /** O endereço é o de um trabalho oferecido. */
   onReceive: (handoffId: string) => void
+  /** O endereço é o de uma tarefa dividida. */
+  onDivided: (splitId: string) => void
 }
 
 /** Abre a sessão do endereço e mantém o endereço na sessão em foco. */
-export function useSessionLink({ ready, sandboxes, focused, onOpen, onWatch, onReceive }: Options) {
+export function useSessionLink({ ready, sandboxes, focused, onOpen, onWatch, onReceive, onDivided }: Options) {
   const follow = useRef(() => {})
   useEffect(() => {
     follow.current = () => {
@@ -31,6 +33,10 @@ export function useSessionLink({ ready, sandboxes, focused, onOpen, onWatch, onR
       }
       if ("handoffId" in link) {
         onReceive(link.handoffId)
+        return
+      }
+      if ("splitId" in link) {
+        onDivided(link.splitId)
         return
       }
       const sandbox = sandboxes.find((s) => s.id === link.sandboxId)

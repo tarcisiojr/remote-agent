@@ -31,6 +31,7 @@ import {
   blocksMore,
   FACTORY,
   FIX_FACTORY,
+  SPLIT_FACTORY,
   isStricter,
   LEVELS,
   LOGIN_FACTORY,
@@ -176,6 +177,24 @@ const RECORDING_LIMITS: Record<"keepDays" | "sessionMB" | "personMB", LimitText>
     names: (n: number) => `${n} MB`,
   },
 }
+const SPLIT_ENABLED = {
+  label: "Tarefas divididas",
+  help: "Uma pessoa divide uma tarefa entre vários agentes, cada um na sua sandbox, ou confirma a divisão que um agente propôs. Cada parte conta nos limites e no orçamento.",
+}
+const SPLIT_LIMITS: Record<"maxParts" | "parallel", LimitText> = {
+  maxParts: {
+    label: "Partes por tarefa",
+    help: "Não conta a etapa final, que junta as partes.",
+    steps: [2, 3, 4, 6, 8, 12],
+    names: (n: number) => `${n} partes`,
+  },
+  parallel: {
+    label: "Partes ao mesmo tempo",
+    help: "As outras esperam a vez. Uma tarefa nunca ocupa a última vaga de quem a criou.",
+    steps: [1, 2, 3, 4, 6, 8, 12],
+    names: (n: number) => (n === 1 ? "1 parte" : `${n} partes`),
+  },
+}
 
 const LOGIN_MAX = [HOUR, 4 * HOUR, 8 * HOUR, 12 * HOUR, DAY, 7 * DAY, 30 * DAY]
 const LOGIN_IDLE = [15 * MINUTE, 30 * MINUTE, HOUR, 2 * HOUR, 4 * HOUR, 8 * HOUR, 0]
@@ -227,7 +246,16 @@ export function EditableRules({
     queryFn: () => api.countDockerSandboxes(team?.id),
     enabled: counts,
   })
-  const { git = {}, sandbox = {}, blueprints = {}, review = {}, fix = {}, recording = {}, login = {} } = chosen
+  const {
+    git = {},
+    sandbox = {},
+    blueprints = {},
+    review = {},
+    fix = {},
+    recording = {},
+    split = {},
+    login = {},
+  } = chosen
   const aboveIs = team ? "Da organização" : "Padrão"
 
   const level = (key: "protectDefault" | "pushOptions") => {
@@ -391,6 +419,14 @@ export function EditableRules({
     own: recording.enabled,
     to: (value) => ({ recording: { ...recording, enabled: value } }),
   })
+  const splitLimit = (key: keyof typeof SPLIT_LIMITS) =>
+    limitRule(SPLIT_LIMITS[key], {
+      rule: `split.${key}`,
+      above: team ? base.split[key].value : SPLIT_FACTORY[key],
+      setting: policy.split[key],
+      own: split[key],
+      to: (value) => ({ split: { ...split, [key]: value } }),
+    })
   const loginRule = (key: "maxSeconds" | "idleSeconds", names: (seconds: number) => string, steps: number[]) => {
     const { value } = policy.login[key]
     return {
@@ -559,6 +595,21 @@ export function EditableRules({
           <ChoiceRule {...recordingLimit("keepDays")} />
           <ChoiceRule {...recordingLimit("sessionMB")} />
           <ChoiceRule {...recordingLimit("personMB")} />
+        </RuleList>
+      </SettingsGroupBlock>
+      <SettingsGroupBlock title="Tarefas divididas">
+        <RuleList>
+          <ChoiceRule
+            {...switchRule(SPLIT_ENABLED, {
+              rule: "split.enabled",
+              above: team ? base.split.enabled.value : SPLIT_FACTORY.enabled,
+              setting: policy.split.enabled,
+              own: split.enabled,
+              to: (value) => ({ split: { ...split, enabled: value } }),
+            })}
+          />
+          <ChoiceRule {...splitLimit("maxParts")} />
+          <ChoiceRule {...splitLimit("parallel")} />
         </RuleList>
       </SettingsGroupBlock>
       <SettingsGroupBlock title="Imagens dos blueprints">

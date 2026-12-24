@@ -11,6 +11,7 @@ vi.mock("sonner", () => ({ toast }))
 
 const onWatch = vi.fn()
 const onReceive = vi.fn()
+const onDivided = vi.fn()
 const session = (name: string) => ({ name, lastActivity: "2026-01-01T00:00:00Z", attached: 0 })
 const sandboxes = toSandboxViews(
   [
@@ -31,7 +32,7 @@ beforeEach(() => {
 function open(hash: string) {
   rememberLink(hash)
   const onOpen = vi.fn()
-  const props = { sandboxes, focused: null, onOpen, onWatch, onReceive }
+  const props = { sandboxes, focused: null, onOpen, onWatch, onReceive, onDivided }
   const view = renderHook((p: { ready: boolean }) => useSessionLink({ ...props, ...p }), {
     initialProps: { ready: false },
   })
@@ -66,12 +67,17 @@ it("segue um endereço novo e mostra o da sessão em foco", () => {
   expect(onOpen).toHaveBeenCalledOnce()
   const { rerender } = renderHook(
     ({ focused }: { focused: { sandboxId: string; name: string } | null }) =>
-      useSessionLink({ ready: true, sandboxes, focused, onOpen, onWatch, onReceive }),
+      useSessionLink({ ready: true, sandboxes, focused, onOpen, onWatch, onReceive, onDivided }),
     { initialProps: { focused: { sandboxId: "sbx-1", name: "a" } as { sandboxId: string; name: string } | null } }
   )
   expect(window.location.hash).toBe("#/sandbox/sbx-1/a")
   rerender({ focused: null })
   expect(window.location.hash).toBe("")
+})
+
+it("abre a tarefa dividida do endereço", () => {
+  expect(open("#/dividida/spl-abc123")).not.toHaveBeenCalled()
+  expect(onDivided).toHaveBeenCalledExactlyOnceWith("spl-abc123")
 })
 
 it("abre o convite do endereço, mesmo sem nenhuma sandbox", () => {

@@ -20,6 +20,7 @@ import { useMe } from "@/features/auth/auth-gate"
 import { useProductName } from "@/features/auth/use-product-name"
 import { NewSandboxPopover } from "@/features/sandboxes/new-sandbox-popover"
 import { ReceivedHandoffs } from "@/features/handoff/received-handoffs"
+import { SplitsLink } from "@/features/splits/splits-link"
 import { SharedWithMe } from "@/features/sharing/shared-with-me"
 import { proposalsLabel, useProposals } from "@/features/settings/use-proposals"
 import { api, isDemo } from "@/lib/api"
@@ -38,6 +39,8 @@ interface AppSidebarProps {
   onEnded: (session: SessionView) => void
   onOpenSettings: () => void
   settingsActive: boolean
+  onOpenSplits: () => void
+  splitsActive: boolean
   /** Convite que a pessoa está acompanhando. */
   watching?: string | null
   onWatch: (shareId: string) => void
@@ -99,6 +102,7 @@ export function AppSidebar(props: AppSidebarProps) {
 
       <SidebarFooter className="gap-2 px-4 pb-3">
         <SidebarMenu>
+          <SplitsLink active={props.splitsActive} onOpen={closing(props.onOpenSplits)} />
           <SidebarMenuItem>
             <SidebarMenuButton isActive={settingsActive} onClick={onOpenSettings} className="pointer-coarse:h-11">
               <SettingsIcon />

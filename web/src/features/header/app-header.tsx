@@ -32,13 +32,14 @@ import { LABELS_FIT, placeActions, PLAIN_FITS, useHeaderSpace, type HeaderAction
 import { MoreMenu } from "./more-menu"
 import type { PanelHandle } from "./use-panel"
 
-export type Mode = "overview" | "focus" | "settings" | "watch"
+export type Mode = "overview" | "focus" | "settings" | "watch" | "splits"
 
 const TITLES: Record<Mode, string> = {
   overview: "Visão geral",
   focus: "Visão geral",
   settings: "Configurações",
   watch: "Sessão compartilhada",
+  splits: "Tarefas divididas",
 }
 
 interface AppHeaderProps {

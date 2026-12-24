@@ -81,6 +81,7 @@ import { reaches } from "../network-hosts"
 import { demoEditor } from "./demo-editor"
 import { demoCheck, demoFindings } from "./demo-images"
 import { demoQueue } from "./demo-queue"
+import { demoSplits } from "./demo-splits"
 import { demoReviews } from "./demo-reviews"
 import { demoPolicyFile } from "./demo-policy-file"
 import { fillPlaybook } from "../playbooks"
@@ -3279,6 +3280,7 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
       return { items: tasks, nextCursor: null }
     },
     ...demoQueue(now),
+    ...demoSplits(now),
     async createMergeRequest(sandboxId) {
       const repo = find(sandboxId).repoUrl.replace(/\.git$/, "")
       const path = repoProvider(repo, connections) === "github" ? "pull" : "-/merge_requests"

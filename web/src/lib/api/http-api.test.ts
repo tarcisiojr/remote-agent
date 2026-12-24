@@ -1125,3 +1125,34 @@ it("lê a lista de programas do editor, e não toma a página da interface por e
   expect(await list("", 404)).toEqual([])
   await expect(list("", 502)).rejects.toThrow("lista de programas")
 })
+
+it("cuida das tarefas divididas", async () => {
+  const fetcher = vi.fn(async (url: RequestInfo | URL, init?: RequestInit) => {
+    if (String(url).endsWith("/splits?_limit=200")) {
+      return jsonResponse(200, { results: [{ id: "spl-1" }], meta: { page: { nextCursor: null } } })
+    }
+    return init?.method ? jsonResponse(204) : jsonResponse(200, { id: "spl-1" })
+  })
+  const api = createHttpApi(fetcher)
+  const req = { title: "t", parts: [{ title: "a", text: "b" }] }
+  await expect(api.listSplits()).resolves.toEqual([{ id: "spl-1" }])
+  await api.getSplit("spl-1")
+  await api.createSplit(req)
+  await api.confirmSplit("spl-1", req)
+  await api.continueSplit("spl-1")
+  await api.cancelSplit("spl-1")
+  await api.separateSplit("spl-1")
+  await api.deleteSplit("spl-1")
+  await api.movePart("spl-1", "p1", "retry")
+  expect(fetcher.mock.calls.map(([url, init]) => `${init?.method ?? "GET"} ${String(url)}`)).toEqual([
+    "GET /api/v1/splits?_limit=200",
+    "GET /api/v1/splits/spl-1",
+    "POST /api/v1/splits",
+    "POST /api/v1/splits/spl-1/confirm",
+    "POST /api/v1/splits/spl-1/continue",
+    "POST /api/v1/splits/spl-1/cancel",
+    "POST /api/v1/splits/spl-1/separate",
+    "DELETE /api/v1/splits/spl-1",
+    "POST /api/v1/splits/spl-1/parts/p1/retry",
+  ])
+})

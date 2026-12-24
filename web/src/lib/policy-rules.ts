@@ -16,6 +16,7 @@ export interface PolicyRule {
 const allowed = (on: boolean) => (on ? "Permitido" : "Proibido")
 const onOff = (on: boolean) => (on ? "Sim" : "Não")
 const count = (n: number) => String(n)
+const NEXT_PART = "Vale para as partes que ainda não começaram. As que já trabalham seguem."
 const kb = (n: number) => `${n} KB`
 const days = (n: number) => formatDuration(n * 86400)
 
@@ -225,6 +226,25 @@ export const POLICY_RULES: Record<string, PolicyRule> = {
     closing: "Vale a partir da próxima leitura do log.",
     opening:
       "O agente lerá um trecho maior, com mais texto de fora e mais chance de uma credencial passar pelo filtro.",
+  },
+  "split.enabled": {
+    label: "Tarefas divididas",
+    value: allowed,
+    closing: "Ninguém divide outra tarefa, e nenhuma parte começa. As que já trabalham seguem.",
+    opening:
+      "Uma pessoa poderá pôr vários agentes para trabalhar ao mesmo tempo com a conta dela. Eles gastam mais e ocupam mais vagas.",
+  },
+  "split.maxParts": {
+    label: "Partes por tarefa",
+    value: count,
+    closing: NEXT_PART,
+    opening: "Uma só confirmação poderá começar mais agentes, com a conta e o gasto de quem confirma.",
+  },
+  "split.parallel": {
+    label: "Partes ao mesmo tempo",
+    value: count,
+    closing: NEXT_PART,
+    opening: "Uma tarefa poderá ocupar mais vagas de uma vez, e sobram menos para as outras.",
   },
   "blueprints.blockFrom": {
     label: "Impedir versões com falhas",

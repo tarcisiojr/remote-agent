@@ -15,6 +15,7 @@ import { useOpenBackground } from "@/features/sessions/use-open-background"
 import { alertedSessions, navigationOrder, neighborSession, type SessionView } from "@/features/sessions/model"
 import { Overview } from "@/features/sessions/overview"
 import type { FocusHandle } from "@/features/terminal/focus-view"
+import { SplitsPage, type SplitPlace } from "@/features/splits/splits-page"
 import type { SettingsSectionId } from "@/features/settings/sections"
 import { SettingsPage } from "@/features/settings/settings-page"
 import { useProposals } from "@/features/settings/use-proposals"
@@ -66,6 +67,8 @@ export function App() {
   const watched = mode === "watch" ? watching : null
   // Trabalho que outra pessoa quer passar, aberto por cima da tela.
   const [receiving, setReceiving] = useState<string | null>(null)
+  const [splitPlace, setSplitPlace] = useState<SplitPlace>({ at: "list" })
+  const divided = mode === "splits" && splitPlace.at === "split" ? splitPlace.id : null
   const focusRef = useRef<FocusHandle>(null)
   const [goTo, setGoTo] = useState(false)
   // Onde estava o foco ao abrir a paleta, para quando o destino não abre.
@@ -106,13 +109,28 @@ export function App() {
     setMode("watch")
   }, [])
 
+  const openSplits = useCallback((place: SplitPlace) => {
+    setSplitPlace(place)
+    setMode("splits")
+  }, [])
+  const openSplit = useCallback((id: string) => openSplits({ at: "split", id }), [openSplits])
+
   useSessionLink({
     ready: query.isSuccess,
     sandboxes,
-    focused: receiving ? { handoffId: receiving } : watched ? { shareId: watched } : focused ? selection : null,
+    focused: receiving
+      ? { handoffId: receiving }
+      : watched
+        ? { shareId: watched }
+        : divided
+          ? { splitId: divided }
+          : focused
+            ? selection
+            : null,
     onOpen: (s) => void open(s),
     onWatch: watch,
     onReceive: setReceiving,
+    onDivided: openSplit,
   })
 
   const notices = useBrowserNotices()
@@ -230,6 +248,8 @@ export function App() {
         onEnded={sessionEnded}
         onOpenSettings={openSettings}
         settingsActive={mode === "settings"}
+        onOpenSplits={() => openSplits({ at: "list" })}
+        splitsActive={mode === "splits"}
         watching={watched}
         onWatch={watch}
         onReceive={setReceiving}
@@ -272,6 +292,14 @@ export function App() {
                 setSecretDraft("")
                 setSettingsSection(section)
               }}
+              onOpenSession={(sandboxId, name) => void open({ sandboxId, name })}
+              onShowSandbox={setReveal}
+            />
+          ) : mode === "splits" ? (
+            <SplitsPage
+              place={splitPlace}
+              onPlace={setSplitPlace}
+              now={now}
               onOpenSession={(sandboxId, name) => void open({ sandboxId, name })}
               onShowSandbox={setReveal}
             />

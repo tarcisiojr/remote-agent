@@ -76,6 +76,8 @@ export interface SandboxInfo extends Owned, Permitted {
   /** Por que ela falhou; rodando, o que se perdeu quando o ambiente foi recriado. */
   lastError?: string
   loss?: SandboxLoss
+  /** A tarefa dividida de que ela é uma parte. */
+  split?: string
   /** Portas TCP abertas na sandbox, que o dono abre no navegador. */
   ports?: number[]
   /** Tamanho do catálogo; ausente, o do blueprint. */
@@ -140,7 +142,22 @@ export interface Policy extends Record<LimitedTime, Setting<number>> {
   review: ReviewPolicy
   fix: FixPolicy
   recording: RecordingPolicy
+  split: SplitPolicy
   login: { [K in keyof LoginRules]-?: Setting<NonNullable<LoginRules[K]>> }
+}
+
+/** O que uma tarefa dividida pode; o que falta herda. O time só desliga e diminui. */
+export interface SplitRules {
+  enabled?: boolean
+  maxParts?: number
+  /** Quantas partes trabalham ao mesmo tempo. */
+  parallel?: number
+}
+
+export interface SplitPolicy {
+  enabled: Setting<boolean>
+  maxParts: Setting<number>
+  parallel: Setting<number>
 }
 
 /** O que um revisor de código pode; o que falta herda. O time só desliga e diminui. */
@@ -667,6 +684,7 @@ export interface TeamPolicy {
   fix?: FixRules
   /** Ausente ao salvar, fica como está. */
   recording?: RecordingRules
+  split?: SplitRules
   /** Só na organização. Ausente ao salvar, fica como está. */
   login?: LoginRules
 }
@@ -820,6 +838,90 @@ export interface ReceivedHandoff {
   /** Os times em que a sandbox nova pode ficar; vazio é nenhum. Ausente, a escolha é livre. */
   teams?: string[]
 }
+
+/** Em que ponto está uma tarefa dividida; "proposed" é a que um agente propôs e a pessoa não confirmou. */
+export type SplitState = "proposed" | "running" | "joining" | "done" | "canceled"
+
+export type PartState = "waiting" | "starting" | "running" | "done" | "failed" | "skipped" | "canceled"
+
+/** Uma parte de uma tarefa dividida, ou a etapa que as junta (`key` "join"). */
+export interface SplitPart {
+  key: string
+  title: string
+  text?: string
+  state: PartState
+  attempt: number
+  /** Por que ela espera ou falhou. */
+  detail?: string
+  sandboxId?: string
+  /** Ausente, a sandbox não existe mais. */
+  sandboxState?: SandboxState
+  /** A sessão do agente, se está aberta. */
+  session?: string
+  alert?: SessionInfo["alert"]
+  /** O que o agente disse que fez. */
+  summary?: string
+  branch?: string
+  /** Onde o branch ficou; ausente numa parte pronta, ela não mudou nada. */
+  commit?: string
+  changeUrl?: string
+  startedAt?: string
+  openedAt?: string
+  endedAt?: string
+  paused?: boolean
+  released?: boolean
+}
+
+export interface Split {
+  id: string
+  teamId?: string
+  state: SplitState
+  /** Voltou de um backup: nada anda até a pessoa mandar continuar. */
+  held?: boolean
+  title: string
+  /** O que vale para todas as partes. */
+  goal?: string
+  /** A sandbox de onde ela saiu. */
+  parent?: string
+  byAgent?: boolean
+  /** Um MR ou PR por parte, sem a etapa que as junta. */
+  separate?: boolean
+  repoUrl: string
+  base?: string
+  blueprint: string
+  size?: string
+  agent?: string
+  permissionMode: string
+  variables: VariableChoice
+  parts: SplitPart[]
+  join?: SplitPart
+  /** Terminou, e ainda há sandbox desligando. */
+  stopping?: boolean
+  /** Só vem na tarefa aberta, e se há preço. */
+  cost?: SandboxCost
+  createdAt: string
+  updatedAt: string
+}
+
+/** O que a pessoa escreve ao dividir uma tarefa ou ao confirmar a proposta de um agente. */
+export interface SplitRequest {
+  title: string
+  goal?: string
+  parts: { title: string; text: string }[]
+  separate?: boolean
+  base?: string
+  /** Do repositório ao tamanho, só ao criar: na proposta, valem os da sandbox de origem. */
+  repoUrl?: string
+  connectionId?: string
+  teamId?: string
+  blueprint?: string
+  size?: string
+  agent?: string
+  permissionMode?: string
+  variables?: VariableChoice
+}
+
+export type PartAction = "retry" | "skip" | "finish"
 
 export type HandoffAcceptance = Pick<CreateSandboxRequest, "connectionId" | "teamId" | "size"> & { blueprint?: string }
 
@@ -3413,6 +3515,16 @@ export interface PlatformApi {
   getHandoff(sandboxId: string): Promise<HandoffOverview>
   offerHandoff(sandboxId: string, req: HandoffRequest): Promise<HandoffOffer>
   cancelHandoff(sandboxId: string): Promise<void>
+  /** As tarefas divididas da pessoa, da mais nova à mais antiga. */
+  listSplits(): Promise<Split[]>
+  getSplit(id: string): Promise<Split>
+  createSplit(req: SplitRequest): Promise<Split>
+  confirmSplit(id: string, req: SplitRequest): Promise<Split>
+  continueSplit(id: string): Promise<void>
+  cancelSplit(id: string): Promise<void>
+  separateSplit(id: string): Promise<Split>
+  deleteSplit(id: string): Promise<void>
+  movePart(id: string, part: string, action: PartAction): Promise<void>
   /** Os trabalhos que esperam a resposta da pessoa. */
   listHandoffs(): Promise<ReceivedHandoff[]>
   acceptHandoff(id: string, req: HandoffAcceptance): Promise<SandboxInfo>

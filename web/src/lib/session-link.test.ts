@@ -38,6 +38,13 @@ it("lê e escreve o endereço de um convite, também depois do login", () => {
   expect(takeLink()).toEqual(link)
 })
 
+it("lê e escreve o endereço de uma tarefa dividida", () => {
+  const link = { splitId: "spl-abc123" }
+  expect(sessionHash(link)).toBe("#/dividida/spl-abc123")
+  expect(parseSessionLink(sessionHash(link))).toEqual(link)
+  expect(parseSessionLink("#/dividida/../x")).toBeNull()
+})
+
 it("lê e escreve o endereço de um trabalho oferecido, também depois do login", () => {
   const link = { handoffId: "hof-abc123" }
   expect(sessionHash(link)).toBe("#/recebida/hof-abc123")

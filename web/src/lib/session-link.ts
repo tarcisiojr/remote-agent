@@ -14,12 +14,18 @@ export interface HandoffLink {
   handoffId: string
 }
 
-export type AppLink = SessionLink | SharedLink | HandoffLink
+/** Tarefa dividida que um endereço da interface abre. */
+export interface SplitLink {
+  splitId: string
+}
+
+export type AppLink = SessionLink | SharedLink | HandoffLink | SplitLink
 
 const PENDING = "remote-agents:link"
 const PATTERN = /^#\/sandbox\/([a-z0-9-]{1,64})(?:\/([^/]{1,200}))?$/
 
 const SHARED = /^#\/compartilhada\/([a-z0-9]{1,64})$/
+const DIVIDED = /^#\/dividida\/([a-z0-9-]{1,64})$/
 const RECEIVED = /^#\/recebida\/([a-z0-9-]{1,64})$/
 
 export function parseSessionLink(hash: string): AppLink | null {
@@ -27,6 +33,8 @@ export function parseSessionLink(hash: string): AppLink | null {
   if (shared) return { shareId: shared[1] }
   const received = RECEIVED.exec(hash)
   if (received) return { handoffId: received[1] }
+  const divided = DIVIDED.exec(hash)
+  if (divided) return { splitId: divided[1] }
   const match = PATTERN.exec(hash)
   if (!match) return null
   try {
@@ -38,6 +46,7 @@ export function parseSessionLink(hash: string): AppLink | null {
 
 export function sessionHash(link: AppLink): string {
   if ("handoffId" in link) return `#/recebida/${link.handoffId}`
+  if ("splitId" in link) return `#/dividida/${link.splitId}`
   if ("shareId" in link) return `#/compartilhada/${link.shareId}`
   return `#/sandbox/${link.sandboxId}${link.name ? `/${encodeURIComponent(link.name)}` : ""}`
 }

@@ -35,6 +35,7 @@ import {
   type StoredRecording,
   type QueueItem,
   type ReceivedHandoff,
+  type Split,
   type SandboxBrief,
   type SandboxPrompt,
   type SharedAttachment,
@@ -158,6 +159,7 @@ const suggestion = (sandboxId: string, id: string) => `${sbx(sandboxId)}/suggest
 const printPath = (print: BrowserPrint) => `${sbx(print.sandboxId)}/prints/${encodeURIComponent(print.id)}`
 const handoff = (sandboxId: string) => `${sbx(sandboxId)}/handoff`
 const receivedHandoff = (id: string) => `/v1/handoffs/${encodeURIComponent(id)}`
+const split = (id: string) => `/v1/splits/${encodeURIComponent(id)}`
 const shares = (sandboxId: string, session: string) =>
   `${sbx(sandboxId)}/sessions/${encodeURIComponent(session)}/shares`
 
@@ -628,6 +630,16 @@ export function createHttpApi(fetcher: typeof fetch = fetch): PlatformApi {
     getHandoff: (sandboxId) => request(handoff(sandboxId), undefined, fetcher),
     offerHandoff: (sandboxId, req) => mutate(handoff(sandboxId), "POST", req, fetcher),
     cancelHandoff: (sandboxId) => mutate(handoff(sandboxId), "DELETE", undefined, fetcher),
+    listSplits: () => listAll<Split>("/v1/splits", fetcher),
+    getSplit: (id) => request(split(id), undefined, fetcher),
+    createSplit: (req) => mutate("/v1/splits", "POST", req, fetcher),
+    confirmSplit: (id, req) => mutate(`${split(id)}/confirm`, "POST", req, fetcher),
+    continueSplit: (id) => mutate(`${split(id)}/continue`, "POST", undefined, fetcher),
+    cancelSplit: (id) => mutate(`${split(id)}/cancel`, "POST", undefined, fetcher),
+    separateSplit: (id) => mutate(`${split(id)}/separate`, "POST", undefined, fetcher),
+    deleteSplit: (id) => mutate(split(id), "DELETE", undefined, fetcher),
+    movePart: (id, part, action) =>
+      mutate(`${split(id)}/parts/${encodeURIComponent(part)}/${action}`, "POST", undefined, fetcher),
     listHandoffs: () => listAll<ReceivedHandoff>("/v1/handoffs", fetcher),
     acceptHandoff: (id, req) => mutate(`${receivedHandoff(id)}/accept`, "POST", req, fetcher),
     refuseHandoff: (id) => mutate(`${receivedHandoff(id)}/refuse`, "POST", undefined, fetcher),

@@ -50,6 +50,12 @@ export const FIX_FACTORY = { enabled: true, pipelineFiles: false, maxAttempts: 5
   boolean | number
 >
 
+/** O mesmo, das tarefas divididas. */
+export const SPLIT_FACTORY = { enabled: true, maxParts: 4, parallel: 2 } as const satisfies Record<
+  string,
+  boolean | number
+>
+
 /** O mesmo, do login no navegador. */
 export const LOGIN_FACTORY = { maxSeconds: 12 * HOUR, idleSeconds: 0, secondFactor: "optional" } as const satisfies {
   [K in keyof LoginRules]-?: LoginRules[K]
@@ -97,6 +103,10 @@ export function effectiveRules(org: Partial<TeamPolicy> = {}, team: Partial<Team
   const fixSwitch = (key: "enabled" | "pipelineFiles") =>
     onlyOff(chosen<boolean>(FIX_FACTORY[key], orgFix[key]), teamFix[key] === false)
   const fixLimit = (key: "maxAttempts" | "logKB") => atMost(chosen<number>(FIX_FACTORY[key], orgFix[key]), teamFix[key])
+  const { split: orgSplit = {} } = org
+  const { split: teamSplit = {} } = team
+  const splitLimit = (key: "maxParts" | "parallel") =>
+    atMost(chosen<number>(SPLIT_FACTORY[key], orgSplit[key]), teamSplit[key])
   const blockFrom = chosen<BlockFrom>(FACTORY.blockFrom, org.blueprints?.blockFrom)
   const teamBlocks = team.blueprints?.blockFrom
   const extra = (team.git?.protected ?? []).filter((b) => !org.git?.protected?.includes(b))
@@ -161,6 +171,11 @@ export function effectiveRules(org: Partial<TeamPolicy> = {}, team: Partial<Team
       logKB: fixLimit("logKB"),
     },
     recording: effectiveRecording(org.recording, team.recording),
+    split: {
+      enabled: onlyOff(chosen<boolean>(SPLIT_FACTORY.enabled, orgSplit.enabled), teamSplit.enabled === false),
+      maxParts: splitLimit("maxParts"),
+      parallel: splitLimit("parallel"),
+    },
     login: {
       maxSeconds: chosen<number>(LOGIN_FACTORY.maxSeconds, org.login?.maxSeconds),
       idleSeconds: chosen<number>(LOGIN_FACTORY.idleSeconds, org.login?.idleSeconds),
@@ -182,6 +197,7 @@ export function looserThanFactory(rules: Rules): string[] {
     review,
     fix,
     recording,
+    split,
     login,
   } = rules
   const { protectDefault, pushOptions } = git
@@ -198,6 +214,8 @@ export function looserThanFactory(rules: Rules): string[] {
       "Uma imagem com falha crítica, já corrigida por quem fez o pacote, só gera um aviso.",
     review.forkLogin.value &&
       "O login do agente vai à revisão do código de um fork, que qualquer pessoa pode ter escrito.",
+    (split.maxParts.value > SPLIT_FACTORY.maxParts || split.parallel.value > SPLIT_FACTORY.parallel) &&
+      "Uma tarefa dividida pode pôr mais agentes para trabalhar do que numa instalação nova.",
     fix.pipelineFiles.value &&
       "Ao corrigir o CI, o agente pode mudar os arquivos do pipeline, e com eles o que é verificado.",
     sandbox.publishPrints.value &&

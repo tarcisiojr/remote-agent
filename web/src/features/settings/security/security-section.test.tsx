@@ -334,6 +334,21 @@ it("na correção do CI, o time desliga e diminui", async () => {
   await waitFor(() => expect(team.policy.fix).toEqual({ logKB: 8 }))
 })
 
+it("nas tarefas divididas, aumentar pede confirmação, e o time só diminui", async () => {
+  open(admin)
+  await choose("Partes por tarefa", "2 partes")
+  await waitFor(() => expect(organization.policy.split).toEqual({ maxParts: 2 }))
+  await waitFor(() => expect(screen.getByLabelText("Partes ao mesmo tempo")).toBeEnabled())
+  await choose("Partes ao mesmo tempo", "6 partes")
+  expect(await screen.findByText(/sobram menos para as outras/)).toBeTruthy()
+})
+
+it("nas tarefas divididas, o time desliga", async () => {
+  open({ teams: [TEAM_WEB] })
+  await choose("Tarefas divididas", "Proibido")
+  await waitFor(() => expect(team.policy.split).toEqual({ enabled: false }))
+})
+
 it("a organização escolhe os prazos do login, e só o que os aumenta avisa do risco", async () => {
   open(admin)
   await choose("Validade do login", "8 horas")
