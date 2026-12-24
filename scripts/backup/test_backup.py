@@ -233,6 +233,7 @@ class IdaEVolta(Caso):
     def test_valor_de_variavel_de_time_ou_de_repositorio_nao_entra_no_pacote(self):
         self.origem.dados["variables/var-1"] = {"value": "segredo-do-time-77aa"}
         self.origem.dados["mcp/mcp-1"] = {"headers": {"Authorization": "Bearer segredo-do-servidor"}}
+        self.origem.dados["recordings/key"] = {"key": "chave-das-gravacoes"}
         self.origem.dados["chat/slack"] = {"signingSecret": "segredo-do-canal", "botToken": "xoxb-1"}
         arquivo = self.criar()
         self.addCleanup(shutil.rmtree, self.pasta)  # aqui, os dados ficam em claro
@@ -295,7 +296,7 @@ class EstadoAntigo(Caso):
 
     def setUp(self):
         super().setUp()
-        self.addCleanup(sql, "origem", "DELETE FROM web_sessions; DELETE FROM second_factors; DELETE FROM recovery_codes; DELETE FROM login_steps; DELETE FROM blueprint_runs; DELETE FROM blueprint_upkeep; DELETE FROM blueprint_versions; DELETE FROM image_leftovers; DELETE FROM workspace_leftovers; DELETE FROM image_cleanup; INSERT INTO image_cleanup DEFAULT VALUES; DELETE FROM triggers; DELETE FROM repo_bases; DELETE FROM git_connections; DELETE FROM code_apps; DELETE FROM api_tokens; DELETE FROM webhooks; DELETE FROM webhook_policy; DELETE FROM data_retention; DELETE FROM network_lists; DELETE FROM network_grants; DELETE FROM network_requests; DELETE FROM network_identity; DELETE FROM variables; DELETE FROM mcp_servers; DELETE FROM chat_channels; DELETE FROM chat_messages; DELETE FROM login_groups; DELETE FROM directory_groups; UPDATE users SET role = 'dev'; DELETE FROM directories; DELETE FROM directory_users; DELETE FROM teams; DELETE FROM sandboxes WHERE id <> 'sbx1'; DELETE FROM users WHERE subject = 'bia'")
+        self.addCleanup(sql, "origem", "DELETE FROM web_sessions; DELETE FROM second_factors; DELETE FROM recovery_codes; DELETE FROM login_steps; DELETE FROM blueprint_runs; DELETE FROM blueprint_upkeep; DELETE FROM blueprint_versions; DELETE FROM image_leftovers; DELETE FROM workspace_leftovers; DELETE FROM image_cleanup; INSERT INTO image_cleanup DEFAULT VALUES; DELETE FROM triggers; DELETE FROM repo_bases; DELETE FROM git_connections; DELETE FROM code_apps; DELETE FROM api_tokens; DELETE FROM webhooks; DELETE FROM webhook_policy; DELETE FROM data_retention; DELETE FROM network_lists; DELETE FROM network_grants; DELETE FROM network_requests; DELETE FROM network_identity; DELETE FROM variables; DELETE FROM mcp_servers; DELETE FROM chat_channels; DELETE FROM chat_messages; DELETE FROM login_groups; DELETE FROM directory_groups; UPDATE users SET role = 'dev'; DELETE FROM directories; DELETE FROM directory_users; DELETE FROM teams; DELETE FROM session_recordings; DELETE FROM sandboxes WHERE id <> 'sbx1'; DELETE FROM users WHERE subject = 'bia'")
         sql("origem", f"""
             INSERT INTO triggers (id, owner_id, repo_url, label, blueprint, permission_mode, secret_hash, provider, warm, next_run_at) VALUES
               ('trg-issue', '{ANA}', 'https://git.example.com/acme/api', 'agent', 'linux', 'plan', 'h', 'github', 1, NULL),
@@ -364,6 +365,9 @@ class EstadoAntigo(Caso):
               VALUES ('shr-1', 'ligada', 's', '{ANA}', '{BIA}', 'watch', {VELHO}, now() + interval '1 day', {VELHO}, true, '', '', '', 3000);
             INSERT INTO sandbox_prints (id, sandbox_id, session, url, title, media_type, width, height, image, created_at)
               VALUES ('prt-1', 'ligada', 's', 'http://localhost:3000/', 'Entrar', 'image/png', 1, 1, 'x', {VELHO});
+            INSERT INTO session_recordings (id, owner_id, sandbox_id, session, session_created_at, started_at, keep_until, bytes, chunks, key)
+              VALUES ('rec-1', '{ANA}', 'ligada', 's', {VELHO}, {VELHO}, now() + interval '1 day', 1, 1, 'x');
+            INSERT INTO session_recording_chunks (recording_id, seq, data) VALUES ('rec-1', 0, 'x');
             INSERT INTO print_posts (id, sandbox_id, print_id, ref, url, by_agent, created_at, published_at)
               VALUES ('ppo-1', 'ligada', 'prt-1', '!1', 'https://git.example.com/1', true, {VELHO}, {VELHO});
             UPDATE triggers SET prints = '{{"max": 3}}' WHERE id = 'trg-issue';
@@ -474,6 +478,8 @@ class EstadoAntigo(Caso):
         # Nem um print do navegador, vencido ou que o dono apagou: ele nem entra no pacote.
         self.assertEqual([sql(b, "SELECT count(*) FROM sandbox_prints") for b in ("origem", "destino")], [["1"], ["0"]])
         self.assertEqual([sql(b, "SELECT count(*) FROM print_posts") for b in ("origem", "destino")], [["1"], ["0"]])
+        # Nem uma gravação de sessão, vencida ou que a pessoa apagou.
+        self.assertEqual([sql(b, "SELECT (SELECT count(*) FROM session_recordings) || '|' || (SELECT count(*) FROM session_recording_chunks)") for b in ("origem", "destino")], [["1|1"], ["0|0"]])
         # E o agente só volta a publicar prints sozinho se alguém ligar isso de novo.
         self.assertEqual([sql(b, "SELECT count(*) FROM triggers WHERE prints IS NOT NULL") for b in ("origem", "destino")], [["1"], ["0"]])
         # Nem o trabalho que esperava resposta; o resumo do que já foi aceito fica.

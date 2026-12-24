@@ -31,6 +31,11 @@ type liveSession struct {
 	typed   typed
 	files   files
 	ports   atomic.Pointer[[]int]
+	relay   *fakeRelay
+}
+
+func (l *liveSession) Screen(ctx context.Context, sandboxID, session string) (*websocket.Conn, error) {
+	return l.relay.Watch(ctx, sandboxID, session)
 }
 
 func (l *liveSession) List(context.Context) ([]cp.LiveSandbox, error) {
@@ -96,6 +101,7 @@ func newSharedSceneWith(t *testing.T, previews *preview.Proxy) *sharedScene {
 		conn, _, err := websocket.Dial(ctx, relay.URL, nil)
 		return conn, err
 	}
+	s.live.relay = s.relay
 	s.relay.driving = func(name string) { s.mu.Lock(); defer s.mu.Unlock(); s.driver = name }
 	s.relay.mu.Unlock()
 	return s

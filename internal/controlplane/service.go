@@ -201,6 +201,7 @@ type ServiceStore interface {
 	AcceptHandoff(ctx context.Context, id string, now time.Time, sb Sandbox, brief SandboxBrief, quota Quota) error
 	SandboxBrief(ctx context.Context, sandboxID string) (SandboxBrief, error)
 	PendingSuggestions(ctx context.Context, sandboxIDs []string, now time.Time) (map[[2]string]int, error)
+	Recordings(ctx context.Context, f RecordingFilter) ([]Recording, error)
 }
 
 // BlueprintSource diz como nasce uma sandbox.
@@ -214,6 +215,8 @@ type BlueprintSource interface {
 type Service struct {
 	// sessionsEnded encerra os convites de sessões que acabaram; ver UseSharing.
 	sessionsEnded func(ctx context.Context, sandboxID, session string) error
+	// valuesSent diz às gravações o que não gravar; ver UseRecordings.
+	valuesSent func(sandboxID string, values []string)
 	Background
 	cfg        Config
 	store      ServiceStore

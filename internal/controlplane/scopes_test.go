@@ -21,6 +21,8 @@ var never = []Action{
 	ViewTeamVariables, UseTeamVariables, ManageTeamVariables, ViewSandboxVariables, FreeSandboxVariable, ChooseTriggerVariables,
 	// Os servidores MCP levam a credencial de quem os cadastra.
 	ManageOrgMCP, ManageChat, ManageTeamMCP, ManageOwnMCP, DeleteOwnMCP, ConnectMCP, DisconnectMCP,
+	// A gravação mostra a tela inteira de quem trabalha: só a pessoa, na interface.
+	RecordSession, ViewRecording, ReadRecording, DeleteRecording,
 	// Um token não muda o próprio limite de gasto.
 	ManageBudgets,
 	// Abrir a tela a outra pessoa, vê-la, sugerir, conduzir e deixar conduzir é de quem

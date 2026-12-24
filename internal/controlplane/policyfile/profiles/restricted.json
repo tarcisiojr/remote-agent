@@ -40,6 +40,9 @@
       "personalPlaybooks": false,
       "personalSkills": false
     },
+    "recording": {
+      "enabled": false
+    },
     "review": {
       "enabled": false,
       "forkLogin": false

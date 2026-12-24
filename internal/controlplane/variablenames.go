@@ -72,6 +72,9 @@ var (
 	wordRun    = regexp.MustCompile(`[A-Za-z0-9]{8,}`)
 )
 
+// SecretName diz se o nome é o de uma variável que costuma ser secreta.
+func SecretName(name string) bool { return secretName.MatchString(name) }
+
 // secretVariable diz se o valor parece um segredo: pelo nome da variável, pelo formato de
 // uma credencial conhecida, por trazer uma senha na URL ou por ter um trecho que mistura
 // letras e números como só um gerado faz.

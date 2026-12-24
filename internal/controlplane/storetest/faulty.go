@@ -1034,3 +1034,35 @@ func (f *Faulty) MoveWork(ctx context.Context, from, to string) error {
 func (f *Faulty) PrunePrints(ctx context.Context, teamID string, before time.Time) error {
 	return run(f, "PrunePrints", func() error { return f.Store.PrunePrints(ctx, teamID, before) })
 }
+
+func (f *Faulty) CreateRecording(ctx context.Context, r cp.Recording) error {
+	return run(f, "CreateRecording", func() error { return f.Store.CreateRecording(ctx, r) })
+}
+
+func (f *Faulty) AppendRecording(ctx context.Context, id string, seq int, data []byte, bytes, durationMS int64) error {
+	return run(f, "AppendRecording", func() error { return f.Store.AppendRecording(ctx, id, seq, data, bytes, durationMS) })
+}
+
+func (f *Faulty) EndRecording(ctx context.Context, id string, at time.Time, why cp.RecordingEnd) (bool, error) {
+	return query(f, "EndRecording", func() (bool, error) { return f.Store.EndRecording(ctx, id, at, why) })
+}
+
+func (f *Faulty) Recordings(ctx context.Context, filter cp.RecordingFilter) ([]cp.Recording, error) {
+	return query(f, "Recordings", func() ([]cp.Recording, error) { return f.Store.Recordings(ctx, filter) })
+}
+
+func (f *Faulty) RecordingChunk(ctx context.Context, id string, seq int) ([]byte, error) {
+	return query(f, "RecordingChunk", func() ([]byte, error) { return f.Store.RecordingChunk(ctx, id, seq) })
+}
+
+func (f *Faulty) RecordingBytes(ctx context.Context, ownerID string) (person, all int64, err error) {
+	err = run(f, "RecordingBytes", func() error {
+		person, all, err = f.Store.RecordingBytes(ctx, ownerID)
+		return err
+	})
+	return person, all, err
+}
+
+func (f *Faulty) DeleteRecording(ctx context.Context, id string) (bool, error) {
+	return query(f, "DeleteRecording", func() (bool, error) { return f.Store.DeleteRecording(ctx, id) })
+}

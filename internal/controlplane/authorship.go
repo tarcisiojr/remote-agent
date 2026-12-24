@@ -349,8 +349,8 @@ func (s *Service) defaultTrailers(ctx context.Context, sb Sandbox) []string {
 	return s.trailers(ctx, sb, s.originMark(ctx, sb, s.sessionMarks(ctx, sb.ID)))
 }
 
-// annotated põe em cada sessão o que só o control plane sabe: o modo e quantas
-// sugestões esperam o dono. O que veio da sandbox não vale.
+// annotated põe em cada sessão o que só o control plane sabe: o modo, quantas sugestões
+// esperam o dono e se ela está sendo gravada. O que veio da sandbox não vale.
 func (s *Service) annotated(ctx context.Context, sbs []Sandbox) func(sandboxID string, sessions []protocol.SessionInfo) []protocol.SessionInfo {
 	ids := make([]string, len(sbs))
 	for i, sb := range sbs {
@@ -368,11 +368,19 @@ func (s *Service) annotated(ctx context.Context, sbs []Sandbox) func(sandboxID s
 	if err != nil {
 		s.log.WarnContext(ctx, "não foi possível contar as sugestões das sessões", "erro", err)
 	}
+	recording := map[[2]string]bool{}
+	open, err := s.store.Recordings(ctx, RecordingFilter{Open: true})
+	if err != nil {
+		s.log.WarnContext(ctx, "não foi possível saber quais sessões estão sendo gravadas", "erro", err)
+	}
+	for _, r := range open {
+		recording[[2]string{r.SandboxID, r.Session}] = true
+	}
 	return func(sandboxID string, sessions []protocol.SessionInfo) []protocol.SessionInfo {
 		out := slices.Clone(sessions)
 		for i := range out {
 			key := [2]string{sandboxID, out[i].Name}
-			out[i].Mode, out[i].Suggestions = modes[key], suggestions[key]
+			out[i].Mode, out[i].Suggestions, out[i].Recording = modes[key], suggestions[key], recording[key]
 		}
 		return out
 	}

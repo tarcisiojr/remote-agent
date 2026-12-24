@@ -7272,6 +7272,9 @@
           "fix": {
             "$ref": "#/components/schemas/FixPolicy"
           },
+          "recording": {
+            "$ref": "#/components/schemas/RecordingPolicy"
+          },
           "login": {
             "$ref": "#/components/schemas/LoginPolicy"
           },
@@ -7310,6 +7313,7 @@
           "blueprints",
           "review",
           "fix",
+          "recording",
           "login"
         ]
       },
@@ -8544,6 +8548,212 @@
           "members",
           "pending",
           "issues"
+        ]
+      },
+      "RecordingPolicy": {
+        "type": "object",
+        "properties": {
+          "enabled": {
+            "$ref": "#/components/schemas/Toggle"
+          },
+          "keepDays": {
+            "$ref": "#/components/schemas/Setting"
+          },
+          "sessionMB": {
+            "$ref": "#/components/schemas/Setting"
+          },
+          "personMB": {
+            "$ref": "#/components/schemas/Setting"
+          }
+        },
+        "required": [
+          "enabled",
+          "keepDays",
+          "sessionMB",
+          "personMB"
+        ]
+      },
+      "RecordingRules": {
+        "type": "object",
+        "properties": {
+          "enabled": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
+          "keepDays": {
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "sessionMB": {
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "personMB": {
+            "type": [
+              "null",
+              "integer"
+            ]
+          }
+        }
+      },
+      "RecordingRulesInput": {
+        "type": "object",
+        "properties": {
+          "enabled": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
+          "keepDays": {
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "sessionMB": {
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "personMB": {
+            "type": [
+              "null",
+              "integer"
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "RecordingsRecording": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "sandboxId": {
+            "type": "string"
+          },
+          "sandboxTitle": {
+            "type": "string"
+          },
+          "session": {
+            "type": "string"
+          },
+          "startedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "recording": {
+            "type": "boolean"
+          },
+          "end": {
+            "type": "string"
+          },
+          "bytes": {
+            "type": "integer"
+          },
+          "durationMs": {
+            "type": "integer"
+          },
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "sandboxId",
+          "sandboxTitle",
+          "session",
+          "startedAt",
+          "recording",
+          "bytes",
+          "durationMs",
+          "expiresAt"
+        ]
+      },
+      "RecordingsState": {
+        "type": "object",
+        "properties": {
+          "policy": {
+            "$ref": "#/components/schemas/RecordingPolicy"
+          },
+          "available": {
+            "type": "boolean"
+          },
+          "current": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RecordingsRecording"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "last": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RecordingsRecording"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "policy",
+          "available"
+        ]
+      },
+      "RecordingsStored": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "ownerName": {
+            "type": "string"
+          },
+          "ownerEmail": {
+            "type": "string"
+          },
+          "startedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "recording": {
+            "type": "boolean"
+          },
+          "bytes": {
+            "type": "integer"
+          },
+          "durationMs": {
+            "type": "integer"
+          },
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "ownerName",
+          "ownerEmail",
+          "startedAt",
+          "recording",
+          "bytes",
+          "durationMs",
+          "expiresAt"
         ]
       },
       "RecoveryCodes": {
@@ -9958,6 +10168,9 @@
           },
           "suggestions": {
             "type": "integer"
+          },
+          "recording": {
+            "type": "boolean"
           }
         },
         "required": [
@@ -10515,6 +10728,9 @@
               "string"
             ],
             "format": "date-time"
+          },
+          "recording": {
+            "type": "boolean"
           }
         },
         "required": [
@@ -10526,7 +10742,8 @@
           "canSuggest",
           "canSeeChanges",
           "canSeeAttachments",
-          "previewUp"
+          "previewUp",
+          "recording"
         ]
       },
       "SharingReceivedHandoff": {
@@ -11212,6 +11429,9 @@
           "fix": {
             "$ref": "#/components/schemas/FixRules"
           },
+          "recording": {
+            "$ref": "#/components/schemas/RecordingRules"
+          },
           "login": {
             "$ref": "#/components/schemas/LoginRules"
           }
@@ -11429,6 +11649,16 @@
             "anyOf": [
               {
                 "$ref": "#/components/schemas/FixRulesInput"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "recording": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RecordingRulesInput"
               },
               {
                 "type": "null"
@@ -23009,6 +23239,321 @@
         ]
       }
     },
+    "/api/v1/organization/recordings": {
+      "get": {
+        "description": "Para quem administra: de quem é, quando começou, quanto dura e ocupa. Não diz a sandbox nem a sessão, e não abre o conteúdo. Quem administra só apaga encurtando `recording.keepDays`.\n\nSó pelo navegador: não aceita token de API.",
+        "operationId": "getOrganizationRecordings",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Limit"
+          },
+          {
+            "$ref": "#/components/parameters/Cursor"
+          },
+          {
+            "$ref": "#/components/parameters/Fields"
+          },
+          {
+            "description": "Ordem, como campo:asc ou campo:desc. Campos: startedAt, expiresAt, bytes, ownerName",
+            "in": "query",
+            "name": "_sort",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Igual a",
+            "in": "query",
+            "name": "bytes",
+            "schema": {
+              "type": "number"
+            }
+          },
+          {
+            "description": "Maior que",
+            "in": "query",
+            "name": "bytes__gt",
+            "schema": {
+              "type": "number"
+            }
+          },
+          {
+            "description": "Maior ou igual a",
+            "in": "query",
+            "name": "bytes__gte",
+            "schema": {
+              "type": "number"
+            }
+          },
+          {
+            "description": "Um destes, separados por vírgula",
+            "explode": false,
+            "in": "query",
+            "name": "bytes__in",
+            "schema": {
+              "items": {
+                "type": "number"
+              },
+              "maxItems": 50,
+              "type": "array"
+            }
+          },
+          {
+            "description": "Menor que",
+            "in": "query",
+            "name": "bytes__lt",
+            "schema": {
+              "type": "number"
+            }
+          },
+          {
+            "description": "Menor ou igual a",
+            "in": "query",
+            "name": "bytes__lte",
+            "schema": {
+              "type": "number"
+            }
+          },
+          {
+            "description": "Igual a",
+            "in": "query",
+            "name": "expiresAt",
+            "schema": {
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Maior que",
+            "in": "query",
+            "name": "expiresAt__gt",
+            "schema": {
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Maior ou igual a",
+            "in": "query",
+            "name": "expiresAt__gte",
+            "schema": {
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Um destes, separados por vírgula",
+            "explode": false,
+            "in": "query",
+            "name": "expiresAt__in",
+            "schema": {
+              "items": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "maxItems": 50,
+              "type": "array"
+            }
+          },
+          {
+            "description": "Menor que",
+            "in": "query",
+            "name": "expiresAt__lt",
+            "schema": {
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Menor ou igual a",
+            "in": "query",
+            "name": "expiresAt__lte",
+            "schema": {
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Igual a",
+            "in": "query",
+            "name": "ownerEmail",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Um destes, separados por vírgula",
+            "explode": false,
+            "in": "query",
+            "name": "ownerEmail__in",
+            "schema": {
+              "items": {
+                "type": "string"
+              },
+              "maxItems": 50,
+              "type": "array"
+            }
+          },
+          {
+            "description": "Contém o texto",
+            "in": "query",
+            "name": "ownerEmail__like",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Igual a",
+            "in": "query",
+            "name": "ownerName",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Um destes, separados por vírgula",
+            "explode": false,
+            "in": "query",
+            "name": "ownerName__in",
+            "schema": {
+              "items": {
+                "type": "string"
+              },
+              "maxItems": 50,
+              "type": "array"
+            }
+          },
+          {
+            "description": "Contém o texto",
+            "in": "query",
+            "name": "ownerName__like",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Igual a",
+            "in": "query",
+            "name": "recording",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Igual a",
+            "in": "query",
+            "name": "startedAt",
+            "schema": {
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Maior que",
+            "in": "query",
+            "name": "startedAt__gt",
+            "schema": {
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Maior ou igual a",
+            "in": "query",
+            "name": "startedAt__gte",
+            "schema": {
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Um destes, separados por vírgula",
+            "explode": false,
+            "in": "query",
+            "name": "startedAt__in",
+            "schema": {
+              "items": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "maxItems": 50,
+              "type": "array"
+            }
+          },
+          {
+            "description": "Menor que",
+            "in": "query",
+            "name": "startedAt__lt",
+            "schema": {
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Menor ou igual a",
+            "in": "query",
+            "name": "startedAt__lte",
+            "schema": {
+              "format": "date-time",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "meta": {
+                      "$ref": "#/components/schemas/ListMeta"
+                    },
+                    "results": {
+                      "type": "array",
+                      "items": {
+                        "anyOf": [
+                          {
+                            "$ref": "#/components/schemas/RecordingsStored"
+                          },
+                          {
+                            "type": "object",
+                            "description": "Com `_fields`: só os campos pedidos e o identificador",
+                            "required": [
+                              "id"
+                            ]
+                          }
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "results",
+                    "meta"
+                  ]
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Lista quanto as gravações de cada pessoa ocupam",
+        "tags": [
+          "organization"
+        ]
+      }
+    },
     "/api/v1/organization/repositories": {
       "get": {
         "description": "Só pelo navegador: não aceita token de API.",
@@ -24784,6 +25329,443 @@
         "summary": "Lista o que espera para começar",
         "tags": [
           "queue"
+        ]
+      }
+    },
+    "/api/v1/recordings": {
+      "get": {
+        "description": "Só as da própria pessoa. Uma gravação dura mais que a sandbox e se apaga em `expiresAt`.\n\nSó pelo navegador: não aceita token de API.",
+        "operationId": "getRecordings",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Limit"
+          },
+          {
+            "$ref": "#/components/parameters/Cursor"
+          },
+          {
+            "$ref": "#/components/parameters/Fields"
+          },
+          {
+            "description": "Ordem, como campo:asc ou campo:desc. Campos: startedAt, expiresAt, bytes",
+            "in": "query",
+            "name": "_sort",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Igual a",
+            "in": "query",
+            "name": "bytes",
+            "schema": {
+              "type": "number"
+            }
+          },
+          {
+            "description": "Maior que",
+            "in": "query",
+            "name": "bytes__gt",
+            "schema": {
+              "type": "number"
+            }
+          },
+          {
+            "description": "Maior ou igual a",
+            "in": "query",
+            "name": "bytes__gte",
+            "schema": {
+              "type": "number"
+            }
+          },
+          {
+            "description": "Um destes, separados por vírgula",
+            "explode": false,
+            "in": "query",
+            "name": "bytes__in",
+            "schema": {
+              "items": {
+                "type": "number"
+              },
+              "maxItems": 50,
+              "type": "array"
+            }
+          },
+          {
+            "description": "Menor que",
+            "in": "query",
+            "name": "bytes__lt",
+            "schema": {
+              "type": "number"
+            }
+          },
+          {
+            "description": "Menor ou igual a",
+            "in": "query",
+            "name": "bytes__lte",
+            "schema": {
+              "type": "number"
+            }
+          },
+          {
+            "description": "Igual a",
+            "in": "query",
+            "name": "expiresAt",
+            "schema": {
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Maior que",
+            "in": "query",
+            "name": "expiresAt__gt",
+            "schema": {
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Maior ou igual a",
+            "in": "query",
+            "name": "expiresAt__gte",
+            "schema": {
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Um destes, separados por vírgula",
+            "explode": false,
+            "in": "query",
+            "name": "expiresAt__in",
+            "schema": {
+              "items": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "maxItems": 50,
+              "type": "array"
+            }
+          },
+          {
+            "description": "Menor que",
+            "in": "query",
+            "name": "expiresAt__lt",
+            "schema": {
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Menor ou igual a",
+            "in": "query",
+            "name": "expiresAt__lte",
+            "schema": {
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Igual a",
+            "in": "query",
+            "name": "recording",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Igual a",
+            "in": "query",
+            "name": "sandboxId",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Um destes, separados por vírgula",
+            "explode": false,
+            "in": "query",
+            "name": "sandboxId__in",
+            "schema": {
+              "items": {
+                "type": "string"
+              },
+              "maxItems": 50,
+              "type": "array"
+            }
+          },
+          {
+            "description": "Contém o texto",
+            "in": "query",
+            "name": "sandboxId__like",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Igual a",
+            "in": "query",
+            "name": "session",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Um destes, separados por vírgula",
+            "explode": false,
+            "in": "query",
+            "name": "session__in",
+            "schema": {
+              "items": {
+                "type": "string"
+              },
+              "maxItems": 50,
+              "type": "array"
+            }
+          },
+          {
+            "description": "Contém o texto",
+            "in": "query",
+            "name": "session__like",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Igual a",
+            "in": "query",
+            "name": "startedAt",
+            "schema": {
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Maior que",
+            "in": "query",
+            "name": "startedAt__gt",
+            "schema": {
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Maior ou igual a",
+            "in": "query",
+            "name": "startedAt__gte",
+            "schema": {
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Um destes, separados por vírgula",
+            "explode": false,
+            "in": "query",
+            "name": "startedAt__in",
+            "schema": {
+              "items": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "maxItems": 50,
+              "type": "array"
+            }
+          },
+          {
+            "description": "Menor que",
+            "in": "query",
+            "name": "startedAt__lt",
+            "schema": {
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Menor ou igual a",
+            "in": "query",
+            "name": "startedAt__lte",
+            "schema": {
+              "format": "date-time",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "meta": {
+                      "$ref": "#/components/schemas/ListMeta"
+                    },
+                    "results": {
+                      "type": "array",
+                      "items": {
+                        "anyOf": [
+                          {
+                            "$ref": "#/components/schemas/RecordingsRecording"
+                          },
+                          {
+                            "type": "object",
+                            "description": "Com `_fields`: só os campos pedidos e o identificador",
+                            "required": [
+                              "id"
+                            ]
+                          }
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "results",
+                    "meta"
+                  ]
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Lista as suas gravações",
+        "tags": [
+          "recordings"
+        ]
+      }
+    },
+    "/api/v1/recordings/{id}": {
+      "delete": {
+        "description": "Só pelo navegador: não aceita token de API.",
+        "operationId": "deleteRecordingsById",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Apaga uma gravação",
+        "tags": [
+          "recordings"
+        ]
+      }
+    },
+    "/api/v1/recordings/{id}/content": {
+      "get": {
+        "description": "No formato asciicast v2. Só para quem gravou; fica na auditoria.\n\nSó pelo navegador: não aceita token de API.",
+        "operationId": "getRecordingsByIdContent",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/x-asciicast": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Mostra uma gravação",
+        "tags": [
+          "recordings"
+        ]
+      }
+    },
+    "/api/v1/recordings/{id}/download": {
+      "get": {
+        "description": "O mesmo conteúdo, num arquivo `.cast`. O arquivo sai sem cifra.\n\nSó pelo navegador: não aceita token de API.",
+        "operationId": "getRecordingsByIdDownload",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/x-asciicast": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Baixa uma gravação",
+        "tags": [
+          "recordings"
         ]
       }
     },
@@ -26839,6 +27821,148 @@
           }
         ],
         "summary": "Encerra uma sessão",
+        "tags": [
+          "sandboxes"
+        ]
+      }
+    },
+    "/api/v1/sandboxes/{id}/sessions/{name}/recording": {
+      "delete": {
+        "description": "Só pelo navegador: não aceita token de API.",
+        "operationId": "deleteSandboxesByIdSessionsByNameRecording",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Para de gravar a sessão",
+        "tags": [
+          "sandboxes"
+        ]
+      },
+      "get": {
+        "description": "Só para quem é dono da sandbox. Traz também o que a política deixa e a última gravação da sessão, com o motivo de ter parado.\n\nSó pelo navegador: não aceita token de API.",
+        "operationId": "getSandboxesByIdSessionsByNameRecording",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecordingsState"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Diz se a sessão está sendo gravada",
+        "tags": [
+          "sandboxes"
+        ]
+      },
+      "post": {
+        "description": "Grava só o que aparece na tela, nunca as teclas. Quem acompanha ou conduz a sessão é avisado antes de a gravação começar. Responde 403 se a organização ou o time não deixa (`recording.enabled`) e 409 se a sessão não está aberta, já está sendo gravada, não há espaço, a sandbox é de antes deste recurso ou a instalação não tem cofre.\n\nSó pelo navegador: não aceita token de API.",
+        "operationId": "postSandboxesByIdSessionsByNameRecording",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecordingsRecording"
+                }
+              }
+            },
+            "description": "Created"
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Começa a gravar a sessão",
         "tags": [
           "sandboxes"
         ]

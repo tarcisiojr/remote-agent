@@ -64,6 +64,8 @@ type TeamPolicy struct {
 	Review ReviewRules `json:"review,omitzero"`
 	// Fix é o que a correção do CI pode fazer (ver EffectiveFix).
 	Fix FixRules `json:"fix,omitzero"`
+	// Recording é a gravação das sessões (ver EffectiveRecording).
+	Recording RecordingRules `json:"recording,omitzero"`
 	// Login é por quanto tempo vale um login no navegador (ver EffectiveLogin). Só
 	// existe na organização.
 	Login LoginRules `json:"login,omitzero"`

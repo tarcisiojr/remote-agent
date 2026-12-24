@@ -237,6 +237,16 @@ var ruleLoosens = map[string]loosens{
 	},
 	"fix.maxAttempts": fixGrows(func(r FixRules) *int64 { return r.MaxAttempts }, func(p FixPolicy) Setting { return p.MaxAttempts }),
 	"fix.logKB":       fixGrows(func(r FixRules) *int64 { return r.LogKB }, func(p FixPolicy) Setting { return p.LogKB }),
+	// No time, não escolher é deixar o que a organização deixa.
+	"recording.enabled": func(from, to TeamPolicy, team bool) bool {
+		allows := func(p TeamPolicy) bool {
+			return p.Recording.Enabled == nil && team || p.Recording.Enabled != nil && *p.Recording.Enabled
+		}
+		return allows(to) && !allows(from)
+	},
+	"recording.keepDays":  recordingGrows(func(r RecordingRules) *int64 { return r.KeepDays }, func(p RecordingPolicy) Setting { return p.KeepDays }),
+	"recording.sessionMB": recordingGrows(func(r RecordingRules) *int64 { return r.SessionMB }, func(p RecordingPolicy) Setting { return p.SessionMB }),
+	"recording.personMB":  recordingGrows(func(r RecordingRules) *int64 { return r.PersonMB }, func(p RecordingPolicy) Setting { return p.PersonMB }),
 	"login.maxSeconds": func(from, to TeamPolicy, _ bool) bool {
 		return EffectiveLogin(to.Login).MaxSeconds.Value > EffectiveLogin(from.Login).MaxSeconds.Value
 	},
@@ -276,6 +286,20 @@ func fixGrows(chosen func(FixRules) *int64, effective func(FixPolicy) Setting) l
 				return math.MaxInt64
 			}
 			return effective(EffectiveFix(p.Fix, nil)).Value
+		}
+		return size(to) > size(from)
+	}
+}
+
+// recordingGrows é o limite das gravações que abre ao crescer. No time, não escolher é o
+// maior.
+func recordingGrows(chosen func(RecordingRules) *int64, effective func(RecordingPolicy) Setting) loosens {
+	return func(from, to TeamPolicy, team bool) bool {
+		size := func(p TeamPolicy) int64 {
+			if team && chosen(p.Recording) == nil {
+				return math.MaxInt64
+			}
+			return effective(EffectiveRecording(p.Recording)).Value
 		}
 		return size(to) > size(from)
 	}

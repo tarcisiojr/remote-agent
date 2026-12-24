@@ -223,6 +223,8 @@ type SessionInfo struct {
 	// Suggestions é quantas sugestões esperam o dono. Só o control plane preenche,
 	// como Mode.
 	Suggestions int `json:"suggestions,omitempty"`
+	// Recording diz que a sessão está sendo gravada. Só o control plane preenche, como Mode.
+	Recording bool `json:"recording,omitempty"`
 }
 
 // O que o agente faz com um texto digitado agora (SessionInfo.Input).
@@ -376,6 +378,16 @@ type TerminalControl struct {
 	Cols uint16 `json:"cols"`
 	Rows uint16 `json:"rows"`
 }
+
+// RecordingControl é a mensagem JSON, no mesmo fluxo, que avisa quem acompanha ou conduz uma
+// sessão de que ela está sendo gravada (On) ou deixou de ser. Quem a envia é o control plane.
+type RecordingControl struct {
+	Type string `json:"type"` // ControlRecording
+	On   bool   `json:"on"`
+}
+
+// ControlRecording é o tipo de RecordingControl.
+const ControlRecording = "recording"
 
 // ValidID informa se id é um identificador aceito (formato de rótulo DNS, até 63 caracteres).
 func ValidID(id string) bool {

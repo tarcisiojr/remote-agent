@@ -30,6 +30,7 @@ import (
 	"remote-agents/internal/controlplane/network"
 	"remote-agents/internal/controlplane/profiles"
 	"remote-agents/internal/controlplane/provider"
+	"remote-agents/internal/controlplane/recordings"
 	"remote-agents/internal/controlplane/scim"
 	"remote-agents/internal/controlplane/secrets"
 	"remote-agents/internal/controlplane/sharing"
@@ -153,11 +154,22 @@ func testServicesOn(prov provider.Provider, cfg cp.Config, db cp.Store, live cp.
 	typist, _ := live.(cp.Typist)          // só os testes das sugestões digitam
 	files, _ := live.(cp.AttachmentSource) // e só os dos anexos os têm
 	shares := sharing.New(db, svc, live, typist, files, log)
+	screens, _ := live.(interface {
+		Screen(ctx context.Context, sandboxID, session string) (*websocket.Conn, error)
+	}) // só os testes das gravações a abrem
+	recorder := recordings.New(recordings.Deps{
+		Store: db, Platform: svc, Live: live, Tell: shares.TellRecording, Keys: secrets.NewStore(secrets.NewMemory()), Log: log, Now: time.Now,
+		Open: func(ctx context.Context, sandboxID, session string) (recordings.Screen, error) {
+			return screens.Screen(ctx, sandboxID, session)
+		},
+	})
+	shares.UseRecordings(recorder.Active)
+	svc.UseRecordings(recorder.Learn)
 	svc.UseSharing(shares.EndSession)
 	groups := teams.New(db, svc, cptest.NoAccounts{})
-	groups.AccessChanged, groups.Leaving = shares.Recheck, shares.Leaving
+	groups.AccessChanged, groups.Leaving = func(ctx context.Context) { shares.Recheck(ctx); recorder.Recheck(ctx) }, shares.Leaving
 	return Services{
-		Sharing:   shares,
+		Sharing: shares, Recordings: recorder,
 		Sandboxes: svc, Blueprints: blueprints.New(cfg, library, db, prov, svc, users, log),
 		Memories: memory.New(db, svc), Profiles: profiles.New(db, svc, library, nopApplier{}, log), Sessions: access.NewSessions(db, svc, log), Groups: access.NewGroups(db, svc, groups), Directory: scim.New(db, svc, log), Themes: themes.New(db, svc, log), Teams: groups, Tokens: tokens.New(db, svc, log),
 		Webhooks: webhooks.New(db, secrets.NewStore(secrets.NewMemory()), svc, sender, nil, log),

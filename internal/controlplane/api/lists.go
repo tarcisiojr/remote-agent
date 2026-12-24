@@ -106,6 +106,14 @@ var (
 		filters: map[string]fieldKind{"session": textField, "createdAt": timeField},
 		sort:    []string{"createdAt"},
 	}
+	recordingList = listSpec{
+		filters: map[string]fieldKind{"sandboxId": textField, "session": textField, "recording": boolField, "startedAt": timeField, "expiresAt": timeField, "bytes": numberField},
+		sort:    []string{"startedAt", "expiresAt", "bytes"},
+	}
+	storedRecordingList = listSpec{
+		filters: map[string]fieldKind{"ownerName": textField, "ownerEmail": textField, "recording": boolField, "startedAt": timeField, "expiresAt": timeField, "bytes": numberField},
+		sort:    []string{"startedAt", "expiresAt", "bytes", "ownerName"},
+	}
 	tokenList = listSpec{
 		filters: map[string]fieldKind{
 			"name": textField, "ownerId": textField, "owner": textField, "ownerEmail": textField, "expired": boolField,

@@ -83,6 +83,8 @@ type Service struct {
 	driving driving
 	// screens são as telas do dono; ver presence.go.
 	screens screens
+	// recording diz se uma sessão está sendo gravada; ver recording.go.
+	recording func(sandboxID, session string) bool
 	// notices são os avisos de sugestão ao dono; ver suggest.go.
 	notices notices
 }
@@ -155,6 +157,8 @@ type Received struct {
 	PreviewUp   bool `json:"previewUp"`
 	// ControlUntil é até quando quem recebeu pode conduzir a sessão, se o dono deixou.
 	ControlUntil *time.Time `json:"controlUntil,omitempty"`
+	// Recording diz que o dono está gravando a sessão.
+	Recording bool `json:"recording"`
 }
 
 // invitation é para que se convida alguém pelo e-mail, e como recusar.
@@ -469,6 +473,7 @@ func (s *Service) Received(ctx context.Context, user cp.User) ([]Received, error
 			return nil, err
 		}
 		received := access.received()
+		received.Recording = s.recorded(o.SandboxID, o.Session)
 		if d, ok := controls[o.ID]; ok && access.drives {
 			received.ControlUntil = &d.ExpiresAt
 		}

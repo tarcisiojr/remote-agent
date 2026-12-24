@@ -283,6 +283,14 @@ Endereços relativos a `/api/v1`.
 | `DELETE /shared-sessions/{id}/suggestions/{suggestionId}` | Retira uma que ainda espera |
 | `POST /sandboxes/{id}/suggestions/{suggestionId}/accept` | O dono aceita e o texto vai ao agente, se ele estiver parado. Leva o `digest` do texto lido; `lineEmpty: true` confirma que a linha do terminal está vazia, e `copied: true` só registra que a pessoa vai colar. `delivery` diz o que houve: `sent`, `unsent` (na linha, sem o Enter), `unknown` ou `copied` |
 | `POST /sandboxes/{id}/suggestions/{suggestionId}/refuse` | O dono recusa |
+| `GET /sandboxes/{id}/sessions/{name}/recording` | Se a sessão está sendo [gravada](../operations/gravar-sessoes.md), só para o dono: `{policy, available, current, last}`. `last.end` diz por que a última parou: `stopped`, `session_ended`, `session_full`, `person_full`, `platform_full`, `not_allowed` ou `lost` |
+| `POST /sandboxes/{id}/sessions/{name}/recording` | Começa a gravar (201), depois de avisar quem está na sessão. 403 se a organização ou o time não deixa; 409 se a sessão não está aberta, já está sendo gravada, não há espaço, a sandbox é antiga ou a instalação não tem cofre |
+| `DELETE /sandboxes/{id}/sessions/{name}/recording` | Para de gravar |
+| `GET /recordings` | As gravações de quem pede, com `bytes`, `durationMs`, `end` e `expiresAt`. Ficam mesmo depois de a sandbox ser apagada |
+| `GET /recordings/{id}/content` | O conteúdo, em asciicast v2, só para quem gravou |
+| `GET /recordings/{id}/download` | O mesmo, num arquivo `.cast`. Sai sem cifra |
+| `DELETE /recordings/{id}` | Apaga a gravação |
+| `GET /organization/recordings` | Para quem administra: de quem é cada gravação, quando começou, quanto dura, quanto ocupa e quando vence. Não diz a sandbox nem a sessão, e nada abre o conteúdo |
 | `GET /sandboxes/{id}/handoff` | Se o trabalho pode ser passado adiante, só para o dono: `{policy, blocked, offer}`. `blocked` é o motivo de esta sandbox não poder; `offer`, a oferta que espera resposta |
 | `POST /sandboxes/{id}/handoff` | Oferece o trabalho a `email`, com o `branch`, o `commit` e o `summary`. `branch` e `commit` são o `branch` e o `sent` de `GET /changes`; a sandbox precisa estar ligada. 409 com `branch_not_sent` (o servidor de código não tem o branch), `branch_changed` (mudou desde a consulta), `unsent_work` (há trabalho que não vai, até vir `leaveUnsent: true`) ou `handoff_pending` (já há uma oferta). Vence em 7 dias |
 | `DELETE /sandboxes/{id}/handoff` | Cancela a oferta |

@@ -157,7 +157,7 @@ func TestLimiteDeRepeticoes(t *testing.T) {
 // conferência seguinte.
 func TestMudancasDeAcessoConferemOsConvites(t *testing.T) {
 	people, auto := &teams.Service{}, &automation.Service{}
-	recheckShares(&access.Sessions{}, &sharing.Service{}, people, auto)
+	recheckShares(&access.Sessions{}, func(context.Context) {}, &sharing.Service{}, people, auto)
 	if people.AccessChanged == nil || people.Leaving == nil || auto.TeamChanged == nil {
 		t.Error("alguém muda o acesso sem conferir os convites")
 	}
@@ -173,7 +173,8 @@ func TestRegraQueMudaFechaAsConexoes(t *testing.T) {
 			t.Fatal(err)
 		}
 		sessions, people := access.NewSessions(e.Store, e.Svc, log), teams.New(e.Store, e.Svc, cptest.NoAccounts{})
-		recheckShares(sessions, sharing.New(e.Store, e.Svc, nil, nil, nil, log), people, &automation.Service{})
+		shares := sharing.New(e.Store, e.Svc, nil, nil, nil, log)
+		recheckShares(sessions, shares.Recheck, shares, people, &automation.Service{})
 		hold := func(u cp.User) (context.Context, func()) {
 			token, _, err := sessions.Start(ctx, u, false, "Firefox/140.0 (Linux)", "")
 			if err != nil {
@@ -306,7 +307,7 @@ func TestPreviewAbertoAcabaComOLogin(t *testing.T) {
 			s.sessions, s.logins = access.NewSessions(s.Store, s.Svc, cptest.QuietLog()), access.New(s.Svc, s.Store, nil)
 			shares := sharing.New(s.Store, s.Svc, nil, nil, nil, cptest.QuietLog())
 			directory := scim.New(s.Store, s.Svc, cptest.QuietLog())
-			previews := wireLogins(s.sessions, s.logins, directory, s.Svc, shares, portOf(strings.TrimPrefix(app.URL, "http://")), preview.Config{
+			previews := wireLogins(s.sessions, s.logins, directory, s.Svc, shares.Recheck, portOf(strings.TrimPrefix(app.URL, "http://")), preview.Config{
 				Domain: "preview.localhost", Keys: agenttoken.Keys{Current: cptest.Key},
 			})
 			if s.logins.CutOff == nil || s.sessions.CutOff == nil || directory.CutOff == nil || directory.LoginsEnded == nil {

@@ -6,6 +6,7 @@ package secrets
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -665,4 +666,26 @@ func signingKeyData(key cp.SigningKey) map[string]string {
 		data["adopted"] = "true"
 	}
 	return data
+}
+
+// recordingsPath guarda a chave que cifra as gravações das sessões. Fica fora do backup
+// (scripts/backup/cofre.py), como as gravações.
+const recordingsPath = "recordings/key"
+
+// RecordingKey devolve a chave das gravações; vazia, ainda não há uma.
+func (s *Store) RecordingKey(ctx context.Context) ([]byte, error) {
+	data, err := s.kv.Read(ctx, recordingsPath)
+	if err != nil || data["key"] == "" {
+		return nil, err
+	}
+	key, err := base64.StdEncoding.DecodeString(data["key"])
+	if err != nil {
+		return nil, fmt.Errorf("a chave das gravações no cofre não é válida: %w", err)
+	}
+	return key, nil
+}
+
+// CreateRecordingKey grava a primeira chave; false diz que outra partida já a criou.
+func (s *Store) CreateRecordingKey(ctx context.Context, key []byte) (bool, error) {
+	return s.kv.Create(ctx, recordingsPath, map[string]string{"key": base64.StdEncoding.EncodeToString(key)})
 }

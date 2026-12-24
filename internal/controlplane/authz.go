@@ -27,7 +27,8 @@ const (
 	ReadAudit  Action = "audit:read"
 	// ExportAudit leva a auditoria para fora, num arquivo.
 	ExportAudit Action = "audit:export"
-	// ManageRetention define por quanto tempo os registros ficam guardados.
+	// ManageRetention define por quanto tempo os registros ficam guardados, e vê quanto as
+	// gravações de cada pessoa ocupam, sem o que há nelas.
 	ManageRetention Action = "retention:manage"
 	// ReadUsage vê o uso da organização e o de cada time.
 	ReadUsage Action = "usage:read"
@@ -129,6 +130,13 @@ const (
 	// digita nela, com a conta e os segredos do dono.
 	LendSession  Action = "sandbox:lend"
 	DriveSession Action = "shared-session:drive"
+	// RecordSession liga e para a gravação de uma sessão da sandbox.
+	RecordSession Action = "sandbox:record"
+	// ViewRecording mostra que a gravação existe, com o tamanho e a data, ReadRecording abre o
+	// conteúdo, e DeleteRecording a apaga.
+	ViewRecording   Action = "recording:view"
+	ReadRecording   Action = "recording:read"
+	DeleteRecording Action = "recording:delete"
 	// ViewSandboxCost diz quanto a sandbox custou: é o uso de uma pessoa.
 	ViewSandboxCost Action = "sandbox:cost"
 	// ViewSandboxNetwork mostra o que a rede recusou à sandbox.
@@ -313,6 +321,12 @@ var rules = map[Action][]Relation{
 	LendSession:    {IsOwner},
 	DriveSession:   {IsDriver},
 	HandOffSandbox: {IsOwner},
+
+	// A gravação é o terminal de alguém: nem quem administra a abre ou escolhe qual apagar.
+	RecordSession:   {IsOwner},
+	ViewRecording:   {IsOwner, IsFormerOwner},
+	ReadRecording:   {IsOwner},
+	DeleteRecording: {IsOwner, IsFormerOwner},
 
 	ReadSharedChanges:     {IsChangesReader},
 	ReadSharedAttachments: {IsAttachmentsReader},

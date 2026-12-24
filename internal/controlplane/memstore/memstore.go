@@ -85,6 +85,7 @@ type Store struct {
 	prompts        map[string]cp.FirstPrompt // por sandbox
 	prints         map[string][]savedPrint   // por sandbox, do mais antigo para o mais novo
 	printPosts     []cp.PrintPost            // na ordem de criação
+	recordings     []*savedRecording         // na ordem de criação
 	flowCards      map[cardKey]cp.FlowCard
 	reviews        map[string]cp.Review
 	fixes          map[string]cp.ChangeFix

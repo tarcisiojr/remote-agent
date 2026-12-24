@@ -69,8 +69,14 @@ func (s *Service) PushEnv(ctx context.Context, user User, name string, value *st
 		if value == nil || !access.allows(name) {
 			return s.env.UnsetEnv(ctx, sb.ID, name)
 		}
-		return s.env.SetEnv(ctx, sb.ID, name, *value)
+		return s.setEnv(ctx, sb.ID, name, *value)
 	})
+}
+
+// setEnv entrega um valor à sandbox, depois de dizer às gravações dela que não o gravem.
+func (s *Service) setEnv(ctx context.Context, sandboxID, name, value string) error {
+	s.sending(sandboxID, value)
+	return s.env.SetEnv(ctx, sandboxID, name, value)
 }
 
 // refreshVariables pede às sandboxes ligadas que busquem as variáveis delas e devolve
@@ -240,7 +246,7 @@ func (s *Service) deliver(ctx context.Context, owner User, sb Sandbox, name stri
 		err = nil
 	}
 	if err == nil {
-		err = s.env.SetEnv(ctx, sb.ID, name, item.value)
+		err = s.setEnv(ctx, sb.ID, name, item.value)
 	}
 	if err != nil {
 		return false, fmt.Errorf("%w: a variável existe, mas não chegou à sandbox: %s", ErrConflict, err)
@@ -262,7 +268,7 @@ func (s *Service) deliverSaved(ctx context.Context, owner User, sandboxID, name 
 	if !ok {
 		return false, nil
 	}
-	if err := s.env.SetEnv(ctx, sandboxID, name, value); err != nil {
+	if err := s.setEnv(ctx, sandboxID, name, value); err != nil {
 		return false, fmt.Errorf("%w: a variável existe, mas não chegou à sandbox: %s", ErrConflict, err)
 	}
 	return true, nil

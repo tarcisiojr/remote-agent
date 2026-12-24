@@ -575,6 +575,7 @@ type Store interface {
 	HandoffStore
 	PrintStore
 	PrintPostStore
+	RecordingStore
 	LinkStore
 	AuthorshipStore
 	RepoBaseStore

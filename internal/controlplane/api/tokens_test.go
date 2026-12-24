@@ -114,6 +114,9 @@ var browserRoutes = []string{
 	"PUT /sandboxes/{id}/sessions/{name}/shares/access", "GET /shared-sessions/{id}/changes", "GET /shared-sessions/{id}/attachments", "GET /shared-sessions/{id}/attachments/{file}", "POST /shared-sessions/{id}/preview", "GET /shared-sessions/{id}/preview",
 	"POST /sandboxes/{id}/shares/{shareId}/control", "DELETE /sandboxes/{id}/shares/{shareId}/control", "GET /shared-sessions/{id}/control", "DELETE /shared-sessions/{id}/control",
 	"POST /shared-sessions/{id}/suggestions", "GET /shared-sessions/{id}/suggestions", "DELETE /shared-sessions/{id}/suggestions/{suggestionId}",
+	// A gravação de uma sessão é só de quem a fez, na interface.
+	"GET /sandboxes/{id}/sessions/{name}/recording", "POST /sandboxes/{id}/sessions/{name}/recording", "DELETE /sandboxes/{id}/sessions/{name}/recording",
+	"GET /recordings", "GET /recordings/{id}/content", "GET /recordings/{id}/download", "DELETE /recordings/{id}", "GET /organization/recordings",
 	"POST /sandboxes/{id}/suggestions/{suggestionId}/accept", "POST /sandboxes/{id}/suggestions/{suggestionId}/refuse",
 	// Passar um trabalho adiante, recebê-lo e ler o resumo dele.
 	"GET /sandboxes/{id}/handoff", "POST /sandboxes/{id}/handoff", "DELETE /sandboxes/{id}/handoff", "GET /sandboxes/{id}/brief", "GET /sandboxes/{id}/prompt",

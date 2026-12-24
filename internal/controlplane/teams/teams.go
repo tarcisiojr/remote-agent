@@ -137,6 +137,8 @@ type PolicyChange struct {
 	Review *cp.ReviewRules `json:"review,omitempty"`
 	// Fix ausente fica como está; vazio, volta a herdar tudo.
 	Fix *cp.FixRules `json:"fix,omitempty"`
+	// Recording ausente fica como está; vazio, volta a herdar tudo.
+	Recording *cp.RecordingRules `json:"recording,omitempty"`
 	// Login é só da organização. Ausente fica como está; vazio, volta ao padrão.
 	Login *cp.LoginRules `json:"login,omitempty"`
 }
@@ -196,6 +198,12 @@ func (c PolicyChange) apply(p cp.TeamPolicy) (cp.TeamPolicy, error) {
 			return cp.TeamPolicy{}, err
 		}
 		p.Fix = *c.Fix
+	}
+	if c.Recording != nil {
+		if err := c.Recording.Check(); err != nil {
+			return cp.TeamPolicy{}, err
+		}
+		p.Recording = *c.Recording
 	}
 	if c.Login != nil {
 		if err := c.Login.Check(); err != nil {

@@ -32,6 +32,11 @@
 //	ociosas) e CP_LOST_AFTER (2m; há quanto tempo sem conexão uma sandbox é
 //	procurada no Docker ou no Kubernetes, em conferências a cada quarto disso)
 //
+// Gravação de sessões (ver docs/operations/gravar-sessoes.md):
+//
+//	CP_RECORDINGS_MAX_MB (10240; quanto as gravações de todos podem ocupar no banco; 0 não
+//	limita)
+//
 // Verificação das imagens (ver docs/operations/seguranca-blueprints.md):
 //
 //	CP_SCAN_IMAGE (o verificador, por digest; vazio desliga), CP_SCAN_VOLUME (onde
@@ -101,6 +106,7 @@ import (
 	"remote-agents/internal/controlplane/preview"
 	"remote-agents/internal/controlplane/profiles"
 	"remote-agents/internal/controlplane/provider"
+	"remote-agents/internal/controlplane/recordings"
 	"remote-agents/internal/controlplane/relayclient"
 	"remote-agents/internal/controlplane/scim"
 	"remote-agents/internal/controlplane/scm"
@@ -277,18 +283,29 @@ func run(log *slog.Logger) error {
 	svc.UseImages(imageService)
 	networks := networkService(store, svc, library, prov, cfg, measures, log)
 	shares := sharing.New(store, svc, relay, relay, relay, log)
-	svc.UseSharing(shares.EndSession)
+	recorder := recordings.New(recordings.Deps{
+		Store: store, Platform: svc, Live: relay, Tell: shares.TellRecording, Keys: recordingKeys(kv, userSecrets, log), MaxBytes: limits.recordingBytes, Log: log, Now: time.Now,
+		Open: func(ctx context.Context, sandboxID, session string) (recordings.Screen, error) {
+			return relay.Watch(ctx, sandboxID, session)
+		},
+	})
+	shares.UseRecordings(recorder.Active)
+	svc.UseRecordings(recorder.Learn)
+	svc.UseSharing(func(ctx context.Context, sandboxID, session string) error {
+		return errors.Join(recorder.EndSession(ctx, sandboxID, session), shares.EndSession(ctx, sandboxID, session))
+	})
 	if cfg.Preview {
 		shares.UsePreview()
 	}
 	blueprints := blueprints.New(cfg, library, store, prov, svc, userSecrets, log)
 	blueprints.UseMeter(measures)
 	// O uso primeiro: ele precisa ver as sandboxes como a queda as deixou.
-	if err := errors.Join(svc.StartUsage(ctx), blueprints.Reconcile(ctx), svc.Reconcile(ctx), shares.Reconcile(ctx)); err != nil {
+	if err := errors.Join(svc.StartUsage(ctx), blueprints.Reconcile(ctx), svc.Reconcile(ctx), shares.Reconcile(ctx), recorder.Refresh(ctx)); err != nil {
 		log.Warn("reconciliação inicial falhou", "erro", err)
 	}
 
 	go shares.Run(ctx)
+	go recorder.Run(ctx)
 	go imageService.Watch(ctx, time.Minute)
 	go imageService.WatchScans(ctx, time.Minute)
 	go imageService.WatchCleanup(ctx, time.Minute)
@@ -328,7 +345,8 @@ func run(log *slog.Logger) error {
 	sessions := access.NewSessions(store, svc, log)
 	directory := scim.New(store, svc, log)
 	directory.Meter = measures
-	previews := wireLogins(sessions, logins, directory, svc, shares, relay, preview.Config{
+	recheck := func(ctx context.Context) { shares.Recheck(ctx); recorder.Recheck(ctx) }
+	previews := wireLogins(sessions, logins, directory, svc, recheck, relay, preview.Config{
 		Domain:   os.Getenv("CP_PREVIEW_DOMAIN"),
 		Secure:   os.Getenv("CP_SECURE_COOKIES") == "true",
 		Keys:     cfg.AgentKeys,
@@ -354,7 +372,7 @@ func run(log *slog.Logger) error {
 		Keys: cfg.AgentKeys, Sandboxes: svc, Blueprints: library, Store: measures.AutomationStore(store), Sessions: relay, Typist: relay, Accounts: svc.Accounts(),
 		SCM: cfg.SCM, Log: log, PublicURL: publicURL, Profiles: profiles, Playbooks: profiles,
 	})
-	recheckShares(sessions, shares, people, automation)
+	recheckShares(sessions, recheck, shares, people, automation)
 	groups := access.NewGroups(store, svc, people)
 	directory.Follow, groups.KeptAdmin, groups.Behind = groups.Sync, directory.KeptAdmin, directory.Behind
 	go directory.Watch(ctx, 10*time.Minute)
@@ -374,7 +392,7 @@ func run(log *slog.Logger) error {
 		AllowedOrigins: split(os.Getenv("CP_ALLOWED_ORIGINS")),
 		SecureCookies:  os.Getenv("CP_SECURE_COOKIES") == "true",
 		Preview:        previews,
-	}, api.Services{Sandboxes: svc, Blueprints: blueprints, Memories: memory.New(store, svc), Profiles: profiles, Sessions: sessions, Groups: groups, Directory: directory, Themes: themes.New(store, svc, log), Teams: people, Sharing: shares, Tokens: apiTokens, Webhooks: hooks}, authn, relay, log,
+	}, api.Services{Sandboxes: svc, Blueprints: blueprints, Memories: memory.New(store, svc), Profiles: profiles, Sessions: sessions, Groups: groups, Directory: directory, Themes: themes.New(store, svc, log), Teams: people, Sharing: shares, Recordings: recorder, Tokens: apiTokens, Webhooks: hooks}, authn, relay, log,
 		api.HealthRoutes{Checker: sources.Health},
 		&api.Integrations{Secrets: userSecrets, Connections: accounts},
 		&api.VariableRoutes{Variables: vars},
@@ -399,7 +417,8 @@ func run(log *slog.Logger) error {
 	drain, wait := turn.drain()
 	shutDown(log, httpSrv, drain, wait, together(accounts.Close, servers.Close),
 		conversations.Wait, // antes das tarefas: responde a quem já mandou uma mensagem
-		automation.Wait,    // antes do serviço: as tarefas abrem trabalho nele
+		recorder.Wait,
+		automation.Wait, // antes do serviço: as tarefas abrem trabalho nele
 		hooks.Wait, svc.Wait)
 	return nil
 }
@@ -496,6 +515,8 @@ func requireRelayTLS(agentURL, apiURL string) error {
 type platformLimits struct {
 	maxPerUser, auditMinDays          int
 	idleTimeout, idleCheck, lostAfter time.Duration
+	// recordingBytes é quanto as gravações de todos podem ocupar; 0 não limita.
+	recordingBytes int64
 }
 
 func readLimits() (platformLimits, error) {
@@ -509,6 +530,11 @@ func readLimits() (platformLimits, error) {
 	if err != nil || out.auditMinDays < 1 {
 		return out, fmt.Errorf("CP_AUDIT_MIN_DAYS precisa ser um número de dias maior que zero")
 	}
+	recordingMB, err := strconv.ParseInt(env("CP_RECORDINGS_MAX_MB", "10240"), 10, 32)
+	if err != nil || recordingMB < 0 {
+		return out, fmt.Errorf("CP_RECORDINGS_MAX_MB precisa ser um tamanho em MB, ou 0 para não limitar")
+	}
+	out.recordingBytes = recordingMB << 20
 	out.idleTimeout, err = time.ParseDuration(env("CP_IDLE_TIMEOUT", "0"))
 	if err != nil || out.idleTimeout < 0 {
 		return out, fmt.Errorf("CP_IDLE_TIMEOUT precisa ser uma duração (ex.: 4h) ou 0 para desligar")
@@ -660,6 +686,16 @@ func signingKeys(kv secrets.KV, store *secrets.Store, log *slog.Logger) images.K
 	return store
 }
 
+// recordingKeys é onde fica a chave das gravações. Sem cofre ela sumiria a cada partida, e
+// nenhuma gravação de antes abriria: não se grava.
+func recordingKeys(kv secrets.KV, store *secrets.Store, log *slog.Logger) recordings.KeyStore {
+	if _, volatile := kv.(*secrets.Memory); volatile {
+		log.Warn("sem cofre, as sessões não podem ser gravadas")
+		return nil
+	}
+	return store
+}
+
 // secretsKV usa o OpenBao quando configurado; sem ele, guarda em memória
 // (só para desenvolvimento: os segredos somem ao reiniciar).
 func secretsKV(ctx context.Context, log *slog.Logger, measures *telemetry.Telemetry) secrets.KV {
@@ -785,9 +821,9 @@ func networkService(store cp.Store, svc *cp.Service, library *blueprints.Library
 
 // wireLogins faz o que fica aberto acabar com o login: os previews, que ela cria, e as
 // sessões de outras pessoas. Faz também quem perde o acesso perder as sandboxes.
-func wireLogins(sessions *access.Sessions, logins *access.Service, directory *scim.Service, svc *cp.Service, shares *sharing.Service, relay preview.Dialer, cfg preview.Config) *preview.Proxy {
+func wireLogins(sessions *access.Sessions, logins *access.Service, directory *scim.Service, svc *cp.Service, recheck func(context.Context), relay preview.Dialer, cfg preview.Config) *preview.Proxy {
 	cutOff := func(ctx context.Context, userID string) {
-		shares.Recheck(ctx) // antes, para quem acompanhava saber o motivo certo
+		recheck(ctx) // antes, para quem acompanhava saber o motivo certo
 		svc.CutOffPerson(ctx, userID)
 	}
 	logins.CutOff, sessions.CutOff, directory.CutOff = cutOff, cutOff, cutOff
@@ -798,14 +834,14 @@ func wireLogins(sessions *access.Sessions, logins *access.Service, directory *sc
 		}
 		return svc.CheckPreview(ctx, v.User, sandboxID)
 	})
-	sessions.Ended = func(ctx context.Context) { previews.Recheck(); shares.Recheck(ctx) }
+	sessions.Ended = func(ctx context.Context) { previews.Recheck(); recheck(ctx) }
 	return previews
 }
 
 // recheckShares faz quem muda pessoas, times e regras, ou leva sandboxes para outro time,
-// conferir na hora o que as sessões mostram a outras pessoas. As regras valem também para os
+// conferir na hora o que as sessões mostram a outras pessoas e o que se grava. As regras valem também para os
 // logins, que avisam as sessões e os previews.
-func recheckShares(sessions *access.Sessions, shares *sharing.Service, people *teams.Service, auto *automation.Service) {
+func recheckShares(sessions *access.Sessions, recheck func(context.Context), shares *sharing.Service, people *teams.Service, auto *automation.Service) {
 	people.AccessChanged, people.Leaving = sessions.Recheck, shares.Leaving
-	auto.TeamChanged = shares.Recheck
+	auto.TeamChanged = recheck
 }

@@ -19,6 +19,7 @@ var openDetails = []string{
 	"session.create", "session.create_by_agent", "session.kill",
 	"session.share", "session.unshare", "session.share_end", "session.watch_open", "session.watch_close",
 	"session.access_on", "session.access_off", "session.preview_open",
+	"recording.start", "recording.stop", "recording.view", "recording.download", "recording.delete", "recording.expire",
 	"session.control_give", "session.control_start", "session.control_end",
 	"sandbox.handoff", "sandbox.handoff_accept", "sandbox.handoff_refuse", "sandbox.handoff_cancel", "sandbox.handoff_end",
 	"git.push", "merge_request.create", "pull_request.create",

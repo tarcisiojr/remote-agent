@@ -27,6 +27,8 @@ type Rules struct {
 	Review ReviewPolicy `json:"review"`
 	// Fix é o que a correção do CI pode fazer.
 	Fix FixPolicy `json:"fix"`
+	// Recording é a gravação das sessões.
+	Recording RecordingPolicy `json:"recording"`
 	// Login é por quanto tempo vale um login no navegador. O time não o muda.
 	Login LoginPolicy `json:"login"`
 }
@@ -52,6 +54,7 @@ func EffectiveRules(org TeamPolicy, team *TeamPolicy) Rules {
 		Blueprints:      EffectiveBlueprints(org.Blueprints, &team.Blueprints),
 		Review:          EffectiveReview(org.Review, &team.Review),
 		Fix:             EffectiveFix(org.Fix, &team.Fix),
+		Recording:       EffectiveRecording(org.Recording, team.Recording),
 		Login:           EffectiveLogin(org.Login),
 	}
 }

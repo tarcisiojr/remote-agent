@@ -60,6 +60,11 @@ var matrix = map[Action]struct{ team, personal string }{
 	ReadSharedChanges:     {},
 	ReadSharedAttachments: {},
 	OpenSharedPreview:     {},
+	// Nem quem administra: a gravação é o terminal da dona.
+	RecordSession:   {owner, owner},
+	ReadRecording:   {owner, owner},
+	ViewRecording:   {join(owner, former), join(owner, former)},
+	DeleteRecording: {join(owner, former), join(owner, former)},
 	// O mesmo com a oferta, que é de quem recebe.
 	HandOffSandbox: {owner, owner},
 	AnswerHandoff:  {},

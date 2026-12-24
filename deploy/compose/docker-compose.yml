@@ -186,6 +186,8 @@ services:
       CP_IDLE_TIMEOUT: ${CP_IDLE_TIMEOUT:-0}
       # O menor prazo, em dias, que a tela aceita para guardar a auditoria.
       CP_AUDIT_MIN_DAYS: ${CP_AUDIT_MIN_DAYS:-180}
+      # Quanto as gravações de sessão de todos podem ocupar no banco, em MB; 0 não limita.
+      CP_RECORDINGS_MAX_MB: ${CP_RECORDINGS_MAX_MB:-10240}
       # Validade do token das sandboxes, que elas renovam sozinhas, e a do token
       # inicial, para imagens com um agentd que não renova (0 o desliga).
       CP_AGENT_TOKEN_TTL: ${CP_AGENT_TOKEN_TTL:-1h}

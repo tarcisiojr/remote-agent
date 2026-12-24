@@ -98,6 +98,11 @@ audit:
   # auditoria. Só muda aqui: quem administra a plataforma não o fura pela tela.
   minDays: 180
 
+recordings:
+  # Quanto as gravações de sessão de todos podem ocupar no banco, em MB; 0 não limita.
+  # Só valem se a organização as liga em Configurações > Segurança.
+  maxMB: 10240
+
 sandboxes:
   # Criado pelo chart e mantido ao desinstalar, porque guarda os workspaces.
   namespace: ra-exec

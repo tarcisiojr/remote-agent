@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"time"
@@ -193,6 +194,15 @@ type guest struct {
 func (s *Server) show(ctx context.Context, watch guest, viewer, screen *websocket.Conn) (websocket.StatusCode, string) {
 	seeing, stop := context.WithCancelCause(watch)
 	defer stop(nil)
+	// Antes da primeira tela: ninguém vê uma sessão gravada sem saber.
+	if err := s.sharing.Listen(watch.Watch, func(on bool) error {
+		notice, _ := json.Marshal(protocol.RecordingControl{Type: protocol.ControlRecording, On: on}) // não falha
+		write, done := context.WithTimeout(ctx, viewerWrite)
+		defer done()
+		return viewer.Write(write, websocket.MessageText, notice)
+	}); err != nil {
+		return closeFor(sharing.NotTold)
+	}
 	go func() {
 		defer stop(context.Canceled)
 		for {
@@ -253,7 +263,7 @@ func closeFor(why sharing.Reason) (websocket.StatusCode, string) {
 		return closeControlEnded, string(why)
 	}
 	switch why {
-	case sharing.Unavailable:
+	case sharing.Unavailable, sharing.NotTold:
 		return websocket.StatusTryAgainLater, string(why)
 	case sharing.SessionEnded:
 		return closeSessionEnded, string(why)

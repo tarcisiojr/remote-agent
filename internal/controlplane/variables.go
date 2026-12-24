@@ -345,6 +345,7 @@ func (s *Service) StartingVariables(ctx context.Context, sandboxID string) (prot
 			out.Team = append(out.Team, item.Name)
 		}
 	}
+	s.sending(sandboxID, slices.Collect(maps.Values(out.Values))...)
 	return out, nil
 }
 
@@ -364,42 +365,54 @@ func (s *Service) AgentVariables(ctx context.Context, sb Sandbox, owner User) ([
 // valor comum, como "production", barraria os textos de todos os membros, e nenhum deles
 // pode trocá-lo.
 func (s *Service) SavedValueIn(ctx context.Context, userID, text string) (string, error) {
+	found := ""
+	err := s.savedValues(ctx, userID, func(name, value string, team bool) bool {
+		if len(value) >= minSecretLength && strings.Contains(text, value) && (!team || secretVariable(name, value)) {
+			found = name
+		}
+		return found == ""
+	})
+	return found, err
+}
+
+// savedValues chama visit com cada valor que as sandboxes da pessoa podem receber, até ele
+// devolver false: os dela, em qualquer repositório, e os dos times dela.
+func (s *Service) savedValues(ctx context.Context, userID string, visit func(name, value string, team bool) bool) error {
 	if s.secrets == nil {
-		return "", nil
+		return nil
 	}
-	carries := func(value string) bool { return len(value) >= minSecretLength && strings.Contains(text, value) }
 	general, err := s.secrets.Env(ctx, userID)
 	if err != nil {
-		return "", fmt.Errorf("lendo as variáveis da pessoa: %w", err)
+		return fmt.Errorf("lendo as variáveis da pessoa: %w", err)
 	}
 	for name, value := range general {
-		if carries(value) {
-			return name, nil
+		if !visit(name, value, false) {
+			return nil
 		}
 	}
 	vars, err := s.store.OwnVariables(ctx, userID)
 	if err != nil {
-		return "", err
+		return err
 	}
 	user, err := s.store.GetUser(ctx, userID)
 	if err != nil && !errors.Is(err, ErrNotFound) {
-		return "", err
+		return err
 	}
 	for _, m := range user.Teams {
 		ofTeam, err := s.store.TeamVariables(ctx, m.TeamID)
 		if err != nil {
-			return "", err
+			return err
 		}
 		vars = append(vars, ofTeam...)
 	}
 	for _, v := range vars {
 		value, _, err := s.secrets.VariableValue(ctx, v)
 		if err != nil {
-			return "", fmt.Errorf("lendo a variável %s: %w", v.Name, err)
+			return fmt.Errorf("lendo a variável %s: %w", v.Name, err)
 		}
-		if carries(value) && (v.TeamID == "" || secretVariable(v.Name, value)) {
-			return v.Name, nil
+		if !visit(v.Name, value, v.TeamID != "") {
+			return nil
 		}
 	}
-	return "", nil
+	return nil
 }

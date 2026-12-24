@@ -38,6 +38,8 @@ const (
 	Lost         Reason = "Você não pode mais acompanhar esta sessão."
 	SignedOut    Reason = "Seu login terminou."
 	Unavailable  Reason = "Não foi possível confirmar o seu acesso. Tente de novo."
+	// NotTold é de quem não recebeu o aviso da gravação: sem ele, a pessoa não vê a sessão.
+	NotTold Reason = "A sessão passou a ser gravada, e não foi possível avisar você. Abra de novo para continuar."
 )
 
 // Motivos de não abrir mais uma tela.
@@ -59,7 +61,7 @@ func (r Reason) code() string {
 	}
 	return map[Reason]string{
 		Revoked: "revogado", Expired: "prazo", SessionEnded: "sessão encerrada", Lost: "acesso ou política", SignedOut: "login encerrado", Unavailable: "sem confirmação",
-		TooManyWindows: "janelas demais", Full: "gente demais", TooManyReads: "leituras demais",
+		TooManyWindows: "janelas demais", Full: "gente demais", TooManyReads: "leituras demais", NotTold: "sem o aviso da gravação",
 	}[r]
 }
 
@@ -81,6 +83,9 @@ type Watch struct {
 	signedIn func(context.Context) error
 	timer    *time.Timer
 	checked  time.Time
+	// say avisa a pessoa de que a sessão está, ou deixou de estar, sendo gravada; nil até a
+	// tela dela estar pronta. Ver recording.go.
+	say func(on bool) error
 	// doubt diz que a última conferência não teve resposta: o que está aberto espera, e nada
 	// novo entra por esta conexão.
 	doubt bool
