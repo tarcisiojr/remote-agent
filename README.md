@@ -129,7 +129,7 @@ Issues and pull requests are welcome. For larger changes, open an issue first to
    | `make backup-check` | Backup of one disposable platform restored into another, plus the failure cases (same needs as `make e2e`) |
    | `make kube-check` | The Helm chart, in a disposable kind cluster |
    | `make kube-upgrade-check` | The upgrade from the last published version, in a disposable kind cluster |
-   | `make kube-standby-check` | The standby control plane taking over, in a disposable two-node kind cluster |
+   | `make kube-standby-check` | The standby control plane and Relay taking over, in a disposable two-node kind cluster |
    | `make migrations-check` | That no database migration already in `main` changed (needs Python 3) |
    | `make vm-check` | The test VM scripts, with simulated commands |
    | `make deps-check` | Known vulnerabilities with a fix in the Go and web dependencies (needs Docker) |

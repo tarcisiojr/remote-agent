@@ -39,4 +39,4 @@ O control plane roda numa réplica só. Se o nó dela cai, a plataforma fica for
 - Um Postgres com réplica assíncrona pode perder as últimas gravações ao trocar de primário, e a vez com elas. É o mesmo risco que os outros dados já correm.
 - Exige Kubernetes 1.30 ou mais novo, pela política de admissão, e o OpenBao: sem o cofre, cada réplica teria os próprios segredos.
 - Um pedido que já saiu para um serviço externo antes da queda não volta. É o mesmo caso de uma queda sem reserva.
-- O Relay continua com uma réplica.
+- O Relay continuou com uma réplica até o [ADR 0062](0062-reserva-do-relay.md).

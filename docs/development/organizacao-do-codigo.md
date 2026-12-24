@@ -13,7 +13,7 @@ Cada processo tem um `cmd/` que só lê a configuração e monta as partes.
 | `agentd` | `internal/agentd` | Roda dentro da sandbox |
 | `egress` | `internal/egress` | Proxy de saída |
 
-Um processo não importa o pacote de outro. O que eles compartilham fica em pacotes neutros: `protocol` (mensagens e caminhos), `claudecode` (linha de comando e variáveis do Claude Code), `agenttoken`, `tlsconf`, `netguard` (que endereços de rede são da internet, internos ou proibidos), `ids`, `logging` (registros e número do pedido), `httpwatch` (acompanha os pedidos HTTP), `standby` (a vez da réplica ativa) e `metrics`.
+Um processo não importa o pacote de outro. O que eles compartilham fica em pacotes neutros: `protocol` (mensagens e caminhos), `claudecode` (linha de comando e variáveis do Claude Code), `agenttoken`, `tlsconf`, `netguard` (que endereços de rede são da internet, internos ou proibidos), `ids`, `logging` (registros e número do pedido), `httpwatch` (acompanha os pedidos HTTP), `standby` (a vez da réplica ativa; `standby/remote` a leva ao Relay) e `metrics`.
 
 Só `metrics` conhece a biblioteca do Prometheus. No control plane, `telemetry` mede por fora, com decoradores do cofre, do provider, do banco e dos servidores de código; o que só o domínio sabe chega pela interface `Meter`. Métrica nova declara os valores de cada rótulo e ganha uma linha em [observabilidade](../operations/observabilidade.md), que um teste cobra.
 
@@ -105,11 +105,12 @@ Isso vale também para o seu banco local: ele será recusado se você editar uma
 
 ### Limite conhecido
 
-**Só uma réplica** do control plane e uma do Relay trabalham por vez. O Relay guarda as conexões em memória, e as travas por tarefa da automação também. A segunda réplica do control plane só espera ([ADR 0058](../adr/0058-reserva-do-control-plane.md)), e `internal/standby` garante isso. O que ele pede do código novo:
+**Só uma réplica** do control plane e uma do Relay trabalham por vez. O Relay guarda as conexões em memória, e as travas por tarefa da automação também. A segunda réplica de cada um só espera ([ADR 0058](../adr/0058-reserva-do-control-plane.md) e [0062](../adr/0062-reserva-do-relay.md)), e `internal/standby` garante isso. O que ele pede do código novo:
 
 - Um cliente HTTP parte de `http.DefaultTransport`, que confere o prazo da vez. Um transporte próprio usa o `DialContext` dele ou ganha um `WrapDial`, chamado em `cmd/controlplane`.
 - O banco só é aberto por `pgstore.Open` ou `OpenActive`: uma conexão por fora escaparia da barreira.
 - Trabalho novo começa depois de `waitTurn`, e o que uma queda interrompe precisa de um `Reconcile`.
+- No Relay, estado que precise sobreviver à troca vai para quem assume junto com a vez, como os acessos cortados (`internal/standby/remote`). O resto as sandboxes trazem de novo ao reconectar.
 
 ## Testes
 

@@ -457,12 +457,13 @@ O dono oferece o trabalho de uma sandbox, e a outra pessoa continua numa sandbox
 
 ### Réplica de reserva (T7)
 
-Com a [reserva do control plane](../operations/alta-disponibilidade.md) ligada, uma réplica que perdeu a vez poderia continuar mostrando uma sessão a quem já não tem acesso, ou gravar por cima da outra:
+Com a [reserva](../operations/alta-disponibilidade.md) ligada, uma réplica do control plane ou do Relay que perdeu a vez poderia continuar mostrando uma sessão a quem já não tem acesso, ou gravar por cima da outra:
 
 - **Uma réplica fora do prazo não lê nem escreve nada pela rede**, em nenhum sentido, e termina. Vale também para a que ficou congelada e voltou.
 - **O banco recusa a que perdeu a vez:** quem assume encerra as conexões dela e só começa depois de confirmar que não sobrou nenhuma.
-- **O que foi revogado continua revogado:** a que assume lê do banco quem pode ver o quê, e nenhum acesso aberto passa de uma para outra.
-- **A permissão nova no cluster é só um rótulo.** O control plane pode mudar `remote-agents.active` nas próprias réplicas; uma política de admissão recusa qualquer outra mudança nos pods da plataforma.
+- **O que foi revogado continua revogado:** a que assume lê do banco quem pode ver o quê, e nenhum acesso aberto passa de uma para outra. O Relay, que não fala com o banco, recebe com a vez os acessos de sandbox cortados no último dia, e os novos a cada renovação.
+- **A vez do Relay só muda por quem tem o token interno** dos dois serviços, numa rota que a interface não publica. O endereço para onde o tráfego vai é conferido como IP e, no rótulo, como um pod do Relay.
+- **A permissão nova no cluster é só um rótulo.** O control plane pode mudar `remote-agents.active` nas próprias réplicas e nas do Relay; uma política de admissão recusa qualquer outra mudança nos pods da plataforma.
 
 ### Temas e assets (T9)
 

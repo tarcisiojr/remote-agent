@@ -23,7 +23,7 @@ Plataforma para provisionar ambientes remotos (VMs e pods) e operar **clients de
 | Documento | Conteúdo |
 |---|---|
 | [Versões](operations/versoes.md) | Instalar, conferir a assinatura, atualizar, voltar atrás e lançar uma versão |
-| [Alta disponibilidade](operations/alta-disponibilidade.md) | A réplica de reserva do control plane: ligar, o que cobre e o que não cobre |
+| [Alta disponibilidade](operations/alta-disponibilidade.md) | As réplicas de reserva do control plane e do Relay: ligar, o que cobre e o que não cobre |
 | [Observabilidade](operations/observabilidade.md) | Prontidão, métricas do Prometheus, alertas, painel e registros |
 | [Perfis e skills](operations/perfis-e-skills.md) | Instruções e skills da organização, do time e de cada pessoa: exemplo completo, regras e importação |
 | [Playbooks](operations/playbooks.md) | Pedidos prontos com campos a preencher: criar, usar numa sandbox ou sessão e prender a um gatilho ou agendamento |
@@ -124,9 +124,11 @@ Plataforma para provisionar ambientes remotos (VMs e pods) e operar **clients de
 | [0055](adr/0055-dono-ausente-e-relay-antigo.md) | Quem conduz uma sessão, com o dono ausente ou o Relay de versão anterior: o uso da interface como presença, e o corte no servidor | Aceito |
 | [0056](adr/0056-aproveitar-a-aprovacao-do-ci.md) | A versão aproveita o CI que já aprovou o mesmo commit | Aceito |
 | [0057](adr/0057-segundo-fator.md) | Segundo fator nas contas com senha: códigos por tempo, um login à espera que não é login, e a prova do provedor no SSO | Aceito |
+| [0058](adr/0058-reserva-do-control-plane.md) | Uma réplica ativa e uma de reserva no control plane: a vez com prazo no Postgres, e quem a perde não fala com mais ninguém | Aceito |
 | [0059](adr/0059-contas-pelo-provedor.md) | Contas criadas e desligadas pelo provedor, por SCIM: o login prova de quem é a conta, o bloqueio tem dois donos, e um freio segura o engano | Aceito |
 | [0060](adr/0060-conversa-pelo-chat.md) | Conversar com a sessão pelo chat: só mensagem direta, a conta ligada por código, o texto pelo caminho das sugestões e o conteúdo fechado de fábrica | Aceito |
 | [0061](adr/0061-login-de-cada-pessoa-nos-servidores-mcp.md) | Login de cada pessoa nos servidores MCP: o token na plataforma, o endereço de login aprovado e só o dono | Aceito |
+| [0062](adr/0062-reserva-do-relay.md) | Um Relay de reserva: a vez pelo control plane, o tráfego levado por ele, e os acessos cortados entregues junto | Aceito |
 | [0063](adr/0063-grupos-por-scim.md) | Grupos por SCIM: uma origem só por provedor, a ligação ao grupo escolhido e não ao nome, e um freio para o grupo esvaziado por engano | Aceito |
 
 Modelo de ADR: [adr/template.md](adr/template.md).

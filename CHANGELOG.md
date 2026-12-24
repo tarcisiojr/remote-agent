@@ -4,6 +4,22 @@ O que muda para quem instala e usa o Remote Agents. O formato segue o [Keep a Ch
 
 ## [Não lançado]
 
+### Adicionado
+
+- **Reserva também para o Relay**, com a mesma opção `highAvailability.enabled`, que continua desligada de fábrica. Uma segunda réplica assume sozinha quando a primeira cai, trava ou perde a rede, e nunca há duas atendendo. A queda do control plane não tira o Relay do ar, nem o contrário, e a de um nó com os dois custa uma espera só: [quanto leva e o que não cobre](docs/operations/alta-disponibilidade.md).
+- Nos ensaios, os terminais ficaram parados de 17 a 21 segundos numa queda do Relay e de 3 a 7 numa parada pedida. Com o nó dos dois ativos perdido, foram 15 segundos sem interface e 20 sem terminal. O cluster era descartável, de dois nós, e a queda do nó, simulada; ainda não foi testado com um nó de verdade.
+- `GET /api/readyz` avisa quando falta a reserva do Relay (`relay_standby`), e os alertas `RemoteAgentsSemReserva` e `RemoteAgentsNinguemNaVez` valem também para ele.
+- **O terminal avisa quando a última digitação pode não ter chegado**, se a conexão cai antes de o agente responder. Nada é enviado de novo sozinho.
+
+### Alterado
+
+- As sandboxes novas percebem em até 15 segundos um Relay que parou de responder, e voltam em até 5, em vez de 30, depois que há um no ar. As já criadas continuam como estavam.
+- Quando muitas sandboxes voltam juntas, o Relay limita quantas consultam o control plane ao mesmo tempo.
+
+### O que muda ao atualizar
+
+- Quem já usa `highAvailability` marca antes o pod do Relay, para ele não sair do ar durante a troca: `kubectl -n ra-control label pod -l app=relay remote-agents.active=true`. São até 4 conexões a mais no Postgres.
+
 ## [0.10.0] - 2026-12-24
 
 Dá para conversar com a sessão pelo Slack ou pelo Google Chat. Cada pessoa pode entrar com a própria conta nos servidores MCP que pedem login. E o provedor de login pode mudar os times na hora, mandando os grupos por SCIM. As três novidades vêm desligadas.
