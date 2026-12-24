@@ -12,7 +12,9 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
+	"time"
 )
 
 // gitEnv isola o git do teste (HOME próprio, sem config global do usuário).
@@ -580,5 +582,30 @@ func TestCloneInterrompidoRecomeca(t *testing.T) {
 	}}
 	if _, err := b.clone(ctx); err == nil || !isEmptyDir(dir) {
 		t.Fatalf("clone cancelado: %v", err)
+	}
+}
+
+// Outra sandbox da pessoa escreve na pasta do login: nada ali pode travar esta.
+func TestPrepareNaoTravaNoLoginPreparadoPorOutraSandbox(t *testing.T) {
+	for name, plant := range map[string]func(path string) error{
+		"FIFO":   func(path string) error { return syscall.Mkfifo(path, 0o600) },
+		"link":   func(path string) error { return os.Symlink("/dev/zero", path) },
+		"enorme": func(path string) error { return errors.Join(os.WriteFile(path, nil, 0o600), os.Truncate(path, 1<<33)) },
+	} {
+		config, login := t.TempDir(), t.TempDir()
+		if err := plant(filepath.Join(login, ".credentials.json")); err != nil {
+			t.Fatal(err)
+		}
+		b := Bootstrap{Workdir: t.TempDir(), ClaudeConfigDir: config, ClaudeLoginDir: login, Git: isolatedGit(t)}
+		done := make(chan error, 1)
+		go func() { done <- b.Prepare(context.Background()) }()
+		select {
+		case err := <-done:
+			if data, _ := os.ReadFile(filepath.Join(config, ".claude.json")); err != nil || strings.Contains(string(data), "oauthAccount") {
+				t.Errorf("%s: %s %v", name, data, err)
+			}
+		case <-time.After(10 * time.Second):
+			t.Fatalf("%s: travou", name)
+		}
 	}
 }
