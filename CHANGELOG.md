@@ -4,9 +4,11 @@ O que muda para quem instala e usa o Remote Agents. O formato segue o [Keep a Ch
 
 ## [Não lançado]
 
-Uma segunda réplica do control plane pode ficar de reserva e assumir sozinha quando a primeira cai.
+## [0.9.0] - 2026-12-23
 
-**A troca foi ensaiada** num cluster descartável de dois nós, e ainda não com a queda de um nó de verdade.
+Quem entra com senha pode ter um segundo fator, e a organização pode exigi-lo. O provedor de login pode desligar uma pessoa na hora, por SCIM. Uma segunda réplica do control plane pode ficar de reserva e assumir sozinha quando a primeira cai.
+
+**O SCIM** foi testado com um provedor simulado, e ainda não com um de verdade. **A troca de réplica** foi ensaiada num cluster descartável de dois nós, e ainda não com a queda de um nó de verdade. As duas opções vêm desligadas.
 
 ### Adicionado
 
@@ -30,13 +32,10 @@ Uma segunda réplica do control plane pode ficar de reserva e assumir sozinha qu
 - **Nada muda no login até alguém ligar o segundo fator.**
 - **O perfil Restrito passa a exigir o segundo fator.** Quem já o aplicou continua como está. Para aplicá-lo de novo, ligue antes o seu.
 - **Restaurar um backup** também apaga os códigos de recuperação do segundo fator, que cada pessoa gera de novo.
-<<<<<<< HEAD
 - **A reserva não muda nada até você ligá-la.** Antes de ligar, [marque o pod que está no ar](docs/operations/alta-disponibilidade.md#ligar): sem isso, uma réplica nova que não sobe tira a plataforma do ar. Ela pede Kubernetes 1.30 ou mais novo, dois nós, OpenBao e uma conexão direta com o Postgres, sem PgBouncer. O Docker Compose continua com uma réplica.
 - **O Relay continua com uma réplica.** Se o nó dele cai, os terminais ficam fora até o Kubernetes o refazer.
-=======
 - **Quem o provedor bloqueou só ele libera.** A tela **Pessoas** diz quando é o caso. Quem já estava bloqueada continua, pela administração.
 - **Para devolver o acesso de administrador direto no banco**, o comando agora limpa também quem bloqueou: [o passo](docs/architecture/04-seguranca.md#papéis-e-times).
->>>>>>> cddb9156 (docs: contar como o provedor cria e desliga contas por SCIM)
 
 ## [0.8.0] - 2026-12-23
 
@@ -330,7 +329,8 @@ A primeira versão. A plataforma funciona no ambiente local e no Kubernetes, mas
 
 - Uma sandbox com mais de 30 dias deixava de conectar para sempre, no Docker e no Kubernetes. Agora ela continua conectada, e as que já tinham parado voltam ao retomar.
 
-[Não lançado]: https://github.com/tarcisiojr/remote-agents/compare/v0.8.0...main
+[Não lançado]: https://github.com/tarcisiojr/remote-agents/compare/v0.9.0...main
+[0.9.0]: https://github.com/tarcisiojr/remote-agents/compare/v0.8.0...v0.9.0
 [0.8.0]: https://github.com/tarcisiojr/remote-agents/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/tarcisiojr/remote-agents/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/tarcisiojr/remote-agents/compare/v0.5.0...v0.6.0
