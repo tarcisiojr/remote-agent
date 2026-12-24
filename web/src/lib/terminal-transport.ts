@@ -21,7 +21,7 @@ export interface TransportHandlers {
   /** O que estava guardado foi jogado fora, e nada mais é aceito até abrir. */
   onInputDiscarded(): void
   onOutput(data: Uint8Array | string): void
-  /** `unanswered`: algo foi enviado e nada voltou depois, então pode não ter chegado ao agente. */
+  /** `unanswered`: algo foi digitado e nada voltou depois, então pode não ter chegado ao agente. */
   onClose(code: number, reason: string, unanswered: boolean): void
 }
 
@@ -37,6 +37,14 @@ export type TransportFactory = (target: TerminalTarget, handlers: TransportHandl
 
 const encoder = new TextEncoder()
 
+/**
+ * O que o terminal envia sozinho: a mudança de foco, o mouse e as respostas ao programa (posição,
+ * modos, cores, identificação). Ninguém digitou, e perdê-lo não é perder nada.
+ */
+const AUTOMATIC =
+  // eslint-disable-next-line no-control-regex -- são as próprias sequências
+  /^(?:\x1b\[[IO]|\x1b\[<[\d;]+[Mm]|\x1b\[M[^]{3}|\x1b\[\??\d+;\d+R|\x1b\[[?>][\d;]*c|\x1b\[\??\d+n|\x1b\[\??[\d;]+\$y|\x1b\[[\d;]+t|\x1b[\]P][^\x07\x1b]*(?:\x07|\x1b\\))+$/
+
 /** Transporte real: WebSocket com o Relay. */
 export function createWebSocketTransport(
   target: TerminalTarget,
@@ -48,7 +56,7 @@ export function createWebSocketTransport(
   ws.binaryType = "arraybuffer"
   let unanswered = false
   const input = createEarlyInput((data) => {
-    unanswered = true
+    unanswered ||= !AUTOMATIC.test(data)
     ws.send(encoder.encode(data))
   }, handlers.onInputDiscarded)
   if (!target.holdInput) {

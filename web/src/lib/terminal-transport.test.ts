@@ -71,6 +71,51 @@ describe("createWebSocketTransport", () => {
     }
   })
 
+  it("só conta o que foi digitado: o terminal também envia por conta própria", () => {
+    const after = (...sent: string[]) => {
+      const { h, t, ws } = open(false)
+      ws.onmessage?.({ data: "$ " })
+      sent.forEach((data) => t.send(data))
+      ws.onclose?.({ code: 1006, reason: "" })
+      return h.onClose.mock.calls[0][2]
+    }
+    // Trocar de aba, mexer o mouse e responder ao programa.
+    for (const data of [
+      "\x1b[O",
+      "\x1b[I",
+      "\x1b[O\x1b[I",
+      "\x1b[<35;10;4M",
+      "\x1b[<0;10;4m",
+      "\x1b[M !!",
+      "\x1b[12;40R",
+      "\x1b[?1;2c",
+      "\x1b[>0;276;0c",
+      "\x1b[0n",
+      "\x1b[?2026;2$y",
+      "\x1b[8;24;80t",
+      "\x1b]11;rgb:0000/0000/0000\x1b\\",
+      "\x1b]10;rgb:ffff/ffff/ffff\x07",
+      "\x1bP1$r0m\x1b\\",
+    ]) {
+      expect(after(data), JSON.stringify(data)).toBe(false)
+    }
+    for (const data of [
+      "a",
+      "\r",
+      "\x1b",
+      "\x1b[A",
+      "\x1bOP",
+      "\x1b[1;5C",
+      "\x1b[Z",
+      "\x1b[200~oi\x1b[201~",
+      "O",
+      "\x1b[Ox",
+    ]) {
+      expect(after(data), JSON.stringify(data)).toBe(true)
+    }
+    expect(after("ls", "\x1b[O")).toBe(true)
+  })
+
   it("conecta na URL da sessão e repassa eventos", () => {
     const h = handlers()
     const t = createWebSocketTransport(
