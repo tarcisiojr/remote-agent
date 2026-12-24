@@ -28,9 +28,10 @@ kubectl -n ra-test rollout status deploy/openbao --timeout 120s
 deploy() {
   chart="$1"
   shift
+  # shellcheck disable=SC2086 # WAIT vazio não passa nada
   helm upgrade --install remote-agents "$chart" -n ra-control -f deploy/k8s/test-standby-values.yaml \
     --set images.sandbox="$SANDBOX_IMAGE" --set images.agents.claude=remote-agents/agent-claude:dev \
-    "$@" --wait --timeout 5m || python3 deploy/k8s/kube.py "o helm não terminou"
+    "$@" ${WAIT---wait} --timeout 5m || python3 deploy/k8s/kube.py "o helm não terminou"
 }
 # --reset-values: os valores são sempre os do arquivo mais os daqui.
 current() {
@@ -41,6 +42,12 @@ export RA_TEST_COOKIES="${RA_TEST_COOKIES:-$DIR/cookies}" RA_TEST_STATE="${RA_TE
 deploy "$CHART" --version "$FROM"
 forward_web
 python3 deploy/k8s/test-standby.py before
+# Ligar a opção com uma réplica nova que não sobe não pode tirar a plataforma do ar: o pod
+# antigo, com o rótulo posto antes, continua recebendo o tráfego.
+kubectl -n ra-control label pod -l app=controlplane remote-agents.active=true
+(WAIT=""; current --set highAvailability.enabled=true --set images.controlplane=nao-existe.invalid/x:1)
+forward_web
+python3 deploy/k8s/test-standby.py stuck
 current --set highAvailability.enabled=true
 forward_web
 python3 deploy/k8s/test-standby.py during

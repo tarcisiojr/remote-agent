@@ -17,6 +17,8 @@ spec:
           imagePullPolicy: IfNotPresent
           env: [{ name: POSTGRES_PASSWORD, value: teste }]
           readinessProbe: { exec: { command: [pg_isready, -h, 127.0.0.1, -U, postgres] }, periodSeconds: 2 }
+          volumeMounts: [{ name: data, mountPath: /var/lib/postgresql/data }]
+      volumes: [{ name: data, emptyDir: {} }] # sobrevive ao fim do processo, mas não ao do pod
 ---
 apiVersion: v1
 kind: Service

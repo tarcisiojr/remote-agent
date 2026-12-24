@@ -1,6 +1,7 @@
 """Derruba a réplica ativa do control plane de vários jeitos, mede quanto a plataforma fica
 parada e confere o que não pode acontecer: duas ativas, uma sandbox perdida, um convite
-encerrado que volta. Partes: before (na versão publicada), during (com a reserva) e after."""
+encerrado que volta. Partes: before (na versão publicada), stuck (ligando a opção
+com uma réplica nova que não sobe), during (com a reserva) e after."""
 import base64
 import http.cookiejar
 import json
@@ -301,20 +302,33 @@ def during():
     wait("a atualização terminou", settled)
     alive(state, "atualização")
 
-    # O banco para de responder por mais que o prazo e volta: ninguém fica na vez sem ele.
-    mine = active()
-    freeze = lambda sig: kubectl("-n", "ra-test", "exec", "deploy/postgres", "--", "sh", "-c", f"kill -{sig} $(pgrep postgres | grep -vx 1)")
+    # O banco cai por mais que o prazo e volta: ninguém fica na vez sem ele. Derruba o processo
+    # principal, e o Service fica sem destino até a hora de voltar.
+    mine, turn = active(), epoch()
+    route = lambda app: kubectl("-n", "ra-test", "patch", "service", "postgres", "-p", json.dumps({"spec": {"selector": {"app": app}}}))
     with Downtime() as down:
-        freeze("STOP")
+        route("ninguem")
+        kubectl("-n", "ra-test", "exec", "deploy/postgres", "--", "sh", "-c", "kill -INT 1")
         wait("sem o banco, a ativa sai da vez", lambda: "perdeu a vez" in kubectl(*NS, "logs", mine, "--previous", "--tail", "5").stdout, timeout=60)
-        time.sleep(5)
-        freeze("CONT")
+        time.sleep(10)
+        kubectl("-n", "ra-test", "rollout", "status", "deploy/postgres", "--timeout", "60s")
+        check("sem o banco, ninguém troca de vez", epoch() == turn, epoch())
+        route("postgres")
         back = time.time()
-        wait("com o banco de volta, uma assume", lambda: down.answered_after(back + 1), timeout=90)
+        wait("com o banco de volta, uma assume", lambda: down.answered_after(back), timeout=90)
         RESULTS["banco de volta"] = next(t for t in sorted(down.good) if t > back) - back
+    check(f"banco de volta: {RESULTS['banco de volta']:.1f}s até atender", RESULTS["banco de volta"] < 30)
+    check("depois do banco, a vez trocou uma vez só", epoch() == turn + 1, f"{turn} -> {epoch()}")
     wait("ativa e reserva prontas depois do banco", settled)
     alive(state, "banco fora")
     print("tempo parado:", json.dumps({k: round(v, 1) for k, v in RESULTS.items()}, ensure_ascii=False), flush=True)
+
+
+def stuck():
+    wait("a réplica nova não sobe", lambda: any(not ready(p) for p in pods().values()))
+    with Downtime() as down:
+        time.sleep(20)
+    check("ligando a opção com uma réplica que não sobe, a antiga atende", down.gap < 3, f"parada de {down.gap:.1f}s")
 
 
 def after():
@@ -328,4 +342,4 @@ def after():
 
 if sys.argv[1] != "before":
     kube.cookies.load(ignore_discard=True)
-{"before": before, "during": during, "after": after}[sys.argv[1]]()
+{"before": before, "stuck": stuck, "during": during, "after": after}[sys.argv[1]]()
