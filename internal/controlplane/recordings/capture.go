@@ -45,9 +45,15 @@ func (e ending) Error() string { return string(e.why) }
 type capture struct {
 	rec    cp.Recording
 	key    []byte
+	known  *known
 	ctx    context.Context
 	cancel context.CancelCauseFunc
 	done   chan struct{} // fecha quando tudo foi guardado
+
+	// Só quem grava mexe nestes. lost diz que um pedaço não foi guardado, e nada mais será.
+	seq   int
+	bytes int64
+	lost  bool
 
 	mu     sync.Mutex // protege o que segue
 	screen *parser
@@ -56,8 +62,6 @@ type capture struct {
 	policy cp.RecordingPolicy
 	// checked é a última vez que a regra e os segredos foram conferidos.
 	checked time.Time
-	seq     int
-	bytes   int64
 }
 
 // register põe a gravação entre as em andamento. A partir daí, Active responde por ela.
@@ -77,6 +81,7 @@ func (s *Service) register(rec cp.Recording, key []byte, policy cp.RecordingPoli
 			return nil, fmt.Errorf("%w: esta sessão já está sendo gravada", cp.ErrConflict)
 		}
 	}
+	c.known = s.values.open(rec.OwnerID)
 	s.open[rec.ID] = c
 	return c, nil
 }
@@ -86,6 +91,14 @@ func (s *Service) forget(c *capture) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	delete(s.open, c.rec.ID)
+	s.values.close(c.rec.OwnerID)
+}
+
+// undo desfaz uma gravação que não chegou a começar neste processo.
+func (s *Service) undo(ctx context.Context, c *capture) {
+	s.forget(c)
+	close(c.done)
+	s.Tell(ctx, c.rec.SandboxID, c.rec.Session)
 }
 
 func (s *Service) capture(id string) *capture {
@@ -111,17 +124,24 @@ func (s *Service) Active(sandboxID, session string) bool {
 }
 
 // Learn passa a apagar estes valores das gravações da sandbox. Quem entrega uma variável a
-// ela chama antes: o valor nunca chega à tela sem estar na lista.
+// ela chama antes: o valor nunca chega à tela sem estar na lista. A gravação que não tem como
+// procurá-los para.
 func (s *Service) Learn(sandboxID string, values []string) {
 	for _, c := range s.captures(func(r cp.Recording) bool { return r.SandboxID == sandboxID }) {
-		c.learn(values)
+		if s.learn(c, values) != nil {
+			c.stop(ending{cp.RecordingTooManySecrets, cp.Platform})
+		}
 	}
 }
 
-func (c *capture) learn(values []string) {
+func (s *Service) learn(c *capture, values []string) error {
+	if err := s.values.learn(c.known, values); err != nil {
+		return err
+	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	c.redact.learn(values)
+	c.redact.use(c.known.index.Load())
+	return nil
 }
 
 // stop pede o fim. O primeiro motivo é o que vale.
@@ -222,10 +242,14 @@ func (s *Service) read(c *capture, screen Screen) (some bool) {
 	}
 }
 
-// take passa um frame pela limpeza. Um de texto que não é o tamanho da tela não diz nada.
+// take passa um frame pela limpeza. Um de texto que não é o tamanho da tela não diz nada, e
+// o que chega depois do fim não entra: pode ter o valor que fez a gravação parar.
 func (c *capture) take(f frame, at time.Duration) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	if c.ctx.Err() != nil {
+		return
+	}
 	if f.typ == websocket.MessageBinary {
 		c.screen.write(f.data, at)
 		return
@@ -248,8 +272,9 @@ func (c *capture) restart() {
 // limite.
 func (s *Service) save(c *capture, least int) {
 	c.mu.Lock()
-	defer c.mu.Unlock()
-	if c.cast.pending() < least {
+	ready := c.cast.pending() >= least
+	c.mu.Unlock()
+	if !ready {
 		return
 	}
 	ctx, done := settle(c.ctx)
@@ -259,16 +284,23 @@ func (s *Service) save(c *capture, least int) {
 	}
 }
 
-// append guarda o que está pronto. Devolve por que a gravação não pode continuar.
-func (s *Service) append(ctx context.Context, c *capture) cp.RecordingEnd {
-	data := c.cast.take()
+// append guarda o que está pronto. Devolve por que a gravação não pode continuar. O banco pode
+// demorar, e nada espera por ele com a trava: quem entrega uma variável precisa dela.
+func (s *Service) append(ctx context.Context, c *capture) (why cp.RecordingEnd) {
+	c.mu.Lock()
+	data, last, policy := c.cast.take(), c.cast.last, c.policy
+	c.mu.Unlock()
+	if c.lost {
+		return ""
+	}
+	defer func() { c.lost = why != "" }()
 	for len(data) > 0 {
 		piece := data[:lines(data, maxChunk)]
 		data = data[len(piece):]
-		if c.bytes+int64(len(piece)) > c.policy.SessionMB.Value*megabyte {
+		if c.bytes+int64(len(piece)) > policy.SessionMB.Value*megabyte {
 			return cp.RecordingSessionFull
 		}
-		why, err := s.full(ctx, c.rec.OwnerID, c.policy)
+		why, err := s.full(ctx, c.rec.OwnerID, policy)
 		if err == nil && why != "" {
 			return why
 		}
@@ -277,7 +309,7 @@ func (s *Service) append(ctx context.Context, c *capture) cp.RecordingEnd {
 			sealed, err = pack(c.key, piece, chunkPlace(c.rec.ID, c.rec.OwnerID, c.seq))
 		}
 		if err == nil {
-			err = s.Store.AppendRecording(ctx, c.rec.ID, c.seq, sealed, int64(len(piece)), c.cast.last.Milliseconds())
+			err = s.Store.AppendRecording(ctx, c.rec.ID, c.seq, sealed, int64(len(piece)), last.Milliseconds())
 		}
 		if errors.Is(err, cp.ErrConflict) { // parou ou foi apagada por fora deste processo
 			return cp.RecordingStopped
@@ -318,11 +350,11 @@ func (s *Service) finish(c *capture) {
 	how, stopped := errors.AsType[ending](context.Cause(c.ctx))
 	c.mu.Lock()
 	c.redact.reset()
-	if how.why != cp.RecordingSessionFull && how.why != cp.RecordingPersonFull && how.why != cp.RecordingPlatformFull {
-		if why := s.append(ctx, c); why != "" && !stopped {
-			how, stopped = ending{why, cp.Platform}, true
-		}
+	c.mu.Unlock()
+	if why := s.append(ctx, c); why != "" && !stopped {
+		how, stopped = ending{why, cp.Platform}, true
 	}
+	c.mu.Lock()
 	rec := c.rec
 	rec.Bytes, rec.DurationMS = c.bytes, c.cast.last.Milliseconds()
 	c.mu.Unlock()
@@ -333,13 +365,26 @@ func (s *Service) finish(c *capture) {
 	}
 	s.forget(c)
 	if stopped {
-		s.Tell(ctx, rec.SandboxID, rec.Session, false)
+		s.Tell(ctx, rec.SandboxID, rec.Session)
 	}
 }
 
-// close registra o fim de uma gravação.
+// close registra o fim de uma gravação. O fim que não se registra fica anotado: ela não
+// continua, porque o que passou entre as duas partes faltaria sem ninguém saber.
 func (s *Service) close(ctx context.Context, r cp.Recording, how ending) error {
+	s.mu.Lock()
+	if before, known := s.over[r.ID]; known {
+		how = before
+	}
+	s.mu.Unlock()
 	ended, err := s.Store.EndRecording(ctx, r.ID, s.Now().UTC(), how.why)
+	s.mu.Lock()
+	if err != nil {
+		s.over[r.ID] = how
+	} else {
+		delete(s.over, r.ID)
+	}
+	s.mu.Unlock()
 	if err == nil && ended {
 		s.Platform.Audit(ctx, how.actor, "recording.stop", r.SandboxID, fmt.Sprintf("sessão=%s gravação=%s motivo=%s duração=%s bytes=%d",
 			r.Session, r.ID, how.why, (time.Duration(r.DurationMS)*time.Millisecond).Round(time.Second), r.Bytes))

@@ -60,6 +60,7 @@ type scene struct {
 	values   []string
 	noValues error
 	screens  []*screen
+	reading  func() // o que acontece enquanto se leem os segredos
 	told     []string
 }
 
@@ -76,6 +77,9 @@ type platform struct {
 }
 
 func (p platform) KnownSecrets(context.Context, string) ([]string, error) {
+	if p.c.reading != nil {
+		p.c.reading()
+	}
 	p.c.mu.Lock()
 	defer p.c.mu.Unlock()
 	return p.c.values, p.c.noValues
@@ -101,11 +105,10 @@ func (c *scene) service() *Service {
 			c.screens = append(c.screens, s)
 			return s, nil
 		},
-		Tell: func(_ context.Context, sandboxID, session string, on bool) {
-			// Quem começa a ver agora precisa saber: o aviso só vale se Active já responde.
+		Tell: func(_ context.Context, sandboxID, session string) {
 			active := c.s.Active(sandboxID, session)
 			c.set(func() {
-				c.told = append(c.told, fmt.Sprintf("%s/%s %t ativa=%t telas=%d", sandboxID, session, on, active, len(c.screens)))
+				c.told = append(c.told, fmt.Sprintf("%s/%s %t telas=%d", sandboxID, session, active, len(c.screens)))
 			})
 		},
 	})
@@ -281,7 +284,7 @@ func TestAvisaAntesDeGravar(t *testing.T) {
 	play(t, func(c *scene) {
 		c.start()
 		c.must(c.s.Stop(ctx, c.Ana, sbx, "main"))
-		want := []string{"sbx-1/main true ativa=true telas=0", "sbx-1/main false ativa=false telas=1"}
+		want := []string{"sbx-1/main true telas=0", "sbx-1/main false telas=1"}
 		if !slices.Equal(c.told, want) {
 			t.Errorf("avisos: %q", c.told)
 		}
@@ -556,6 +559,14 @@ func TestRitmoDeLeitura(t *testing.T) {
 }
 
 func TestQuedaDaConexao(t *testing.T) {
+	for _, code := range []websocket.StatusCode{websocket.StatusNormalClosure, protocol.StatusSessionNotFound} {
+		play(t, func(c *scene) {
+			r := c.start()
+			c.show("x")
+			c.last().fall <- websocket.CloseError{Code: code}
+			c.ended(r.ID, cp.RecordingSessionEnded)
+		})
+	}
 	play(t, func(c *scene) {
 		r := c.start()
 		c.show("antes S3nha-do")
@@ -605,7 +616,7 @@ func TestContinuaDepoisDeReiniciar(t *testing.T) {
 		time.Sleep(8 * time.Second)
 		c.must(c.s.Refresh(ctx))
 		synctest.Wait()
-		if !c.s.Active(sbx, "main") || len(c.told) != 1 || !strings.Contains(c.told[0], "true ativa=true telas=1") {
+		if !c.s.Active(sbx, "main") || len(c.told) != 1 || !strings.Contains(c.told[0], "true telas=1") {
 			t.Fatalf("não continuou: %q", c.told)
 		}
 		c.show("dois S3nha-do-Banco!")
@@ -822,3 +833,234 @@ func TestFalhasDoBanco(t *testing.T) {
 type brokenWriter struct{}
 
 func (brokenWriter) Write([]byte) (int, error) { return 0, errInjected }
+
+// Muitos valores grandes: a gravação é recusada, ou para, e nunca segue sem os procurar.
+func TestValoresDemaisNaoGrava(t *testing.T) {
+	huge := []string{}
+	for i := range 1100 {
+		var b strings.Builder
+		for j := 0; b.Len() < secrets.MaxValueSize-20; j++ {
+			fmt.Fprintf(&b, "%07d%09d\n", i, j)
+		}
+		huge = append(huge, b.String())
+	}
+	play(t, func(c *scene) {
+		c.values = huge
+		if _, err := c.s.Start(ctx, c.Ana, sbx, "main"); !errors.Is(err, cp.ErrConflict) || !errors.Is(err, errTooManySecrets) {
+			t.Errorf("começou: %v", err)
+		}
+		if c.count() != 0 || c.s.Active(sbx, "main") || len(c.s.values.people) != 0 {
+			t.Error("a gravação recusada deixou rastro")
+		}
+	})
+	for name, grow := range map[string]func(c *scene){
+		"entregues à sandbox": func(c *scene) { c.s.Learn(sbx, huge) },
+		"na conferência":      func(c *scene) { c.set(func() { c.values = huge }); c.must(c.s.Refresh(ctx)) },
+		"ao retomar": func(c *scene) {
+			c.s.Wait()
+			c.s = c.service()
+			c.set(func() { c.values = huge })
+			c.must(c.s.Refresh(ctx))
+		},
+	} {
+		play(t, func(c *scene) {
+			r := c.start()
+			c.show("antes")
+			time.Sleep(flushEvery)
+			synctest.Wait()
+			grow(c)
+			select { // o que a tela mostrasse agora já teria os valores
+			case c.last().frames <- frame{websocket.MessageBinary, []byte("0000001000000000")}:
+			case <-time.After(time.Second):
+			}
+			c.ended(r.ID, cp.RecordingTooManySecrets)
+			if got := c.output(r.ID); got != "antes" {
+				t.Errorf("%s: gravou %q", name, got)
+			}
+		})
+	}
+}
+
+// A lista da conferência é de antes: a gravação que parou nesse meio-tempo não volta.
+func TestConferenciaNaoRessuscitaAParada(t *testing.T) {
+	play(t, func(c *scene) {
+		r := c.start()
+		c.show("x")
+		stale := c.stored(r.ID)
+		c.must(c.s.Stop(ctx, c.Ana, sbx, "main"))
+		c.must(c.s.keep(ctx, stale, cp.RecordingPolicy{}))
+		synctest.Wait()
+		if last := c.told[len(c.told)-1]; c.s.Active(sbx, "main") || !strings.Contains(last, " false ") {
+			t.Errorf("voltou a gravar: %q", c.told)
+		}
+		c.start() // e a sessão está livre para outra
+	})
+}
+
+// Ao retomar, o valor entregue enquanto se leem os segredos não se perde, e quem para a
+// gravação nessa hora é atendido.
+func TestRetomarNaoPerdeOQueChegaNoMeio(t *testing.T) {
+	for name, during := range map[string]func(c *scene){
+		"um valor novo": func(c *scene) { c.s.Learn(sbx, []string{"chegou-agora"}) },
+		"a parada": func(c *scene) {
+			go func() { _ = c.s.Stop(ctx, c.Ana, sbx, "main") }()
+			time.Sleep(time.Second)
+		},
+	} {
+		play(t, func(c *scene) {
+			r := c.start()
+			c.show("um ")
+			c.s.Wait()
+			c.s = c.service()
+			c.reading = func() { c.reading = nil; during(c) }
+			c.must(c.s.Refresh(ctx))
+			synctest.Wait()
+			if name == "a parada" {
+				time.Sleep(time.Minute)
+				c.ended(r.ID, cp.RecordingStopped)
+				return
+			}
+			c.show("chegou-agora")
+			c.must(c.s.Stop(ctx, c.Ana, sbx, "main"))
+			if got := c.output(r.ID); got != "um ************" {
+				t.Errorf("gravou %q", got)
+			}
+		})
+	}
+}
+
+// A que não consegue continuar depois de uma partida para também no banco: senão, ela diria
+// que grava até o prazo.
+func TestAbertaSemContinuarPara(t *testing.T) {
+	for name, fail := range map[string]func(c *scene){
+		"o cofre":     func(c *scene) { c.s.Keys = brokenKeys{} },
+		"os segredos": func(c *scene) { c.set(func() { c.noValues = errInjected }) },
+	} {
+		play(t, func(c *scene) {
+			r := c.start()
+			c.show("x")
+			c.s.Wait()
+			c.s = c.service()
+			fail(c)
+			running, stop := context.WithCancel(ctx)
+			defer stop()
+			go c.s.Run(running)
+			time.Sleep(grace - time.Second)
+			synctest.Wait()
+			if c.stored(r.ID).EndedAt != nil {
+				t.Errorf("%s: desistiu cedo", name)
+			}
+			time.Sleep(2*checkEvery + time.Second)
+			c.ended(r.ID, cp.RecordingLost)
+			if len(c.s.waiting) != 0 && c.s.Refresh(ctx) == nil && len(c.s.waiting) != 0 {
+				t.Errorf("%s: ficou anotada: %v", name, c.s.waiting)
+			}
+		})
+	}
+}
+
+// Um pedaço que se perdeu com o banco fora do ar é o fim: a gravação não continua sem ele, nem
+// quando o banco volta, e o motivo é o de quando ela parou.
+func TestPedacoPerdidoNaoDeixaBuraco(t *testing.T) {
+	play(t, func(c *scene) {
+		r := c.start()
+		c.show("um ")
+		time.Sleep(flushEvery)
+		synctest.Wait()
+		c.db.Fail("AppendRecording", "EndRecording")
+		c.show("dois ")
+		time.Sleep(flushEvery)
+		synctest.Wait()
+		if c.s.Active(sbx, "main") || c.stored(r.ID).EndedAt != nil {
+			t.Fatal("esperava parada aqui e aberta no banco")
+		}
+		if err := c.s.Refresh(ctx); !errors.Is(err, storetest.ErrInjected) {
+			t.Errorf("com o banco fora: %v", err)
+		}
+		c.db.Fail()
+		c.must(c.s.Refresh(ctx))
+		synctest.Wait()
+		if len(c.screens) != 1 {
+			t.Error("continuou depois do buraco")
+		}
+		c.ended(r.ID, cp.RecordingLost)
+		if got := c.output(r.ID); got != "um " {
+			t.Errorf("gravou %q", got)
+		}
+		c.must(c.s.Refresh(ctx))
+		if len(c.s.over) != 0 {
+			t.Errorf("ficou anotada: %v", c.s.over)
+		}
+	})
+	play(t, func(c *scene) { // o que ainda esperava não entra depois do pedaço que faltou
+		r := c.start()
+		c.show("um ")
+		time.Sleep(flushEvery)
+		synctest.Wait()
+		cap := c.s.capture(r.ID)
+		c.db.Fail("AppendRecording")
+		c.show("dois ")
+		if why := c.s.append(ctx, cap); why != cp.RecordingLost {
+			t.Fatalf("a perda: %q", why)
+		}
+		c.db.Fail()
+		c.show("tres")
+		c.must(c.s.Stop(ctx, c.Ana, sbx, "main"))
+		if got := c.output(r.ID); got != "um " {
+			t.Errorf("gravou %q", got)
+		}
+	})
+}
+
+// Um banco parado não segura quem entrega uma variável à sandbox.
+func TestBancoLentoNaoSeguraAsVariaveis(t *testing.T) {
+	play(t, func(c *scene) {
+		c.start()
+		stuck, free := make(chan struct{}), make(chan struct{})
+		c.s.Store = &slowStore{Store: c.db, stuck: stuck, free: free}
+		c.show("um pedaço")
+		time.Sleep(flushEvery)
+		<-stuck
+		began := time.Now()
+		c.s.Learn(sbx, []string{"chegou-agora"})
+		if took := time.Since(began); took != 0 {
+			t.Errorf("esperou %s pelo banco", took)
+		}
+		close(free)
+	})
+}
+
+// slowStore demora no primeiro pedaço que guarda: fecha stuck e espera free, por até 5 segundos.
+type slowStore struct {
+	Store
+	once        sync.Once
+	stuck, free chan struct{}
+}
+
+func (s *slowStore) AppendRecording(ctx context.Context, id string, seq int, data []byte, bytes, durationMS int64) error {
+	s.once.Do(func() {
+		close(s.stuck)
+		select {
+		case <-s.free:
+		case <-time.After(5 * time.Second):
+		}
+	})
+	return s.Store.AppendRecording(ctx, id, seq, data, bytes, durationMS)
+}
+
+// Quem parte retoma logo o que estava aberto, sem esperar a primeira conferência do relógio.
+func TestPartidaRetomaLogo(t *testing.T) {
+	play(t, func(c *scene) {
+		c.start()
+		c.s.Wait()
+		c.s = c.service()
+		running, stop := context.WithCancel(ctx)
+		defer stop()
+		began := time.Now()
+		go c.s.Run(running)
+		synctest.Wait()
+		if !c.s.Active(sbx, "main") || time.Since(began) != 0 {
+			t.Errorf("não retomou ao partir, em %s", time.Since(began))
+		}
+	})
+}

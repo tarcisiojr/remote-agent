@@ -8831,9 +8831,6 @@
       "RecordingsStored": {
         "type": "object",
         "properties": {
-          "id": {
-            "type": "string"
-          },
           "ownerName": {
             "type": "string"
           },
@@ -8859,7 +8856,6 @@
           }
         },
         "required": [
-          "id",
           "ownerName",
           "ownerEmail",
           "startedAt",
@@ -23886,7 +23882,7 @@
     },
     "/api/v1/organization/recordings": {
       "get": {
-        "description": "Para quem administra: de quem é, quando começou, quanto dura e ocupa. Não diz a sandbox nem a sessão, e não abre o conteúdo. Quem administra só apaga encurtando `recording.keepDays`.\n\nSó pelo navegador: não aceita token de API.",
+        "description": "Para quem administra: de quem é, quando começou, quanto dura e ocupa. Não diz a sandbox nem a sessão, não traz o id e não abre o conteúdo. Quem administra só apaga encurtando `recording.keepDays`.\n\nSó pelo navegador: não aceita token de API.",
         "operationId": "getOrganizationRecordings",
         "parameters": [
           {

@@ -40,6 +40,8 @@ const (
 	Unavailable  Reason = "Não foi possível confirmar o seu acesso. Tente de novo."
 	// NotTold é de quem não recebeu o aviso da gravação: sem ele, a pessoa não vê a sessão.
 	NotTold Reason = "A sessão passou a ser gravada, e não foi possível avisar você. Abra de novo para continuar."
+	// OldPage é de quem tem a página aberta desde antes de haver o aviso.
+	OldPage Reason = "Esta sessão está sendo gravada, e esta página é antiga demais para avisar disso. Recarregue a página para continuar."
 )
 
 // Motivos de não abrir mais uma tela.
@@ -61,7 +63,7 @@ func (r Reason) code() string {
 	}
 	return map[Reason]string{
 		Revoked: "revogado", Expired: "prazo", SessionEnded: "sessão encerrada", Lost: "acesso ou política", SignedOut: "login encerrado", Unavailable: "sem confirmação",
-		TooManyWindows: "janelas demais", Full: "gente demais", TooManyReads: "leituras demais", NotTold: "sem o aviso da gravação",
+		TooManyWindows: "janelas demais", Full: "gente demais", TooManyReads: "leituras demais", NotTold: "sem o aviso da gravação", OldPage: "página sem o aviso da gravação",
 	}[r]
 }
 
@@ -83,9 +85,12 @@ type Watch struct {
 	signedIn func(context.Context) error
 	timer    *time.Timer
 	checked  time.Time
-	// say avisa a pessoa de que a sessão está, ou deixou de estar, sendo gravada; nil até a
-	// tela dela estar pronta. Ver recording.go.
-	say func(on bool) error
+	// telling protege o aviso da gravação, um por vez. say o leva à pessoa, nil até a tela dela
+	// estar pronta; told é o último que ela recebeu, e understands, se a página dela o mostra.
+	// Ver recording.go.
+	telling           sync.Mutex
+	say               func(on bool) error
+	told, understands bool
 	// doubt diz que a última conferência não teve resposta: o que está aberto espera, e nada
 	// novo entra por esta conexão.
 	doubt bool

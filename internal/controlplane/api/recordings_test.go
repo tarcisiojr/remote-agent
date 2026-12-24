@@ -58,7 +58,7 @@ func TestGravarPelaAPI(t *testing.T) {
 	if err := screen.Write(testContext(t), websocket.MessageBinary, []byte("conversa \x1b]52;c;eA==\x07fim")); err != nil {
 		t.Fatal(err)
 	}
-	for limit := time.Now().Add(20 * time.Second); !strings.Contains(s.call(s.ana, http.MethodGet, recordingPath, "", http.StatusOK), `"bytes":1`) && time.Now().Before(limit); {
+	for limit := time.Now().Add(20 * time.Second); strings.Contains(s.call(s.ana, http.MethodGet, recordingPath, "", http.StatusOK), `"bytes":0`) && time.Now().Before(limit); {
 		time.Sleep(50 * time.Millisecond)
 	}
 	s.call(s.ana, http.MethodDelete, recordingPath, "", http.StatusNoContent)
@@ -93,7 +93,7 @@ func TestGravarPelaAPI(t *testing.T) {
 		s.call(c, http.MethodDelete, "/recordings/"+id, "", http.StatusNotFound)
 		s.call(c, http.MethodGet, recordingPath, "", http.StatusNotFound)
 	}
-	if got := s.call(s.ops, http.MethodGet, "/organization/recordings", "", http.StatusOK); !strings.Contains(got, "ana@x.com") || strings.Contains(got, "sbx-1") || strings.Contains(got, "Loja") {
+	if got := s.call(s.ops, http.MethodGet, "/organization/recordings", "", http.StatusOK); !strings.Contains(got, "ana@x.com") || strings.Contains(got, "sbx-1") || strings.Contains(got, "Loja") || strings.Contains(got, id) {
 		t.Errorf("para quem administra: %s", got)
 	}
 	s.call(s.ana, http.MethodGet, "/organization/recordings", "", http.StatusForbidden)
@@ -127,5 +127,29 @@ func TestAvisoAntesDaPrimeiraTela(t *testing.T) {
 	}
 	if untold, _ := closeFor(sharing.NotTold); untold == closeAccessEnded {
 		t.Error("quem não foi avisado precisa poder abrir de novo")
+	}
+}
+
+// Uma página de antes do aviso o ignoraria: só vê a sessão, ou a conduz, enquanto ela não é
+// gravada.
+func TestPaginaAntigaSaiDaSessaoGravada(t *testing.T) {
+	s, share, _ := newDrivable(t)
+	s.call(s.ops, http.MethodPut, "/organization", `{"name":"Acme","policy":{"maintainersEdit":false,"sharing":{"drive":true},"recording":{"enabled":true}}}`, http.StatusOK)
+	s.give(share, http.StatusOK)
+	for _, channel := range []string{"terminal", "control"} {
+		old, _, err := websocket.Dial(testContext(t), s.ts.URL+"/api/v1/shared-sessions/"+share+"/"+channel, &websocket.DialOptions{HTTPClient: s.bia, HTTPHeader: http.Header{"Origin": {localUI}}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer old.CloseNow()
+		screen := <-s.screens
+		defer screen.CloseNow()
+		_ = screen.Write(testContext(t), websocket.MessageBinary, []byte("tela"))
+		if _, got, err := old.Read(testContext(t)); err != nil || string(got) != "tela" {
+			t.Fatalf("%s: %q %v", channel, got, err)
+		}
+		s.record()
+		s.closed(old, closeAccessEnded, string(sharing.OldPage))
+		s.call(s.ana, http.MethodDelete, recordingPath, "", http.StatusNoContent)
 	}
 }

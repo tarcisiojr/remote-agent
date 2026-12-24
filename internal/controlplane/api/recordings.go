@@ -35,7 +35,7 @@ func (s *Server) recordingRoutes(mux *http.ServeMux) {
 		route{pattern: "DELETE /api/v1/recordings/{id}", summary: "Apaga uma gravação", handler: s.handleDeleteRecording},
 		route{
 			pattern: "GET /api/v1/organization/recordings", summary: "Lista quanto as gravações de cada pessoa ocupam", handler: s.handleStoredRecordings, list: &storedRecordingList, out: recordings.Stored{},
-			note: "Para quem administra: de quem é, quando começou, quanto dura e ocupa. Não diz a sandbox nem a sessão, e não abre o conteúdo. Quem administra só apaga encurtando `recording.keepDays`.",
+			note: "Para quem administra: de quem é, quando começou, quanto dura e ocupa. Não diz a sandbox nem a sessão, não traz o id e não abre o conteúdo. Quem administra só apaga encurtando `recording.keepDays`.",
 		},
 	)
 }

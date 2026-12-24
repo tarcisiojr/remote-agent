@@ -100,6 +100,9 @@ const (
 	RecordingPlatformFull RecordingEnd = "platform_full"
 	// RecordingNotAllowed é a regra, o acesso ou o time que mudou.
 	RecordingNotAllowed RecordingEnd = "not_allowed"
+	// RecordingTooManySecrets são os valores das variáveis que não cabem na procura: sem ela,
+	// não se grava.
+	RecordingTooManySecrets RecordingEnd = "too_many_secrets"
 	// RecordingLost é a tela que não voltou, ou a plataforma sem poder conferir a regra ou
 	// os segredos.
 	RecordingLost RecordingEnd = "lost"

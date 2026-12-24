@@ -18,8 +18,8 @@ type kind uint8
 const (
 	letter kind = iota // uma letra que se vê
 	space              // espaço ou tabulação
-	style              // cor e o que mais não anda com o cursor
-	move               // quebra de linha, cursor e apagar
+	style              // cor, apagar e o que mais não anda com o cursor
+	move               // quebra de linha e cursor
 	resize             // a tela mudou de tamanho: text é "COLUNASxLINHAS"
 )
 
@@ -185,6 +185,8 @@ func (p *parser) control(params string, final byte) {
 	switch {
 	case final == 'm' && !private:
 		t.kind = style
+	case (final == 'h' || final == 'l') && (body == "12" || body == "25") && private: // só o cursor
+		t.kind = style
 	case (final == 'h' || final == 'l') && private:
 		for mode := range strings.SplitSeq(body, ";") {
 			if !screenModes[mode] {
@@ -192,7 +194,8 @@ func (p *parser) control(params string, final byte) {
 			}
 		}
 	case (final == 'h' || final == 'l') && body == "4":
-	case (final == 'J' || final == 'K') && private:
+	case final == 'J' || final == 'K' || final == 'X' && !private:
+		t.kind = style // o tmux apaga o resto da linha entre duas letras dela
 	case !private && strings.IndexByte("ABCDEFGHIJKLMPSTXZ@`abdefrsu", final) >= 0:
 	default:
 		return

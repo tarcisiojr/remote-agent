@@ -32,7 +32,7 @@ func (s *sharedScene) give(share string, want int) string {
 }
 
 func (s *sharedScene) dialDrive(c *http.Client, share, origin string) (*websocket.Conn, *http.Response, error) {
-	return websocket.Dial(testContext(s.t), s.ts.URL+"/api/v1/shared-sessions/"+share+"/control", &websocket.DialOptions{HTTPClient: c, HTTPHeader: http.Header{"Origin": {origin}}})
+	return websocket.Dial(testContext(s.t), s.ts.URL+"/api/v1/shared-sessions/"+share+"/control?notices=recording", &websocket.DialOptions{HTTPClient: c, HTTPHeader: http.Header{"Origin": {origin}}})
 }
 
 func (s *sharedScene) drive(share string) (driver, screen *websocket.Conn) {

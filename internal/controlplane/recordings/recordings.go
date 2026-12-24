@@ -53,9 +53,9 @@ type Deps struct {
 	Live     cp.LiveSource
 	// Open abre a tela de uma sessão.
 	Open func(ctx context.Context, sandboxID, session string) (Screen, error)
-	// Tell avisa quem está na sessão de que ela passou a ser gravada, ou deixou de ser. Ao
-	// voltar, quem não recebeu o aviso já não vê a sessão.
-	Tell func(ctx context.Context, sandboxID, session string, on bool)
+	// Tell avisa quem está na sessão se ela está sendo gravada: pergunta a Active. Ao voltar,
+	// quem não recebeu o aviso já não vê a sessão.
+	Tell func(ctx context.Context, sandboxID, session string)
 	// Keys guarda a chave da plataforma; nil, sem cofre, e não se grava.
 	Keys KeyStore
 	// MaxBytes é quanto as gravações de todos podem ocupar; 0 não limita.
@@ -73,11 +73,17 @@ type Service struct {
 	open map[string]*capture
 	// closing diz que a plataforma está parando: nada novo começa.
 	closing bool
+	// over são as que já pararam e o banco ainda não sabe, e waiting, desde quando cada uma
+	// das abertas no banco espera para continuar aqui.
+	over    map[string]ending
+	waiting map[string]time.Time
+
+	values library
 }
 
 // New cria o serviço.
 func New(d Deps) *Service {
-	return &Service{Deps: d, open: map[string]*capture{}}
+	return &Service{Deps: d, open: map[string]*capture{}, over: map[string]ending{}, waiting: map[string]time.Time{}}
 }
 
 const megabyte = 1 << 20
@@ -108,9 +114,9 @@ type Recording struct {
 }
 
 // Stored é uma gravação como quem administra a vê: de quem é, quando e quanto ocupa. Nada
-// diz de que sandbox ou sessão ela é, nem o que há nela.
+// diz de que sandbox ou sessão ela é, nem o que há nela. O id fica de fora: ele levaria ao
+// registro da auditoria, que diz a sandbox e a sessão.
 type Stored struct {
-	ID         string    `json:"id"`
 	OwnerName  string    `json:"ownerName"`
 	OwnerEmail string    `json:"ownerEmail"`
 	StartedAt  time.Time `json:"startedAt"`
@@ -302,7 +308,7 @@ func (s *Service) Start(ctx context.Context, user cp.User, sandboxID, session st
 		}
 		return Recording{}, err
 	}
-	s.Tell(ctx, sb.ID, session, true)
+	s.Tell(ctx, sb.ID, session)
 	screen, err := s.begin(ctx, c)
 	if err != nil {
 		s.abandon(ctx, c)
@@ -347,7 +353,9 @@ func (s *Service) begin(ctx context.Context, c *capture) (Screen, error) {
 	if err != nil {
 		return nil, err
 	}
-	c.learn(values)
+	if err := s.learn(c, values); err != nil {
+		return nil, fmt.Errorf("%w: %w; apague ou diminua alguma para gravar", cp.ErrConflict, err)
+	}
 	screen, err := s.Open(c.ctx, c.rec.SandboxID, c.rec.Session)
 	if err == nil {
 		return screen, nil
@@ -367,9 +375,7 @@ func (s *Service) abandon(ctx context.Context, c *capture) {
 	if _, err := s.Store.DeleteRecording(ctx, c.rec.ID); err != nil { // Refresh a encerra
 		s.Log.WarnContext(ctx, "uma gravação que não começou não foi apagada", "gravacao", c.rec.ID, "erro", err)
 	}
-	s.forget(c)
-	close(c.done)
-	s.Tell(ctx, c.rec.SandboxID, c.rec.Session, false)
+	s.undo(ctx, c)
 }
 
 // Stop para a gravação da sessão, a pedido da dona.
@@ -470,7 +476,7 @@ func (s *Service) Stored(ctx context.Context, user cp.User) ([]Stored, error) {
 		}
 		owner := byID[r.OwnerID]
 		out = append(out, Stored{
-			ID: r.ID, OwnerName: owner.Name, OwnerEmail: owner.Email, StartedAt: r.StartedAt, Recording: r.EndedAt == nil,
+			OwnerName: owner.Name, OwnerEmail: owner.Email, StartedAt: r.StartedAt, Recording: r.EndedAt == nil,
 			Bytes: r.Bytes, DurationMS: r.DurationMS, ExpiresAt: until,
 		})
 	}

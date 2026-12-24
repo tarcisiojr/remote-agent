@@ -132,7 +132,7 @@ func (s *Server) handleWatchSession(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer screen.CloseNow()
-	viewer.Close(s.show(ctx, guest{Watch: watch, opened: watch.Opened, ended: s.screenEnded}, viewer, screen))
+	viewer.Close(s.show(ctx, guest{Watch: watch, opened: watch.Opened, ended: s.screenEnded, understands: understandsRecording(r)}, viewer, screen))
 }
 
 // signedIn devolve como conferir se o login do pedido ainda vale.
@@ -188,20 +188,26 @@ type guest struct {
 	// typed recebe as teclas de quem conduz. Sem ele, o que o navegador manda só mostra
 	// que a pessoa está lá.
 	typed func(data []byte) error
+	// understands diz que a página mostra o aviso da gravação.
+	understands bool
 }
+
+// understandsRecording é a página dizer, ao abrir, que mostra o aviso da gravação.
+func understandsRecording(r *http.Request) bool { return r.URL.Query().Get("notices") == "recording" }
 
 // show copia a tela para quem vê até um dos lados acabar, e diz como fechar.
 func (s *Server) show(ctx context.Context, watch guest, viewer, screen *websocket.Conn) (websocket.StatusCode, string) {
 	seeing, stop := context.WithCancelCause(watch)
 	defer stop(nil)
 	// Antes da primeira tela: ninguém vê uma sessão gravada sem saber.
-	if err := s.sharing.Listen(watch.Watch, func(on bool) error {
+	if err := s.sharing.Listen(watch.Watch, watch.understands, func(on bool) error {
 		notice, _ := json.Marshal(protocol.RecordingControl{Type: protocol.ControlRecording, On: on}) // não falha
 		write, done := context.WithTimeout(ctx, viewerWrite)
 		defer done()
 		return viewer.Write(write, websocket.MessageText, notice)
 	}); err != nil {
-		return closeFor(sharing.NotTold)
+		why, _ := errors.AsType[sharing.Reason](err)
+		return closeFor(why)
 	}
 	go func() {
 		defer stop(context.Canceled)

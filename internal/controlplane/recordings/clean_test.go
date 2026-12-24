@@ -10,9 +10,22 @@ import (
 	"time"
 )
 
+// knowing é a procura destes valores.
+func knowing(values ...string) *index {
+	var l library
+	k := l.open("ana")
+	if err := l.learn(k, values); err != nil {
+		panic(err)
+	}
+	return k.index.Load()
+}
+
 // clean passa os pedaços pela tela e pelos segredos, um por segundo, e devolve o que se
 // gravaria.
-func clean(values []string, pieces ...string) string {
+func clean(values []string, pieces ...string) string { return cleanAt(80, values, pieces...) }
+
+// cleanAt é clean numa tela com esta largura.
+func cleanAt(width int, values []string, pieces ...string) string {
 	var out strings.Builder
 	r := newRedactor(func(t token) {
 		if t.kind == letter || t.kind == space {
@@ -21,7 +34,8 @@ func clean(values []string, pieces ...string) string {
 		}
 		out.WriteString(t.text)
 	})
-	r.learn(values)
+	r.use(knowing(values...))
+	r.line.width = width
 	p := newParser(r.write)
 	for i, piece := range pieces {
 		p.write([]byte(piece), time.Duration(i)*time.Second)
@@ -113,7 +127,7 @@ func TestApagaTokensEAtribuicoes(t *testing.T) {
 		"token em dois formatos":     {"'glp" + "at-a_b-c'", "'glpat-*****'"},
 		"não é o começo da palavra":  {"task-ant-x xghp_abc", "task-ant-x xghp_abc"},
 		"variável secreta":           {"DB_PASSWORD=x!y z", "DB_PASSWORD=*** z"},
-		"exportada":                  {"export API_KEY='abc'\r\nls", "export API_KEY=*****\r\nls"},
+		"exportada":                  {"export API_KEY='abc'\r\nls", "export API_KEY=*****\r\n**"},
 		"variável comum":             {"NODE_ENV=production", "NODE_ENV=production"},
 		"tokens no texto":            {"1.2k tokens = 3", "1.2k tokens = 3"},
 		"chave privada":              {begin + "PRIVATE KEY-----\r\nabc\r\ndef\r\n-----END", begin + "PRIVATE KEY-----\r\n***\r\n***\r\n-----END"},
@@ -129,16 +143,100 @@ func TestApagaTokensEAtribuicoes(t *testing.T) {
 	}
 }
 
+// longToken é um token de formato conhecido com 163 letras, montado aqui para o verificador de
+// segredos do repositório não o tomar por verdadeiro.
+func longToken() string {
+	out := []byte("ey" + "J")
+	const letters = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
+	for i := range 160 {
+		out = append(out, letters[i*7%len(letters)])
+	}
+	return string(out)
+}
+
+// O que o tmux 3.3a da imagem das sandboxes mandou de verdade, numa tela de 80 colunas, ao
+// mostrar um token de 163 letras.
+func TestTokenQuebradoPeloTmux(t *testing.T) {
+	k := longToken()
+	for name, screen := range map[string]string{
+		"a quebra do terminal não manda nada": "cat /tmp/t\r\n\x1b[?2004l" + k + "\r\n$ \x1b[?2004h",
+		"no meio da linha":                    "cat /tmp/t\r\ntoken: \x1b[?2004l" + k + "\r\n$ \x1b[?2004h",
+		"a do programa vira cursor":           "cat /tmp/hard\r\n\x1b[?2004l" + k[:80] + "\x1b[11;1H" + k[80:] + "\r\n$ \x1b[?2004h",
+		"no pé da tela":                       "\r\n\x1b[23;3Hcat /tmp/t\r\n\x1b[K\x1b[?2004l\x1b[3S\x1b[3A" + k + "\x1b[K\r\n\x1b[K$ \x1b[?2004h",
+		"no pé, letra por letra": "; echo\r\n" + k[:1] + "\x1b[K\x1b[?2004l" + k[1:80] + "\x1b[24;1H\n" + k[80:81] + "\x1b[K" + k[81:160] +
+			"\x1b[24;1H\n" + k[160:161] + "\x1b[K" + k[161:] + "\r\n$ \x1b[K\x1b[?2004h",
+		"o redesenho de quem se conecta": "\x1b[H16\x1b[K\r\n$ cat /tmp/t\x1b[K\r\n" + k + "\x1b[K\r\n$ while read\x1b[K",
+	} {
+		got := clean(nil, screen)
+		if letters := strings.Count(got, "*"); letters != len(k)-3 {
+			t.Errorf("%s: apagou %d letras de %d: %q", name, letters, len(k)-3, got)
+		}
+		if !strings.Contains(got, "$ ") {
+			t.Errorf("%s: o que vem depois sumiu: %q", name, got)
+		}
+	}
+}
+
+func TestTokenEmVariasLinhas(t *testing.T) {
+	gl, pw := "glp"+"at-", "DB_PASS"+"WORD="
+	for name, c := range map[string]struct {
+		width    int
+		in, want string
+	}{
+		"token":                       {80, gl + "abcdef\r\nghijklmnop ok", gl + "******\r\n********** ok"},
+		"atribuição":                  {80, pw + "01234567\r\n89abcdef ok", pw + "********\r\n******** ok"},
+		"com recuo":                   {80, gl + "abcdef\r\n    ghijkl ok", gl + "******\r\n    ****** ok"},
+		"em três":                     {80, "x " + gl + "ab\r\nabcdefgh\r\nabcd\r\nlista", "x " + gl + "**\r\n********\r\n****\r\nlista"},
+		"uma lista embaixo":           {80, gl + "abcdef\r\nsrc\r\nREADME\r\n", gl + "******\r\n***\r\nREADME\r\n"},
+		"a linha de baixo é outra":    {80, gl + "abcdef\r\n$ ls", gl + "******\r\n$ ls"},
+		"a margem, com outro símbolo": {14, pw + "ab\r\n!cd ef", pw + "**\r\n*** ef"},
+		"sem a margem, outro símbolo": {80, pw + "ab\r\n!cd ef", pw + "**\r\n!cd ef"},
+		"o nome quebrado na margem":   {7, "DB_PASS\x1b[2;1HWORD=abc d", "DB_PASS\x1b[2;1HWORD=*** d"},
+		"o nome, sem ser na margem":   {80, "DB_PASS\r\nWORD=abc d", "DB_PASS\r\nWORD=abc d"},
+		"apagar a linha não é quebra": {80, gl + "a\x1b[Kb\x1b[Jc\x1b[?25ld\r\nab", gl + "*\x1b[K*\x1b[J*\x1b[?25l*\r\n**"},
+		"margens seguidas":            {8, gl + "ab\x1b[2;1Habcdefgh\x1b[3;1Habcdefgh\x1b[4;1Hab\r\nls", gl + "**\x1b[2;1H********\x1b[3;1H********\x1b[4;1H**\r\nls"},
+	} {
+		if got := cleanAt(c.width, nil, c.in); got != c.want {
+			t.Errorf("%s: %q, esperado %q", name, got, c.want)
+		}
+	}
+}
+
+func TestColunaDoCursor(t *testing.T) {
+	l := line{width: 80}
+	for _, c := range []struct {
+		text string
+		want int
+	}{{"\x1b[5;11H", 10}, {"\n", 10}, {"\x1b[3C", 13}, {"\x1b[C", 14}, {"\x1b[7G", 6}, {"\r", 0}, {"\x1b[H", 0}, {"\x1b[3;9f", 8}, {"\x1bM", 0}} {
+		if l.follow(token{kind: move, text: c.text}); l.col != c.want {
+			t.Errorf("%q: %d, esperado %d", c.text, l.col, c.want)
+		}
+	}
+	l.space('\t')
+	if l.space('\t'); l.col != 16 {
+		t.Errorf("tabulação: %d", l.col)
+	}
+	l.follow(token{kind: resize, text: "16x10"})
+	for range 16 {
+		l.letter()
+	}
+	if !l.full() {
+		t.Error("a margem depois de mudar o tamanho")
+	}
+	if l.space(' '); l.col != 1 {
+		t.Errorf("espaço depois da margem: %d", l.col)
+	}
+}
+
 // O valor que chega à sandbox no meio da gravação vale também para o que já esperava.
 func TestAprendeNoMeio(t *testing.T) {
 	var out strings.Builder
 	r := newRedactor(func(t token) { out.WriteRune(t.r) })
-	r.learn([]string{"segredo-antigo"})
+	r.use(knowing("segredo-antigo"))
 	p := newParser(r.write)
 	p.write([]byte("a segredo-"), 0)
-	r.learn([]string{"segredo-novo"})
+	r.use(knowing("segredo-antigo", "segredo-novo"))
 	p.write([]byte("novo segredo-antigo"), 0)
-	r.learn([]string{"segredo-novo"}) // já se sabe
 	r.reset()
 	if got, want := out.String(), "a "+strings.Repeat("*", 12)+" "+strings.Repeat("*", 14); got != want {
 		t.Errorf("%q, esperado %q", got, want)
@@ -149,7 +247,7 @@ func TestAprendeNoMeio(t *testing.T) {
 func TestEsperaTemLimite(t *testing.T) {
 	sent := 0
 	r := newRedactor(func(token) { sent++ })
-	r.learn([]string{secret})
+	r.use(knowing(secret))
 	p := newParser(r.write)
 	p.write([]byte("S3nha"), 0)
 	for range maxBetween * 3 {
@@ -169,8 +267,26 @@ func TestValoresGrandesECurtos(t *testing.T) {
 	for i := range 1000 {
 		fmt.Fprintf(&big, "%d-", i)
 	}
-	if got := clean([]string{big.String(), "abc", ""}, "x"+big.String()+" abc"); got != "x"+strings.Repeat("*", big.Len())+" abc" {
+	stars := strings.Repeat("*", big.Len())
+	if got := clean([]string{big.String(), "abc", ""}, "x"+big.String()+" abc e o resto da linha"); got != "x"+stars+" abc e o resto da linha" {
 		t.Errorf("%q", got[len(got)-40:])
+	}
+	// Se a gravação acaba logo depois de um valor grande, ainda não se sabe se o que veio é
+	// dele: some junto.
+	if got := clean([]string{big.String()}, big.String()+" depois"); got != stars+" ******" {
+		t.Errorf("%q", got[len(got)-40:])
+	}
+	// Partes: cortado no fim, sobra menos de um trecho; começado no meio, idem.
+	text := big.String()
+	for name, part := range map[string]string{"sem o fim": text[:200], "do meio em diante": text[100:]} {
+		if got := clean([]string{text}, part+" e o resto desta linha"); strings.Count(got, "*") < len(part)-2*window {
+			t.Errorf("%s: %q", name, got)
+		}
+	}
+	// Uma linha curta de um valor de várias só se acha com as outras.
+	lines := "-----BEGIN CERTIFICATE-----\n" + strings.Repeat("MIIBqzCCAVGgAwIBAgIUabcdefgh0123\n", 5) + "abc=\n"
+	if got := clean([]string{lines}, strings.ReplaceAll(lines, "\n", "\r\n")+"e o resto da tela"); strings.Contains(got, "MII") || strings.Contains(got, "abc=") || !strings.HasSuffix(got, "e o resto da tela") {
+		t.Errorf("%q", got)
 	}
 }
 

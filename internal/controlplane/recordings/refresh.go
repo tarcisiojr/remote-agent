@@ -3,6 +3,7 @@ package recordings
 import (
 	"context"
 	"errors"
+	"maps"
 	"slices"
 	"time"
 
@@ -21,6 +22,7 @@ func (s *Service) Refresh(ctx context.Context) error {
 	rules := s.policies()
 	var live map[string]cp.LiveSandbox
 	var failed error
+	s.prune(list)
 	for _, r := range list {
 		expired, err := s.expire(ctx, rules, r)
 		failed = errors.Join(failed, err)
@@ -33,18 +35,62 @@ func (s *Service) Refresh(ctx context.Context) error {
 				live = map[string]cp.LiveSandbox{}
 			}
 		}
-		policy, why, err := s.allowed(ctx, rules, live, r)
-		switch {
-		case err != nil:
-			failed = errors.Join(failed, err)
-		case why != "":
-			failed = errors.Join(failed, s.end(ctx, []cp.Recording{r}, ending{why, cp.Platform}))
-		default:
-			failed = errors.Join(failed, s.keep(ctx, r, policy))
-		}
+		failed = errors.Join(failed, s.check(ctx, rules, live, r))
 	}
 	s.unconfirmed()
 	return failed
+}
+
+// check para a gravação que não pode continuar e confirma a que pode.
+func (s *Service) check(ctx context.Context, rules *policies, live map[string]cp.LiveSandbox, r cp.Recording) error {
+	policy, why, err := s.allowed(ctx, rules, live, r)
+	switch {
+	case err != nil:
+	case why != "" || s.isOver(r.ID):
+		return s.end(ctx, []cp.Recording{r}, ending{why, cp.Platform})
+	default:
+		err = s.keep(ctx, r, policy)
+	}
+	if s.waitedTooLong(r.ID, err) {
+		err = errors.Join(err, s.close(ctx, r, ending{cp.RecordingLost, cp.Platform}))
+	}
+	return err
+}
+
+func (s *Service) isOver(id string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	_, over := s.over[id]
+	return over
+}
+
+// waitedTooLong diz se a gravação aberta no banco está há tempo demais sem conseguir continuar
+// neste processo. As que gravam aqui são de unconfirmed.
+func (s *Service) waitedTooLong(id string, err error) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err == nil || s.open[id] != nil {
+		delete(s.waiting, id)
+		return false
+	}
+	since, waiting := s.waiting[id]
+	if !waiting {
+		s.waiting[id] = s.Now()
+		return false
+	}
+	return s.Now().Sub(since) > grace
+}
+
+// prune esquece o que se anotou das que já pararam no banco ou foram apagadas.
+func (s *Service) prune(list []cp.Recording) {
+	open := map[string]bool{}
+	for _, r := range list {
+		open[r.ID] = r.EndedAt == nil
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	maps.DeleteFunc(s.over, func(id string, _ ending) bool { return !open[id] })
+	maps.DeleteFunc(s.waiting, func(id string, _ time.Time) bool { return !open[id] })
 }
 
 // expire apaga a gravação que passou do prazo, e diz se passou: ela não se retoma, mesmo que
@@ -108,7 +154,10 @@ func (s *Service) keep(ctx context.Context, r cp.Recording, policy cp.RecordingP
 	if err != nil {
 		return err
 	}
-	c.learn(values)
+	if err := s.learn(c, values); err != nil {
+		c.stop(ending{cp.RecordingTooManySecrets, cp.Platform})
+		return nil
+	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.policy, c.checked = policy, s.Now()
@@ -127,18 +176,42 @@ func (s *Service) resume(ctx context.Context, r cp.Recording, policy cp.Recordin
 	if err != nil { // a chave é outra: nada do que se gravasse abriria
 		return errors.Join(err, s.close(ctx, r, ending{cp.RecordingLost, cp.Platform}))
 	}
-	values, err := s.Platform.KnownSecrets(ctx, r.SandboxID)
-	if err != nil {
-		return err
-	}
+	// Primeiro registrar: o valor entregue à sandbox daqui em diante já passa por Learn.
 	c, err := s.register(r, key, policy)
 	if err != nil { // começou agora por outro caminho
 		return nil
 	}
-	c.learn(values)
-	s.Tell(ctx, r.SandboxID, r.Session, true)
+	if goes, err := s.ready(ctx, c); !goes || err != nil {
+		s.undo(ctx, c)
+		if how, stopped := errors.AsType[ending](context.Cause(c.ctx)); stopped { // alguém a parou enquanto isso
+			err = s.close(ctx, r, how)
+		}
+		return err
+	}
+	s.Tell(ctx, r.SandboxID, r.Session)
 	s.launch(c, nil)
 	return nil
+}
+
+// ready prepara a gravação que se retoma. false diz que ela não continua: a lista é de antes,
+// e ela pode ter parado aqui mesmo depois disso.
+func (s *Service) ready(ctx context.Context, c *capture) (bool, error) {
+	now, err := s.Store.Recordings(ctx, cp.RecordingFilter{ID: c.rec.ID})
+	if err != nil {
+		return false, err
+	}
+	if len(now) != 1 || now[0].EndedAt != nil || now[0].Chunks != c.rec.Chunks {
+		return false, nil // com mais pedaços do que se leu, a próxima conferência a retoma
+	}
+	values, err := s.Platform.KnownSecrets(ctx, c.rec.SandboxID)
+	if err != nil {
+		return false, err
+	}
+	if s.learn(c, values) != nil {
+		c.stop(ending{cp.RecordingTooManySecrets, cp.Platform})
+		return false, nil
+	}
+	return true, nil
 }
 
 // unconfirmed para as gravações que ficaram tempo demais sem confirmação.
@@ -163,8 +236,11 @@ func (s *Service) Recheck(ctx context.Context) {
 	}
 }
 
-// Run confere as gravações até ctx acabar.
+// Run confere as gravações até ctx acabar. A primeira vez retoma as que a partida de antes
+// deixou abertas: é aqui, e não antes de a plataforma atender, para nenhuma a impedir de
+// começar.
 func (s *Service) Run(ctx context.Context) {
+	s.Recheck(ctx)
 	tick := time.NewTicker(checkEvery)
 	defer tick.Stop()
 	for {

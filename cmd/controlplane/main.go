@@ -291,18 +291,14 @@ func run(log *slog.Logger) error {
 			return relay.Watch(ctx, sandboxID, session)
 		},
 	})
-	shares.UseRecordings(recorder.Active)
-	svc.UseRecordings(recorder.Learn)
-	svc.UseSharing(func(ctx context.Context, sandboxID, session string) error {
-		return errors.Join(recorder.EndSession(ctx, sandboxID, session), shares.EndSession(ctx, sandboxID, session))
-	})
+	recheckSessions := wireRecordings(svc, shares, recorder)
 	if cfg.Preview {
 		shares.UsePreview()
 	}
 	blueprints := blueprints.New(cfg, library, store, prov, svc, userSecrets, log)
 	blueprints.UseMeter(measures)
 	// O uso primeiro: ele precisa ver as sandboxes como a queda as deixou.
-	if err := errors.Join(svc.StartUsage(ctx), blueprints.Reconcile(ctx), svc.Reconcile(ctx), shares.Reconcile(ctx), recorder.Refresh(ctx)); err != nil {
+	if err := errors.Join(svc.StartUsage(ctx), blueprints.Reconcile(ctx), svc.Reconcile(ctx), shares.Reconcile(ctx)); err != nil {
 		log.Warn("reconciliação inicial falhou", "erro", err)
 	}
 
@@ -348,7 +344,7 @@ func run(log *slog.Logger) error {
 	directory := scim.New(store, svc, log)
 	directory.Meter = measures
 	editors := editor.New(svc, relay, sessions.Check, log)
-	recheck := func(ctx context.Context) { editors.Recheck(); shares.Recheck(ctx); recorder.Recheck(ctx) }
+	recheck := func(ctx context.Context) { editors.Recheck(); recheckSessions(ctx) }
 	previews := wireLogins(sessions, logins, directory, svc, recheck, relay, preview.Config{
 		Domain:   os.Getenv("CP_PREVIEW_DOMAIN"),
 		Secure:   os.Getenv("CP_SECURE_COOKIES") == "true",
@@ -853,6 +849,18 @@ func wireLogins(sessions *access.Sessions, logins *access.Service, directory *sc
 	})
 	sessions.Ended = func(ctx context.Context) { previews.Recheck(); recheck(ctx) }
 	return previews
+}
+
+// wireRecordings liga o gravador: quem está ou entra na sessão é avisado, o valor entregue a uma
+// sandbox é conhecido antes de aparecer na tela, e a sessão que acaba leva a gravação. Devolve
+// como conferir, na hora, os convites e as gravações.
+func wireRecordings(svc *cp.Service, shares *sharing.Service, recorder *recordings.Service) (recheck func(context.Context)) {
+	shares.UseRecordings(recorder.Active)
+	svc.UseRecordings(recorder.Learn)
+	svc.UseSharing(func(ctx context.Context, sandboxID, session string) error {
+		return errors.Join(recorder.EndSession(ctx, sandboxID, session), shares.EndSession(ctx, sandboxID, session))
+	})
+	return func(ctx context.Context) { shares.Recheck(ctx); recorder.Recheck(ctx) }
 }
 
 // recheckShares faz quem muda pessoas, times e regras, ou leva sandboxes para outro time,

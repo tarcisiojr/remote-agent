@@ -26,10 +26,12 @@ import (
 	"remote-agents/internal/controlplane/memstore"
 	"remote-agents/internal/controlplane/preview"
 	"remote-agents/internal/controlplane/provider"
+	"remote-agents/internal/controlplane/recordings"
 	"remote-agents/internal/controlplane/scim"
 	"remote-agents/internal/controlplane/secrets"
 	"remote-agents/internal/controlplane/sharing"
 	"remote-agents/internal/controlplane/teams"
+	"remote-agents/internal/protocol"
 )
 
 func TestRelaySemTLSSoNoAmbienteLocal(t *testing.T) {
@@ -271,6 +273,95 @@ func TestEditorAbertoCaiComOAcesso(t *testing.T) {
 		})
 	}
 }
+
+// Uma sessão gravada: quem entra é avisado, o valor entregue à sandbox no meio dela não vai para
+// o banco, a regra que muda a para na hora, e a sessão que acaba também.
+func TestLigacoesDoGravador(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctx, live, log := t.Context(), &cptest.Live{}, cptest.QuietLog()
+		vault := secrets.NewStore(secrets.NewMemory())
+		e := cptest.Setup(t, live, vault)
+		ok := func(err error) {
+			t.Helper()
+			if err != nil {
+				t.Fatal(err)
+			}
+		}
+		allow := func(on bool) {
+			t.Helper()
+			ok(e.Store.SetOrganization(ctx, cp.Organization{Name: "Acme", Policy: cp.TeamPolicy{Recording: cp.RecordingRules{Enabled: &on}}}))
+		}
+		allow(true)
+		sb := cptest.RunningSandbox(t, e)
+		live.Connected = []cp.LiveSandbox{{ID: sb.ID, Reported: true, Sessions: []protocol.SessionInfo{{Name: "main", CreatedAt: time.Now()}}}}
+		shares := sharing.New(e.Store, e.Svc, live, nil, nil, log)
+		screens := make(chan stillScreen, 9)
+		recorder := recordings.New(recordings.Deps{
+			Store: e.Store, Platform: e.Svc, Live: live, Tell: shares.TellRecording, Keys: vault, Log: log, Now: time.Now,
+			Open: func(context.Context, string, string) (recordings.Screen, error) {
+				s := make(stillScreen)
+				screens <- s
+				return s, nil
+			},
+		})
+		defer recorder.Wait()
+		recheck := wireRecordings(e.Svc, shares, recorder)
+		start := func() (recordings.Recording, stillScreen) {
+			t.Helper()
+			r, err := recorder.Start(ctx, e.Ana, sb.ID, "main")
+			ok(err)
+			return r, <-screens
+		}
+
+		r, screen := start()
+		told := false
+		ok(shares.Listen(&sharing.Watch{Context: ctx, SandboxID: sb.ID, Received: sharing.Received{Session: "main"}}, true, func(on bool) error { told = on; return nil }))
+		if !told {
+			t.Error("quem entra numa sessão gravada não é avisado")
+		}
+		ok(vault.SetEnv(ctx, e.Ana.ID, "CHAVE", "chegou-no-meio"))
+		if _, err := e.Svc.StartingVariables(ctx, sb.ID); err != nil {
+			t.Fatal(err)
+		}
+		screen <- "valor chegou-no-meio"
+		synctest.Wait()
+		allow(false)
+		recheck(ctx) // o relógio não anda: a conferência periódica não ajuda
+		if recorder.Active(sb.ID, "main") {
+			t.Fatal("a regra mudou e a gravação seguiu")
+		}
+		content, err := recorder.Read(ctx, e.Ana, r.ID, false)
+		ok(err)
+		var cast strings.Builder
+		ok(content.Copy(ctx, &cast))
+		if strings.Contains(cast.String(), "chegou-no-meio") || !strings.Contains(cast.String(), "valor **************") {
+			t.Errorf("gravou o valor entregue no meio: %s", cast.String())
+		}
+
+		allow(true)
+		start()
+		_, err = e.Svc.Suspend(ctx, e.Ana, sb.ID)
+		ok(err)
+		synctest.Wait()
+		if recorder.Active(sb.ID, "main") {
+			t.Error("a sandbox parou e a gravação seguiu")
+		}
+	})
+}
+
+// stillScreen é uma tela que mostra o que se escreve nela.
+type stillScreen chan string
+
+func (s stillScreen) Read(ctx context.Context) (websocket.MessageType, []byte, error) {
+	select {
+	case text := <-s:
+		return websocket.MessageBinary, []byte(text), nil
+	case <-ctx.Done():
+		return 0, nil, ctx.Err()
+	}
+}
+
+func (s stillScreen) CloseNow() error { return nil }
 
 // O terminal aberto por quem só entrou com a senha fecha quando a regra passa a exigir o
 // segundo fator, e não na conferência seguinte.

@@ -127,7 +127,7 @@ func (s *sharedScene) invite() string {
 }
 
 func (s *sharedScene) dial(c *http.Client, id, origin string) (*websocket.Conn, *http.Response, error) {
-	return websocket.Dial(testContext(s.t), s.ts.URL+"/api/v1/shared-sessions/"+id+"/terminal", &websocket.DialOptions{HTTPClient: c, HTTPHeader: http.Header{"Origin": {origin}}})
+	return websocket.Dial(testContext(s.t), s.ts.URL+"/api/v1/shared-sessions/"+id+"/terminal?notices=recording", &websocket.DialOptions{HTTPClient: c, HTTPHeader: http.Header{"Origin": {origin}}})
 }
 
 // open abre a tela como a Bia e devolve as duas pontas.

@@ -101,7 +101,7 @@ func (s *Server) handleDriveSession(w http.ResponseWriter, r *http.Request) {
 	}
 	defer screen.CloseNow()
 	viewer.Close(s.show(ctx, guest{
-		Watch: drive.Watch, opened: drive.Started,
+		Watch: drive.Watch, opened: drive.Started, understands: understandsRecording(r),
 		typed: func(data []byte) error {
 			return drive.Type(data, func(ctx context.Context) error {
 				ctx, done := context.WithTimeout(ctx, viewerWrite)
