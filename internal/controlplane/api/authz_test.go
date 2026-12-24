@@ -572,13 +572,22 @@ func TestQuemPassaEmCadaRota(t *testing.T) {
 	}
 }
 
+// routesPerTeam é de quantas em quantas rotas o cenário recomeça. Cada chamada cria o que vai
+// usar, e o banco de memória percorre tudo o que já há: num cenário só, o custo é quadrático.
+const routesPerTeam = 10
+
 func checkRoutes(t *testing.T, edit bool) {
-	s := newTeam(t, edit)
+	s, checked := newTeam(t, edit), 0
+	finish := func() { s.h.auto.Wait(); s.h.svc.Wait() }
 	call := func(name, path, body string, who string) (int, string) {
 		method, _, _ := strings.Cut(name, " ")
 		return do(t, s.clients[who], method, s.h.ts.URL+"/api/v1"+path, body, csrf)
 	}
 	for name, rule := range routeAccess {
+		if checked++; checked%routesPerTeam == 0 {
+			finish()
+			s = newTeam(t, edit)
+		}
 		for _, who := range everyone {
 			ids := s.fresh(t)
 			_, path, _ := strings.Cut(name, " ")
@@ -633,8 +642,7 @@ func checkRoutes(t *testing.T, edit bool) {
 			}
 		}
 	}
-	s.h.auto.Wait()
-	s.h.svc.Wait()
+	finish()
 }
 
 // O convite aparece para quem o recebeu, e só para ele: nem para o time, nem para
