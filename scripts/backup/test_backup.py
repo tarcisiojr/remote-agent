@@ -295,7 +295,7 @@ class EstadoAntigo(Caso):
 
     def setUp(self):
         super().setUp()
-        self.addCleanup(sql, "origem", "DELETE FROM web_sessions; DELETE FROM second_factors; DELETE FROM recovery_codes; DELETE FROM login_steps; DELETE FROM blueprint_runs; DELETE FROM blueprint_upkeep; DELETE FROM blueprint_versions; DELETE FROM image_leftovers; DELETE FROM workspace_leftovers; DELETE FROM image_cleanup; INSERT INTO image_cleanup DEFAULT VALUES; DELETE FROM triggers; DELETE FROM repo_bases; DELETE FROM git_connections; DELETE FROM code_apps; DELETE FROM api_tokens; DELETE FROM webhooks; DELETE FROM webhook_policy; DELETE FROM data_retention; DELETE FROM network_lists; DELETE FROM network_grants; DELETE FROM network_requests; DELETE FROM network_identity; DELETE FROM variables; DELETE FROM mcp_servers; DELETE FROM chat_channels; DELETE FROM chat_messages; DELETE FROM login_groups; DELETE FROM directories; DELETE FROM directory_users; DELETE FROM teams; DELETE FROM sandboxes WHERE id <> 'sbx1'; DELETE FROM users WHERE subject = 'bia'")
+        self.addCleanup(sql, "origem", "DELETE FROM web_sessions; DELETE FROM second_factors; DELETE FROM recovery_codes; DELETE FROM login_steps; DELETE FROM blueprint_runs; DELETE FROM blueprint_upkeep; DELETE FROM blueprint_versions; DELETE FROM image_leftovers; DELETE FROM workspace_leftovers; DELETE FROM image_cleanup; INSERT INTO image_cleanup DEFAULT VALUES; DELETE FROM triggers; DELETE FROM repo_bases; DELETE FROM git_connections; DELETE FROM code_apps; DELETE FROM api_tokens; DELETE FROM webhooks; DELETE FROM webhook_policy; DELETE FROM data_retention; DELETE FROM network_lists; DELETE FROM network_grants; DELETE FROM network_requests; DELETE FROM network_identity; DELETE FROM variables; DELETE FROM mcp_servers; DELETE FROM chat_channels; DELETE FROM chat_messages; DELETE FROM login_groups; DELETE FROM directory_groups; UPDATE users SET role = 'dev'; DELETE FROM directories; DELETE FROM directory_users; DELETE FROM teams; DELETE FROM sandboxes WHERE id <> 'sbx1'; DELETE FROM users WHERE subject = 'bia'")
         sql("origem", f"""
             INSERT INTO triggers (id, owner_id, repo_url, label, blueprint, permission_mode, secret_hash, provider, warm, next_run_at) VALUES
               ('trg-issue', '{ANA}', 'https://git.example.com/acme/api', 'agent', 'linux', 'plan', 'h', 'github', 1, NULL),
@@ -350,6 +350,12 @@ class EstadoAntigo(Caso):
             INSERT INTO login_steps (token_hash, user_id, setup, expires_at) VALUES ('p', '{ANA}', false, now() + interval '5 minutes');
             INSERT INTO users (id, subject, email, name, role) VALUES ('{BIA}', 'bia', 'bia@example.com', 'Bia', 'dev');
             INSERT INTO directories (provider, enabled, issuer) VALUES ('idp-a', true, 'https://login.example.com'), ('idp-off', false, 'https://outro.example.com');
+            INSERT INTO login_groups (provider, source, issuer, admin_group, admin_directory_group) VALUES ('idp-a', 'scim', 'https://login.example.com', 'Chefia', 'scg-1');
+            INSERT INTO login_group_links (provider, group_name, directory_group, team_id, role) VALUES ('idp-a', 'Chefia', 'scg-1', 'time-robo', 'member');
+            INSERT INTO directory_groups (id, provider, name, created_at, updated_at) VALUES ('scg-1', 'idp-a', 'Chefia', {VELHO}, {VELHO});
+            INSERT INTO directory_members VALUES ('scg-1', 'scu-bia');
+            INSERT INTO team_members (team_id, user_id, role, from_group) VALUES ('time-robo', '{BIA}', 'member', 'idp-a'), ('time-robo', '{ANA}', 'member', '');
+            UPDATE users SET role = 'admin', admin_group = CASE id WHEN '{BIA}' THEN 'idp-a' ELSE '' END;
             INSERT INTO directory_tokens (id, provider, token_hash, hint, created_at) VALUES ('sct-1', 'idp-a', 'h', 'abcd', {VELHO});
             INSERT INTO directory_users (id, provider, external_id, user_name, active, account_id, created_at, updated_at) VALUES
               ('scu-bia', 'idp-a', 'bia', 'bia', true, '{BIA}', {VELHO}, {VELHO}), ('scu-espera', 'idp-a', 'caio', 'caio', true, NULL, {VELHO}, {VELHO}),
@@ -446,7 +452,12 @@ class EstadoAntigo(Caso):
         # recuperação, que podem ter sido usados depois, e o que estava pela metade, não.
         self.assertEqual(sql("destino", "SELECT id, last_step, (SELECT count(*) FROM recovery_codes), (SELECT count(*) FROM login_steps) FROM second_factors"), ["fac-1|59000000|0|0"])
         # Nem os grupos do login: a ligação fica para conferir, mas ninguém entra num time nem vira administrador por ela.
-        self.assertEqual(sql("destino", "SELECT claim, admin_group, problem, problem_at IS NULL, (SELECT count(*) FROM login_group_links) FROM login_groups"), ["|||t|1"])
+        self.assertEqual(sql("destino", "SELECT claim, admin_group, problem, problem_at IS NULL, (SELECT count(*) FROM login_group_links) FROM login_groups"), ["|||t|2", "|||t|2"])
+        # Nem o time e o papel que um grupo do SCIM deu: a pessoa pode ter saído dele depois. Quem foi incluído à mão continua.
+        self.assertEqual([sql(b, "SELECT u.name, m.from_group FROM team_members m JOIN users u ON u.id = m.user_id WHERE m.team_id = 'time-robo' ORDER BY 1") for b in ("origem", "destino")], [["Ana|", "Bia|idp-a"], ["Ana|"]])
+        self.assertEqual(sql("destino", "SELECT source, admin_directory_group, (SELECT count(*) FROM directory_groups) + (SELECT count(*) FROM directory_members) FROM login_groups WHERE provider = 'idp-a'"), ["login||0"])
+        self.assertEqual(sql("destino", "SELECT count(*) FROM login_group_links WHERE directory_group <> ''"), ["0"])
+        self.assertEqual(sql("destino", "SELECT name, role, admin_group FROM users ORDER BY name"), ["Ana|admin|", "Bia|dev|"])
         # Nem o token do SCIM, nem quem o provedor pode ter desligado depois da cópia: todas esperam ele as mandar de novo.
         self.assertEqual([sql(b, "SELECT count(*) FROM directory_tokens") for b in ("origem", "destino")], [["1"], ["0"]])
         self.assertEqual(sql("destino", "SELECT id, active, restored FROM directory_users ORDER BY id"), ["scu-bia|f|t", "scu-espera|f|t", "scu-fora|f|f", "scu-parado|t|f"])

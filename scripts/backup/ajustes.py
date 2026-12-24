@@ -82,6 +82,18 @@ SEMPRE = [
     ("login_steps", "token_hash", "DELETE FROM public.login_steps"),
     ("recovery_codes", "code_hash", "DELETE FROM public.recovery_codes"),
     ("second_factors", "confirmed_at", "DELETE FROM public.second_factors WHERE confirmed_at IS NULL"),
+    # E o time que um grupo do SCIM deu: a pessoa pode ter saído dele depois, e o provedor não
+    # avisa de novo do que já avisou. Quem estava por ele sai, com o que era dela, e volta quando
+    # alguém ligar os grupos que ele reenviar. Vem antes de a fonte dos grupos ser esquecida.
+    ("login_groups", "source", """UPDATE public.blueprints b SET team_id = NULL FROM public.team_members m JOIN public.login_groups g ON g.provider = m.from_group AND g.source = 'scim'
+          WHERE b.team_id = m.team_id AND b.created_by = m.user_id::text AND b.account_team <> b.team_id;
+        DELETE FROM public.team_members WHERE from_group IN (SELECT provider FROM public.login_groups WHERE source = 'scim');
+        UPDATE public.login_groups SET source = 'login', admin_directory_group = '';
+        UPDATE public.login_group_links SET directory_group = ''"""),
+    ("directory_groups", "name", "DELETE FROM public.directory_groups"),
+    # Pela mesma razão, o papel de administrador que um deles deu, se outra pessoa ainda administra.
+    ("users", "admin_group", """UPDATE public.users SET role = 'dev', external_role = false, admin_group = '' WHERE admin_group <> '' AND role = 'admin'
+        AND EXISTS (SELECT 1 FROM public.users WHERE role = 'admin' AND admin_group = '' AND NOT disabled)"""),
     # E a ligação de um grupo do provedor de login a um time, ou ao papel de administrador, que
     # pode ter sido desfeita depois. Ficam para conferir, e nada vale até alguém dar o nome do campo.
     ("login_groups", "claim", "UPDATE public.login_groups SET claim = '', admin_group = '', problem = '', problem_at = NULL, notified_at = NULL"),
