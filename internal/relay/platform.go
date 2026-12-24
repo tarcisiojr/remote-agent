@@ -78,6 +78,15 @@ func (s *Server) handlePlatform(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "not_found", "ferramentas da plataforma desligadas")
 		return
 	}
+	if r.URL.Path == protocol.AgentVariablesPath || r.URL.Path == protocol.AgentProfilePath {
+		leave, err := s.asking.enter(r.Context(), claims.SandboxID)
+		if err != nil {
+			w.Header().Set("Retry-After", "5")
+			writeError(w, http.StatusServiceUnavailable, "busy", err.Error())
+			return
+		}
+		defer leave()
+	}
 	r.Header.Set(protocol.SandboxHeader, claims.SandboxID)
 	s.platform.ServeHTTP(w, r)
 }

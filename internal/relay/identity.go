@@ -44,6 +44,11 @@ func (s *Server) identify(r *http.Request) (agenttoken.Claims, bool) {
 // ambiente. Sem resposta, ele não vale: o agentd tenta de novo.
 func (s *Server) bootChecker(platform string) func(context.Context, agenttoken.Claims) bool {
 	return func(ctx context.Context, claims agenttoken.Claims) bool {
+		leave, err := s.asking.enter(ctx, claims.SandboxID)
+		if err != nil {
+			return false
+		}
+		defer leave()
 		ctx, cancel := context.WithTimeout(ctx, bootTimeout)
 		defer cancel()
 		req, err := http.NewRequestWithContext(ctx, http.MethodGet, strings.TrimRight(platform, "/")+protocol.PlatformBootPath, nil)
@@ -116,10 +121,18 @@ func (s *Server) handleRevoke(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, codeInvalidRequest, "revogação inválida")
 		return
 	}
-	s.revoked.add(id, time.UnixMilli(req.Before), s.cfg.Now())
-	s.hub.disconnect(id)
-	s.log.InfoContext(r.Context(), "acesso da sandbox revogado", "sandbox", id)
+	s.Revoke(id, time.UnixMilli(req.Before))
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// Revoke recusa os tokens da sandbox emitidos até before e derruba o que ela tem aberto. Com
+// reserva, o mesmo corte chega também junto da vez, mais de uma vez: repetido, não faz nada.
+func (s *Server) Revoke(sandboxID string, before time.Time) {
+	if !s.revoked.add(sandboxID, before, s.cfg.Now()) {
+		return
+	}
+	s.hub.disconnect(sandboxID)
+	s.log.Info("acesso da sandbox revogado", "sandbox", sandboxID)
 }
 
 // extend aceita o token novo da conexão e adia o fim dela.
@@ -166,13 +179,14 @@ func (s *Server) closeWhenExpired(ctx context.Context, session *agentSession, cl
 
 // revocations guarda até quando os tokens de acesso de cada sandbox foram
 // revogados. Fica só na memória: se o Relay reinicia, o que limita um token
-// revogado é a validade dele. O valor zero está pronto para uso.
+// revogado é a validade dele, e, com reserva, quem assume recebe os cortes com a vez. O valor zero está pronto para uso.
 type revocations struct {
 	mu     sync.Mutex
 	before map[string]time.Time
 }
 
-func (v *revocations) add(sandboxID string, before, now time.Time) {
+// add devolve falso se o corte já era conhecido.
+func (v *revocations) add(sandboxID string, before, now time.Time) bool {
 	v.mu.Lock()
 	defer v.mu.Unlock()
 	if v.before == nil {
@@ -183,9 +197,11 @@ func (v *revocations) add(sandboxID string, before, now time.Time) {
 			delete(v.before, id)
 		}
 	}
-	if before.After(v.before[sandboxID]) {
-		v.before[sandboxID] = before
+	if !before.After(v.before[sandboxID]) {
+		return false
 	}
+	v.before[sandboxID] = before
+	return true
 }
 
 // covers diz se o token foi revogado. Os do ambiente do container são do

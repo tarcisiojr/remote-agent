@@ -71,6 +71,8 @@ type Server struct {
 	// strangers limita as credenciais que não têm assinatura de uma chave de agora.
 	strangers renewLimiter
 	renewals  renewLimiter
+	// asking limita o que as sandboxes perguntam ao control plane quando voltam; ver crowd.go.
+	asking *crowd
 	// terminals é quantos terminais estão abertos agora.
 	terminals atomic.Int64
 	// seats é quem está em cada sessão; ver drive.go.
@@ -97,7 +99,7 @@ func NewServer(cfg Config, log *slog.Logger) (*Server, error) {
 	if cfg.OwnerPing <= 0 {
 		cfg.OwnerPing = ownerPing
 	}
-	s := &Server{cfg: cfg, hub: NewHub(), log: log}
+	s := &Server{cfg: cfg, hub: NewHub(), log: log, asking: newCrowd(crowdMax, crowdEach, crowdWait)}
 	if cfg.PlatformURL != "" {
 		platform, err := s.newPlatformProxy(cfg.PlatformURL)
 		if err != nil {

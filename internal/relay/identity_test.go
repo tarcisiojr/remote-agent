@@ -184,6 +184,26 @@ func TestRevogarFechaTudoERecusaOsTokensDeAntes(t *testing.T) {
 	}
 }
 
+// Com reserva, o mesmo corte chega de novo a cada renovação da vez, e a sandbox já pode ter
+// voltado com um token novo.
+func TestCorteRepetidoNaoDerrubaDeNovo(t *testing.T) {
+	a := newAccessRelay(t, oneKey)
+	cut := a.clock()
+	a.srv.Revoke("sbx-a", cut)
+	a.advance(time.Second)
+	a.connect(t, a.issue(t, oneKey, agenttoken.Access, "sbx-a", time.Hour), "sbx-a")
+	agent, err := a.srv.Hub().agent("sbx-a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.srv.Revoke("sbx-a", cut)
+	if err := agent.conn.Write(testCtx(t), websocket.MessageText, []byte("{}")); err != nil {
+		t.Errorf("o corte repetido derrubou a sandbox retomada: %v", err)
+	}
+	a.srv.Revoke("sbx-a", a.clock())
+	waitFor(t, func() bool { return !a.srv.Hub().Has("sbx-a") })
+}
+
 func TestRevogacoesVelhasSaemDaMemoria(t *testing.T) {
 	var v revocations
 	now := time.Now()
