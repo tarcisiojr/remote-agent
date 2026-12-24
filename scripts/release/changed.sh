@@ -6,7 +6,7 @@
 set -eu
 case "$1" in
   deps) paths='(^|/)(go\.mod|go\.sum|package\.json|pnpm-lock\.yaml|\.trivyignore\.yaml)$|^scripts/release/(scan|tool)\.sh$|^scripts/release/tools\.Dockerfile$' ;;
-  chart) paths='^deploy/(helm|k8s|images)/|^deploy/compose/docker-compose\.yml$|^cmd/|^internal/(controlplane/(provider/|pgstore/(migrations/|turns))|egress/|metrics/|relay/|standby/|tlsconf/)|^go\.(mod|sum)$|^\.dockerignore$|^\.github/workflows/kubernetes\.yml$' ;;
+  chart) paths='^deploy/(helm|k8s|images)/|^deploy/compose/docker-compose\.yml$|^cmd/|^internal/(agentd/agent\.go|controlplane/(provider/|relayclient/|relayturn/|pgstore/(migrations/|turns|relayturns))|egress/|metrics/|relay/|standby/|tlsconf/)|^go\.(mod|sum)$|^\.dockerignore$|^\.github/workflows/kubernetes\.yml$' ;;
   *) echo "uso: changed.sh deps|chart BASE" >&2; exit 2 ;;
 esac
 [ -n "$2" ] || exit 0

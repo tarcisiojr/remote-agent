@@ -53,11 +53,11 @@ prepare_platform() {
     --dry-run=client -o yaml | kubectl apply -f -
 }
 
-# A interface em localhost:18080. O encaminhamento é de um pod: chame de novo
-# depois de trocá-lo.
+# A interface em localhost:18080 (80 no Service, 8080 no pod). O encaminhamento é de um pod, o
+# de WEB_TARGET se definido: chame de novo depois de trocá-lo.
 forward_web() {
   stop_forward
-  kubectl -n ra-control port-forward svc/web 18080:80 >/dev/null &
+  kubectl -n ra-control port-forward "${WEB_TARGET:-svc/web}" "18080:${WEB_TARGET:+80}80" >/dev/null &
   FORWARD=$!
   curl -sf --retry 40 --retry-delay 1 --retry-all-errors -o /dev/null http://localhost:18080/healthz
 }

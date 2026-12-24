@@ -148,7 +148,10 @@ class WorkflowTest(unittest.TestCase):
         for key, text in jobs_of("ci.yml").items():
             [name] = re.findall(r"^    name: (.+)$", text, re.M)
             if key == "kubernetes":
-                found |= {f"{name} / {n}" for job in jobs_of("kubernetes.yml").values() for n in re.findall(r"^    name: (.+)$", job, re.M)}
+                for job in jobs_of("kubernetes.yml").values():
+                    [inner] = re.findall(r"^    name: (.+)$", job, re.M)
+                    parts = re.findall(r"^        part: \[(.+)\]$", job, re.M)
+                    found |= {f"{name} / " + inner.replace("${{ matrix.part }}", part) for part in (parts[0].split(", ") if parts else [""])}
             elif "matrix." in name:
                 found |= {name.replace("${{ matrix.part }}", part) for part in re.findall(r"^          - part: (\S+)$", text, re.M)}
             else:

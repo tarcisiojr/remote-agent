@@ -133,11 +133,11 @@ kube-check: ## Instala o chart num cluster kind descartável e testa tudo
 	sh deploy/k8s/test.sh
 
 .PHONY: kube-standby-check
-kube-standby-check: ## Derruba a réplica ativa do control plane num cluster kind descartável e mede a parada
+kube-standby-check: ## Derruba as réplicas ativas num cluster kind descartável e mede a parada (PART=controlplane ou relay)
 	helm lint deploy/helm/remote-agents -f deploy/k8s/test-standby-values.yaml --set highAvailability.enabled=true
 	$(COMPOSE) --profile build build -q sandbox-image agent-claude-image relay egress controlplane
 	docker build -q -t remote-agents/web:dev -f deploy/images/web.Dockerfile .
-	sh deploy/k8s/test-standby.sh
+	set -e; for part in $${PART:-controlplane relay}; do sh deploy/k8s/test-standby.sh "$$part"; done
 
 .PHONY: kube-upgrade-check
 kube-upgrade-check: ## Ensaia num cluster kind descartável a atualização da última versão publicada para este código
