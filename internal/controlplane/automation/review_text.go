@@ -204,6 +204,10 @@ func (a *Service) ReadChange(ctx context.Context, sandboxID, path string, part i
 		return ReviewChange{}, err
 	}
 	if r.StartBy != nil {
+		defer a.lockTask(r.ID)() // a espera pelo começo pode estar acabando
+		if r, err = a.runningReview(ctx, sandboxID); err != nil {
+			return ReviewChange{}, err
+		}
 		a.noteReview(ctx, r.ID, func(r *cp.Review) error {
 			if r.SandboxID != sandboxID || r.StartBy == nil {
 				return errUnchanged

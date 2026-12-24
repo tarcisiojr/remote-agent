@@ -24,7 +24,7 @@ Os dois se mudam em **Configurações → Uso**: [preço e orçamento](orcamento
 ### Antes da primeira revisão
 
 - **O agente precisa estar com o login feito.** Abra uma sandbox com ele, entre na sua conta e espere a tela em que ele aceita um pedido. Num gatilho de time, quem faz isso é a conta do robô.
-- **A conta de código precisa poder comentar.** A plataforma confere o token antes de abrir a sandbox. Se faltar permissão, ela não abre, e o motivo fica nas últimas revisões e no gatilho, porque sem a permissão não dá para avisar no MR ou PR. Um token granular do GitLab não diz o que permite: com ele, a falta só aparece ao publicar.
+- **A conta de código precisa poder comentar nas linhas.** No GitHub, é a escrita em `Pull requests`; só a de `Issues` não basta. No GitLab, o escopo `api`. A plataforma confere o token antes de abrir a sandbox. Se faltar, ela não abre, e o motivo fica nas últimas revisões e no gatilho, porque pode não dar para avisar no MR ou PR. Um token granular do GitLab não diz o que permite: com ele, a falta só aparece ao publicar.
 
 Se o agente não começa a ler a mudança em 5 minutos, a revisão termina e o MR ou PR recebe um aviso. O mais comum é ele estar parado num pedido de login ou de confirmação, que ninguém vê numa revisão. Resolva numa sandbox comum e comente para pedir outra.
 

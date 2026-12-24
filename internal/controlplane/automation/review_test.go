@@ -4,7 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
+	"remote-agents/internal/agenttoken"
 	"strings"
 	"testing"
 	"time"
@@ -178,6 +180,10 @@ func TestRevisaoNovaAtualizaAAnterior(t *testing.T) {
 // O servidor pode não deixar resolver a conversa: a revisão é publicada mesmo assim.
 func TestConversaQueNaoSeResolveNaoParaARevisao(t *testing.T) {
 	e := setupReview(t, cp.TriggerReview{EveryPush: true})
+	var logs strings.Builder
+	e.Auto = automation.New(automation.Deps{Keys: agenttoken.Keys{Current: cptest.Key}, Sandboxes: e.Svc, Blueprints: e.Blueprints.Library, Store: e.Store,
+		Sessions: e.Sessions, Accounts: cptest.Accounts{Username: "ana"}, SCM: cptest.SCM(e.Commenter), Log: slog.New(slog.NewTextHandler(&logs, nil))})
+	e.Auto.PollInterval, e.Auto.ReadyTimeout, e.Auto.SettleTime, e.Auto.ReviewRetry = 5*time.Millisecond, 2*time.Second, 0, 0
 	e.open("c1111111aaaa")
 	e.submit("um", finding(2, "senha"))
 	e.set(func(f *cptest.FakeReviews) { f.Unresolved = errors.New("não pode") })
@@ -188,6 +194,9 @@ func TestConversaQueNaoSeResolveNaoParaARevisao(t *testing.T) {
 	notes, lines := e.Commenter.Posted()
 	if len(notes) != 1 || !strings.Contains(notes[0], "dois") || len(lines) != 1 || !strings.Contains(lines[0].Text, "Não se aplica mais") {
 		t.Errorf("%q %+v", notes, lines)
+	}
+	if out := logs.String(); !strings.Contains(out, "não resolveu a conversa") || !strings.Contains(out, "não pode") {
+		t.Errorf("o log diz o motivo: %s", out)
 	}
 }
 

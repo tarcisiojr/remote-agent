@@ -255,8 +255,8 @@ func (a *Service) checkWanted(ctx context.Context, j reviewJob, change scm.Chang
 	return nil
 }
 
-// canComment encerra a revisão que não teria como ser publicada. O aviso fica no gatilho:
-// sem a permissão, também não dá para comentar. Na dúvida, a revisão segue.
+// canComment encerra a revisão sem permissão para comentar nas linhas. O aviso fica no
+// gatilho: sem ela, pode não dar para avisar na mudança. Na dúvida, a revisão segue.
 func (a *Service) canComment(ctx context.Context, j reviewJob) error {
 	report, err := j.client.Permissions(ctx, j.account.BaseURL, j.account.Token, []string{j.project})
 	if err != nil {
@@ -549,7 +549,8 @@ func (a *Service) watchReviewer(ctx context.Context, r cp.Review, now time.Time)
 }
 
 // recoverReviews devolve à fila o que a queda da plataforma interrompeu. O agente que já
-// lia continua: a sandbox dele não caiu.
+// lia continua: a sandbox dele não caiu. O que ainda não leu pode ter tentado com a
+// plataforma parada, e a espera por ele recomeça.
 func (a *Service) recoverReviews(ctx context.Context) error {
 	open, err := a.store.OpenReviews(ctx)
 	if err != nil {
@@ -559,7 +560,18 @@ func (a *Service) recoverReviews(ctx context.Context) error {
 		if r.State == cp.ReviewStarting {
 			a.dropReviewer(ctx, r.SandboxID)
 			a.requeueReview(ctx, r, &waitError{reason: "a plataforma reiniciou"}, true)
+			continue
 		}
+		if r.StartBy == nil {
+			continue
+		}
+		a.noteReview(ctx, r.ID, func(r *cp.Review) error {
+			if r.StartBy == nil {
+				return errUnchanged
+			}
+			r.StartBy = new(time.Now().UTC().Add(reviewStart))
+			return nil
+		})
 	}
 	return nil
 }

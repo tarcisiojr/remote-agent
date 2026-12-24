@@ -36,4 +36,4 @@ A revisão também não pode atrapalhar quem trabalha: repetir comentários a ca
 - **Numa mudança que não é de fork, o login do agente está na sandbox**, na pasta que as outras sandboxes da pessoa também usam. Um agente enganado poderia lê-la ou alterá-la. A rede fechada reduz o risco, mas não o elimina: **o comentário publicado é também um canal de saída**. O agente pode pôr nele o login codificado, e quem lê o MR o recebe. A plataforma recusa as chaves que ela mesma entregou, como são ou em base64, e esconde os formatos conhecidos. É uma mitigação, não uma barreira: outra codificação passa, e o login guardado em arquivo ela não conhece. Um login separado, só para leitura, depende de cada client.
 - O agente pode ser convencido a dizer que está tudo certo. A revisão dele não substitui a de uma pessoa.
 - Cada revisão ocupa uma vaga de sandbox do dono do gatilho, e do time dele, conta no orçamento do time ([ADR 0033](0033-quota-e-bloqueio-por-time.md)) e gasta o modelo da conta dele.
-- Os dois servidores foram testados com serviços simulados; faltam contas reais.
+- Testado com GitLab e GitHub reais, por token. Falta o GitHub App.

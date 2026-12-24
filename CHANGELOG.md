@@ -11,7 +11,7 @@ O que muda para quem instala e usa o Remote Agents. O formato segue o [Keep a Ch
 - **Revisor de código:** o token da conta é conferido antes de abrir a sandbox. Se ele não pode comentar, o gatilho diz o que falta.
 - **Revisor de código:** um push avisado antes de o servidor atualizar a mudança não fica mais sem revisão.
 - **Claude Code com conta Team ou Enterprise:** cada sandbox nova não para mais para confirmar as configurações que a organização distribui, como o endereço da telemetria. Vale também fora do revisor.
-- **Permissões da conta:** um token granular do GitLab aparece como não conferido, e não mais como sem permissão.
+- **Permissões da conta:** um token granular do GitLab aparece como não conferido, e não mais como sem permissão. O mesmo vale para o limite de uso do GitHub.
 
 ## [0.11.0] - 2026-12-24
 

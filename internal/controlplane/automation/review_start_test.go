@@ -104,3 +104,17 @@ func TestAgenteQueLeuAMudancaTemOPrazoInteiro(t *testing.T) {
 	e.round()
 	e.state(cp.ReviewRunning, "")
 }
+
+// A plataforma parada não conta na espera pelo começo: o agente pode ter tentado ler.
+func TestReinicioRecomecaAEsperaPeloAgente(t *testing.T) {
+	e := setupReview(t, cp.TriggerReview{})
+	e.open("c1111111aaaa")
+	e.put(func(r *cp.Review) { r.StartBy = new(time.Now().Add(-time.Second)) })
+	if err := e.Auto.Reconcile(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	e.round()
+	if r := e.state(cp.ReviewRunning, ""); r.StartBy == nil {
+		t.Errorf("%+v", r)
+	}
+}
