@@ -5,14 +5,21 @@ import (
 	"errors"
 	"log/slog"
 	"net"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
 
+	"remote-agents/internal/controlplane/provider"
+	"remote-agents/internal/controlplane/relayclient"
 	"remote-agents/internal/metrics"
 	"remote-agents/internal/standby"
+	"remote-agents/internal/standby/remote"
 )
 
 // books é um registro em que a vez está livre até outra réplica tomá-la.
@@ -184,5 +191,96 @@ func TestSemReservaNadaMuda(t *testing.T) {
 	got.leave()
 	if requests, work := got.drain(); requests != drainLimit || work != waitLimit || got.checks() != nil || got.role() != "" {
 		t.Errorf("%s %s", requests, work)
+	}
+}
+
+// relayLane é o registro da vez do Relay, com um pod na vez, e os pods do cluster.
+type relayLane struct {
+	books
+	mu   sync.Mutex
+	cuts []string
+	pods []provider.PlatformPod
+}
+
+func (l *relayLane) Cuts(context.Context, bool) (map[string]time.Time, error) { return nil, nil }
+
+func (l *relayLane) Current(context.Context) (standby.Turn, int, error) {
+	return standby.Turn{Epoch: 1, Holder: remote.Holder("relay-a", "127.0.0.1", "x")}, 1, nil
+}
+
+func (l *relayLane) Cut(_ context.Context, sandboxID string, _ time.Time) error {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.cuts = append(l.cuts, sandboxID)
+	return nil
+}
+
+func (l *relayLane) Pods(context.Context) ([]provider.PlatformPod, error) { return l.pods, nil }
+func (l *relayLane) To(context.Context, string) error                     { return nil }
+
+func TestRelayNaoTomaAVezComUmAntigoNoAr(t *testing.T) {
+	lane := &relayLane{pods: []provider.PlatformPod{{Name: "relay-a", Aware: true}, {Name: "relay-velho"}}}
+	token := strings.Repeat("r", 32)
+	try := func() int {
+		rec := httptest.NewRecorder()
+		req := httptest.NewRequest(http.MethodPost, remote.Path, strings.NewReader(`{"op":"take","id":"relay-a/10.0.0.1/x","turn":{}}`))
+		req.Header.Set("Authorization", "Bearer "+token)
+		relayLedger(lane, lane, token, standby.DefaultTTL, slog.New(slog.DiscardHandler))[remote.Path].ServeHTTP(rec, req)
+		return rec.Code
+	}
+	if code := try(); code != http.StatusServiceUnavailable {
+		t.Errorf("com um Relay sem reserva no ar: %d", code)
+	}
+	lane.pods = lane.pods[:1]
+	if code := try(); code != http.StatusOK {
+		t.Errorf("sem ele: %d", code)
+	}
+}
+
+// O control plane fala com o Relay que está na vez, e o que ele corta fica para o próximo.
+func TestSegueORelayDaVezERegistraOsCortes(t *testing.T) {
+	var fail atomic.Bool
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		if fail.Load() {
+			w.WriteHeader(http.StatusInternalServerError)
+			return
+		}
+		_, _ = w.Write([]byte(`{"items":[]}`))
+	}))
+	defer srv.Close()
+	at, _ := url.Parse(srv.URL)
+	base := "http://relay.invalid:" + at.Port() // só responde a quem segue a vez
+	relay, err := relayclient.New(base, "interno", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	lane := &relayLane{pods: []provider.PlatformPod{{Name: "relay-a", Aware: true}}}
+	turn := waiting(&books{})
+	turn.relayBooks, turn.relayRoute = lane, lane
+	ctx, stop := context.WithCancel(t.Context())
+	defer stop()
+	access, checks := turn.followRelay(ctx, relay, base)
+	for until := time.Now().Add(20 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+		if _, err = relay.List(ctx); err == nil {
+			break
+		}
+		if time.Now().After(until) {
+			t.Fatalf("não chegou ao Relay da vez: %v", err)
+		}
+	}
+	for _, check := range checks {
+		if err := check.Probe(ctx); err != nil {
+			t.Errorf("%s: %v", check.Name, err)
+		}
+	}
+	if len(checks) != 2 {
+		t.Errorf("%d conferências do Relay", len(checks))
+	}
+	fail.Store(true) // congelado: quem assume precisa saber do corte
+	if err := access.Revoke(ctx, "sbx-1", time.Now()); err != nil {
+		t.Error(err)
+	}
+	if len(lane.cuts) != 1 || lane.cuts[0] != "sbx-1" {
+		t.Errorf("cortes registrados: %v", lane.cuts)
 	}
 }

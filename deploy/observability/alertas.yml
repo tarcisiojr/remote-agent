@@ -23,13 +23,21 @@ groups:
           description: "A plataforma não atende até o banco voltar. Confira o Postgres, o espaço em disco dele e remote_agents_db_pool_connections. Reiniciar o control plane não resolve."
       - alert: RemoteAgentsDependenciaForaDoAr
         expr: >-
-          remote_agents_dependency_up{dependency!="database"} == 0
+          remote_agents_dependency_up{dependency!~"database|relay_route"} == 0
         for: 5m
         labels: { severity: critical }
         annotations:
           summary: "A dependência {{ $labels.dependency }} está fora do ar"
           description: "vault: contas, variáveis e logins ficam inacessíveis; confira se o cofre está aberto e se o token vale. relay: terminais e sessões não abrem; veja os registros do Relay."
-      # As duas a seguir só existem com highAvailability ligada no chart.
+      # As três a seguir só existem com highAvailability ligada no chart.
+      - alert: RemoteAgentsRelaySemRota
+        expr: >-
+          remote_agents_dependency_up{dependency="relay_route"} == 0
+        for: 1m
+        labels: { severity: critical }
+        annotations:
+          summary: "As sandboxes não chegam ao Relay que está na vez"
+          description: "O control plane não conseguiu pôr o rótulo remote-agents.active no pod do Relay que assumiu, e o Service não aponta para ele. Veja o motivo nos registros do control plane: a API do Kubernetes fora do ar ou uma permissão que falta. Ele continua tentando."
       - alert: RemoteAgentsNinguemNaVez
         expr: >-
           max by (component) (remote_agents_active) == 0

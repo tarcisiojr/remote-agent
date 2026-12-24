@@ -56,7 +56,7 @@ func (t *Telemetry) Collect(src Sources, log *slog.Logger) {
 		}
 	})
 	t.reg.Read([]metrics.Family{
-		{Name: "dependency_up", Help: "1 se a dependência responde, 0 se não.", Labels: []metrics.Label{{Name: "dependency", Values: []string{Database, Vault, Relay}}}},
+		{Name: "dependency_up", Help: "1 se a dependência responde, 0 se não.", Labels: []metrics.Label{{Name: "dependency", Values: []string{Database, Vault, Relay, RelayRoute}}}},
 	}, func() []metrics.Sample {
 		var out []metrics.Sample
 		for name, status := range src.Health.Report().Checks {

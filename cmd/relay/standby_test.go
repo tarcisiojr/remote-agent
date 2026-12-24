@@ -9,13 +9,16 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
 
+	"remote-agents/internal/agenttoken"
 	"remote-agents/internal/metrics"
 	"remote-agents/internal/standby"
+	"remote-agents/internal/standby/remote"
 )
 
 var quiet = slog.New(slog.DiscardHandler)
@@ -291,5 +294,90 @@ func TestSemReservaNadaMuda(t *testing.T) {
 	turn.leave()
 	if turn.drain() != 10*time.Second {
 		t.Error("a parada mudou")
+	}
+}
+
+// lane é o registro que o control plane guarda: outro Relay está na vez até a entregar.
+type lane struct {
+	books
+	mu   sync.Mutex
+	turn standby.Turn
+	cuts map[string]time.Time
+}
+
+func (l *lane) Watch(context.Context, string, bool) (standby.Turn, int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.turn.Beat++
+	return l.turn, 0, nil
+}
+
+func (l *lane) Cuts(context.Context, bool) (map[string]time.Time, error) { return l.cuts, nil }
+
+// O comando inteiro: em espera ele não atende, e ao assumir já recusa quem foi cortado antes.
+func TestOComandoEsperaAVezERecebeOsCortes(t *testing.T) {
+	base := http.DefaultTransport.(*http.Transport)
+	before := base.DialContext
+	defer func() { base.DialContext = before }()
+	now := time.Now()
+	l := &lane{turn: standby.Turn{Epoch: 1, Holder: remote.Holder("relay-b", "10.0.0.2", "y")}, cuts: map[string]time.Time{"sbx-cortada": now}}
+	platform := httptest.NewServer(&remote.Handler{Books: l, Token: "interno", Log: quiet, Clear: func(context.Context) error { return nil }})
+	defer platform.Close()
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	addr := ln.Addr().String()
+	ln.Close()
+	key := strings.Repeat("k", agenttoken.MinKeySize)
+	for name, value := range map[string]string{
+		"RELAY_ADDR": addr, "RELAY_AGENT_KEY": key, "RELAY_API_TOKEN": "interno", "RELAY_STANDBY": "true",
+		"POD_NAME": "relay-a", "RELAY_POD_IP": "127.0.0.1", "RELAY_TURN_URL": platform.URL,
+	} {
+		t.Setenv(name, value)
+	}
+	ctx, stop := context.WithCancel(t.Context())
+	done := make(chan error, 1)
+	go func() { done <- run(ctx, quiet, func() {}) }()
+	defer func() {
+		stop()
+		if err := <-done; err != nil {
+			t.Error(err)
+		}
+	}()
+	get := func(path, token string) int {
+		req, _ := http.NewRequest(http.MethodGet, "http://"+addr+path, nil)
+		req.Header.Set("Authorization", "Bearer "+token)
+		resp, err := (&http.Client{Transport: &http.Transport{DisableKeepAlives: true}}).Do(req)
+		if err != nil {
+			return 0
+		}
+		resp.Body.Close()
+		return resp.StatusCode
+	}
+	until := func(what string, ok func() bool) {
+		t.Helper()
+		for limit := time.Now().Add(30 * time.Second); !ok(); time.Sleep(20 * time.Millisecond) {
+			if time.Now().After(limit) {
+				t.Fatal(what)
+			}
+		}
+	}
+	until("não abriu a porta", func() bool { return get("/healthz", "") == http.StatusOK })
+	if code := get("/v1/sandboxes", "interno"); code != http.StatusServiceUnavailable {
+		t.Errorf("com outro na vez, atendeu: %d", code)
+	}
+	l.mu.Lock()
+	l.turn.Released = true
+	l.mu.Unlock()
+	until("não assumiu", func() bool { return get("/v1/sandboxes", "interno") == http.StatusOK })
+	for id, want := range map[string]int{"sbx-cortada": http.StatusUnauthorized, "sbx-outra": http.StatusUpgradeRequired} {
+		token, err := agenttoken.Keys{Current: []byte(key)}.Issue(agenttoken.Access, id, time.Hour, now.Add(-time.Second))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if code := get("/v1/agent/connect", token); code != want {
+			t.Errorf("%s: %d, esperado %d", id, code, want)
+		}
 	}
 }

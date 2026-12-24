@@ -19,7 +19,7 @@ O `readyz` responde sem login, por isso traz só nomes e estados; o motivo de ca
 - `unavailable` (503): falta o banco, e nada funciona sem ele.
 - `degraded` (200): o cofre ou o Relay está fora. O control plane continua no ar, porque a interface ainda serve para ver o que há e explicar o problema.
 
-Com [reserva](alta-disponibilidade.md), a resposta traz também `role`: `active` na réplica que atende, `standby` na que pode assumir e `starting` na que acabou de assumir. A ativa sem ninguém para substituí-la responde `degraded`, com `"standby": "unavailable"`; sem reserva do Relay, com `"relay_standby": "unavailable"`. O Relay responde o papel dele em `GET /readyz`, só dentro do cluster. A reserva que não alcança o banco responde 503.
+Com [reserva](alta-disponibilidade.md), a resposta traz também `role`: `active` na réplica que atende, `standby` na que pode assumir e `starting` na que acabou de assumir. A ativa sem ninguém para substituí-la responde `degraded`, com `"standby": "unavailable"`; sem reserva do Relay, com `"relay_standby": "unavailable"`; e, se o tráfego das sandboxes não vai para o Relay que está na vez, com `"relay_route": "unavailable"`. O Relay responde o papel dele em `GET /readyz`, só dentro do cluster. A reserva que não alcança o banco responde 503.
 
 Cada dependência tem 2 segundos para responder, e o resultado vale por 5: consultar mais vezes não pesa sobre elas. No chart, a `livenessProbe` usa o `healthz` e só reinicia um processo travado por cerca de dois minutos. Reiniciar porque o banco caiu não o traria de volta e ainda interromperia as operações em andamento.
 
@@ -69,7 +69,7 @@ Todas têm o rótulo `component`. Nenhuma leva e-mail, id, título, repositório
 | `remote_agents_build_info` | Versão em execução (`version`); sempre 1 |
 | `remote_agents_http_requests_total` | Pedidos por `route` (o padrão, como `/api/v1/sandboxes/{id}`), `method` e `status` (`2xx`, `5xx`…) |
 | `remote_agents_http_request_duration_seconds` | Duração por `route` e `method`; os WebSockets ficam de fora |
-| `remote_agents_dependency_up` | 1 se o `database`, o `vault` ou o `relay` responde ao control plane |
+| `remote_agents_dependency_up` | 1 se o `database`, o `vault` ou o `relay` responde ao control plane. Com [reserva](alta-disponibilidade.md), também `relay_route`: 0 quando as sandboxes não têm caminho até o Relay que está na vez, e dispara `RemoteAgentsRelaySemRota` |
 | `remote_agents_active` | Com [reserva](alta-disponibilidade.md): 1 na réplica que atende, 0 na que espera e na que assumiu e ainda se prepara |
 | `remote_agents_active_since_timestamp_seconds` | Desde quando a réplica ativa está na vez, por `component`: `controlplane` ou `relay` |
 | `remote_agents_standby_replicas` | Quantas reservas podem assumir agora; 0 dispara `RemoteAgentsSemReserva` |

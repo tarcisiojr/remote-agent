@@ -157,6 +157,23 @@ tests:
         eval_time: 30m
         exp_samples: [{ labels: '{alertname="RemoteAgentsSemReserva",component="relay",severity="warning"}', value: 1 }]
 
+  # O control plane fala direto com o Relay e o vê no ar; só as sandboxes ficam sem ele.
+  - name: o rótulo do Relay na vez não foi posto
+    interval: 1m
+    input_series:
+      - { series: 'remote_agents_build_info{component="controlplane"}', values: "1x20" }
+      - { series: 'remote_agents_build_info{component="relay"}', values: "1x20" }
+      - { series: 'remote_agents_build_info{component="egress"}', values: "1x20" }
+      - { series: 'remote_agents_dependency_up{component="controlplane",dependency="relay"}', values: "1x20" }
+      - { series: 'remote_agents_dependency_up{component="controlplane",dependency="relay_route"}', values: "1x5 0x9 1x5" }
+    promql_expr_test:
+      - expr: count by (alertname, severity) (ALERTS{alertstate="firing"})
+        eval_time: 12m
+        exp_samples: [{ labels: '{alertname="RemoteAgentsRelaySemRota",severity="critical"}', value: 1 }]
+      - expr: ALERTS{alertstate="firing"}
+        eval_time: 18m
+        exp_samples: []
+
   - name: ninguém responde desde o começo
     interval: 1m
     input_series: []

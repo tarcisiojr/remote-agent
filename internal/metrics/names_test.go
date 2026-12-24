@@ -32,7 +32,7 @@ func TestMaterialDeOperacaoCitaMetricasQueExistem(t *testing.T) {
 		}
 		return out.String()
 	}
-	code := read("cmd/*/main.go", "internal/metrics/*.go", "internal/controlplane/telemetry/*.go")
+	code := read("cmd/*/main.go", "internal/metrics/*.go", "internal/controlplane/telemetry/*.go", "internal/standby/*.go")
 	exists := map[string]bool{}
 	for _, m := range regexp.MustCompile(`(?:Name: +(?:prefix *\+ *)?|(?:Counter|Durations|Gauge)\()"([a-z_]+)", *(?:Help|"|\n)|Name: +prefix *\+ *"([a-z_]+)"`).FindAllStringSubmatch(code, -1) {
 		exists[m[1]+m[2]] = true

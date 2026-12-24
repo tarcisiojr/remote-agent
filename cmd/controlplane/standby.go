@@ -61,8 +61,8 @@ type turn struct {
 	errc   chan error
 	// relayBooks é a vez do Relay, que esta réplica leva a ele em qualquer papel, e
 	// relayRoute, a rota até os pods dele (ADR 0062).
-	relayBooks *pgstore.RelayTurns
-	relayRoute *provider.ActiveRoute
+	relayBooks relayBooks
+	relayRoute relayturn.Route
 	// stopKeeping para a renovação.
 	stopKeeping context.CancelFunc
 }
@@ -104,13 +104,12 @@ func waitTurn(ctx context.Context, log *slog.Logger, reg *metrics.Registry) (*tu
 	t.ledger = turns
 	elector := &standby.Elector{Ledger: turns, ID: t.pod + "/" + strings.ToLower(rand.Text()[:8]), TTL: ttl, Log: log, Able: turns.Able}
 	t.relayRoute = kube.ActiveRoute(must("POD_NAMESPACE"), "relay")
-	if t.relayBooks, err = pgstore.OpenRelayTurns(ctx, must("CP_DATABASE_URL"), ttl, log); err != nil {
+	relayTurns, err := pgstore.OpenRelayTurns(ctx, must("CP_DATABASE_URL"), ttl, log)
+	if err != nil {
 		return nil, err
 	}
-	t.front = &standby.Front{Elector: elector, Always: map[string]http.Handler{remote.Path: &remote.Handler{
-		Books: t.relayBooks, Token: must("RELAY_API_TOKEN"), Log: log,
-		Clear: func(ctx context.Context) error { return relayturn.Clear(ctx, t.relayRoute) },
-	}}}
+	t.relayBooks = relayTurns
+	t.front = &standby.Front{Elector: elector, Always: relayLedger(t.relayBooks, t.relayRoute, must("RELAY_API_TOKEN"), ttl, log)}
 	standby.Measure(reg, t.front.Lease)
 	if err := t.listen(ctx); err != nil {
 		return nil, err
@@ -119,6 +118,20 @@ func waitTurn(ctx context.Context, log *slog.Logger, reg *metrics.Registry) (*tu
 		return nil, err
 	}
 	return t, nil
+}
+
+// relayLedger atende a vez do Relay, em qualquer papel desta réplica. O Relay espera um
+// quinto do prazo por resposta: a consulta ao cluster leva no máximo metade disso.
+func relayLedger(books remote.Books, route relayturn.Route, token string, ttl time.Duration, log *slog.Logger) map[string]http.Handler {
+	clearance := &relayturn.Clearance{Route: route, Wait: ttl / 10}
+	return map[string]http.Handler{remote.Path: &remote.Handler{Books: books, Token: token, Clear: clearance.Clear, Log: log}}
+}
+
+// relayBooks é o registro da vez do Relay.
+type relayBooks interface {
+	remote.Books
+	relayturn.Books
+	Close()
 }
 
 // assume espera a vez e só volta quando nada da réplica anterior pode mais gravar. Se a vez
@@ -180,7 +193,7 @@ func (t *turn) followRelay(ctx context.Context, relay *relayclient.Client, relay
 	}
 	follower := &relayturn.Follower{Books: t.relayBooks, Route: t.relayRoute, Relay: relay, Port: port, Log: t.log}
 	go follower.Run(ctx)
-	return follower, []health.Check{{Name: telemetry.RelayReserve, Probe: follower.Reserve}}
+	return follower, []health.Check{{Name: telemetry.RelayReserve, Probe: follower.Reserve}, {Name: telemetry.RelayRoute, Probe: follower.Routed}}
 }
 
 // checks é o que a saúde mostra a mais: falta de reserva não tira a plataforma do ar.

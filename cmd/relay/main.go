@@ -49,7 +49,9 @@ func main() {
 	log, err := logging.New(os.Stderr, os.Getenv)
 	slog.SetDefault(log)
 	if err == nil {
-		err = run(log)
+		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+		err = run(ctx, log, func() { os.Exit(1) })
+		stop()
 	}
 	if err != nil {
 		log.Error("relay encerrado com erro", "erro", err)
@@ -57,7 +59,8 @@ func main() {
 	}
 }
 
-func run(log *slog.Logger) error {
+// run atende até ctx acabar. Se a vez se perder, exit termina o processo.
+func run(ctx context.Context, log *slog.Logger, exit func()) error {
 	reg := metrics.New("relay", version)
 	var srv *relay.Server
 	turn, err := newTurn(log, func(sandboxID string, before time.Time) { srv.Revoke(sandboxID, before) })
@@ -92,9 +95,6 @@ func run(log *slog.Logger) error {
 		}
 	}
 
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
-
 	reg.Gauge("relay_agents", "Sandboxes com o agentd conectado.", func() float64 { return float64(srv.Hub().Count()) })
 	reg.Gauge("relay_terminals", "Terminais abertos no navegador.", func() float64 { return float64(srv.Terminals()) })
 	turn.measure(reg)
@@ -117,7 +117,7 @@ func run(log *slog.Logger) error {
 		}
 		errc <- httpSrv.Serve(ln)
 	}()
-	if err := turn.assume(ctx, handler, func() { os.Exit(1) }); err != nil {
+	if err := turn.assume(ctx, handler, exit); err != nil {
 		return nil // parou enquanto esperava a vez
 	}
 	defer turn.leave()

@@ -10,6 +10,7 @@ import (
 	"log/slog"
 	"net"
 	"slices"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -54,6 +55,7 @@ type Follower struct {
 	Log   *slog.Logger
 
 	reserves atomic.Int64
+	astray   atomic.Bool // o rótulo não está com quem tem a vez
 	held     atomic.Bool // há um Relay na vez, que recebe os cortes com ela
 }
 
@@ -70,6 +72,68 @@ func Clear(ctx context.Context, route Route) error {
 		}
 	}
 	return nil
+}
+
+// Clearance é Clear para uma API do cluster que pode demorar: quem disputa a vez espera
+// pouco, e a consulta termina por conta própria, para o pedido seguinte.
+type Clearance struct {
+	Route Route
+	Wait  time.Duration // quanto um pedido espera; menos que o prazo de quem o fez
+
+	mu   sync.Mutex
+	last *look
+}
+
+// look é uma consulta. err só vale com done fechado.
+type look struct {
+	began time.Time
+	done  chan struct{}
+	err   error
+}
+
+const (
+	lookTimeout = 8 * time.Second
+	// lookFresh é por quanto tempo vale uma consulta que liberou a vez, desde que começou.
+	lookFresh = 10 * time.Second
+)
+
+// Clear diz por que ninguém pode tomar a vez agora.
+func (c *Clearance) Clear(ctx context.Context) error {
+	c.mu.Lock()
+	if c.last.over() {
+		l := &look{began: time.Now(), done: make(chan struct{})}
+		c.last = l
+		go func() {
+			defer close(l.done)
+			ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), lookTimeout)
+			defer cancel()
+			l.err = Clear(ctx, c.Route)
+		}()
+	}
+	l := c.last
+	c.mu.Unlock()
+	late := time.NewTimer(c.Wait)
+	defer late.Stop()
+	select {
+	case <-l.done:
+		return l.err
+	case <-late.C:
+	case <-ctx.Done():
+	}
+	return errors.New("a API do cluster ainda não disse quais pods do Relay estão no ar")
+}
+
+// over diz se é preciso consultar de novo.
+func (l *look) over() bool {
+	if l == nil {
+		return true
+	}
+	select {
+	case <-l.done:
+		return l.err != nil || time.Since(l.began) >= lookFresh
+	default:
+		return false
+	}
 }
 
 // Run acompanha a vez até ctx acabar.
@@ -101,11 +165,16 @@ func (f *Follower) Run(ctx context.Context) {
 			}
 			f.move(turn.Epoch != seen || next != addr, next)
 			seen, addr = turn.Epoch, next
-			if !held || time.Since(routed) < routeEvery {
+			if !held {
+				f.astray.Store(false)
+				return nil
+			}
+			if time.Since(routed) < routeEvery {
 				return nil
 			}
 			pods, err := f.Route.Pods(ctx)
 			if err != nil {
+				f.astray.Store(true)
 				return err
 			}
 			if !slices.ContainsFunc(pods, func(p provider.PlatformPod) bool { return p.Name == pod }) {
@@ -113,9 +182,11 @@ func (f *Follower) Run(ctx context.Context) {
 				// reserva, ainda no ar numa atualização.
 				f.move(addr != "", "")
 				addr, routed = "", time.Now()
+				f.astray.Store(false)
 				return nil
 			}
-			if err := f.Route.To(ctx, pod); err != nil {
+			err = f.Route.To(ctx, pod)
+			if f.astray.Store(err != nil); err != nil {
 				return err
 			}
 			routed = time.Now()
@@ -145,6 +216,15 @@ func (f *Follower) move(changed bool, addr string) {
 func (f *Follower) Reserve(context.Context) error {
 	if f.reserves.Load() == 0 {
 		return errors.New("nenhum outro Relay pode assumir agora")
+	}
+	return nil
+}
+
+// Routed confere se as sandboxes chegam a quem está na vez. O control plane fala direto com
+// ele, e não veria a falta.
+func (f *Follower) Routed(context.Context) error {
+	if f.astray.Load() {
+		return errors.New("o Relay na vez não recebeu o rótulo que leva as sandboxes a ele")
 	}
 	return nil
 }
