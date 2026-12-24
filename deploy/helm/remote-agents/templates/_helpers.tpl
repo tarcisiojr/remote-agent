@@ -71,7 +71,12 @@ resources: {{- toYaml .Values.resources | nindent 2 }}
 topologySpreadConstraints:
   - maxSkew: 1
     topologyKey: kubernetes.io/hostname
-    whenUnsatisfiable: {{ ternary "DoNotSchedule" "ScheduleAnyway" .root.Values.highAvailability.distinctNodes }}
+    {{- if .root.Values.highAvailability.distinctNodes }}
+    whenUnsatisfiable: DoNotSchedule
+    minDomains: 2 # sem isto, com um nó só, as duas caberiam nele
+    {{- else }}
+    whenUnsatisfiable: ScheduleAnyway
+    {{- end }}
     labelSelector: { matchLabels: { app: {{ .app }} } }
     matchLabelKeys: [pod-template-hash]
 # Num nó que caiu, a réplica é refeita em outro depois de 1 minuto, e não de 5.

@@ -32,6 +32,58 @@ REGISTRY = ("--set", "registry.enabled=true,sandboxes.docker.enabled=true,sandbo
             f"registry.image=registry:2.8.3@{A}")
 
 
+class HighAvailabilityTest(unittest.TestCase):
+    ON = ("--set", "highAvailability.enabled=true,openbaoURL=http://bao:8200")
+
+    def chart(self, *args, only=None):
+        out = render(*args, images=False, only=only)
+        self.assertEqual(out.returncode, 0, out.stderr)
+        return out.stdout
+
+    def deployment(self, app, *args):
+        docs = self.chart(*args, only=app).split("\n---\n")
+        return next(d for d in docs if "kind: Deployment" in d and f"name: {app} " in d)
+
+    def test_off_by_default(self):
+        out = self.chart()
+        for text in ("remote-agents.active", "CP_STANDBY", "PodDisruptionBudget", "ValidatingAdmissionPolicy", "topologySpread", "active-route"):
+            self.assertNotIn(text, out)
+        self.assertIn("type: Recreate", self.deployment("controlplane"))
+
+    def test_two_replicas_in_two_nodes(self):
+        for app in ("controlplane", "web"):
+            on = self.deployment(app, *self.ON)
+            self.assertIn("replicas: 2", on)
+            self.assertIn("whenUnsatisfiable: DoNotSchedule", on)
+            self.assertIn("minDomains: 2", on)
+            loose = self.deployment(app, *self.ON, "--set", "highAvailability.distinctNodes=false")
+            self.assertIn("whenUnsatisfiable: ScheduleAnyway", loose)
+            self.assertNotIn("minDomains", loose)  # o Kubernetes recusa os dois juntos
+
+    def test_only_the_active_replica_gets_traffic(self):
+        out = self.chart(*self.ON)
+        self.assertRegex(out, r"selector: \{ app: controlplane, remote-agents.active: .true. \}")
+        self.assertNotIn("type: Recreate", self.deployment("controlplane", *self.ON))
+        self.assertEqual(out.count("kind: PodDisruptionBudget"), 2)
+
+    def test_permission_comes_with_its_limit(self):
+        out = self.chart(*self.ON, only="availability")
+        self.assertIn("resources: [pods], verbs: [list, patch]", out)
+        for kind in ("ValidatingAdmissionPolicy", "ValidatingAdmissionPolicyBinding"):
+            self.assertIn(f"kind: {kind}\n", out)
+        self.assertIn("validationActions: [Deny]", out)
+        self.assertIn("failurePolicy: Fail", out)
+
+    def test_refuses_what_would_not_work(self):
+        for text, args in {
+            "exige openbaoURL": ("--set", "highAvailability.enabled=true"),
+            "highAvailability.leaseSeconds": (*self.ON, "--set", "highAvailability.leaseSeconds=5"),
+        }.items():
+            out = render(*args, images=False, only=None)
+            self.assertNotEqual(out.returncode, 0)
+            self.assertIn(text, out.stderr)
+
+
 class SignaturesTest(unittest.TestCase):
     def policy(self, *args):
         out = signatures(*args)
