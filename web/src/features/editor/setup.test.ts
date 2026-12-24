@@ -10,6 +10,9 @@ const downloads = ["darwin-amd64", "darwin-arm64", "linux-amd64", "linux-arm64"]
 it("só deixa o programa rodar depois de conferir a soma", () => {
   const mac = installCommand(downloads[1], "https://agentes.example.com")
   expect(mac).toMatch(/curl .*\/downloads\/ra-editor-darwin-arm64 && [^]*shasum -a 256 -c && [^]*chmod \+x/)
+  // Numa atualização, o arquivo errado não toma o lugar do que já rodava.
+  expect(mac).not.toMatch(/curl -fsSo \S*ra-editor /)
+  expect(mac.trimEnd()).toMatch(/chmod \+x \S*\.new && \\\n {2}mv -f \S*ra-editor\.new \S*ra-editor$/)
   expect(mac).toContain("ab".repeat(32))
   expect(installCommand(downloads[2], "https://agentes.example.com")).toContain("| sha256sum -c &&")
 })

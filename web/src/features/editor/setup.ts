@@ -24,14 +24,19 @@ export function likelyDownload(downloads: EditorDownload[], agent: string): stri
   return (downloads.find((d) => d.name.endsWith(system)) ?? downloads[0])?.name ?? ""
 }
 
-/** Baixa, confere a soma e só então deixa rodar. O curl não marca o arquivo para o macOS o barrar. */
+/**
+ * Baixa com outro nome, confere a soma e só então deixa rodar, no lugar do anterior: numa
+ * atualização, o arquivo errado não toma o lugar do que já rodava. O curl não marca o arquivo
+ * para o macOS o barrar.
+ */
 export function installCommand({ name, sha256 }: EditorDownload, origin: string): string {
   const check = name.includes("darwin") ? "shasum -a 256 -c" : "sha256sum -c"
   return [
     "mkdir -p ~/.local/bin",
-    `curl -fsSo ${PROGRAM} ${origin}/downloads/${name}`,
-    `echo "${sha256}  $HOME/.local/bin/ra-editor" | ${check}`,
-    `chmod +x ${PROGRAM}`,
+    `curl -fsSo ${PROGRAM}.new ${origin}/downloads/${name}`,
+    `echo "${sha256}  $HOME/.local/bin/ra-editor.new" | ${check}`,
+    `chmod +x ${PROGRAM}.new`,
+    `mv -f ${PROGRAM}.new ${PROGRAM}`,
   ].join(" && \\\n  ")
 }
 
