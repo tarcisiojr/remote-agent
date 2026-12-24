@@ -78,3 +78,14 @@ it("sem resumo, a sessão é como sempre", async () => {
   expect(panel.queryByRole("checkbox")).toBeNull()
   expect(api.createSession).toHaveBeenCalledWith("sbx-1", undefined, undefined, {})
 })
+
+it("ao criar, o foco fica para o terminal; ao desistir, volta ao botão", async () => {
+  await open(false)
+  await userEvent.keyboard("{Escape}")
+  await waitFor(() => expect(screen.getByRole("button", { name: "Nova" })).toHaveFocus())
+  await userEvent.click(screen.getByRole("button", { name: "Nova" }))
+  await create(within(await screen.findByRole("dialog", { name: "Nova sessão" })))
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
+  await new Promise((done) => setTimeout(done, 50)) // a devolução vem um passo depois
+  expect(screen.getByRole("button", { name: "Nova" })).not.toHaveFocus()
+})

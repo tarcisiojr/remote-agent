@@ -1,4 +1,4 @@
-import { useState, type ReactElement } from "react"
+import { useRef, useState, type ReactElement } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 
 import { Button } from "@/components/ui/button"
@@ -53,6 +53,8 @@ export function NewSessionPopover({
   onCreated: (sandboxId: string, name: string) => void
 }) {
   const [open, setOpen] = useState(false)
+  // Criada a sessão, o foco é do terminal dela: devolvê-lo ao botão levaria as teclas.
+  const created = useRef(false)
   const [name, setName] = useState("")
   // Nulo, a pessoa não escolheu.
   const [picked, setPicked] = useState<string | null>(null)
@@ -91,6 +93,7 @@ export function NewSessionPopover({
         queryClient.invalidateQueries({ queryKey: queryKeys.sandboxes }),
         queryClient.invalidateQueries({ queryKey: queryKeys.sandboxPrompt(sandboxId) }),
       ])
+      created.current = true
       setOpen(false)
       setName("")
       setPicked(null)
@@ -110,11 +113,18 @@ export function NewSessionPopover({
 
   const inputId = `new-session-${sandboxId}`
   return (
-    <Popover open={open} onOpenChange={setOpen}>
+    <Popover
+      open={open}
+      onOpenChange={(next) => {
+        created.current = false
+        setOpen(next)
+      }}
+    >
       <PopoverTrigger render={trigger} />
       <PopoverContent
         aria-label="Nova sessão"
         align="start"
+        finalFocus={() => !created.current}
         className={cn("max-w-[calc(100vw-1rem)]", playbook.chosen ? "w-[28rem]" : "w-72")}
       >
         <form onSubmit={submit}>
