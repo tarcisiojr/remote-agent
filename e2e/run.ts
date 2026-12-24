@@ -6,7 +6,7 @@
  * control plane (CP_INSTANCE_ID) e o prefixo das redes. A limpeza só procura
  * por esse nome: outra plataforma no mesmo Docker não é tocada.
  */
-import { chmodSync, createWriteStream, mkdirSync, readdirSync, readFileSync, rmSync } from "node:fs"
+import { chmodSync, createWriteStream, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { spawn, type ChildProcess } from "node:child_process"
 import { createHash, randomBytes } from "node:crypto"
 import { hostname } from "node:os"
@@ -130,6 +130,17 @@ async function buildWeb() {
   // A trava do Vite impede dois builds do projeto na mesma saída; aqui cada execução tem a sua.
   const args = ["--dir", "web", "exec", "vite", "build", "--bypass-lock", "--outDir", join(platformDir, "web"), "--emptyOutDir"]
   await run("pnpm", args, { log: "web-build.log" })
+}
+
+/** O ra-editor desta máquina, onde a imagem web o serve: os cenários o baixam como a pessoa faria. */
+async function buildEditor() {
+  const system = await run("go", ["env", "GOHOSTOS", "GOHOSTARCH"])
+  const name = `ra-editor-${system.split("\n").join("-")}`
+  const folder = join(platformDir, "web/downloads")
+  mkdirSync(folder, { recursive: true })
+  await run("go", ["build", "-trimpath", "-o", join(folder, name), "./cmd/ra-editor"], { env: { CGO_ENABLED: "0" }, log: "go-build.log" })
+  const sum = createHash("sha256").update(readFileSync(join(folder, name))).digest("hex")
+  writeFileSync(join(folder, "SHA256SUMS"), `${sum}  ${name}\n`)
 }
 
 /**
@@ -327,7 +338,8 @@ async function main(playwrightArgs: string[]) {
     step("base da sandbox", buildSandboxBase),
     !browses ? Promise.resolve("") : step("navegador das sandboxes", buildBrowser),
     step("binários", () => buildBinaries(arch)),
-    step("interface", buildWeb),
+    // O build da interface esvazia a pasta: o programa vai depois.
+    step("interface", () => buildWeb().then(buildEditor)),
     step("navegador", () => run("pnpm", ["--dir", "e2e", "exec", "playwright", "install", "--only-shell", "chromium"], { log: "navegador.log" })),
     writeCertificate(),
   ])
