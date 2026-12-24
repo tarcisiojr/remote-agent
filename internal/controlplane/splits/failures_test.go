@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -175,5 +176,61 @@ func TestOrigemQueNaoSeDivide(t *testing.T) {
 		if _, err := h.s.Create(ctx, h.Ana, req); !errors.Is(err, c.want) {
 			t.Errorf("%s: %v", id, err)
 		}
+	}
+}
+
+// Entre a rotina ver a parte e agir, a pessoa pode ter mudado tudo: vale o que ela fez.
+func TestAPessoaMudaNoMeioDaRodada(t *testing.T) {
+	meanwhile := func(h *scene, method string, act func() error) {
+		var done atomic.Bool // o que act faz também usa o banco
+		h.db.Before = func(called string) {
+			if called == method && !done.Swap(true) {
+				h.must(act())
+			}
+		}
+	}
+
+	h := newScene(t)
+	id := h.create(request("api", "tela"))
+	h.round() // a sandbox de p1 está pronta, e o agente ainda não abriu
+	meanwhile(h, "GetSplit", func() error { return h.s.Cancel(ctx, h.Ana, id) })
+	h.rounds(2)
+	if len(h.sessions.Created) != 0 {
+		t.Error("o agente abriu depois do cancelamento")
+	}
+
+	h = newScene(t)
+	id = h.create(request("api", "tela"))
+	h.rounds(3)
+	h.must(h.Svc.Delete(ctx, h.Ana, h.part(id, "p1").SandboxID))
+	h.Svc.Wait()
+	meanwhile(h, "GetSandbox", func() error { return h.s.Skip(ctx, h.Ana, id, "p1") })
+	h.round()
+	if p := h.part(id, "p1"); p.State != cp.PartSkipped {
+		t.Errorf("a parte dispensada virou %s", p.State)
+	}
+}
+
+// Quem perde o acesso com a sandbox já pronta não tem um agente aberto em seu nome.
+func TestContaBloqueadaNaoAbreAgente(t *testing.T) {
+	h := newScene(t)
+	h.create(request("api", "tela"))
+	h.round()
+	h.must(h.Store.SetUserAccess(ctx, h.Ana.ID, h.Ana.Role, true))
+	h.rounds(3)
+	if len(h.sessions.Created) != 0 {
+		t.Errorf("abriu %d", len(h.sessions.Created))
+	}
+}
+
+func TestAPropostaRespeitaAsRegras(t *testing.T) {
+	h := newScene(t)
+	origin := cptest.RunningSandboxOn(t, h.Env, h.Ana, repo)
+	if _, err := h.s.Propose(ctx, origin.ID, request("a", "b", "c", "d", "e")); !errors.Is(err, cp.ErrInvalidInput) {
+		t.Errorf("partes demais: %v", err)
+	}
+	h.policy(func(p *cp.TeamPolicy) { p.Split.Enabled = new(false) })
+	if _, err := h.s.Propose(ctx, origin.ID, request("a", "b")); !errors.Is(err, cp.ErrForbidden) {
+		t.Errorf("com a regra desligada: %v", err)
 	}
 }
