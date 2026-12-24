@@ -359,7 +359,7 @@ func TestLigarORegistryParado(t *testing.T) {
 	}
 	d.fail, d.stuck = "", true
 	d.registry.down = true
-	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Millisecond)
+	ctx, cancel := context.WithTimeout(t.Context(), time.Second) // sobra para os pedidos antes da espera
 	defer cancel()
 	if err := k.StartRegistry(ctx); err == nil || !strings.Contains(err.Error(), "o registry responder") {
 		t.Errorf("não voltou: %v", err)
