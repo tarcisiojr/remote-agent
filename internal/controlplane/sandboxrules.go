@@ -10,7 +10,8 @@ import (
 
 // SandboxRules é o que a organização ou o time escolhe sobre as sandboxes. Campo
 // ausente herda: no time, da organização; na organização, o padrão, que permite, menos em
-// PublishPrints e Editor. O time só desliga e encurta.
+// PublishPrints e Editor. O time só desliga e encurta. ConfirmLogin,
+// que protege, ele só liga.
 type SandboxRules struct {
 	// Docker deixa criar sandboxes de blueprints com Docker. As que já existem
 	// ficam como estão.
@@ -32,6 +33,9 @@ type SandboxRules struct {
 	Editor *bool `json:"editor,omitempty"`
 	// EditorSeconds é por quanto tempo vale cada acesso.
 	EditorSeconds *int64 `json:"editorSeconds,omitempty"`
+	// ConfirmLogin pergunta à pessoa quando o login de um agente passa a ser de outra conta, e
+	// não liga sandbox nenhuma dela até a resposta. O time só a liga.
+	ConfirmLogin *bool `json:"confirmLogin,omitempty"`
 }
 
 // SandboxPolicy é o que as sandboxes podem ter, com a origem de cada valor.
@@ -46,6 +50,8 @@ type SandboxPolicy struct {
 
 	Editor        Toggle  `json:"editor"`
 	EditorSeconds Setting `json:"editorSeconds"`
+	// ConfirmLogin diz se a troca de conta do login de um agente espera a pessoa.
+	ConfirmLogin Toggle `json:"confirmLogin"`
 }
 
 // EffectiveSandbox junta a organização e o time. team nil é um recurso pessoal.
@@ -58,12 +64,14 @@ func EffectiveSandbox(org SandboxRules, team *SandboxRules) SandboxPolicy {
 		return onlyOff(Toggle{value, origin}, team)
 	}
 	seconds, origin := effective(int64(defaultEditorSeconds), org.EditorSeconds, nil)
+	confirm, from := effective(true, org.ConfirmLogin, nil)
 	return SandboxPolicy{
 		Editor: rule(false, org.Editor, team.Editor), EditorSeconds: atMost(Setting{seconds, origin}, team.EditorSeconds),
 		Docker: rule(true, org.Docker, team.Docker), Preview: rule(true, org.Preview, team.Preview), Browser: rule(true, org.Browser, team.Browser),
 		PublishPrints: rule(false, org.PublishPrints, team.PublishPrints),
 		TeamVariables: rule(true, org.TeamVariables, team.TeamVariables),
 		TaskVariables: rule(true, org.TaskVariables, team.TaskVariables),
+		ConfirmLogin:  onlyOn(Toggle{confirm, from}, team.ConfirmLogin),
 	}
 }
 

@@ -373,6 +373,8 @@ var adminRoutes = []string{
 
 // otherRoutes não têm quem as recuse por pessoa, ou são testadas à parte.
 var otherRoutes = map[string]string{
+	"POST /agent-logins/{agent}/confirm":           "o login da própria pessoa; ver TestSoAPessoaRespondePeloLogin",
+	"POST /agent-logins/{agent}/erase":             "o login da própria pessoa; ver TestSoAPessoaRespondePeloLogin",
 	"POST /chat/accounts/{service}/code":           "liga a conta à própria pessoa; ver TestChatPelaAPI",
 	"DELETE /chat/accounts/{service}":              "a conta da própria pessoa; ver TestChatPelaAPI",
 	"DELETE /me/logins/{id}":                       "o login é procurado só entre os da pessoa; ver TestOndeEstouConectado",
@@ -529,6 +531,7 @@ var openRoutes = map[string]string{
 	"POST /network/requests":                "pede por um blueprint que a pessoa usa ou por um time dela; ver TestQuemPodePedir e TestQuemPedePeloTime",
 	"GET /usage":                            "o próprio uso; o de um time e o da organização, em TestQuemVeCadaUso",
 	"GET /usage/export":                     "o próprio uso; o de um time e o da organização, em TestQuemVeCadaUso",
+	"GET /agent-logins":                     "os logins da própria pessoa, em TestSoAPessoaRespondePeloLogin",
 	"GET /chat/accounts":                    "as contas de chat da própria pessoa",
 }
 

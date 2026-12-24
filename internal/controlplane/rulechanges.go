@@ -197,6 +197,13 @@ var ruleLoosens = map[string]loosens{
 	"sandbox.browser":       switchesOn(func(p TeamPolicy) bool { return EffectiveSandbox(p.Sandbox, nil).Browser.Value }),
 	"sandbox.teamVariables": switchesOn(func(p TeamPolicy) bool { return EffectiveSandbox(p.Sandbox, nil).TeamVariables.Value }),
 	"sandbox.taskVariables": switchesOn(func(p TeamPolicy) bool { return EffectiveSandbox(p.Sandbox, nil).TaskVariables.Value }),
+	// Esta protege: desligada, abre. No time, desligar é deixar o que a organização deixa.
+	"sandbox.confirmLogin": func(from, to TeamPolicy, team bool) bool {
+		asks := func(p TeamPolicy) bool {
+			return p.Sandbox.ConfirmLogin == nil && !team || p.Sandbox.ConfirmLogin != nil && *p.Sandbox.ConfirmLogin
+		}
+		return asks(from) && !asks(to)
+	},
 	// No time, não escolher é deixar o que a organização deixa.
 	"sandbox.publishPrints": func(from, to TeamPolicy, team bool) bool {
 		allows := func(p TeamPolicy) bool {

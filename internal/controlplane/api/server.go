@@ -165,6 +165,7 @@ func (s *Server) Handler() http.Handler {
 	s.limitRoutes(mux)
 	s.teamRoutes(mux)
 	s.agentRoutes(mux)
+	s.agentLoginRoutes(mux)
 	s.tokenRoutes(mux)
 	s.scimRoutes(mux)
 	s.usageRoutes(mux)

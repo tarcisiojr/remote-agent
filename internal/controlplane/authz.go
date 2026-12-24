@@ -209,6 +209,9 @@ const (
 	ManageOwnMCP Action = "profile:mcp_manage"
 	// DeleteOwnMCP apaga os servidores MCP da própria pessoa, com a credencial.
 	DeleteOwnMCP Action = "profile:mcp_delete"
+	// ManageAgentLogins vê de que conta é o login de cada agente da própria pessoa e responde se
+	// foi ela que o trocou. Fora de scopes.go: um token de API, que um agente pode ter, não responde.
+	ManageAgentLogins Action = "profile:agent_logins"
 	// ConnectMCP autoriza a plataforma num servidor MCP com a conta da própria pessoa.
 	ConnectMCP Action = "profile:mcp_connect"
 	// DisconnectMCP vê e desfaz as conexões da própria pessoa.
@@ -386,13 +389,14 @@ var rules = map[Action][]Relation{
 	ViewSandboxVariables: {IsOwner},
 	FreeSandboxVariable:  {IsOwner},
 
-	ViewProfile:   {IsOwner, IsFormerOwner},
-	EditProfile:   {IsOwner},
-	DeleteProfile: {IsOwner, IsFormerOwner},
-	ManageOwnMCP:  {IsOwner},
-	DeleteOwnMCP:  {IsOwner, IsFormerOwner},
-	ConnectMCP:    {IsOwner},
-	DisconnectMCP: {IsOwner, IsFormerOwner},
+	ViewProfile:       {IsOwner, IsFormerOwner},
+	EditProfile:       {IsOwner},
+	DeleteProfile:     {IsOwner, IsFormerOwner},
+	ManageOwnMCP:      {IsOwner},
+	DeleteOwnMCP:      {IsOwner, IsFormerOwner},
+	ConnectMCP:        {IsOwner},
+	ManageAgentLogins: {IsOwner},
+	DisconnectMCP:     {IsOwner, IsFormerOwner},
 
 	// Quem deixou de operar agentes ainda pode apagar os tokens que deixou.
 	ViewConnection:   {IsOwner, IsFormerOwner},

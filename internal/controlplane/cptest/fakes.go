@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"remote-agents/internal/adapter"
 	cp "remote-agents/internal/controlplane"
 	"remote-agents/internal/controlplane/memstore"
 	"remote-agents/internal/controlplane/provider"
@@ -38,6 +39,8 @@ type Provider struct {
 	Hook func(call string)
 	// Reachable é quem está de pé na rede das sandboxes.
 	Reachable []provider.Endpoint
+	// Logins são os guardados em cada volume; ver SetLogin.
+	Logins map[string][]protocol.SavedLogin
 }
 
 // Endpoints devolve Reachable.
@@ -237,6 +240,37 @@ func (f *Provider) VolumeSize(_ context.Context, _, name string) (int64, error) 
 		return 0, provider.ErrVolumeMissing
 	}
 	return 3 << 30, f.Record("size " + name)
+}
+
+// SavedLogins devolve Logins, por volume. Não entra em Calls: roda antes de tudo o que liga.
+func (f *Provider) SavedLogins(_ context.Context, _, volume string) ([]protocol.SavedLogin, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.Logins[volume], f.Fail["logins"]
+}
+
+// EraseLogin tira de Logins o do agente dono do arquivo.
+func (f *Provider) EraseLogin(_ context.Context, _, volume, file string) error {
+	if err := f.Record("erase-login " + volume + " " + file); err != nil {
+		return err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.Logins[volume] = slices.DeleteFunc(f.Logins[volume], func(l protocol.SavedLogin) bool {
+		a, _ := adapter.ByID(l.Agent)
+		return a.LoginFile() == file
+	})
+	return nil
+}
+
+// SetLogin troca o login de um agente da pessoa, como uma sandbox dela faria.
+func (f *Provider) SetLogin(userID, agent, account string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.Logins == nil {
+		f.Logins = map[string][]protocol.SavedLogin{}
+	}
+	f.Logins[cp.LoginVolume(userID)] = []protocol.SavedLogin{{Agent: agent, Account: account}}
 }
 
 // Builder é um provider que também constrói imagens; Build decide o resultado.

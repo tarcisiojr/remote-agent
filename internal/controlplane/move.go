@@ -107,7 +107,11 @@ func (s *Service) MoveSandbox(ctx context.Context, user User, id, blueprintID st
 // move faz a troca em segundo plano. remember deixa o repositório começar no blueprint novo.
 func (s *Service) move(ctx context.Context, user User, old, moved Sandbox, bp Blueprint, agentContinues, remember bool) error {
 	start := time.Now()
-	err := s.stopForMove(ctx, old)
+	// Antes de parar a atual: até a pessoa responder, a nova não ligaria.
+	err := s.checkLogins(ctx, moved)
+	if err == nil {
+		err = s.stopForMove(ctx, old)
+	}
 	if err == nil { // parada, ninguém mais digita nela
 		err = s.store.CopySandboxDrivers(ctx, old.ID, moved.ID, s.now().UTC())
 	}

@@ -103,6 +103,8 @@ var tokenRoutes = map[string][]cp.Scope{
 
 // browserRoutes nunca aceitam um token, nem com todos os escopos.
 var browserRoutes = []string{
+	// Dizer que foi a pessoa que trocou a conta do agente: um agente não pode responder por ela.
+	"GET /agent-logins", "POST /agent-logins/{agent}/confirm", "POST /agent-logins/{agent}/erase",
 	// Ligar o teste, testar e emprestar a conta de código à manutenção.
 	"PUT /blueprints/{id}/upkeep", "POST /blueprints/{id}/runs", "DELETE /blueprints/{id}/runs/{run}", "GET /blueprints/{id}/workspace",
 	// O que dá acesso à tela, aos arquivos e às portas da sandbox.

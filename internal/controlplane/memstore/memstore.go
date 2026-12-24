@@ -88,6 +88,7 @@ type Store struct {
 	recordings     []*savedRecording         // na ordem de criação
 	flowCards      map[cardKey]cp.FlowCard
 	reviews        map[string]cp.Review
+	agentLogins    map[string][]cp.AgentLogin // por pessoa, na ordem do agente
 	fixes          map[string]cp.ChangeFix
 	splits         map[string]cp.Split
 
@@ -110,12 +111,12 @@ type Store struct {
 // New cria um Store vazio.
 func New() *Store {
 	return &Store{
-		users:         map[string]cp.User{},
-		upkeep:        map[string]cp.Upkeep{},
-		prompts:       map[string]cp.FirstPrompt{},
-		prints:        map[string][]savedPrint{},
-		flowCards:     map[cardKey]cp.FlowCard{},
-		reviews:       map[string]cp.Review{},
+		users:     map[string]cp.User{},
+		upkeep:    map[string]cp.Upkeep{},
+		prompts:   map[string]cp.FirstPrompt{},
+		prints:    map[string][]savedPrint{},
+		flowCards: map[cardKey]cp.FlowCard{},
+		reviews:   map[string]cp.Review{}, agentLogins: map[string][]cp.AgentLogin{},
 		fixes:         map[string]cp.ChangeFix{},
 		splits:        map[string]cp.Split{},
 		sessions:      map[string]cp.WebLogin{},

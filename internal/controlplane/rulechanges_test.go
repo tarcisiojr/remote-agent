@@ -65,6 +65,9 @@ func TestRuleChanges(t *testing.T) {
 		"o preview do convite":      {TeamPolicy{}, TeamPolicy{Sharing: Sharing{Preview: new(true)}}, true, "[sharing.preview de herdado para true (afrouxou)]"},
 		"o time volta a seguir":     {TeamPolicy{Sharing: Sharing{Preview: new(false)}}, TeamPolicy{}, false, "[sharing.preview de false para herdado (afrouxou)]"},
 		"sem Docker, com preview":   {sandbox(SandboxRules{Preview: new(false)}), sandbox(SandboxRules{Docker: new(false)}), true, "[sandbox.docker de herdado para false sandbox.preview de false para herdado (afrouxou)]"},
+		"sem perguntar do login":    {TeamPolicy{}, sandbox(SandboxRules{ConfirmLogin: new(false)}), true, "[sandbox.confirmLogin de herdado para false (afrouxou)]"},
+		"o login volta à pergunta":  {sandbox(SandboxRules{ConfirmLogin: new(false)}), TeamPolicy{}, true, "[sandbox.confirmLogin de false para herdado]"},
+		"o time deixa de perguntar": {sandbox(SandboxRules{ConfirmLogin: new(true)}), TeamPolicy{}, false, "[sandbox.confirmLogin de true para herdado (afrouxou)]"},
 	} {
 		compare := TeamChanges
 		if c.org {
@@ -72,6 +75,23 @@ func TestRuleChanges(t *testing.T) {
 		}
 		if got := fmt.Sprint(compare(c.from, c.to)); got != c.want {
 			t.Errorf("%s: %s, esperado %s", name, got, c.want)
+		}
+	}
+}
+
+// A regra que protege é o contrário das outras: o time só a liga.
+func TestRegraDoLoginSoOTimeLiga(t *testing.T) {
+	for name, c := range map[string]struct {
+		org, team *bool
+		want      Toggle
+	}{
+		"de fábrica":            {nil, nil, Toggle{true, FromInstallation}},
+		"a organização desliga": {new(false), nil, Toggle{false, FromOrganization}},
+		"o time liga":           {new(false), new(true), Toggle{true, FromTeam}},
+		"o time não desliga":    {nil, new(false), Toggle{true, FromInstallation}},
+	} {
+		if got := EffectiveSandbox(SandboxRules{ConfirmLogin: c.org}, &SandboxRules{ConfirmLogin: c.team}).ConfirmLogin; got != c.want {
+			t.Errorf("%s: %+v, esperado %+v", name, got, c.want)
 		}
 	}
 }

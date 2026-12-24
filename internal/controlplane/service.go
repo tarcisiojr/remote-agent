@@ -193,6 +193,7 @@ type ServiceStore interface {
 	AccountStore
 	VariableStore
 	TaskVariableStore
+	AgentLoginStore
 	UsageStore
 	BudgetStore
 	GetUser(ctx context.Context, id string) (User, error)
@@ -432,6 +433,9 @@ func (s *Service) CreateSandbox(ctx context.Context, user User, req CreateSandbo
 func (s *Service) provision(ctx context.Context, user User, sb Sandbox, bp Blueprint) {
 	start := time.Now()
 	spec, err := s.newSpec(ctx, user, sb, bp)
+	if err == nil && spec.LoginVolume != "" {
+		err = s.checkLogins(ctx, sb)
+	}
 	var base RepoBase
 	known, fresh := false, false
 	if err == nil && s.wantsRepoBase(sb, bp) {
@@ -823,11 +827,15 @@ func (s *Service) Resume(ctx context.Context, user User, id string) (Sandbox, er
 		return nil
 	}
 	return s.changeState(ctx, user, id, EventResume, ResumeSandbox, "sandbox.resume", enter, func(ctx context.Context, sb Sandbox) (done outcome, err error) {
+		var login error // a recusa pelo login dos agentes
 		defer func() {
 			err = keepLoss(sb, err)
-			var refusal *ImageError
-			done.refused = sb.State == StateSuspended && errors.As(err, &refusal)
+			_, image := errors.AsType[*ImageError](err)
+			done.refused = sb.State == StateSuspended && (image || login != nil)
 		}()
+		if login = s.checkLogins(ctx, sb); login != nil {
+			return outcome{}, login
+		}
 		bp, err := s.blueprints.ByID(ctx, sb.Blueprint)
 		if sb.ProviderRef == "" {
 			// Falhou antes de existir: provisiona do zero.

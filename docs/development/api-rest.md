@@ -400,6 +400,9 @@ Endereços relativos a `/api/v1`.
 | `PUT /chat/channels/{service}` | Liga, desliga ou troca os segredos de `slack` (`signingSecret` e `botToken`) ou `google-chat` (`serviceAccount`), com `{enabled, secrets}`. O serviço confere os segredos antes de eles serem guardados no cofre (422 se recusar); o que não vier fica como está. Os de outro app desfazem as contas ligadas |
 | `POST /chat/channels/{service}/test` | Confere os segredos guardados com o serviço |
 | `DELETE /chat/channels/{service}` | Apaga o canal, os segredos e as contas ligadas |
+| `GET /agent-logins` | De que conta é o login de cada agente de quem pede ([guia](../operations/login-dos-agentes.md)): `{confirm, items: [{agent, name, state, account, previous, hint, seenAt, askedAt}]}`. `state` é `apart` (não divide o login), `unchecked` (divide, e a plataforma não sabe ler a conta), `none`, `known`, `unknown` ou `asked` (mudou, e espera a resposta). `confirm` diz se a organização manda perguntar |
+| `POST /agent-logins/{agent}/confirm` | "Fui eu": aceita a conta que a pessoa viu, `{account}` (409 se ela mudou de novo). Só pelo navegador |
+| `POST /agent-logins/{agent}/erase` | "Não fui eu": apaga o login daquela conta, `{account}`. Só pelo navegador |
 | `GET /chat/accounts` | Os canais ligados e a conta de quem pede em cada um: `{items: [{service, name, app, linked, as, id, linkedAt}], content}`. `id` é o identificador da conta no serviço. `content` diz se a organização deixa conversar |
 | `POST /chat/accounts/{service}/code` | Gera o código que a pessoa manda ao app, `{code, expiresAt}`: vale 10 minutos e uma vez, e cancela o anterior |
 | `DELETE /chat/accounts/{service}` | Desliga a conta de quem pede |

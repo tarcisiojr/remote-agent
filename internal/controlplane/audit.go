@@ -35,6 +35,7 @@ var openDetails = []string{
 	// As dos servidores pessoais (mcp.personal_*) ficam de fora. Do lado do servidor, todos são a
 	// mesma conta: só aqui se sabe quem usou o quê.
 	"mcp.create", "mcp.update", "mcp.delete", "mcp.changed", "mcp.use", "mcp.issuer", "mcp.login_connect", "mcp.login_disconnect", "mcp.login_failed", "mcp.login_tasks",
+	"agent_login.first", "agent_login.changed", "agent_login.confirm", "agent_login.erase",
 	"platform.key_changed", "images.cleanup", "images.cleanup_mode", "images.compact", "limits.update", "agents.update", "agents.save", "network.allow", "network.block", "network.remove", "network.identity",
 	"network.request", "network.withdraw", "network.approve", "network.reject", "network.grant_revoke", "network.grant_expire",
 	"notifications.google_chat", "chat.channel", "chat.link", "chat.unlink", "chat.message", "chat.mute", "theme.install",

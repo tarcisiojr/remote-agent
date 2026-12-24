@@ -42,6 +42,7 @@ import (
 	"remote-agents/internal/controlplane/tokens"
 	"remote-agents/internal/controlplane/webcookie"
 	"remote-agents/internal/controlplane/webhooks"
+	"remote-agents/internal/protocol"
 )
 
 type nopProvider struct{}
@@ -66,7 +67,11 @@ func (nopProvider) CopyVolume(context.Context, string, string, string) error {
 	return nil
 }
 
-func (nopProvider) VolumeSize(context.Context, string, string) (int64, error)    { return 0, nil }
+func (nopProvider) VolumeSize(context.Context, string, string) (int64, error) { return 0, nil }
+func (nopProvider) SavedLogins(context.Context, string, string) ([]protocol.SavedLogin, error) {
+	return nil, nil
+}
+func (nopProvider) EraseLogin(context.Context, string, string, string) error     { return nil }
 func (nopProvider) SnapshotVolume(context.Context, string, string, string) error { return nil }
 
 // fakeRelay registra o que chegou "ao Relay".

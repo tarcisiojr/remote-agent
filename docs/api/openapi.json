@@ -403,6 +403,87 @@
         },
         "additionalProperties": false
       },
+      "AgentLoginAnswerInput": {
+        "type": "object",
+        "properties": {
+          "account": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "AgentLoginList": {
+        "type": "object",
+        "properties": {
+          "confirm": {
+            "$ref": "#/components/schemas/Toggle"
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AgentLoginView"
+            }
+          }
+        },
+        "required": [
+          "confirm",
+          "items"
+        ]
+      },
+      "AgentLoginView": {
+        "type": "object",
+        "properties": {
+          "agent": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "apart",
+              "unchecked",
+              "none",
+              "unknown",
+              "known",
+              "asked"
+            ]
+          },
+          "account": {
+            "type": "string"
+          },
+          "previous": {
+            "type": "string"
+          },
+          "askedAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "seenAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "hint": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "agent",
+          "name",
+          "state",
+          "account"
+        ]
+      },
       "AgentSettingsInput": {
         "type": "object",
         "properties": {
@@ -9585,6 +9666,9 @@
           },
           "editorSeconds": {
             "$ref": "#/components/schemas/Setting"
+          },
+          "confirmLogin": {
+            "$ref": "#/components/schemas/Toggle"
           }
         },
         "required": [
@@ -9595,7 +9679,8 @@
           "taskVariables",
           "publishPrints",
           "editor",
-          "editorSeconds"
+          "editorSeconds",
+          "confirmLogin"
         ]
       },
       "SandboxRules": {
@@ -9647,6 +9732,12 @@
             "type": [
               "null",
               "integer"
+            ]
+          },
+          "confirmLogin": {
+            "type": [
+              "null",
+              "boolean"
             ]
           }
         }
@@ -9700,6 +9791,12 @@
             "type": [
               "null",
               "integer"
+            ]
+          },
+          "confirmLogin": {
+            "type": [
+              "null",
+              "boolean"
             ]
           }
         },
@@ -15182,6 +15279,149 @@
         "summary": "Lista os tokens de API de todos",
         "tags": [
           "access"
+        ]
+      }
+    },
+    "/api/v1/agent-logins": {
+      "get": {
+        "description": "Com `state` igual a `asked`, o login mudou de conta, e nenhuma sandbox da pessoa liga até ela responder. `confirm` diz se a regra vale em alguma sandbox da pessoa, pessoal ou de um time dela.\n\nSó pelo navegador: não aceita token de API.",
+        "operationId": "getAgentLogins",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentLoginList"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Diz de que conta é o login de cada agente da pessoa",
+        "tags": [
+          "agent-logins"
+        ]
+      }
+    },
+    "/api/v1/agent-logins/{agent}/confirm": {
+      "post": {
+        "description": "`account` é a conta que a tela mostrou, e pode ser vazia. Se o login mudou de novo, a resposta é 409.\n\nSó pelo navegador: não aceita token de API.",
+        "operationId": "postAgentLoginsByAgentConfirm",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "agent",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "allOf": [
+                  {
+                    "$ref": "#/components/schemas/AgentLoginAnswerInput"
+                  },
+                  {
+                    "required": [
+                      "account"
+                    ]
+                  }
+                ]
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Confirma que foi a própria pessoa que trocou de conta",
+        "tags": [
+          "agent-logins"
+        ]
+      }
+    },
+    "/api/v1/agent-logins/{agent}/erase": {
+      "post": {
+        "description": "A conta dele deixa de ser aceita sem perguntar. A pessoa entra de novo na próxima sandbox.\n\nSó pelo navegador: não aceita token de API.",
+        "operationId": "postAgentLoginsByAgentErase",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "agent",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "allOf": [
+                  {
+                    "$ref": "#/components/schemas/AgentLoginAnswerInput"
+                  },
+                  {
+                    "required": [
+                      "account"
+                    ]
+                  }
+                ]
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Apaga o login guardado de um agente",
+        "tags": [
+          "agent-logins"
         ]
       }
     },

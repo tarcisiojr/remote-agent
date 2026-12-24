@@ -36,6 +36,11 @@ func (s *Service) ClaimWarm(ctx context.Context, owner User, pool, blueprint, co
 	if !sb.BornWith(own) {
 		return sb, fmt.Errorf("%w: a reserva é de antes de mudar as variáveis que as tarefas recebem", ErrInvalidInput)
 	}
+	if sb.State != StateSuspended { // a suspensa é conferida ao ligar
+		if err := s.checkLogins(ctx, sb); err != nil {
+			return sb, err
+		}
+	}
 	s.Audit(ctx, owner, "sandbox.claim", sb.ID, "reserva="+pool)
 	if title, err := cleanTitle(title); err == nil && title != "" {
 		if err := s.store.SetSandboxTitle(ctx, sb.ID, title, false); err != nil {
