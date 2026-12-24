@@ -429,6 +429,13 @@ export const POLICY_RULES: Record<string, PolicyRule> = {
     opening:
       "Cada pessoa poderá dar aos agentes dela ferramentas de fora, com a própria credencial. O que esses servidores devolvem é escrito por terceiros.",
   },
+  "profiles.mcpLogins": {
+    label: "Login de cada pessoa em servidores MCP",
+    value: allowed,
+    closing: "Os agentes deixam de alcançá-los na hora. As conexões ficam guardadas até cada pessoa desfazer a sua.",
+    opening:
+      "Os agentes de cada pessoa poderão usar um servidor de fora com tudo o que a conta dela permitir ali. O token fica na plataforma.",
+  },
   "profiles.maxMcpServers": {
     label: "Servidores MCP por perfil",
     value: count,

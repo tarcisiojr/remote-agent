@@ -15,7 +15,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import { useConnections } from "@/features/connections/use-connections"
 import { repoProvider, SCM } from "@/lib/scm"
 import type { HeaderAction } from "./header-space"
-import { WaitingBadge, waitingLabel, type Waiting } from "./waiting-badge"
+import { WaitingBadge, waitingLabel, waitingTotal, type Waiting } from "./waiting-badge"
 
 /** Ações que não couberam no cabeçalho, na mesma ordem de uso. */
 export function MoreMenu({
@@ -35,7 +35,7 @@ export function MoreMenu({
   const chosen = useRef<HeaderAction | null>(null)
   const { short } = SCM[repoProvider(repoUrl, useConnections().data)]
   // Com o sino no menu, é este botão que mostra que alguém espera.
-  const total = waiting.sessions + waiting.accounts
+  const total = waitingTotal(waiting)
   const alerts = actions.includes("alerts") ? total : 0
   const items: Record<HeaderAction, ReactNode> = {
     alerts: (

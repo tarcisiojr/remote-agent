@@ -46,11 +46,13 @@ const profilePolicyCopy = ({
   commands,
   personalPlaybooks,
   personalMcp,
+  mcpLogins,
 }: TeamProfilePolicy): TeamProfilePolicy => ({
   personalSkills,
   commands,
   personalPlaybooks,
   personalMcp,
+  mcpLogins,
 })
 
 /**

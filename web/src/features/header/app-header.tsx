@@ -11,6 +11,7 @@ import type { useBrowserNotices } from "@/features/alerts/use-alert-notices"
 import { useProductName } from "@/features/auth/use-product-name"
 import { ChangesSheet } from "@/features/changes/changes-sheet"
 import { useStoppedAccounts } from "@/features/connections/use-connections"
+import { useStoppedMcpLogins } from "@/features/connections/use-mcp-logins"
 import { canOpenSessions, type SandboxView, type SessionView } from "@/features/sessions/model"
 import { SessionTitle } from "@/features/sessions/session-title"
 import { SharePopover } from "@/features/sharing/share-popover"
@@ -51,6 +52,7 @@ interface AppHeaderProps {
   onSecret: (name: string) => void
   /** Abre as contas de código, para conectar de novo a que parou. */
   onAccounts: (account: Connection) => void
+  onMcpLogins: () => void
   onEnded: (session: SessionView) => void
   onAttach: () => void
   /** Devolve o foco ao terminal. */
@@ -78,7 +80,12 @@ export function AppHeader(props: AppHeaderProps) {
 
   const focused = mode === "focus" && selection !== null
   const accounts = useStoppedAccounts()
-  const waiting = { sessions: sessions.filter((s) => s.alert?.waiting).length, accounts: accounts.length }
+  const logins = useStoppedMcpLogins()
+  const waiting = {
+    sessions: sessions.filter((s) => s.alert?.waiting).length,
+    accounts: accounts.length,
+    logins: logins.length,
+  }
   const repoUrl = sandbox?.repoUrl ?? ""
   const shareable = focused && session !== null && sandbox !== null && allows(sandbox, "sandbox:share")
   const sharing = useSessionShares(session?.sandboxId ?? "", session?.name ?? "", {
@@ -202,11 +209,13 @@ export function AppHeader(props: AppHeaderProps) {
             menu={hidden.includes("alerts") ? menu : undefined}
             sessions={sessions}
             accounts={accounts}
+            logins={logins}
             waiting={waiting}
             now={now}
             onOpen={onOpen}
             onSecret={props.onSecret}
             onAccounts={props.onAccounts}
+            onMcpLogins={props.onMcpLogins}
             notices={props.notices}
           />
           {mode !== "overview" && !modes && !hidden.includes("overview") && (

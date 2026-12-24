@@ -89,6 +89,9 @@ export const queryKeys = {
   playbookExamples: ["playbook-examples"],
   playbookUses: (id: string) => ["profiles", "playbook-uses", id],
   mcpServers: (level: string) => ["profiles", "mcp-servers", level],
+  /** Dentro de perfis: mudar um servidor pode desfazer conexões. */
+  mcpLogins: ["profiles", "mcp-logins"],
+  mcpAuthorization: (id: string) => ["mcp-authorization", id],
   profilePolicy: ["profiles", "policy"],
   teamProfilePolicy: (teamId: string) => ["profiles", "team-policy", teamId],
   sandboxProfile: (sandboxId: string) => ["profiles", "sandbox", sandboxId],

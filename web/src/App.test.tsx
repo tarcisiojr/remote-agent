@@ -242,3 +242,17 @@ it("de volta do servidor de código, abre as contas com o resultado", async () =
   expect(await screen.findByText("A conta não foi conectada")).toBeInTheDocument()
   expect(window.location.search).toBe("")
 })
+
+it("de volta do login num servidor MCP, abre os perfis com o resultado", async () => {
+  window.history.replaceState(null, "", "/?mcp_login_error=other")
+  renderWithQuery(
+    <ThemeProvider>
+      <AuthGate>
+        <App />
+      </AuthGate>
+    </ThemeProvider>
+  )
+  expect(await screen.findByText("O login não foi concluído")).toBeInTheDocument()
+  expect(screen.getByText(/começou em outra sessão/)).toBeInTheDocument()
+  expect(window.location.search).toBe("")
+})

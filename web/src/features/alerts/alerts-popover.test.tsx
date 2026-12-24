@@ -3,7 +3,7 @@ import { render, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { expect, it, vi } from "vitest"
 
-import type { Connection } from "@/lib/api"
+import type { Connection, OwnMcpLogin } from "@/lib/api"
 import { renderWithQuery } from "@/test/render"
 import { makeSession } from "@/test/session"
 import { AlertsPopover } from "./alerts-popover"
@@ -16,16 +16,22 @@ const now = new Date("2026-12-20T12:00:00Z")
 const notices = { supported: true, enabled: false, blocked: false, setEnabled: vi.fn() }
 
 function Bell(props: Partial<ComponentProps<typeof AlertsPopover>>) {
-  const { sessions = [], accounts = [] } = props
+  const { sessions = [], accounts = [], logins = [] } = props
   return (
     <AlertsPopover
       sessions={sessions}
       accounts={accounts}
-      waiting={{ sessions: sessions.filter((s) => s.alert?.waiting).length, accounts: accounts.length }}
+      logins={logins}
+      waiting={{
+        sessions: sessions.filter((s) => s.alert?.waiting).length,
+        accounts: accounts.length,
+        logins: logins.length,
+      }}
       now={now}
       onOpen={vi.fn()}
       onSecret={vi.fn()}
       onAccounts={vi.fn()}
+      onMcpLogins={vi.fn()}
       notices={notices}
       {...props}
     />
@@ -91,6 +97,15 @@ it("mostra a conta de código que parou e leva a ela", async () => {
   expect(onAccounts).toHaveBeenCalled()
   rerender(<Bell sessions={[pede]} accounts={[account, { ...account, id: "con-2" }]} />)
   expect(screen.getByRole("button", { name: "Alertas: 1 sessão e 2 contas de código esperam você" })).toBeTruthy()
+})
+
+it("mostra a conexão a um servidor MCP que parou e leva a ela", async () => {
+  const onMcpLogins = vi.fn()
+  const login = { serverId: "m1", server: "tarefas", state: "expired" } as OwnMcpLogin
+  render(<Bell logins={[login]} onMcpLogins={onMcpLogins} />)
+  await userEvent.click(screen.getByRole("button", { name: "Alertas: 1 conexão MCP espera você" }))
+  await userEvent.click(await screen.findByRole("button", { name: /tarefas.*O acesso venceu/ }))
+  expect(onMcpLogins).toHaveBeenCalled()
 })
 
 it.each([

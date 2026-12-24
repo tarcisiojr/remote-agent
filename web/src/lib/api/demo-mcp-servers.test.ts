@@ -6,6 +6,8 @@ const req = {
   name: "novo",
   description: "d",
   url: "https://mcp.example.com/mcp",
+  auth: "headers" as const,
+  scopes: [],
   headers: [{ name: "Authorization", value: "Bearer x" }],
   tools: ["buscar"],
   enabled: true,
@@ -40,6 +42,7 @@ it("mostra o que mudou até alguém testar, e o destino fora da rede", async () 
   expect((await api.listMcpServers("me")).allowed).toBe(false)
   expect((await api.previewProfile("team-pagamentos", "")).mcpServers.map((s) => s.name)).toEqual([
     "documentacao",
+    "tarefas",
     "erros",
   ])
 })
@@ -52,6 +55,35 @@ it("o nome repetido diz de quem é o que chega", async () => {
   const servers = (await api.previewProfile("team-pagamentos", "")).mcpServers
   expect(servers.map((s) => [s.name, s.level, s.blocked])).toEqual([
     ["documentacao", "organization", undefined],
+    ["tarefas", "organization", undefined],
     ["erros", "team", "network"],
   ])
+})
+
+it("aprova o login, conecta, escolhe as tarefas e desfaz", async () => {
+  const api = demoProfiles(() => 0)
+  const oauth = { ...req, auth: "oauth" as const, headers: [], scopes: ["ler"], clientSecret: "segredo" }
+  const made = await api.createMcpServer("organization", oauth)
+  expect(JSON.stringify(made)).not.toContain("segredo")
+  const seen = async () => (await api.listMcpServers("organization")).items.find((s) => s.id === made.id)
+  expect(await seen()).toMatchObject({ blocked: "issuer", login: { state: "none" } })
+  const { login, tools } = await api.testMcpServer(made.id)
+  expect([login?.approved, tools]).toEqual([false, []])
+  await api.approveMcpIssuer(made.id, login!.issuer)
+  expect((await seen())?.blocked).toBeUndefined()
+  const { url, host } = await api.connectMcp(made.id)
+  expect(host).toBe("login.example.com")
+  const id = new URLSearchParams(url).get("mcp_login")!
+  expect(await api.getMcpAuthorization(id)).toMatchObject({ state: "connected", server: "novo" })
+  expect(await api.setMcpLoginTasks(made.id, true)).toMatchObject({ unattended: true, scopes: ["ler"] })
+  expect((await api.testMcpServer(made.id)).tools).toHaveLength(3)
+  // Outro endereço é outro servidor: a conexão de antes não vale nele.
+  await api.updateMcpServer(made.id, { ...oauth, url: "https://outro.example.com/mcp", version: 2 })
+  expect(await seen()).toMatchObject({ blocked: "issuer", login: { state: "none" } })
+  await expect(api.disconnectMcp(made.id)).rejects.toMatchObject({ status: 404 })
+  const [stopped] = await api.listMcpLogins()
+  expect(stopped).toMatchObject({ server: "tarefas", state: "connected" })
+  expect(await api.disconnectMcp(stopped.serverId)).toMatchObject({ revocation: "revoked" })
+  await api.setProfilePolicy({ ...(await api.getProfilePolicy()), mcpLogins: false })
+  expect((await seen())?.blocked).toBe("logins")
 })

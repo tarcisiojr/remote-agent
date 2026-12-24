@@ -48,6 +48,7 @@
       "maxMcpServers": 10,
       "maxPlaybooks": 50,
       "maxSkills": 30,
+      "mcpLogins": false,
       "mcpSeconds": 60,
       "personalMcp": true,
       "personalPlaybooks": true,
@@ -118,6 +119,7 @@
     "noWebhooks": true,
     "profiles": {
       "commands": false,
+      "mcpLogins": false,
       "personalMcp": false,
       "personalPlaybooks": false,
       "personalSkills": false

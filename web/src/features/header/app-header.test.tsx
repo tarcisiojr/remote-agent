@@ -64,6 +64,7 @@ function renderHeader(at: number, repoUrl = "https://github.com/acme/api.git") {
     onOpen: vi.fn(),
     onSecret: vi.fn(),
     onAccounts: vi.fn(),
+    onMcpLogins: vi.fn(),
     onEnded: vi.fn(),
     onAttach: vi.fn(),
     onTerminal: vi.fn(),

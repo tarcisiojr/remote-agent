@@ -7,14 +7,19 @@ import { Button } from "@/components/ui/button"
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Spinner } from "@/components/ui/spinner"
+import { useMe } from "@/features/auth/auth-gate"
 import { api, type McpReport, type McpServer } from "@/lib/api"
 import { mcpBlocked, mcpReason, mcpRequest, withoutMcp } from "@/lib/mcp-servers"
+import { allows } from "@/lib/permissions"
 import { queryKeys } from "@/lib/query-keys"
 import { toastError } from "@/lib/toast-error"
 import { ConfirmDeleteButton } from "../confirm-delete-button"
 import { LoadError } from "../load-error"
 import { SettingsGroupBlock } from "../settings-section"
+import { Fact } from "./fact"
 import { HelpSwitch } from "./help-switch"
+import { McpConnection } from "./mcp-connection"
+import { McpLoginAddress } from "./mcp-login-address"
 import { McpServerForm } from "./mcp-server-form"
 import { useRefreshProfiles } from "./use-refresh-profiles"
 
@@ -27,6 +32,7 @@ export function McpServersBlock({ level }: { level: string }) {
   const [created, setCreated] = useState("")
   const add = useRef<HTMLButtonElement>(null)
   const { items = [], canEdit = false, canDelete = false, allowed = true, limit = 0 } = list.data ?? {}
+  const rules = { logins: list.data?.logins ?? false, callbackUrl: list.data?.callbackUrl ?? "" }
   const full = items.length >= limit
   const outside = withoutMcp(agents.data ?? [])
   const close = () => {
@@ -55,8 +61,8 @@ export function McpServersBlock({ level }: { level: string }) {
     >
       <p className="max-w-[65ch] text-sm text-pretty text-muted-foreground">
         Dão ao agente ferramentas de fora, como a busca numa documentação. O pedido sai pela plataforma, que acrescenta
-        a credencial sem entregá-la à sandbox. Servem os que atendem por HTTPS com uma credencial fixa; os que pedem o
-        login de cada pessoa (OAuth), rodam por comando ou dependem de uma sessão contínua ainda não.
+        a credencial sem entregá-la à sandbox. Servem os que atendem por HTTPS, com uma credencial fixa ou com o login
+        de cada pessoa (OAuth); os que rodam por comando ou dependem de uma sessão contínua, ainda não.
       </p>
       {outside.length > 0 && (
         <p className="flex max-w-[65ch] items-start gap-2 text-sm">
@@ -79,6 +85,7 @@ export function McpServersBlock({ level }: { level: string }) {
       {creating && (
         <McpServerForm
           level={level}
+          {...rules}
           onCancel={close}
           onSaved={(server) => {
             setCreated(server.id)
@@ -98,6 +105,7 @@ export function McpServersBlock({ level }: { level: string }) {
               server={s}
               canEdit={canEdit}
               canDelete={canDelete}
+              {...rules}
               initiallyOpen={s.id === created}
             />
           ))}
@@ -112,6 +120,9 @@ interface ServerRowProps {
   server: McpServer
   canEdit: boolean
   canDelete: boolean
+  /** As regras aceitam o login de cada pessoa. */
+  logins: boolean
+  callbackUrl: string
 }
 
 function ServerRow({ initiallyOpen, ...row }: ServerRowProps & { initiallyOpen: boolean }) {
@@ -120,6 +131,8 @@ function ServerRow({ initiallyOpen, ...row }: ServerRowProps & { initiallyOpen: 
   const [chosen, setOpen] = useState<boolean>()
   const open = chosen ?? initiallyOpen
   const changed = server.changed.length
+  const uses = allows(useMe(), "agents:use")
+  const waits = uses && server.enabled && !server.blocked && server.login && server.login.state !== "connected"
   return (
     <li>
       <Collapsible open={open} onOpenChange={setOpen}>
@@ -136,6 +149,9 @@ function ServerRow({ initiallyOpen, ...row }: ServerRowProps & { initiallyOpen: 
                 <Badge variant="secondary">
                   {server.blocked === "team" ? "não chega a todas as sandboxes" : "não chega aos agentes"}
                 </Badge>
+              )}
+              {waits && (
+                <Badge variant="outline">{server.login!.state === "none" ? "falta conectar" : "conecte de novo"}</Badge>
               )}
               {changed > 0 && (
                 <Badge variant="outline">
@@ -154,8 +170,13 @@ function ServerRow({ initiallyOpen, ...row }: ServerRowProps & { initiallyOpen: 
   )
 }
 
-function ServerDetail({ level, server, canEdit, canDelete }: ServerRowProps) {
+function ServerDetail({ level, server, canEdit, canDelete, logins, callbackUrl }: ServerRowProps) {
   const refresh = useRefreshProfiles()
+  const uses = allows(useMe(), "agents:use")
+  const oauth = server.auth === "oauth"
+  // Escondido por outro de mesmo nome, ele ainda aceita o login: chega às sandboxes de outros times.
+  const reachable =
+    uses && server.enabled && (!server.blocked || server.blocked === "name" || server.blocked === "team")
   const [editing, setEditing] = useState(false)
   const [returned, setReturned] = useState(false)
   const set = useMutation({
@@ -180,6 +201,8 @@ function ServerDetail({ level, server, canEdit, canDelete }: ServerRowProps) {
         <McpServerForm
           level={level}
           server={server}
+          logins={logins}
+          callbackUrl={callbackUrl}
           offered={test.data?.tools.map((t) => t.name)}
           onCancel={() => {
             setEditing(false)
@@ -198,7 +221,7 @@ function ServerDetail({ level, server, canEdit, canDelete }: ServerRowProps) {
     <ConfirmDeleteButton
       label={`Apagar o servidor ${server.name}`}
       title={`Apagar o servidor ${server.name}?`}
-      description={`A credencial vai junto, e os agentes deixam de alcançá-lo na hora.${canEdit ? " Para parar de usá-lo sem perder nada, desligue." : ""}`}
+      description={`${oauth ? "As conexões de todas as pessoas vão junto" : "A credencial vai junto"}, e os agentes deixam de alcançá-lo na hora.${canEdit ? " Para parar de usá-lo sem perder nada, desligue." : ""}`}
       confirmLabel="Apagar"
       disabled={remove.isPending}
       onConfirm={() => remove.mutate()}
@@ -210,13 +233,24 @@ function ServerDetail({ level, server, canEdit, canDelete }: ServerRowProps) {
         <Fact label="Endereço">
           <span className="font-mono break-all">{server.url}</span>
         </Fact>
-        <Fact label="Cabeçalhos">
-          {server.headers.length > 0 ? (
-            <span className="font-mono break-all">{server.headers.join(", ")}</span>
-          ) : (
-            "nenhum"
-          )}
-        </Fact>
+        {oauth ? (
+          <>
+            <Fact label="Credencial">a conta de cada pessoa</Fact>
+            {server.issuer && (
+              <Fact label="Login em">
+                <span className="font-mono break-all">{server.issuer}</span>
+              </Fact>
+            )}
+          </>
+        ) : (
+          <Fact label="Cabeçalhos">
+            {server.headers.length > 0 ? (
+              <span className="font-mono break-all">{server.headers.join(", ")}</span>
+            ) : (
+              "nenhum"
+            )}
+          </Fact>
+        )}
         <Fact label="Ferramentas">
           {server.tools.length > 0 ? (
             <>
@@ -242,6 +276,15 @@ function ServerDetail({ level, server, canEdit, canDelete }: ServerRowProps) {
             agentes já recebem a versão nova.{canEdit && " Teste de novo e leia as descrições."}
           </span>
         </p>
+      )}
+      {server.login && (reachable || server.login.state !== "none") && (
+        <McpConnection
+          serverId={server.id}
+          name={server.name}
+          login={server.login}
+          available={reachable}
+          tasks={server.unattended}
+        />
       )}
       {!canEdit && canDelete && <div className="-ml-2">{erase}</div>}
       {canEdit && (
@@ -284,24 +327,22 @@ function ServerDetail({ level, server, canEdit, canDelete }: ServerRowProps) {
             </Button>
             {erase}
           </div>
-          <div aria-live="polite">{test.data && !test.isPending && <Report report={test.data} />}</div>
+          <div aria-live="polite" className="flex flex-col gap-3 empty:hidden">
+            {test.data && !test.isPending && (
+              <Report report={test.data} connected={server.login?.state === "connected"} />
+            )}
+            {test.data?.login && !test.isPending && (
+              <McpLoginAddress server={server} login={test.data.login} onApproved={() => test.reset()} />
+            )}
+          </div>
         </>
       )}
     </div>
   )
 }
 
-function Fact({ label, children }: { label: string; children: React.ReactNode }) {
-  return (
-    <div className="contents">
-      <dt className="text-muted-foreground max-sm:mt-1">{label}</dt>
-      <dd className="min-w-0">{children}</dd>
-    </div>
-  )
-}
-
 /** O que o servidor oferece, ou por que não respondeu. */
-function Report({ report }: { report: McpReport }) {
+function Report({ report, connected }: { report: McpReport; connected: boolean }) {
   if (report.reason) {
     return (
       <p className="flex max-w-[65ch] items-start gap-2 text-sm">
@@ -311,6 +352,19 @@ function Report({ report }: { report: McpReport }) {
     )
   }
   const n = report.tools.length
+  // Sem a conta de quem testa, o servidor só diz onde se faz o login.
+  if (report.login && !connected && n === 0) {
+    return (
+      <p className="flex max-w-[65ch] items-start gap-2 text-sm">
+        <CircleCheckIcon aria-hidden className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
+        {report.login.approved
+          ? "O servidor disse onde se faz o login. Conecte-se para ver as ferramentas."
+          : report.login.client === "none"
+            ? mcpReason("login_client")
+            : "O servidor disse onde se faz o login. Confira o endereço."}
+      </p>
+    )
+  }
   return (
     <div className="flex flex-col gap-2">
       <p className="flex items-center gap-2 text-sm">

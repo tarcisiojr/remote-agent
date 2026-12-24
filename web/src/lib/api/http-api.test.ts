@@ -741,13 +741,15 @@ it("chama as rotas dos webhooks", async () => {
 
 describe("perfis", () => {
   const files = { "SKILL.md": "x" }
-  const policy = { personalSkills: true, commands: false, personalPlaybooks: true, personalMcp: true }
+  const policy = { personalSkills: true, commands: false, personalPlaybooks: true, personalMcp: true, mcpLogins: false }
   const playbook = { name: "P", description: "", text: "Faça", fields: [] }
   const filled = { version: 1, values: { a: "b" }, teamId: "" }
   const mcp = {
     name: "d",
     description: "d",
     url: "https://a",
+    auth: "headers" as const,
+    scopes: [],
     headers: [],
     tools: [],
     enabled: true,
@@ -794,6 +796,12 @@ describe("perfis", () => {
     ],
     ["apagar o servidor", (a) => a.deleteMcpServer("m1"), "DELETE", "/mcp-servers/m1", undefined],
     ["testar", (a) => a.testMcpServer("m1"), "POST", "/mcp-servers/m1/test", undefined],
+    ["aprovar", (a) => a.approveMcpIssuer("m1", "https://i"), "PUT", "/mcp-servers/m1/issuer", { issuer: "https://i" }],
+    ["conectar", (a) => a.connectMcp("m1"), "POST", "/mcp-servers/m1/login", undefined],
+    ["tarefas", (a) => a.setMcpLoginTasks("m1", true), "PATCH", "/mcp-servers/m1/login", { unattended: true }],
+    ["desconectar", (a) => a.disconnectMcp("m1"), "DELETE", "/mcp-servers/m1/login", undefined],
+    ["conexões", (a) => a.listMcpLogins(), "GET", "/mcp-logins", undefined],
+    ["autorização", (a) => a.getMcpAuthorization("a/1"), "GET", "/mcp-authorizations/a%2F1", undefined],
     ["variáveis", (a) => a.listVariables(), "GET", "/variables", undefined],
     ["guardar variável", (a) => a.putVariable(variable), "PUT", "/variables", variable],
     ["apagar variável", (a) => a.deleteVariable("v1"), "DELETE", "/variables/v1", undefined],

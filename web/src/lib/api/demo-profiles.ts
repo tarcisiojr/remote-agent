@@ -47,6 +47,12 @@ type ProfileApi = Pick<
   | "updateMcpServer"
   | "deleteMcpServer"
   | "testMcpServer"
+  | "approveMcpIssuer"
+  | "connectMcp"
+  | "setMcpLoginTasks"
+  | "disconnectMcp"
+  | "listMcpLogins"
+  | "getMcpAuthorization"
 >
 
 const LEVELS: ProfileLevel[] = ["organization", "team", "person"]
@@ -73,6 +79,7 @@ export function demoProfiles(now: () => number): ProfileApi & { countPlaybook: (
     personalPlaybooks: true,
     maxPlaybooks: 50,
     personalMcp: true,
+    mcpLogins: true,
     maxMcpServers: 10,
     maxMcpKb: 1024,
     mcpSeconds: 60,
@@ -192,6 +199,7 @@ export function demoProfiles(now: () => number): ProfileApi & { countPlaybook: (
       commands: policy.commands && (team?.commands ?? true),
       personalPlaybooks: policy.personalPlaybooks && (team?.personalPlaybooks ?? true),
       personalMcp: policy.personalMcp && (team?.personalMcp ?? true),
+      mcpLogins: policy.mcpLogins && (team?.mcpLogins ?? true),
     }
   }
   const replace = (id: string, next: ProfileItem) => {
@@ -425,7 +433,7 @@ export function demoProfiles(now: () => number): ProfileApi & { countPlaybook: (
         ["organization", ...(teamId ? [teamId] : []), "me"].map((l) => servers.listMcpServers(l))
       )
       const mcpServers = lists
-        .flatMap((l) => (l.allowed ? l.items.filter((s) => s.enabled) : []))
+        .flatMap((l) => (l.allowed ? l.items.filter((s) => s.enabled && s.blocked !== "issuer" && s.blocked !== "logins") : []))
         .filter((s, i, all) => all.findIndex((o) => o.name === s.name) === i)
         .map(({ id, level, name, description, blocked }) => ({ id, level, name, description, blocked }))
       return {
@@ -447,6 +455,7 @@ export function demoProfiles(now: () => number): ProfileApi & { countPlaybook: (
         commands: true,
         personalPlaybooks: true,
         personalMcp: true,
+        mcpLogins: true,
         ...teamPolicies.get(teamId),
       }
     },

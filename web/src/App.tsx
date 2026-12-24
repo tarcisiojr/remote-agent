@@ -48,11 +48,12 @@ const driveFactory = isDemo ? driveDemo : driveByWebSocket
 export function App() {
   useVisibleHeight()
   const { query, sandboxes, now, markSeen } = useSessionViews()
-  // De volta do servidor de código, o resultado está nas contas. Quem estava nas
-  // configurações quando o login acabou volta a elas.
-  const [returning] = useState(() =>
-    authorizationReturn(window.location.search) ? "connections" : rememberedSettings()
-  )
+  // De volta de uma autorização, o resultado está nas contas de código ou nos servidores
+  // MCP. Quem estava nas configurações quando o login acabou volta a elas.
+  const [returning] = useState(() => {
+    if (authorizationReturn(window.location.search)) return "connections"
+    return authorizationReturn(window.location.search, "mcp_login") ? "profiles" : rememberedSettings()
+  })
   const [mode, setMode] = useState<Mode>(returning ? "settings" : "overview")
   const [settingsSection, setSettingsSection] = useState((returning ?? "connections") as SettingsSectionId)
   useEffect(() => forgetSettings(), [])
@@ -141,6 +142,12 @@ export function App() {
   const openAccounts = (stopped: Pick<Connection, "teamId">) => {
     setSecretDraft("")
     setSettingsSection(stopped.teamId ? "teams" : "connections")
+    setMode("settings")
+  }
+
+  const openMcpLogins = () => {
+    setSecretDraft("")
+    setSettingsSection("profiles")
     setMode("settings")
   }
 
@@ -250,6 +257,7 @@ export function App() {
           onOpen={(s) => void open(s)}
           onSecret={openSecret}
           onAccounts={openAccounts}
+          onMcpLogins={openMcpLogins}
           onEnded={sessionEnded}
           onAttach={() => focusRef.current?.attach()}
           onTerminal={() => focusRef.current?.focusTerminal()}

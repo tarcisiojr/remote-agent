@@ -28,6 +28,8 @@ const { api, toast } = vi.hoisted(() => ({
       "getTeamProfilePolicy",
       "setTeamProfilePolicy",
       "listMcpServers",
+      "listMcpLogins",
+      "getMcpAuthorization",
       "listAgents",
     ].map((name) => [name, vi.fn()])
   ),
@@ -46,6 +48,7 @@ const POLICY = {
   maxPlaybooks: 50,
   maxLevelKb: 1024,
   personalMcp: true,
+  mcpLogins: true,
   maxMcpServers: 10,
   maxMcpKb: 1024,
   mcpSeconds: 60,
@@ -94,11 +97,13 @@ beforeEach(() => {
   api.getProfilePolicy.mockResolvedValue(POLICY)
   api.listMcpServers.mockResolvedValue({ items: [], canEdit: false, canDelete: false, limit: 10, allowed: true })
   api.listAgents.mockResolvedValue([])
+  api.listMcpLogins.mockResolvedValue([])
   api.getTeamProfilePolicy.mockResolvedValue({
     personalSkills: true,
     commands: true,
     personalPlaybooks: true,
     personalMcp: true,
+    mcpLogins: true,
   })
   for (const fn of ["saveInstructions", "setSkillState", "deleteProfileItem", "dismissSkill", "setProfilePolicy"]) {
     api[fn].mockResolvedValue(undefined)
@@ -344,6 +349,7 @@ it("a organização define as regras e torna skills obrigatórias", async () => 
       maxFileKb: 64,
       maxLevelKb: 512,
       personalMcp: true,
+      mcpLogins: true,
       maxMcpServers: 10,
       maxMcpKb: 1024,
       mcpSeconds: 60,
@@ -370,6 +376,7 @@ it("o time só restringe o que a organização deixa", async () => {
       commands: true,
       personalPlaybooks: true,
       personalMcp: true,
+      mcpLogins: true,
     })
   )
 })
@@ -465,4 +472,84 @@ it("quem deixou de operar agentes acha o próprio perfil enquanto houver uma cre
   await userEvent.click(screen.getByRole("button", { name: "Apagar o servidor meu" }))
   await userEvent.click(await screen.findByRole("button", { name: "Apagar" }))
   await waitFor(() => expect(api.deleteMcpServer).toHaveBeenCalledWith("m1"))
+})
+
+it("de volta do login, mostra o perfil do servidor e as conexões da pessoa", async () => {
+  window.history.replaceState(null, "", "/?mcp_login=mca-1")
+  api.getMcpAuthorization.mockResolvedValue({ state: "connected", server: "docs", level: "organization" })
+  api.listMcpLogins.mockResolvedValue([
+    {
+      serverId: "m1",
+      server: "docs",
+      level: "organization",
+      url: "https://mcp.example.com/mcp",
+      issuer: "https://login.example.com",
+      idle: true,
+      state: "connected",
+      scopes: [],
+      wanted: [],
+      unattended: false,
+    },
+  ])
+  api.getProfile.mockResolvedValue(profile())
+  const view = renderWithQuery(<ProfilesSection />)
+  await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Conectado a docs", expect.anything()))
+  await waitFor(() => expect(api.listMcpServers).toHaveBeenCalledWith("organization"))
+  expect(window.location.search).toBe("")
+  view.unmount()
+  renderWithQuery(<ProfilesSection />)
+  const own = within(await screen.findByRole("list", { name: "Suas conexões" }))
+  expect(own.getByText("sem uso")).toBeTruthy()
+  expect(own.getByRole("button", { name: "Desfazer a conexão a docs" })).toBeTruthy()
+  expect(own.queryByRole("button", { name: /^Conectar/ })).toBeNull()
+})
+
+it("uma conexão parada vem antes de tudo, em qualquer perfil", async () => {
+  const login = {
+    serverId: "mcp-1",
+    server: "docs",
+    level: "organization" as const,
+    url: "https://docs.example.com/mcp",
+    issuer: "https://login.example.com",
+    idle: false,
+    state: "reconnect" as const,
+    scopes: [],
+    wanted: [],
+    unattended: false,
+  }
+  api.listMcpLogins.mockResolvedValue([login])
+  api.getProfile.mockResolvedValue(profile())
+  renderWithQuery(<ProfilesSection />)
+  const own = await screen.findByRole("list", { name: "Suas conexões" })
+  expect(within(own).getByRole("button", { name: "Conectar de novo a docs" })).toBeTruthy()
+  const level = screen.getByRole("combobox", { name: "Perfil" })
+  expect(own.compareDocumentPosition(level) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  expect(screen.getAllByRole("list", { name: "Suas conexões" })).toHaveLength(1)
+})
+
+it.each([
+  ["?mcp_login=mca-1", "Você não se conectou a docs", "Você não autorizou o acesso, e nada mudou."],
+  ["?mcp_login_error=<script>", "O login não foi concluído", /venceu ou já foi usada/],
+])("diz por que o login não valeu: %s", async (search, title, message) => {
+  window.history.replaceState(null, "", `/${search}`)
+  api.getMcpAuthorization.mockResolvedValue({
+    state: "failed",
+    message: "Você não autorizou o acesso, e nada mudou.",
+    server: "docs",
+    level: "person",
+  })
+  api.getProfile.mockResolvedValue(profile())
+  renderWithQuery(<ProfilesSection />)
+  expect(await screen.findByText(title)).toBeTruthy()
+  expect(screen.getByText(message)).toBeTruthy()
+  expect(toast.success).not.toHaveBeenCalled()
+})
+
+it("quem deixou de operar agentes ainda chega às próprias conexões", async () => {
+  api.getProfile.mockResolvedValue(profile({ level: "organization", canEdit: false }))
+  api.listMcpLogins.mockResolvedValue([{ serverId: "m1", server: "docs", scopes: [], wanted: [] }])
+  renderWithQuery(<ProfilesSection />, { can: ["organization:profile"] })
+  await screen.findByText("Vai para as sandboxes de todas as pessoas.")
+  await userEvent.click(screen.getByRole("combobox", { name: "Perfil" }))
+  expect(await screen.findByRole("option", { name: "Seu perfil" })).toBeTruthy()
 })

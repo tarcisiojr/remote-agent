@@ -26,15 +26,19 @@ const ERRORS: Record<string, string> = {
   expired: "A autorização venceu ou já foi usada. Comece de novo.",
 }
 
-/** O que a volta do servidor de código deixou no endereço: o id da autorização ou por que ela não valeu. */
+/** O que a volta de uma autorização deixou no endereço: o id dela ou por que ela não valeu. */
 export interface AuthorizationReturn {
   id: string
   error: string
 }
 
-export function authorizationReturn(search: string): AuthorizationReturn | null {
+/** `name` é o parâmetro: o de uma conta de código ou o de um servidor MCP. */
+export function authorizationReturn(
+  search: string,
+  name: "connection" | "mcp_login" = "connection"
+): AuthorizationReturn | null {
   const params = new URLSearchParams(search)
-  const id = params.get("connection") ?? ""
-  const error = params.get("connection_error")
+  const id = params.get(name) ?? ""
+  const error = params.get(`${name}_error`)
   return id || error ? { id, error: error ? (ERRORS[error] ?? ERRORS.expired) : "" } : null
 }

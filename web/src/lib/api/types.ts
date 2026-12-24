@@ -2563,6 +2563,8 @@ export interface TeamProfilePolicy {
   personalPlaybooks: boolean
   /** Servidores MCP de cada pessoa. */
   personalMcp: boolean
+  /** Servidores MCP em que cada pessoa entra com a própria conta. */
+  mcpLogins: boolean
 }
 
 /** Regras da organização para os perfis. */
@@ -2580,10 +2582,88 @@ export interface ProfilePolicy extends TeamProfilePolicy {
 }
 
 /** Por que um servidor ligado não chega às sandboxes. */
-export type McpBlocked = "policy" | "network" | "secret" | "name" | "team"
+export type McpBlocked = "policy" | "network" | "secret" | "name" | "team" | "logins" | "issuer"
 
 /** Por que um servidor não respondeu ao teste; o que ele disse nunca vem. */
-export type McpReason = "network" | "address" | "no_answer" | "tls" | "denied" | "rejected" | "protocol" | "too_big"
+export type McpReason =
+  | "network"
+  | "address"
+  | "no_answer"
+  | "tls"
+  | "denied"
+  | "rejected"
+  | "protocol"
+  | "too_big"
+  | "scope"
+  | "login_unreachable"
+  | "login_none"
+  | "login_resource"
+  | "login_metadata"
+  | "login_pkce"
+  | "login_client"
+  | "login_changed"
+
+/** De onde vem a credencial: do cadastro ou do login de cada pessoa. */
+export type McpAuth = "headers" | "oauth"
+
+/** A conexão da pessoa a um servidor MCP. O token nunca sai da plataforma. */
+export interface McpLogin {
+  state: "none" | "connected" | "expired" | "reconnect"
+  /** Por que autorizar de novo. */
+  reason?: "refused" | "client" | "unsaved"
+  scopes: string[]
+  /** Permissões que faltaram num uso: conectar de novo pede também. */
+  wanted: string[]
+  /** As tarefas sem ninguém por perto também a usam. */
+  unattended: boolean
+  since?: string
+}
+
+/** Uma conexão na lista da pessoa, também a um servidor que ela não recebe mais. */
+export interface OwnMcpLogin extends McpLogin {
+  serverId: string
+  server: string
+  level: ProfileLevel
+  teamId?: string
+  url: string
+  issuer: string
+  /** Não é usada agora: o servidor está desligado ou não chega mais à pessoa. */
+  idle: boolean
+}
+
+/** Onde se faz o login num servidor, para quem cuida dele conferir. */
+export interface McpLoginFound {
+  issuer: string
+  /** O endereço em que cada pessoa vai autorizar. */
+  host: string
+  scopes: string[]
+  /** Como a plataforma se cadastra; `none` pede um client informado à mão. */
+  client: "given" | "document" | "automatic" | "none"
+  callbackUrl: string
+  approved: boolean
+}
+
+/** Uma autorização começada: mostre `host` antes de abrir `url`. */
+export interface McpLoginStarted {
+  url: string
+  host: string
+  issuer: string
+  scopes: string[]
+}
+
+/** O que restou no servidor de login depois de desfazer a conexão. */
+export interface McpDisconnected {
+  revocation: "revoked" | "failed" | "manual"
+  issuer: string
+}
+
+export interface McpAuthorization {
+  state: "waiting" | "connected" | "failed"
+  message?: string
+  server: string
+  level: ProfileLevel
+  teamId?: string
+}
 
 /** Servidor MCP de um perfil. O valor dos cabeçalhos fica no cofre. */
 export interface McpServer {
@@ -2593,8 +2673,15 @@ export interface McpServer {
   name: string
   description: string
   url: string
+  auth: McpAuth
   /** Só os nomes. */
   headers: string[]
+  /** As permissões a pedir no login; vazia, as que o servidor disser. */
+  scopes: string[]
+  /** A plataforma no servidor de login, se alguém a cadastrou lá à mão. */
+  clientId?: string
+  /** O servidor de login aprovado. */
+  issuer?: string
   /** As permitidas; vazia, todas. */
   tools: string[]
   enabled: boolean
@@ -2609,16 +2696,20 @@ export interface McpServer {
   /** Só para quem cuida dele. */
   savedBy?: string
   blocked?: McpBlocked
+  /** A conexão de quem pede, num servidor com o login de cada pessoa. */
+  login?: McpLogin
   createdAt: string
   updatedAt: string
 }
 
 export interface McpServerRequest extends Pick<
   McpServer,
-  "name" | "description" | "url" | "tools" | "enabled" | "unattended"
+  "name" | "description" | "url" | "auth" | "scopes" | "clientId" | "tools" | "enabled" | "unattended"
 > {
   /** Sem valor, fica o que já estava guardado. */
   headers: { name: string; value?: string }[]
+  /** Sem valor, fica o que já estava guardado. */
+  clientSecret?: string
 }
 
 /** A mudança a partir da versão que a pessoa leu: se já há outra, a resposta é 409. */
@@ -2634,6 +2725,10 @@ export interface McpServerList {
   limit: number
   /** Falso no perfil pessoal se as regras não aceitam servidores pessoais. */
   allowed: boolean
+  /** As regras aceitam servidores com o login de cada pessoa. */
+  logins: boolean
+  /** O endereço de retorno a cadastrar num client informado à mão; só para quem cuida deles. */
+  callbackUrl?: string
 }
 
 export interface McpTool {
@@ -2646,6 +2741,7 @@ export interface McpTool {
 export interface McpReport {
   tools: McpTool[]
   reason?: McpReason
+  login?: McpLoginFound
 }
 
 export interface Profile {
@@ -3066,6 +3162,14 @@ export interface PlatformApi {
   deleteMcpServer(id: string): Promise<void>
   /** Pergunta ao servidor que ferramentas ele tem. */
   testMcpServer(id: string): Promise<McpReport>
+  /** Aprova o endereço de login que o teste mostrou. */
+  approveMcpIssuer(id: string, issuer: string): Promise<McpServer>
+  /** Começa a conectar a pessoa; ela autoriza na página do servidor de login. */
+  connectMcp(id: string): Promise<McpLoginStarted>
+  setMcpLoginTasks(id: string, unattended: boolean): Promise<McpLogin>
+  disconnectMcp(id: string): Promise<McpDisconnected>
+  listMcpLogins(): Promise<OwnMcpLogin[]>
+  getMcpAuthorization(id: string): Promise<McpAuthorization>
   getSandboxProfile(sandboxId: string): Promise<SandboxProfile>
   /** Aplica o perfil de agora; vale para as sessões abertas depois. */
   applySandboxProfile(sandboxId: string): Promise<SandboxProfile>

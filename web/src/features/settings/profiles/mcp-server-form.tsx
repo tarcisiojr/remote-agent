@@ -1,16 +1,18 @@
 import { useState } from "react"
 import { useMutation } from "@tanstack/react-query"
-import { PlusIcon, XIcon } from "lucide-react"
+import { CircleAlertIcon, PlusIcon, XIcon } from "lucide-react"
 import { toast } from "sonner"
 
+import { OptionSelect } from "@/components/option-select"
 import { Button } from "@/components/ui/button"
 import { Field, FieldDescription, FieldGroup, FieldLabel, FieldLegend, FieldSet } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { Spinner } from "@/components/ui/spinner"
 import { Textarea } from "@/components/ui/textarea"
-import { api, ApiError, type McpServer } from "@/lib/api"
+import { api, ApiError, type McpAuth, type McpServer } from "@/lib/api"
 import { sameServer } from "@/lib/mcp-servers"
 import { toastError } from "@/lib/toast-error"
+import { CopyRow } from "../copy-row"
 import { NewerVersion } from "./newer-version"
 import { useRefreshProfiles } from "./use-refresh-profiles"
 
@@ -20,6 +22,10 @@ interface McpServerFormProps {
   server?: McpServer
   /** As ferramentas que o último teste achou. */
   offered?: string[]
+  /** As regras aceitam o login de cada pessoa. */
+  logins: boolean
+  /** O endereço de retorno a cadastrar no servidor de login. */
+  callbackUrl: string
   onCancel: () => void
   onSaved: (server: McpServer) => void
 }
@@ -33,7 +39,7 @@ interface HeaderDraft {
 const MAX_HEADERS = 8
 
 /** Nome, endereço, credencial e ferramentas permitidas de um servidor MCP. */
-export function McpServerForm({ level, server, offered, onCancel, onSaved }: McpServerFormProps) {
+export function McpServerForm({ level, server, offered, logins, callbackUrl, onCancel, onSaved }: McpServerFormProps) {
   const refresh = useRefreshProfiles()
   const id = server?.id ?? "mcp-new"
   const [name, setName] = useState(server?.name ?? "")
@@ -44,8 +50,15 @@ export function McpServerForm({ level, server, offered, onCancel, onSaved }: Mcp
   const [url, setUrl] = useState(server?.url ?? "")
   const [tools, setTools] = useState(server?.tools.join("\n") ?? "")
   const [headers, setHeaders] = useState<HeaderDraft[]>(
-    (server?.headers ?? ["Authorization"]).map((n, key) => ({ key, name: n, value: "" }))
+    (server?.auth === "headers" ? server.headers : ["Authorization"]).map((n, key) => ({ key, name: n, value: "" }))
   )
+  const [auth, setAuth] = useState<McpAuth>(server?.auth ?? "headers")
+  const oauth = auth === "oauth"
+  const [scopes, setScopes] = useState(server?.scopes.join(" ") ?? "")
+  const [clientId, setClientId] = useState(server?.clientId ?? "")
+  const [clientSecret, setClientSecret] = useState("")
+  // Para outro endereço ou outro client, o login aprovado e as conexões não servem.
+  const drops = !!server?.issuer && (server.url !== url.trim() || !oauth || (server.clientId ?? "") !== clientId.trim())
   const change = (key: number, to: Partial<HeaderDraft>) =>
     setHeaders(headers.map((h) => (h.key === key ? { ...h, ...to } : h)))
   // O valor guardado só serve ao servidor para o qual foi escrito.
@@ -57,7 +70,12 @@ export function McpServerForm({ level, server, offered, onCancel, onSaved }: Mcp
         name: name.trim(),
         description: description.trim(),
         url: url.trim(),
-        headers: headers.filter((h) => h.name.trim()).map((h) => ({ name: h.name.trim(), value: h.value })),
+        auth,
+        headers: oauth
+          ? []
+          : headers.filter((h) => h.name.trim()).map((h) => ({ name: h.name.trim(), value: h.value })),
+        scopes: oauth ? scopes.split(/[\s,]+/).filter(Boolean) : [],
+        ...(oauth && clientId.trim() && { clientId: clientId.trim(), clientSecret }),
         tools: tools.split(/[\s,]+/).filter(Boolean),
         enabled: server?.enabled ?? true,
         unattended: server?.unattended ?? false,
@@ -67,7 +85,10 @@ export function McpServerForm({ level, server, offered, onCancel, onSaved }: Mcp
     onSuccess: async (saved) => {
       await refresh()
       toast.success(`Servidor ${saved.name} salvo`, {
-        description: "Vale para as sandboxes que ligarem a partir de agora. Teste para ver as ferramentas.",
+        description:
+          saved.auth === "oauth" && !saved.issuer
+            ? "Teste para conferir e aprovar o endereço de login."
+            : "Vale para as sandboxes que ligarem a partir de agora. Teste para ver as ferramentas.",
       })
       onSaved(saved)
     },
@@ -143,67 +164,145 @@ export function McpServerForm({ level, server, offered, onCancel, onSaved }: Mcp
             onChange={(e) => setUrl(e.target.value)}
           />
           <FieldDescription id={`${id}-url-about`}>
-            Precisa ser https, com o destino liberado em Rede. Não ponha a credencial aqui: use um cabeçalho.
+            Precisa ser https, com o destino liberado em Rede. Não ponha uma credencial aqui.
           </FieldDescription>
         </Field>
-        <FieldSet>
-          <FieldLegend variant="label">Cabeçalhos com a credencial</FieldLegend>
-          <FieldDescription>
-            {server && !same
-              ? "O endereço é de outro servidor, ou a credencial não está guardada: informe todos os valores."
-              : "O valor vai para o cofre e não aparece de novo. Se for um token, costuma começar com Bearer."}
+        <Field>
+          <FieldLabel htmlFor={`${id}-auth`}>Credencial</FieldLabel>
+          <OptionSelect
+            id={`${id}-auth`}
+            describedBy={`${id}-auth-about`}
+            options={[
+              { value: "headers", label: "Fixa, em cabeçalhos" },
+              {
+                value: "oauth",
+                label: "A conta de cada pessoa (OAuth)",
+                unavailable: logins ? undefined : "as regras não aceitam",
+              },
+            ]}
+            value={auth}
+            onChange={(v) => setAuth(v as McpAuth)}
+          />
+          <FieldDescription id={`${id}-auth-about`}>
+            {oauth
+              ? "Cada pessoa entra com a própria conta, e os agentes dela agem no servidor em nome dela."
+              : "A mesma para todas as sandboxes que recebem o servidor."}
           </FieldDescription>
-          <ul className="flex flex-col gap-3">
-            {headers.map((h, i) => (
-              <li key={h.key} className="grid grid-cols-[1fr_auto] items-center gap-2 sm:grid-cols-[1fr_1.5fr_auto]">
-                <Input
-                  aria-label={`Nome do cabeçalho ${i + 1}`}
-                  required
-                  autoComplete="off"
-                  spellCheck={false}
-                  placeholder="X-Api-Key"
-                  className="font-mono pointer-coarse:h-11"
-                  value={h.name}
-                  onChange={(e) => change(h.key, { name: e.target.value })}
-                />
-                <Input
-                  aria-label={`Valor do cabeçalho ${i + 1}`}
-                  type="password"
-                  required={!kept(h)}
-                  autoComplete="off"
-                  placeholder={kept(h) ? "Guardado; escreva para trocar" : "Bearer …"}
-                  className="font-mono max-sm:order-last max-sm:col-span-2 pointer-coarse:h-11"
-                  value={h.value}
-                  onChange={(e) => change(h.key, { value: e.target.value })}
-                />
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon-sm"
-                  className="pointer-coarse:size-11"
-                  aria-label={`Tirar o cabeçalho ${h.name || i + 1}`}
-                  onClick={() => setHeaders(headers.filter((x) => x.key !== h.key))}
-                >
-                  <XIcon />
-                </Button>
-              </li>
-            ))}
-          </ul>
-          {headers.length < MAX_HEADERS && (
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              className="-ml-2.5 self-start pointer-coarse:h-11"
-              onClick={() =>
-                setHeaders([...headers, { key: Math.max(-1, ...headers.map((h) => h.key)) + 1, name: "", value: "" }])
-              }
-            >
-              <PlusIcon data-icon="inline-start" />
-              {headers.length === 0 ? "Incluir um cabeçalho" : "Outro cabeçalho"}
-            </Button>
-          )}
-        </FieldSet>
+        </Field>
+        {oauth && (
+          <>
+            <Field>
+              <FieldLabel htmlFor={`${id}-scopes`}>Permissões (opcional)</FieldLabel>
+              <Input
+                id={`${id}-scopes`}
+                autoComplete="off"
+                autoCapitalize="off"
+                spellCheck={false}
+                aria-describedby={`${id}-scopes-about`}
+                className="font-mono pointer-coarse:h-11"
+                value={scopes}
+                onChange={(e) => setScopes(e.target.value)}
+              />
+              <FieldDescription id={`${id}-scopes-about`}>
+                Os scopes a pedir no login, separados por espaço. Vazio pede os que o servidor indicar.
+              </FieldDescription>
+            </Field>
+            <FieldSet className="min-w-0">
+              <FieldLegend variant="label">Client informado à mão (opcional)</FieldLegend>
+              <FieldDescription>
+                Só é preciso se o servidor de login não cadastra a plataforma sozinho: o teste diz. Cadastre-a lá com
+                este endereço de retorno.
+              </FieldDescription>
+              {callbackUrl && <CopyRow label="Retorno" value={callbackUrl} />}
+              <div className="grid gap-3 sm:grid-cols-2">
+                <Field>
+                  <FieldLabel htmlFor={`${id}-client`}>Client ID</FieldLabel>
+                  <Input
+                    id={`${id}-client`}
+                    autoComplete="off"
+                    spellCheck={false}
+                    className="font-mono pointer-coarse:h-11"
+                    value={clientId}
+                    onChange={(e) => setClientId(e.target.value)}
+                  />
+                </Field>
+                <Field>
+                  <FieldLabel htmlFor={`${id}-secret`}>Client secret</FieldLabel>
+                  <Input
+                    id={`${id}-secret`}
+                    type="password"
+                    autoComplete="off"
+                    disabled={!clientId.trim()}
+                    placeholder={server?.clientId && server.clientId === clientId.trim() ? "Escreva para trocar" : ""}
+                    className="font-mono pointer-coarse:h-11"
+                    value={clientSecret}
+                    onChange={(e) => setClientSecret(e.target.value)}
+                  />
+                </Field>
+              </div>
+            </FieldSet>
+          </>
+        )}
+        {!oauth && (
+          <FieldSet>
+            <FieldLegend variant="label">Cabeçalhos com a credencial</FieldLegend>
+            <FieldDescription>
+              {server && !same
+                ? "O endereço é de outro servidor, ou a credencial não está guardada: informe todos os valores."
+                : "O valor vai para o cofre e não aparece de novo. Se for um token, costuma começar com Bearer."}
+            </FieldDescription>
+            <ul className="flex flex-col gap-3">
+              {headers.map((h, i) => (
+                <li key={h.key} className="grid grid-cols-[1fr_auto] items-center gap-2 sm:grid-cols-[1fr_1.5fr_auto]">
+                  <Input
+                    aria-label={`Nome do cabeçalho ${i + 1}`}
+                    required
+                    autoComplete="off"
+                    spellCheck={false}
+                    placeholder="X-Api-Key"
+                    className="font-mono pointer-coarse:h-11"
+                    value={h.name}
+                    onChange={(e) => change(h.key, { name: e.target.value })}
+                  />
+                  <Input
+                    aria-label={`Valor do cabeçalho ${i + 1}`}
+                    type="password"
+                    required={!kept(h)}
+                    autoComplete="off"
+                    placeholder={kept(h) ? "Guardado; escreva para trocar" : "Bearer …"}
+                    className="font-mono max-sm:order-last max-sm:col-span-2 pointer-coarse:h-11"
+                    value={h.value}
+                    onChange={(e) => change(h.key, { value: e.target.value })}
+                  />
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon-sm"
+                    className="pointer-coarse:size-11"
+                    aria-label={`Tirar o cabeçalho ${h.name || i + 1}`}
+                    onClick={() => setHeaders(headers.filter((x) => x.key !== h.key))}
+                  >
+                    <XIcon />
+                  </Button>
+                </li>
+              ))}
+            </ul>
+            {headers.length < MAX_HEADERS && (
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                className="-ml-2.5 self-start pointer-coarse:h-11"
+                onClick={() =>
+                  setHeaders([...headers, { key: Math.max(-1, ...headers.map((h) => h.key)) + 1, name: "", value: "" }])
+                }
+              >
+                <PlusIcon data-icon="inline-start" />
+                {headers.length === 0 ? "Incluir um cabeçalho" : "Outro cabeçalho"}
+              </Button>
+            )}
+          </FieldSet>
+        )}
         <Field>
           <FieldLabel htmlFor={`${id}-tools`}>Só estas ferramentas (opcional)</FieldLabel>
           <Textarea
@@ -233,6 +332,12 @@ export function McpServerForm({ level, server, offered, onCancel, onSaved }: Mcp
             </div>
           )}
         </Field>
+        {drops && (
+          <p role="status" className="flex max-w-[65ch] items-start gap-2 text-sm">
+            <CircleAlertIcon aria-hidden className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
+            Salvar desfaz as conexões de todas as pessoas: o acesso delas é do servidor de antes.
+          </p>
+        )}
         {outdated && <NewerVersion onLoad={onCancel} />}
         <div className="flex gap-2">
           <Button type="submit" size="sm" className="pointer-coarse:h-11" disabled={save.isPending || outdated}>

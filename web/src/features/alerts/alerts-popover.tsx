@@ -1,3 +1,4 @@
+import type { ReactNode } from "react"
 import { BellIcon, UnplugIcon } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
@@ -5,9 +6,10 @@ import { Field, FieldContent, FieldDescription, FieldLabel } from "@/components/
 import { Popover, PopoverContent, PopoverHeader, PopoverTitle, PopoverTrigger } from "@/components/ui/popover"
 import { Switch } from "@/components/ui/switch"
 import { usePanel, type PanelProps } from "@/features/header/use-panel"
-import { WaitingBadge, waitingLabel, type Waiting } from "@/features/header/waiting-badge"
+import { WaitingBadge, waitingLabel, waitingTotal, type Waiting } from "@/features/header/waiting-badge"
 import { alertedSessions, type SessionView } from "@/features/sessions/model"
-import type { Connection } from "@/lib/api"
+import type { Connection, OwnMcpLogin } from "@/lib/api"
+import { mcpLoginStopped } from "@/lib/mcp-servers"
 import { hostOf } from "@/lib/scm"
 import { ALERT_LABEL, requestedSecret } from "@/lib/session-alert"
 import { formatRelative } from "@/lib/session-status"
@@ -20,6 +22,8 @@ interface AlertsPopoverProps extends PanelProps {
   sessions: SessionView[]
   /** As contas de código que pararam. */
   accounts: Connection[]
+  /** As conexões da pessoa a servidores MCP que pararam. */
+  logins: OwnMcpLogin[]
   waiting: Waiting
   now: Date
   onOpen: (session: SessionView) => void
@@ -27,15 +31,18 @@ interface AlertsPopoverProps extends PanelProps {
   onSecret: (name: string) => void
   /** Leva à conta parada: às contas da pessoa ou às dos times. */
   onAccounts: (account: Connection) => void
+  /** Leva às conexões a servidores MCP. */
+  onMcpLogins: () => void
   notices: ReturnType<typeof useBrowserNotices>
 }
 
-/** Sino com o que precisa da pessoa: sessões de qualquer sandbox e contas de código que pararam. */
+/** Sino com o que precisa da pessoa: sessões de qualquer sandbox, e contas e conexões que pararam. */
 export function AlertsPopover(props: AlertsPopoverProps) {
-  const { ref, menu, sessions, accounts, waiting, now, onOpen, onSecret, onAccounts, notices } = props
+  const { ref, menu, sessions, accounts, logins, waiting, now, onOpen, onSecret, onAccounts, onMcpLogins, notices } =
+    props
   const [open, setOpen] = usePanel(ref)
   const alerts = alertedSessions(sessions)
-  const total = waiting.sessions + waiting.accounts
+  const total = waitingTotal(waiting)
   const label = total === 0 ? "Alertas" : `Alertas: ${waitingLabel(waiting)}`
   return (
     <Popover open={open} onOpenChange={setOpen}>
@@ -59,10 +66,10 @@ export function AlertsPopover(props: AlertsPopoverProps) {
         <PopoverHeader className="px-3 py-2.5">
           <PopoverTitle>Precisam de você</PopoverTitle>
         </PopoverHeader>
-        {alerts.length + accounts.length === 0 ? (
+        {alerts.length + accounts.length + logins.length === 0 ? (
           <p className="px-3 pb-3 text-muted-foreground">
             Nada por enquanto. Quando um agente pedir permissão, fizer uma pergunta, falhar ou terminar, ou alguém
-            sugerir algo, a sessão aparece aqui, e também a conta de código que parar.
+            sugerir algo, a sessão aparece aqui, e também a conta de código ou a conexão a um servidor MCP que parar.
           </p>
         ) : (
           <ul className="max-h-[min(24rem,60vh)] divide-y divide-border overflow-y-auto border-t border-border">
@@ -75,6 +82,21 @@ export function AlertsPopover(props: AlertsPopoverProps) {
                     onAccounts(c)
                   }}
                 />
+              </li>
+            ))}
+            {logins.map((l) => (
+              <li key={l.serverId}>
+                <StoppedRow
+                  name={l.server}
+                  label="Conexão parada"
+                  onOpen={() => {
+                    setOpen(false)
+                    onMcpLogins()
+                  }}
+                >
+                  {mcpLoginStopped(l)} Conecte de novo ao servidor MCP; até lá, os seus agentes ficam sem as
+                  ferramentas.
+                </StoppedRow>
               </li>
             ))}
             {alerts.map((s) => {
@@ -117,16 +139,33 @@ const ROW =
 
 function AccountRow({ account, onOpen }: { account: Connection; onOpen: () => void }) {
   return (
+    <StoppedRow name={account.name} label="Conta parada" onOpen={onOpen}>
+      {account.teamId ? "Confirme a instalação do App" : "Conecte de novo"} em {hostOf(account.baseUrl)}. Até lá, as
+      sandboxes e os gatilhos que a usam ficam sem acesso ao código.
+    </StoppedRow>
+  )
+}
+
+/** Um acesso que parou e só a pessoa refaz. */
+function StoppedRow({
+  name,
+  label,
+  onOpen,
+  children,
+}: {
+  name: string
+  label: string
+  onOpen: () => void
+  children: ReactNode
+}) {
+  return (
     <button type="button" onClick={onOpen} className={cn(ROW, "grid-cols-[auto_1fr]")}>
       <UnplugIcon aria-hidden className="size-3.5 shrink-0 text-destructive" />
       <span className="flex min-w-0 items-baseline gap-2">
-        <span className="truncate font-medium">{account.name}</span>
-        <span className="shrink-0 text-xs">Conta parada</span>
+        <span className="truncate font-medium">{name}</span>
+        <span className="shrink-0 text-xs">{label}</span>
       </span>
-      <span className="col-start-2 text-xs wrap-anywhere text-muted-foreground">
-        {account.teamId ? "Confirme a instalação do App" : "Conecte de novo"} em {hostOf(account.baseUrl)}. Até lá, as
-        sandboxes e os gatilhos que a usam ficam sem acesso ao código.
-      </span>
+      <span className="col-start-2 text-xs wrap-anywhere text-muted-foreground">{children}</span>
     </button>
   )
 }

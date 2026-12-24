@@ -74,6 +74,13 @@ function PolicyForm({ policy }: { policy: ProfilePolicy }) {
           checked={draft.personalMcp}
           onChange={(personalMcp) => set({ personalMcp })}
         />
+        <HelpSwitch
+          id="policy-mcp-logins"
+          label="Servidores MCP com o login de cada pessoa"
+          help="Cada pessoa entra com a própria conta (OAuth), e os agentes dela agem ali em nome dela. O token fica na plataforma e não chega à sandbox. Desligar corta na hora também os que já existem."
+          checked={draft.mcpLogins}
+          onChange={(mcpLogins) => set({ mcpLogins })}
+        />
         <CountField
           id="policy-skills"
           label="Skills por perfil"
@@ -230,6 +237,11 @@ export function TeamProfilePolicy({ teamId }: { teamId: string }) {
             "personalMcp",
             "Servidores MCP pessoais",
             "Desligado, as sandboxes deste time não recebem os servidores de cada pessoa."
+          )}
+          {rule(
+            "mcpLogins",
+            "Servidores MCP com o login de cada pessoa",
+            "Desligado, as sandboxes deste time não alcançam os servidores que pedem a conta de cada pessoa."
           )}
         </FieldGroup>
       )}

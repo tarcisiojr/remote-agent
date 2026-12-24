@@ -55,12 +55,14 @@ describe("perfis na demonstração", () => {
       commands: true,
       personalPlaybooks: true,
       personalMcp: true,
+      mcpLogins: true,
     })
     await api.setTeamProfilePolicy(TEAM, {
       personalSkills: false,
       commands: true,
       personalPlaybooks: true,
       personalMcp: true,
+      mcpLogins: true,
     })
     expect(await states()).toEqual([
       "organization abrir-mr active",
