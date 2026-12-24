@@ -1089,6 +1089,9 @@ it("consulta, renova e encerra logins", async () => {
   const api = createHttpApi(fetcher)
   await api.getLoginTime()
   await api.touchLogin()
+  await api.getAgentLogins()
+  await api.confirmAgentLogin("claude", "org/1")
+  await api.eraseAgentLogin("claude", "")
   await api.listLoginPlaces()
   await api.endLoginPlace("lgn/1")
   await api.endLoginPlaces(true)
@@ -1097,12 +1100,17 @@ it("consulta, renova e encerra logins", async () => {
   expect(fetcher.mock.calls.map(([url, init]) => `${init?.method ?? "GET"} ${url}`)).toEqual([
     "GET /api/v1/me/login",
     "POST /api/v1/me/login/activity",
+    "GET /api/v1/agent-logins",
+    "POST /api/v1/agent-logins/claude/confirm",
+    "POST /api/v1/agent-logins/claude/erase",
     "GET /api/v1/me/logins?_limit=200",
     "DELETE /api/v1/me/logins/lgn%2F1",
     "DELETE /api/v1/me/logins?others=true",
     "DELETE /api/v1/me/logins",
     "DELETE /api/v1/access/people/u%2F1/logins",
   ])
+  expect(fetcher.mock.calls[3][1]?.body).toBe('{"account":"org/1"}')
+  expect(fetcher.mock.calls[4][1]?.body).toBe('{"account":""}')
 })
 
 it("chama as rotas da instalação de um App no time", async () => {

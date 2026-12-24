@@ -9,6 +9,7 @@ import {
   VideoIcon,
   FolderGit2Icon,
   GlobeLockIcon,
+  IdCardIcon,
   KeyRoundIcon,
   MessagesSquareIcon,
   LockKeyholeIcon,
@@ -29,6 +30,7 @@ import type { SettingsSectionId } from "./sections"
 
 const ICONS: Record<SettingsSectionId, ComponentType<{ className?: string }>> = {
   password: LockKeyholeIcon,
+  "agent-logins": IdCardIcon,
   logins: MonitorSmartphoneIcon,
   access: UserRoundCogIcon,
   teams: UsersRoundIcon,

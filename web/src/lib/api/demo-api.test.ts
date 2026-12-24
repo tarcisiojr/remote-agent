@@ -910,6 +910,17 @@ it("exporta a auditoria e pede confirmação para guardar por menos tempo", asyn
   expect((await api.getRetention()).retention).toEqual({ ...next, revision: 1 })
 })
 
+it("o login de um agente é apagado só pela conta que aparece", async () => {
+  const api = createDemoApi()
+  const claude = async () => (await api.getAgentLogins()).items[0]
+  const { account } = await claude()
+  await expect(api.eraseAgentLogin("claude", "outra")).rejects.toMatchObject({ status: 409 })
+  await expect(api.confirmAgentLogin("opencode", "")).rejects.toMatchObject({ status: 404 })
+  await api.confirmAgentLogin("claude", account)
+  await api.eraseAgentLogin("claude", account)
+  expect(await claude()).toMatchObject({ state: "none", account: "" })
+})
+
 it("mostra e encerra logins, com o prazo da organização", async () => {
   const api = createDemoApi()
   await expect(api.getLoginTime()).resolves.toEqual({ endsIn: 43_200, idleSeconds: 0 })

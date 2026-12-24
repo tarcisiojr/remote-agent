@@ -117,6 +117,12 @@ const PUBLISH_PRINTS = {
   help: "Nos gatilhos que o ligam, o agente publica no MR da tarefa os prints que tirou, sem ninguém olhar antes. Uma imagem pode mostrar senha, token ou dado de alguém. Quem é dono da sandbox publica de qualquer jeito.",
 }
 
+const CONFIRM_LOGIN = {
+  label: "Conta do login dos agentes",
+  help: "O login de um agente vale em todas as sandboxes da pessoa, e um agente enganado pode trocá-lo pelo de outra conta. Perguntar: se a conta mudou, nenhuma sandbox dela liga até ela dizer se foi ela.",
+  names: (on: boolean) => (on ? "Perguntar" : "Não conferir"),
+}
+
 const EDITOR = {
   label: "Editor na máquina da pessoa",
   help: "O dono abre a sandbox no editor que já usa, por SSH, com os arquivos e um terminal dela. Permitido, os arquivos podem ser copiados para a máquina dele. A rede da sandbox continua a mesma.",
@@ -481,6 +487,24 @@ export function EditableRules({
     own: sandbox.publishPrints,
     to: (value) => ({ sandbox: { ...sandbox, publishPrints: value } }),
   })
+  // Esta protege: o time só a liga, e desligar é que abre.
+  const confirmsAbove = team ? base.sandbox.confirmLogin.value : FACTORY.confirmLogin
+  const confirmLogin = {
+    ...CONFIRM_LOGIN,
+    setting: policy.sandbox.confirmLogin,
+    above: confirmsAbove,
+    aboveIs,
+    options: editable && (!team || !confirmsAbove) ? [!confirmsAbove] : undefined,
+    chosen: sandbox.confirmLogin,
+    disabled,
+    onChoose: (value: boolean | undefined) =>
+      change(
+        { sandbox: { ...sandbox, confirmLogin: value } },
+        policy.sandbox.confirmLogin.value && !(value ?? confirmsAbove)
+          ? openingOf("sandbox.confirmLogin", false, true)
+          : undefined
+      ),
+  }
   const editor = switchRule(EDITOR, {
     rule: "sandbox.editor",
     above: team ? base.sandbox.editor.value : FACTORY.editor,
@@ -557,6 +581,7 @@ export function EditableRules({
             help="Nos blueprints que o ligam, o agente abre páginas num navegador sem tela e tira prints para o dono. Ele só alcança a sandbox e os destinos liberados na rede. Proibido, para também nas sandboxes abertas."
             {...allowed("browser")}
           />
+          <ChoiceRule {...confirmLogin} />
           <ChoiceRule {...publishPrints} />
           <ChoiceRule {...editor} />
           <ChoiceRule {...editorTime} />

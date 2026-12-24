@@ -7,6 +7,7 @@ import {
   type ApiTokenPolicy,
   type Directory,
   type LoginGroups,
+  type AgentLogin,
   type LoginPlace,
   type LoginTime,
   type BoardChoice,
@@ -1385,6 +1386,25 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
     endsAt: new Date(t0 - age + 12 * 3_600_000).toISOString(),
     current: id === "lgn-1",
   })
+  const agentLogins: AgentLogin[] = [
+    {
+      agent: "claude",
+      name: "Claude Code",
+      state: "known",
+      account: "3f0c2a51-7f1d-4c58-9d0e-5a7be1c60a42/91b6d8e0-2c44-4e0f-8a3b-0d5f7c2e9a18",
+      seenAt: new Date(now() - 1_800_000).toISOString(),
+      hint: "Onde a sua conta estiver aberta no Claude Code, claude auth status mostra o orgId dela, que é a primeira parte do id.",
+    },
+    { agent: "opencode", name: "OpenCode", state: "apart", account: "" },
+  ]
+  const guardedLogin = (agent: string, account: string) => {
+    const login = agentLogins.find((l) => l.agent === agent && l.state !== "apart")
+    if (!login) throw new ApiError(404, "not_found", "não encontrado")
+    if (login.state === "none" || login.account !== account) {
+      throw new ApiError(409, "conflict", "o login mudou de novo; confira a conta que aparece agora")
+    }
+    return login
+  }
   let loginPlaces = [
     place("lgn-1", "Chrome no macOS", 7_200_000, 0),
     place("lgn-2", "Safari no iPad", 18_000_000, 10_800_000),
@@ -1755,6 +1775,15 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
     async touchLogin() {
       ownerSeen = now()
       return demoLoginTime()
+    },
+    async getAgentLogins() {
+      return structuredClone({ confirm: effectiveRules(organization.policy).sandbox.confirmLogin, items: agentLogins })
+    },
+    async confirmAgentLogin(agent, account) {
+      Object.assign(guardedLogin(agent, account), { state: account ? "known" : "unknown", previous: undefined })
+    },
+    async eraseAgentLogin(agent, account) {
+      Object.assign(guardedLogin(agent, account), { state: "none", account: "", previous: undefined })
     },
     async listLoginPlaces() {
       return structuredClone(loginPlaces)

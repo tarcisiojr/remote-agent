@@ -267,6 +267,22 @@ it("impedir imagens fecha na hora, e afrouxar pede confirmação com o risco", a
   expect(await screen.findByText(/sem que se saiba que falhas têm/)).toBeTruthy()
 })
 
+it("deixar de perguntar pela conta do login avisa o risco, e o time só liga", async () => {
+  open(admin)
+  await choose("Conta do login dos agentes", "Não conferir")
+  expect(await screen.findByText(/pode trocar o login da pessoa pelo de outra conta/)).toBeTruthy()
+  await userEvent.click(screen.getByRole("button", { name: "Deixar mais aberta" }))
+  await waitFor(() => expect(organization.policy.sandbox).toEqual({ confirmLogin: false }))
+
+  await waitFor(() => expect(screen.getByLabelText("Regras de")).toBeEnabled())
+  await choose("Regras de", "Web")
+  await userEvent.click(await screen.findByLabelText("Conta do login dos agentes"))
+  expect((await screen.findAllByRole("option")).map((o) => o.textContent)).toEqual([
+    expect.stringMatching(/não conferir/),
+    "Perguntar",
+  ])
+})
+
 it("nas imagens, o time só vê o que impede mais", async () => {
   organization.policy.blueprints = { blockFrom: "high", unfixed: true }
   open(admin)

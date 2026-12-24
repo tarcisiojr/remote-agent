@@ -69,6 +69,7 @@
     },
     "sandbox": {
       "browser": true,
+      "confirmLogin": true,
       "docker": true,
       "editor": false,
       "editorSeconds": 28800,
@@ -146,6 +147,7 @@
     },
     "sandbox": {
       "browser": false,
+      "confirmLogin": true,
       "docker": false,
       "editor": false,
       "editorSeconds": 3600,

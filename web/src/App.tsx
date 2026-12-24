@@ -3,6 +3,7 @@ import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react"
 import { SidebarInset, SidebarProvider } from "@/components/ui/sidebar"
 import { Skeleton } from "@/components/ui/skeleton"
 import { useAlertNotices, useBrowserNotices } from "@/features/alerts/use-alert-notices"
+import { AgentLoginNotice } from "@/features/settings/agent-login-notice"
 import { AppHeader, type Mode } from "@/features/header/app-header"
 import { AcceptDialog } from "@/features/handoff/accept-dialog"
 import { AppSidebar } from "@/features/sessions/app-sidebar"
@@ -283,6 +284,15 @@ export function App() {
           onTerminal={() => focusRef.current?.focusTerminal()}
         />
 
+        {!(mode === "settings" && settingsSection === "agent-logins") && (
+          <AgentLoginNotice
+            onAnswer={() => {
+              setSecretDraft("")
+              setSettingsSection("agent-logins")
+              setMode("settings")
+            }}
+          />
+        )}
         <div className="flex min-h-0 flex-1 flex-col overflow-auto">
           {mode === "settings" ? (
             <SettingsPage

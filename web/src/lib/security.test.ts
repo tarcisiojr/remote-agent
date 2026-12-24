@@ -63,6 +63,7 @@ describe("o que vale", () => {
       publishPrints: { value: false, origin: "installation" },
       editor: { value: false, origin: "installation" },
       editorSeconds: { value: 28_800, origin: "installation" },
+      confirmLogin: { value: true, origin: "installation" },
     })
     for (const rule of [
       rules.maintainersEdit,

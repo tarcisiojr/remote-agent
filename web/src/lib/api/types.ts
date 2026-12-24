@@ -434,6 +434,8 @@ export interface SandboxRules {
   editor?: boolean
   /** Por quanto tempo cada acesso do editor vale. O time só encurta. */
   editorSeconds?: number
+  /** Pergunta à pessoa quando o login de um agente muda de conta. De fábrica, sim; o time só liga. */
+  confirmLogin?: boolean
 }
 
 /** Uma máquina ligada à sandbox pelo ra-editor. */
@@ -729,6 +731,31 @@ export interface LoginTime {
   /** Ausente sem limite de tempo sem uso. */
   idleIn?: number
   idleSeconds: number
+}
+
+/** O login de um agente, o mesmo em todas as sandboxes da pessoa. */
+export interface AgentLogin {
+  agent: string
+  name: string
+  /**
+   * apart: o agente não divide o login entre as sandboxes. unchecked: divide, e a plataforma não
+   * sabe ler de que conta ele é. none: não há login, ou ninguém o viu
+   * ainda. unknown: o login não diz de que conta é. asked: mudou de conta, e espera a pessoa.
+   */
+  state: "apart" | "unchecked" | "none" | "unknown" | "known" | "asked"
+  /** Vazia, o login não diz de que conta é. */
+  account: string
+  previous?: string
+  askedAt?: string
+  seenAt?: string
+  /** Como ver o id da conta no agente. */
+  hint?: string
+}
+
+export interface AgentLogins {
+  /** Se a troca de conta espera a pessoa em alguma sandbox dela. */
+  confirm: Setting<boolean>
+  items: AgentLogin[]
 }
 
 /** Um navegador em que a pessoa entrou. */
@@ -3104,6 +3131,11 @@ export interface PlatformApi {
   getLoginTime(): Promise<LoginTime>
   /** Diz que a pessoa está usando a interface. */
   touchLogin(): Promise<LoginTime>
+  getAgentLogins(): Promise<AgentLogins>
+  /** `account` é a conta que a pessoa viu: se já é outra, a API recusa. */
+  confirmAgentLogin(agent: string, account: string): Promise<void>
+  /** Apaga o login guardado; a pessoa entra de novo na próxima sandbox. */
+  eraseAgentLogin(agent: string, account: string): Promise<void>
   listLoginPlaces(): Promise<LoginPlace[]>
   endLoginPlace(id: string): Promise<void>
   /** Sai de todos os navegadores ou, com `others`, de todos menos deste. */

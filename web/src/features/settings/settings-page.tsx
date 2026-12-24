@@ -12,6 +12,7 @@ import { useMe } from "@/features/auth/auth-gate"
 import { RecordingsSection } from "@/features/recordings/recordings-section"
 import { cn } from "@/lib/utils"
 import { AccessSection } from "./access-section"
+import { AgentLoginsSection } from "./agent-logins-section"
 import { AgentsSection } from "./agents-section"
 import { ApiTokensSection } from "./api-tokens-section"
 import { AuditSection } from "./audit-section"
@@ -69,6 +70,7 @@ export function SettingsPage({
         {current === "recordings" && <RecordingsSection />}
         {current === "notifications" && <NotificationsSection />}
         {current === "tokens" && <ApiTokensSection />}
+        {current === "agent-logins" && <AgentLoginsSection />}
         {current === "logins" && <LoginsSection />}
         {current === "blueprints" && <BlueprintsSection />}
         {current === "automation" && (

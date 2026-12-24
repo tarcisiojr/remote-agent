@@ -112,6 +112,14 @@ export const POLICY_RULES: Record<string, PolicyRule> = {
     opening:
       "Quem edita um gatilho poderá deixar o agente publicar prints no MR sem ninguém olhar antes. Uma imagem pode mostrar senha, token ou dado de alguém, nenhum filtro garante o contrário, e num repositório público qualquer pessoa a vê.",
   },
+  "sandbox.confirmLogin": {
+    label: "Conta do login dos agentes",
+    value: (on: boolean) => (on ? "Perguntar" : "Não conferir"),
+    closing:
+      "Vale para a próxima sandbox que ligar. Se o login de um agente mudou de conta, ela não liga até a pessoa dizer se foi ela, e as tarefas sem ninguém olhando terminam com o aviso.",
+    opening:
+      "Um agente enganado pode trocar o login da pessoa pelo de outra conta, e o trabalho dela passa a ir para lá sem ninguém perguntar.",
+  },
   "sandbox.editor": {
     label: "Editor na máquina da pessoa",
     value: allowed,

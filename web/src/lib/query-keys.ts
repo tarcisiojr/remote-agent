@@ -73,6 +73,7 @@ export const queryKeys = {
   loginTime: ["login-time"],
   /** Onde a pessoa está conectada. */
   loginPlaces: ["login-places"],
+  agentLogins: ["agent-logins"],
   me: ["me"],
   secondFactor: ["second-factor"],
   memories: ["memories"],

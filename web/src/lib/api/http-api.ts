@@ -195,6 +195,11 @@ export function createHttpApi(fetcher: typeof fetch = fetch): PlatformApi {
       mutate("/v1/me/password", "PUT", { current, new: next, revokeTokens }, fetcher),
     getLoginTime: () => request("/v1/me/login", undefined, fetcher),
     touchLogin: () => mutate("/v1/me/login/activity", "POST", undefined, fetcher),
+    getAgentLogins: () => request("/v1/agent-logins", undefined, fetcher),
+    confirmAgentLogin: (agent, account) =>
+      mutate(`/v1/agent-logins/${encodeURIComponent(agent)}/confirm`, "POST", { account }, fetcher),
+    eraseAgentLogin: (agent, account) =>
+      mutate(`/v1/agent-logins/${encodeURIComponent(agent)}/erase`, "POST", { account }, fetcher),
     listLoginPlaces: () => listAll<LoginPlace>("/v1/me/logins", fetcher),
     endLoginPlace: (id) => mutate(`/v1/me/logins/${encodeURIComponent(id)}`, "DELETE", undefined, fetcher),
     endLoginPlaces: (others) => mutate(`/v1/me/logins${others ? "?others=true" : ""}`, "DELETE", undefined, fetcher),

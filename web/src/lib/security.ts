@@ -34,6 +34,7 @@ export const FACTORY = {
   publishPrints: false,
   editor: false,
   editorSeconds: 8 * HOUR,
+  confirmLogin: true,
   blockFrom: "critical",
   unfixed: false,
   unverified: false,
@@ -147,6 +148,10 @@ export function effectiveRules(org: Partial<TeamPolicy> = {}, team: Partial<Team
         chosen<number>(FACTORY.editorSeconds, org.sandbox?.editorSeconds),
         team.sandbox?.editorSeconds
       ),
+      confirmLogin: onlyOn(
+        chosen<boolean>(FACTORY.confirmLogin, org.sandbox?.confirmLogin),
+        team.sandbox?.confirmLogin
+      ),
     },
     teamAccounts: { enabled, anyRepo: enabled.value ? flag(!!org.teamAccountsAnyRepo, false) : enabled },
     personalTokens: flag(!org.personalTokensOff, true),
@@ -220,6 +225,8 @@ export function looserThanFactory(rules: Rules): string[] {
       "Ao corrigir o CI, o agente pode mudar os arquivos do pipeline, e com eles o que é verificado.",
     sandbox.publishPrints.value &&
       "O agente pode publicar prints no MR sem ninguém olhar antes, e uma imagem pode mostrar um segredo.",
+    !sandbox.confirmLogin.value &&
+      "Um agente pode trocar o login da pessoa pelo de outra conta sem ela ser perguntada.",
     sandbox.editor.value &&
       "As pessoas abrem as sandboxes delas no editor da própria máquina, e podem copiar os arquivos para ela.",
     boardMovers.value && "Um gatilho pode obedecer a qualquer pessoa que mova cartões no quadro.",
