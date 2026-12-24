@@ -2,12 +2,16 @@ import { useQuery } from "@tanstack/react-query"
 import { TriangleAlertIcon } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
+import { useMe } from "@/features/auth/auth-gate"
 import { api } from "@/lib/api"
+import { allows } from "@/lib/permissions"
 import { queryKeys } from "@/lib/query-keys"
 
-/** Os logins dos agentes da pessoa; consulta em segundo plano. */
+/** Os logins dos agentes da pessoa; consulta em segundo plano. Quem não opera agentes não tem nenhum. */
 export function useAgentLogins() {
+  const me = useMe()
   return useQuery({
+    enabled: allows(me, "agents:use"),
     queryKey: queryKeys.agentLogins,
     queryFn: () => api.getAgentLogins(),
     refetchInterval: 15_000,
@@ -29,7 +33,10 @@ export function AgentLoginNotice({ onAnswer }: { onAnswer: () => void }) {
           />
           <p className="min-w-0 flex-1 basis-64 text-pretty">
             <span className="font-medium">
-              O login do {asked.map((l) => l.name).join(" e do ")} mudou de conta. Foi você?
+              {asked.every((l) => l.fresh)
+                ? `Há um login novo do ${asked.map((l) => l.name).join(" e do ")}.`
+                : `O login do ${asked.map((l) => l.name).join(" e do ")} mudou de conta.`}{" "}
+              Foi você?
             </span>{" "}
             Nenhuma sandbox sua liga até você responder.
           </p>

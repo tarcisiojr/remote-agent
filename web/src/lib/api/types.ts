@@ -746,6 +746,10 @@ export interface AgentLogin {
   /** Vazia, o login não diz de que conta é. */
   account: string
   previous?: string
+  /** Não havia login antes: a pessoa apagou o anterior. */
+  fresh?: boolean
+  /** No lugar do login há o que nenhum agente grava: só dá para apagar. */
+  odd?: boolean
   askedAt?: string
   seenAt?: string
   /** Como ver o id da conta no agente. */

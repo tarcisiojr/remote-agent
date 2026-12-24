@@ -32,12 +32,14 @@ export interface SettingsGroup {
   items: { id: SettingsSectionId; label: string }[]
 }
 
-const PERSONAL: SettingsGroup = {
+type GuardedItem = SettingsGroup["items"][number] & { action?: string }
+
+const PERSONAL: { label: string; items: GuardedItem[] } = {
   label: "Sua conta",
   items: [
     { id: "connections", label: "Contas de código" },
     { id: "secrets", label: "Variáveis de ambiente" },
-    { id: "agent-logins", label: "Login dos agentes" },
+    { id: "agent-logins", label: "Login dos agentes", action: "agents:use" },
     { id: "recordings", label: "Gravações" },
     { id: "notifications", label: "Avisos" },
     { id: "tokens", label: "Tokens de API" },
@@ -46,7 +48,6 @@ const PERSONAL: SettingsGroup = {
 }
 const USAGE: SettingsGroup["items"][number] = { id: "usage", label: "Uso" }
 const PASSWORD: SettingsGroup["items"][number] = { id: "password", label: "Senha e segundo fator" }
-type GuardedItem = SettingsGroup["items"][number] & { action?: string }
 
 /** Cada seção aparece para quem pode a ação dela; sem ação, para todos. */
 const AGENTS: GuardedItem[] = [
@@ -74,12 +75,12 @@ const COMPANY: GuardedItem[] = [
 export function settingsGroups(me: Pick<Me, "can" | "teams" | "local">): SettingsGroup[] {
   // Quem vê o uso da organização acha o próprio na mesma tela.
   const own = allows(me, "usage:read") ? [] : [USAGE]
-  const personal = { ...PERSONAL, items: [...PERSONAL.items, ...own, ...(me.local ? [PASSWORD] : [])] }
   const open = (s: GuardedItem) => !s.action || allows(me, s.action)
+  const personal = [...PERSONAL.items.filter(open), ...own, ...(me.local ? [PASSWORD] : [])]
   const agents = AGENTS.filter(open)
   const inTeam = me.teams.some((t) => allows(t, "team:view"))
   const company = COMPANY.filter((s) => open(s) || (inTeam && s.id === "teams"))
-  return [personal, ...group("Agentes", agents), ...group("Empresa", company)]
+  return [...group(PERSONAL.label, personal), ...group("Agentes", agents), ...group("Empresa", company)]
 }
 
 const group = (label: string, items: GuardedItem[]): SettingsGroup[] =>

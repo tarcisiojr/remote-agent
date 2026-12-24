@@ -116,3 +116,37 @@ it("a faixa pergunta em qualquer tela, e some sem pergunta", async () => {
   await waitFor(() => expect(api.getAgentLogins).toHaveBeenCalledTimes(2))
   expect(screen.getByRole("status").textContent).toBe("")
 })
+
+it("depois de apagado, um login novo pergunta sem inventar uma conta de antes", async () => {
+  show(claude({ state: "asked", account: "org-b", fresh: true, askedAt: "2026-12-23T11:00:00Z" }))
+  renderWithQuery(
+    <>
+      <AgentLoginNotice onAnswer={vi.fn()} />
+      <AgentLoginsSection />
+    </>
+  )
+  expect(await screen.findByText("Há um login novo do Claude Code. Foi você?")).toBeTruthy()
+  expect(screen.getByText(/Há um login novo, e ele espera/)).toBeTruthy()
+  expect(screen.getByText("Antes").nextSibling?.textContent).toBe("Nenhuma")
+})
+
+it("o que não é um login só dá para apagar", async () => {
+  show(claude({ state: "asked", account: "", previous: "org-a", odd: true, askedAt: "2026-12-23T11:00:00Z" }))
+  renderWithQuery(<AgentLoginsSection />)
+  expect(await screen.findByText(/algo que nenhum agente grava/)).toBeTruthy()
+  expect(screen.queryByRole("button", { name: /Fui eu/ })).toBeNull()
+  expect(screen.getByRole("button", { name: "Apagar o login do Claude Code" })).toBeTruthy()
+})
+
+it("diz o que aceitar uma conta desconhecida implica", async () => {
+  show({ ...ASKED, account: "" })
+  renderWithQuery(<AgentLoginsSection />)
+  expect(await screen.findByText(/qualquer outro que não diga de que conta é passa sem perguntar/)).toBeTruthy()
+  expect(screen.queryByText(/Veja o orgId/)).toBeNull()
+})
+
+it("quem não opera agentes não consulta os logins", async () => {
+  renderWithQuery(<AgentLoginNotice onAnswer={vi.fn()} />, { can: ["audit:read"] })
+  expect(await screen.findByRole("status")).toBeTruthy()
+  expect(api.getAgentLogins).not.toHaveBeenCalled()
+})

@@ -24,6 +24,12 @@ describe("seções das configurações", () => {
     expect(where(ANA)).toEqual(["Sua conta"])
   })
 
+  it("mostra o login dos agentes só a quem opera agentes", () => {
+    const has = (me: typeof ANA) => settingsGroups(me)[0].items.some((i) => i.id === "agent-logins")
+    expect(has(ANA)).toBe(true)
+    expect(has(auditor)).toBe(false)
+  })
+
   it("mostra os perfis a quem lê o da organização, mesmo sem operar agentes", () => {
     const groups = settingsGroups({ ...ANA, can: ["audit:read", "organization:profile"] })
     expect(groups[1]).toEqual({ label: "Agentes", items: [{ id: "profiles", label: "Perfis e skills" }] })

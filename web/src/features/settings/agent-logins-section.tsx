@@ -36,7 +36,15 @@ const STATES = {
 } satisfies Record<AgentLogin["state"], unknown>
 
 const ERASED =
-  "Você entra de novo na próxima sandbox que abrir. As que estão ligadas já têm o login e podem gravá-lo de novo: suspenda as que não reconhece antes de apagar."
+  "Você entra de novo na próxima sandbox que abrir, e a plataforma pode perguntar se foi você. As que estão ligadas já têm o login e podem gravá-lo de novo: suspenda as que não reconhece antes de apagar."
+
+/** O que a pergunta diz: a troca, um login novo depois de apagado, ou algo que nem é um login. */
+function askedText(login: AgentLogin) {
+  if (login.odd) {
+    return "No lugar do login há algo que nenhum agente grava, como um link. Só dá para apagar"
+  }
+  return login.fresh ? "Há um login novo, e ele espera a sua resposta" : STATES.asked.text
+}
 
 /** De que conta é o login de cada agente, e a resposta de quando ela muda. */
 export function AgentLoginsSection() {
@@ -81,21 +89,19 @@ export function AgentLoginsSection() {
           <ul className="flex flex-col divide-y divide-border border-y border-border">
             {data.items.map((l) => (
               <LoginRow key={l.agent} login={l}>
-                {l.state === "asked" && (
+                {l.state === "asked" && !l.odd && (
                   <Button size="sm" className="pointer-coarse:h-11" disabled={busy} onClick={() => confirm.mutate(l)}>
                     Fui eu: usar esta conta
                   </Button>
                 )}
                 {(l.state === "asked" || l.state === "known" || l.state === "unknown") && (
                   <ConfirmDeleteButton
-                    label={
-                      l.state === "asked" ? `Não fui eu: apagar o login do ${l.name}` : `Apagar o login do ${l.name}`
-                    }
-                    text={l.state === "asked" ? "Não fui eu: apagar o login" : "Apagar o login"}
+                    label={denies(l) ? `Não fui eu: apagar o login do ${l.name}` : `Apagar o login do ${l.name}`}
+                    text={denies(l) ? "Não fui eu: apagar o login" : "Apagar o login"}
                     title={`Apagar o login do ${l.name}?`}
                     description={ERASED}
                     confirmLabel="Apagar o login"
-                    className={l.state === "asked" ? "" : "-ml-2"}
+                    className={denies(l) ? "" : "-ml-2"}
                     disabled={busy}
                     onConfirm={() => erase.mutate(l)}
                   />
@@ -113,6 +119,9 @@ export function AgentLoginsSection() {
   )
 }
 
+/** Se apagar é a resposta à pergunta, ao lado da outra. */
+const denies = (login: AgentLogin) => login.state === "asked" && !login.odd
+
 function LoginRow({ login, children }: { login: AgentLogin; children: ReactNode }) {
   const { icon: Icon, className, text } = STATES[login.state]
   const asked = login.state === "asked"
@@ -124,7 +133,7 @@ function LoginRow({ login, children }: { login: AgentLogin; children: ReactNode 
         <div className="flex flex-col gap-0.5">
           <h4 className="text-sm font-medium">{login.name}</h4>
           <p className="max-w-[65ch] text-sm text-pretty text-muted-foreground">
-            {text}
+            {asked ? askedText(login) : text}
             {when && login.state !== "none" && (
               <>
                 {login.state === "unknown" ? " " : ". "}
@@ -133,16 +142,19 @@ function LoginRow({ login, children }: { login: AgentLogin; children: ReactNode 
             )}
           </p>
         </div>
-        {(asked || login.state === "known") && (
+        {(denies(login) || login.state === "known") && (
           <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 text-sm">
-            {asked && <Account label="Antes" value={login.previous} />}
+            {asked && <Account label="Antes" value={login.previous} empty={login.fresh ? "Nenhuma" : undefined} />}
             <Account label={asked ? "Agora" : "Conta"} value={login.account} />
           </dl>
         )}
         {asked && (
           <p className="max-w-[65ch] text-sm text-pretty">
-            {login.hint} Se você não trocou de conta, um agente pode ter trocado: suspenda as sandboxes ligadas que não
-            reconhece.
+            {!login.odd && login.account && `${login.hint} `}
+            {!login.odd &&
+              !login.account &&
+              "Se você usar este login, qualquer outro que não diga de que conta é passa sem perguntar, até você apagá-lo. "}
+            Se você não trocou de conta, um agente pode ter trocado: suspenda as sandboxes ligadas que não reconhece.
           </p>
         )}
         <div className="flex flex-wrap items-center gap-2 empty:hidden">{children}</div>
@@ -151,11 +163,19 @@ function LoginRow({ login, children }: { login: AgentLogin; children: ReactNode 
   )
 }
 
-function Account({ label, value }: { label: string; value?: string }) {
+function Account({
+  label,
+  value,
+  empty = "O login não diz qual é",
+}: {
+  label: string
+  value?: string
+  empty?: string
+}) {
   return (
     <>
       <dt className="text-muted-foreground">{label}</dt>
-      <dd className={value ? "font-mono text-xs leading-5 break-all" : ""}>{value || "O login não diz qual é"}</dd>
+      <dd className={value ? "font-mono text-xs leading-5 break-all" : ""}>{value || empty}</dd>
     </>
   )
 }
