@@ -305,7 +305,7 @@ func hashToken(token string) string {
 	return hex.EncodeToString(sum[:])
 }
 
-const userCols = `id::text, subject, email, name, role, created_at, external_role, disabled, blocked_by_admin, blocked_by_provider, must_change_password, last_login_at,
+const userCols = `id::text, subject, email, name, role, created_at, external_role, admin_group, disabled, blocked_by_admin, blocked_by_provider, must_change_password, last_login_at,
 	EXISTS (SELECT 1 FROM second_factors f WHERE f.user_id = users.id AND f.confirmed_at IS NOT NULL),
 	(SELECT coalesce(jsonb_agg(jsonb_build_object('teamId', t.id, 'name', t.name, 'role', m.role, 'fromGroup', m.from_group, 'org', o.policy, 'team', t.policy) ORDER BY lower(t.name)), '[]')
 	 FROM team_members m JOIN teams t ON t.id = m.team_id CROSS JOIN organization o WHERE m.user_id = users.id)`
@@ -314,13 +314,18 @@ func scanUser(row pgx.Row) (cp.User, error) {
 	var u cp.User
 	var role string
 	var login *time.Time
-	err := row.Scan(&u.ID, &u.Subject, &u.Email, &u.Name, &role, &u.CreatedAt, &u.ExternalRole, &u.Disabled, &u.BlockedByAdmin, &u.BlockedByProvider, &u.MustChangePassword, &login, &u.SecondFactor, &u.Teams)
+	err := row.Scan(&u.ID, &u.Subject, &u.Email, &u.Name, &role, &u.CreatedAt, &u.ExternalRole, &u.AdminGroup, &u.Disabled, &u.BlockedByAdmin, &u.BlockedByProvider, &u.MustChangePassword, &login, &u.SecondFactor, &u.Teams)
 	u.Role = cp.Role(role)
 	if login != nil {
 		u.LastLoginAt = *login
 	}
 	return u, mapErr(err)
 }
+
+// byGroup diz que um grupo do SCIM responde pelo papel de administrador da pessoa: o token não o
+// tira. Quem o tira é o grupo.
+const byGroup = `users.role = 'admin' AND users.admin_group <> '' AND EXISTS (
+	SELECT 1 FROM login_groups g WHERE g.provider = users.admin_group AND g.source = 'scim' AND g.admin_directory_group <> '')`
 
 func (s *Store) UpsertUser(ctx context.Context, u cp.User) (out cp.User, err error) {
 	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
@@ -340,9 +345,10 @@ func (s *Store) UpsertUser(ctx context.Context, u cp.User) (out cp.User, err err
 		}
 		out, err = scanUser(tx.QueryRow(ctx, `
 			INSERT INTO users (subject, email, name, role, external_role, last_login_at) VALUES ($1, $2, $3, CASE WHEN $4 = '' THEN 'dev' ELSE $4 END, $4 <> '', $6)
-			ON CONFLICT (subject) DO UPDATE SET email = EXCLUDED.email, name = EXCLUDED.name, external_role = EXCLUDED.external_role,
+			ON CONFLICT (subject) DO UPDATE SET email = EXCLUDED.email, name = EXCLUDED.name, external_role = EXCLUDED.external_role OR `+byGroup+`,
 				last_login_at = coalesce(EXCLUDED.last_login_at, users.last_login_at),
-				role = CASE WHEN $4 = '' OR users.id::text = $5 THEN users.role ELSE $4 END
+				role = CASE WHEN $4 = '' OR users.id::text = $5 OR `+byGroup+` THEN users.role ELSE $4 END,
+				admin_group = CASE WHEN $4 IN ('', users.role) OR users.id::text = $5 OR `+byGroup+` THEN users.admin_group ELSE '' END
 			RETURNING `+userCols, u.Subject, u.Email, u.Name, string(u.Role), last, login))
 		return err
 	})
@@ -350,7 +356,13 @@ func (s *Store) UpsertUser(ctx context.Context, u cp.User) (out cp.User, err err
 }
 
 func (s *Store) GetUser(ctx context.Context, id string) (cp.User, error) {
-	return scanUser(s.pool.QueryRow(ctx, "SELECT "+userCols+" FROM users WHERE id::text = $1", id))
+	return scanUser(s.pool.QueryRow(ctx, "SELECT "+userCols+" FROM users WHERE id = "+uuidParam("$1"), id))
+}
+
+// uuidParam compara um id que veio como texto sem deixar de usar o índice. O de outro formato
+// vira nulo: não é de ninguém, e não é um erro do banco.
+func uuidParam(n string) string {
+	return "CASE WHEN " + n + "::text ~ '^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$' THEN " + n + "::text::uuid END"
 }
 
 const sandboxCols = `id, owner_id::text, title, title_by_user, blueprint, repo_url, branch, save_wip, state, provider_ref, last_error, created_at, updated_at, pool, coalesce(team_id, ''), origin_team, connection_id,

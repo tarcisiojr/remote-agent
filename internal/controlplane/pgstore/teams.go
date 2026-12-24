@@ -52,6 +52,7 @@ func (s *Store) SetOrganization(ctx context.Context, o cp.Organization) error {
 // querier é o banco ou uma transação.
 type querier interface {
 	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
+	Query(ctx context.Context, sql string, args ...any) (pgx.Rows, error)
 	Exec(ctx context.Context, sql string, args ...any) (pgconn.CommandTag, error)
 }
 
@@ -163,7 +164,7 @@ func (s *Store) DeleteTeam(ctx context.Context, id string) error {
 
 // ListMembers traz os membros por nome.
 func (s *Store) ListMembers(ctx context.Context, teamID string) ([]cp.Member, error) {
-	rows, err := s.pool.Query(ctx, `SELECT u.id::text, u.name, u.email, m.role, m.from_group <> '', `+groupHolds+` FROM team_members m JOIN users u ON u.id = m.user_id
+	rows, err := s.pool.Query(ctx, `SELECT u.id::text, u.name, u.email, m.role, m.from_group <> '', `+groupHolds+`, `+groupVia+` FROM team_members m JOIN users u ON u.id = m.user_id
 		WHERE m.team_id = $1 ORDER BY lower(u.name), u.id`, teamID, s.SSOIssuer)
 	if err != nil {
 		return nil, err
@@ -195,7 +196,14 @@ func (s *Store) RemoveGroupMember(ctx context.Context, teamID, userID, provider 
 
 func (s *Store) removeMember(ctx context.Context, teamID, userID, provider string) error {
 	return s.inTx(ctx, func(tx pgx.Tx) error {
-		tag, err := tx.Exec(ctx, "DELETE FROM team_members WHERE team_id = $1 AND user_id::text = $2 AND $3 IN ('', from_group)", teamID, userID, provider)
+		if err := lockGroups(ctx, tx, provider, true); err != nil {
+			return err
+		}
+		// Quem voltou ao grupo do SCIM, ou está numa ligação que ninguém conferiu, fica.
+		tag, err := tx.Exec(ctx, `DELETE FROM team_members m WHERE team_id = $1 AND user_id = `+uuidParam("$2")+` AND ($3 = '' OR from_group = $3 AND NOT EXISTS (
+			SELECT 1 FROM login_group_links l JOIN login_groups g ON g.provider = l.provider AND g.source = 'scim'
+			WHERE l.provider = $3 AND l.team_id = $1 AND (l.directory_group = '' OR EXISTS (SELECT 1 FROM directory_members i JOIN directory_users d ON d.id = i.member
+				WHERE i.group_id = l.directory_group AND d.provider = $3 AND d.deleted_at IS NULL AND d.account_id = m.user_id))))`, teamID, userID, provider)
 		if err != nil {
 			return err
 		}

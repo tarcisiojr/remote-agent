@@ -194,6 +194,7 @@ func newHarnessLive(t *testing.T, cfg Config, live cp.LiveSource) harness {
 	logins.Logins.CutOff, services.Sessions.CutOff = cutOff, cutOff
 	logins.Logins.LoginsEnded = services.Sessions.Recheck
 	services.Directory.CutOff, services.Directory.LoginsEnded = cutOff, services.Sessions.Recheck
+	services.Directory.Follow, services.Groups.KeptAdmin, services.Groups.Behind = services.Groups.Sync, services.Directory.KeptAdmin, services.Directory.Behind
 	services.Sessions.Ended = func(ctx context.Context) { cfg.Preview.Recheck(); services.Sharing.Recheck(ctx) }
 	h := harness{sharing: services.Sharing, logins: logins, ts: ts, svc: svc, blueprints: services.Blueprints, memories: services.Memories, store: store, relay: relay, authn: authn}
 	egressSync(t, h, relayToken, `{"base":["pypi.org"],"identifies":true}`)

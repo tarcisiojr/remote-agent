@@ -34,7 +34,7 @@ func (p *groupPlatform) NotifyAdmins(_ context.Context, text string) {
 // followed guarda para que times cada login mandou a pessoa.
 type followed struct{ calls []map[string]cp.TeamRole }
 
-func (f *followed) FollowGroups(ctx context.Context, _ cp.User, _ string, want map[string]cp.TeamRole) error {
+func (f *followed) FollowGroups(ctx context.Context, _ cp.User, _ string, want map[string]cp.TeamRole, _ []string) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}

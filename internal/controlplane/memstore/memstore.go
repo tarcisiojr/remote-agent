@@ -101,6 +101,8 @@ type Store struct {
 	mcpServers map[string]cp.MCPServer
 	chat       chatData
 	mcpLogins  map[string]cp.MCPLogin
+
+	directoryGroups []cp.DirectoryGroup // na ordem de criação
 }
 
 // New cria um Store vazio.
@@ -161,9 +163,12 @@ func (s *Store) UpsertUser(_ context.Context, u cp.User) (cp.User, error) {
 	u.ExternalRole = u.Role != ""
 	for id, existing := range s.users {
 		if existing.Subject == u.Subject {
-			existing.Email, existing.Name, existing.ExternalRole = u.Email, u.Name, u.ExternalRole
-			if u.ExternalRole && (u.Role == cp.RoleAdmin || !s.lastAdmin(id)) {
-				existing.Role = u.Role
+			// O token não tira o papel que um grupo do SCIM deu: quem o tira é o grupo.
+			rules := s.loginGroups[existing.AdminGroup]
+			byGroup := existing.Role == cp.RoleAdmin && existing.AdminGroup != "" && rules.Source == cp.GroupsFromSCIM && rules.AdminGroupID != ""
+			existing.Email, existing.Name, existing.ExternalRole = u.Email, u.Name, u.ExternalRole || byGroup
+			if u.ExternalRole && !byGroup && existing.Role != u.Role && (u.Role == cp.RoleAdmin || !s.lastAdmin(id)) {
+				existing.Role, existing.AdminGroup = u.Role, ""
 			}
 			if !u.LastLoginAt.IsZero() {
 				existing.LastLoginAt = u.LastLoginAt

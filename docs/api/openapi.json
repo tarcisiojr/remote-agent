@@ -3409,6 +3409,28 @@
           "createdAt"
         ]
       },
+      "DirectoryAttention": {
+        "type": "object",
+        "properties": {
+          "problem": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "email": {
+            "type": "string"
+          },
+          "userId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "problem",
+          "name",
+          "email"
+        ]
+      },
       "DirectoryToken": {
         "type": "object",
         "properties": {
@@ -3496,6 +3518,9 @@
           "maxBlocksPerHour": {
             "type": "integer"
           },
+          "maxLeavesPerHour": {
+            "type": "integer"
+          },
           "stopped": {
             "type": "string"
           },
@@ -3516,12 +3541,6 @@
             ],
             "format": "date-time"
           },
-          "tokens": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/DirectoryToken"
-            }
-          },
           "total": {
             "type": "integer"
           },
@@ -3531,13 +3550,19 @@
           "attention": {
             "type": "array",
             "items": {
-              "$ref": "#/components/schemas/ScimAttention"
+              "$ref": "#/components/schemas/DirectoryAttention"
             }
           },
           "pending": {
             "type": "object",
             "additionalProperties": {
               "type": "integer"
+            }
+          },
+          "tokens": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DirectoryToken"
             }
           },
           "url": {
@@ -3549,11 +3574,12 @@
           "enabled",
           "claim",
           "maxBlocksPerHour",
-          "tokens",
+          "maxLeavesPerHour",
           "total",
           "off",
           "attention",
           "pending",
+          "tokens",
           "url"
         ]
       },
@@ -4170,6 +4196,9 @@
           "group": {
             "type": "string"
           },
+          "groupId": {
+            "type": "string"
+          },
           "teamId": {
             "type": "string"
           },
@@ -4191,6 +4220,9 @@
         "type": "object",
         "properties": {
           "group": {
+            "type": "string"
+          },
+          "groupId": {
             "type": "string"
           },
           "teamId": {
@@ -4964,16 +4996,31 @@
           "provider": {
             "type": "string"
           },
+          "source": {
+            "type": "string"
+          },
           "claim": {
             "type": "string"
           },
           "adminGroup": {
             "type": "string"
           },
+          "adminGroupId": {
+            "type": "string"
+          },
           "links": {
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/GroupLink"
+            }
+          },
+          "scim": {
+            "type": "boolean"
+          },
+          "received": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ReceivedGroup"
             }
           },
           "stopped": {
@@ -4995,15 +5042,24 @@
         },
         "required": [
           "provider",
+          "source",
           "claim",
           "adminGroup",
           "links",
+          "scim",
+          "received",
           "revision"
         ]
       },
       "LoginGroupsBodyInput": {
         "type": "object",
         "properties": {
+          "source": {
+            "type": "string"
+          },
+          "adminGroupId": {
+            "type": "string"
+          },
           "claim": {
             "type": "string"
           },
@@ -5879,6 +5935,12 @@
           },
           "fixed": {
             "type": "boolean"
+          },
+          "via": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
           }
         },
         "required": [
@@ -5888,6 +5950,21 @@
           "role",
           "fromGroup",
           "fixed"
+        ]
+      },
+      "MemberIssue": {
+        "type": "object",
+        "properties": {
+          "state": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "state",
+          "name"
         ]
       },
       "MemberRoleInput": {
@@ -8436,6 +8513,39 @@
           "ownerName"
         ]
       },
+      "ReceivedGroup": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "members": {
+            "type": "integer"
+          },
+          "pending": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "integer"
+            }
+          },
+          "issues": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MemberIssue"
+            }
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "members",
+          "pending",
+          "issues"
+        ]
+      },
       "RecoveryCodes": {
         "type": "object",
         "properties": {
@@ -9578,28 +9688,6 @@
           "blocked"
         ]
       },
-      "ScimAttention": {
-        "type": "object",
-        "properties": {
-          "problem": {
-            "type": "string"
-          },
-          "name": {
-            "type": "string"
-          },
-          "email": {
-            "type": "string"
-          },
-          "userId": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "problem",
-          "name",
-          "email"
-        ]
-      },
       "ScimSettingsInput": {
         "type": "object",
         "properties": {
@@ -9610,6 +9698,12 @@
             "type": "string"
           },
           "maxBlocksPerHour": {
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "maxLeavesPerHour": {
             "type": [
               "null",
               "integer"
@@ -12898,7 +12992,7 @@
         ]
       },
       "put": {
-        "description": "Vale a partir do próximo login de cada pessoa. Com `claim` vazio, os grupos deixam de valer e as ligações ficam guardadas.\n\nSó pelo navegador: não aceita token de API.",
+        "description": "Com `source` `login`, vale a partir do próximo login de cada pessoa; com `claim` vazio, os grupos deixam de valer e as ligações ficam guardadas. Com `scim`, vale na hora para quem está em cada grupo de `received` escolhido por `groupId`; quem fica sem ligação sai no próximo login.\n\nSó pelo navegador: não aceita token de API.",
         "operationId": "putAccessGroupsByProvider",
         "parameters": [
           {
@@ -13786,7 +13880,7 @@
         ]
       },
       "put": {
-        "description": "`claim` é o campo do ID token que traz o mesmo valor do `externalId`. `maxBlocksPerHour` limita os desligamentos; 0 não limita. Depois de mudar o endereço do provedor, apaga as pessoas e os tokens do anterior.\n\nSó pelo navegador: não aceita token de API.",
+        "description": "`claim` é o campo do ID token que traz o mesmo valor do `externalId`. `maxBlocksPerHour` limita os desligamentos, e `maxLeavesPerHour`, quantas pessoas os grupos tiram de times; 0 não limita. Depois de mudar o endereço do provedor, apaga as pessoas, os grupos e os tokens do anterior.\n\nSó pelo navegador: não aceita token de API.",
         "operationId": "putAccessScimByProvider",
         "parameters": [
           {

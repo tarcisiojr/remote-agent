@@ -68,10 +68,11 @@ type TeamStore interface {
 	// voltam a ser pessoais.
 	RemoveMember(ctx context.Context, teamID, userID string) error
 	// PutGroupMember põe no time, ou muda o papel de, quem um grupo do provedor de login
-	// colocou. ErrConflict se a pessoa foi incluída à mão: ela não muda.
+	// colocou. ErrConflict se a pessoa foi incluída à mão: ela não muda. ErrNotFound se o grupo
+	// não a põe mais ali.
 	PutGroupMember(ctx context.Context, teamID, userID, provider string, role TeamRole) error
 	// RemoveGroupMember é RemoveMember só para quem ainda está no time pelo grupo do
-	// provedor; ErrNotFound para os outros.
+	// provedor; ErrNotFound para os outros, e para quem os grupos do SCIM ainda mantêm nele.
 	RemoveGroupMember(ctx context.Context, teamID, userID, provider string) error
 	// UnsureGroups anota que o último login da pessoa não trouxe os grupos do provedor.
 	UnsureGroups(ctx context.Context, userID, provider string) error
@@ -82,7 +83,9 @@ type LoginGroupStore interface {
 	// LoginGroups devolve as regras do provedor; quem nunca as teve recebe as vazias.
 	LoginGroups(ctx context.Context, provider string) (LoginGroups, error)
 	// PutLoginGroups as troca, para o provedor como ele é agora, e apaga o problema anotado.
-	// Com Revision, só se ainda forem as que a pessoa viu: senão, ErrPolicyChanged.
+	// Com Revision, só se ainda forem as que a pessoa viu: senão, ErrPolicyChanged, e também se
+	// um grupo recebido que ela escolheu agora não existe mais com aquele nome. No SCIM, quem
+	// fica sem ligação continua no time, sem confirmação.
 	// ErrNotFound se um time não existe.
 	PutLoginGroups(ctx context.Context, g LoginGroups) error
 	// NoteGroupsProblem anota por que os grupos não foram lidos. Diz se é hora de avisar quem
@@ -560,6 +563,7 @@ type Store interface {
 	LoginGroupStore
 	SecondFactorStore
 	DirectoryStore
+	DirectoryGroupStore
 	WebSessionStore
 	APITokenStore
 	SandboxStore

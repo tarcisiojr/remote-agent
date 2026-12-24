@@ -16,6 +16,8 @@ const (
 	scimPath = "/api/scim/v2"
 	// maxSCIMBody basta para uma pessoa com tudo o que o padrão tem.
 	maxSCIMBody = 256 << 10
+	// maxSCIMGroup basta para um grupo com o máximo de membros.
+	maxSCIMGroup = 2 << 20
 )
 
 // scimRoutes são o SCIM 2.0, para os provedores de login, e a administração dele. O endereço
@@ -23,8 +25,7 @@ const (
 func (s *Server) scimRoutes(mux *http.ServeMux) {
 	for pattern, h := range map[string]scimHandler{
 		"GET /Users": func(r *http.Request, c scim.Caller, _ []byte, base string) (int, any, error) {
-			q := r.URL.Query()
-			list, err := s.directory.Find(r.Context(), c, scim.Query{Filter: q.Get("filter"), StartIndex: q.Get("startIndex"), Count: q.Get("count")}, base)
+			list, err := s.directory.Find(r.Context(), c, scimQuery(r), base)
 			return http.StatusOK, list, err
 		},
 		"POST /Users": func(r *http.Request, c scim.Caller, body []byte, base string) (int, any, error) {
@@ -46,6 +47,29 @@ func (s *Server) scimRoutes(mux *http.ServeMux) {
 		"DELETE /Users/{id}": func(r *http.Request, c scim.Caller, _ []byte, _ string) (int, any, error) {
 			return http.StatusNoContent, nil, s.directory.Delete(r.Context(), c, r.PathValue("id"))
 		},
+		"GET /Groups": func(r *http.Request, c scim.Caller, _ []byte, base string) (int, any, error) {
+			list, err := s.directory.FindGroups(r.Context(), c, scimQuery(r), base)
+			return http.StatusOK, list, err
+		},
+		"POST /Groups": func(r *http.Request, c scim.Caller, body []byte, base string) (int, any, error) {
+			g, err := s.directory.CreateGroup(r.Context(), c, body, base)
+			return http.StatusCreated, g, err
+		},
+		"GET /Groups/{id}": func(r *http.Request, c scim.Caller, _ []byte, base string) (int, any, error) {
+			g, err := s.directory.GetGroup(r.Context(), c, r.PathValue("id"), r.URL.Query().Get("excludedAttributes"), base)
+			return http.StatusOK, g, err
+		},
+		"PUT /Groups/{id}": func(r *http.Request, c scim.Caller, body []byte, base string) (int, any, error) {
+			g, err := s.directory.ReplaceGroup(r.Context(), c, r.PathValue("id"), body, base)
+			return http.StatusOK, g, err
+		},
+		// Sem corpo na resposta, como o padrão permite: ela repetiria milhares de membros.
+		"PATCH /Groups/{id}": func(r *http.Request, c scim.Caller, body []byte, _ string) (int, any, error) {
+			return http.StatusNoContent, nil, s.directory.PatchGroup(r.Context(), c, r.PathValue("id"), body)
+		},
+		"DELETE /Groups/{id}": func(r *http.Request, c scim.Caller, _ []byte, _ string) (int, any, error) {
+			return http.StatusNoContent, nil, s.directory.DeleteGroup(r.Context(), c, r.PathValue("id"))
+		},
 		"GET /ServiceProviderConfig": described(scim.Config),
 		"GET /ResourceTypes":         described(scim.ResourceTypes),
 		"GET /Schemas":               described(scim.Schemas),
@@ -56,7 +80,11 @@ func (s *Server) scimRoutes(mux *http.ServeMux) {
 		if !found {
 			method, path = "", pattern
 		}
-		mux.Handle(strings.TrimSpace(method+" "+scimPath+path), s.scim(h))
+		limit := int64(maxSCIMBody)
+		if strings.HasPrefix(path, "/Groups") {
+			limit = maxSCIMGroup
+		}
+		mux.Handle(strings.TrimSpace(method+" "+scimPath+path), s.scim(h, limit))
 	}
 
 	const about = "`provider` é o ID do provedor, ou `sso` para o da instalação."
@@ -64,7 +92,7 @@ func (s *Server) scimRoutes(mux *http.ServeMux) {
 		route{pattern: "GET /api/v1/access/scim/{provider}", summary: "Mostra o SCIM de um provedor de login", note: about, handler: s.handleDirectory, action: cp.ManageAccess, out: directoryView{}},
 		route{
 			pattern: "PUT /api/v1/access/scim/{provider}", summary: "Liga ou muda o SCIM de um provedor de login", handler: s.handleSetDirectory, action: cp.ManageAccess,
-			note: "`claim` é o campo do ID token que traz o mesmo valor do `externalId`. `maxBlocksPerHour` limita os desligamentos; 0 não limita. Depois de mudar o endereço do provedor, apaga as pessoas e os tokens do anterior.",
+			note: "`claim` é o campo do ID token que traz o mesmo valor do `externalId`. `maxBlocksPerHour` limita os desligamentos, e `maxLeavesPerHour`, quantas pessoas os grupos tiram de times; 0 não limita. Depois de mudar o endereço do provedor, apaga as pessoas, os grupos e os tokens do anterior.",
 			body: scim.Settings{}, needs: []string{"enabled"}, out: directoryView{},
 		},
 		route{
@@ -74,6 +102,11 @@ func (s *Server) scimRoutes(mux *http.ServeMux) {
 		},
 		route{pattern: "DELETE /api/v1/access/scim/{provider}/tokens/{id}", summary: "Revoga um token do SCIM", handler: s.handleRevokeDirectoryToken, action: cp.ManageAccess},
 	)
+}
+
+func scimQuery(r *http.Request) scim.Query {
+	q := r.URL.Query()
+	return scim.Query{Filter: q.Get("filter"), StartIndex: q.Get("startIndex"), Count: q.Get("count")}
 }
 
 type scimHandler func(r *http.Request, c scim.Caller, body []byte, base string) (status int, out any, err error)
@@ -89,7 +122,7 @@ func (s *Server) scimURL() string { return strings.TrimRight(s.cfg.PublicURL, "/
 
 // scim atende um pedido do provedor, com o token e no formato dele. O cookie de quem está
 // no navegador não vale aqui.
-func (s *Server) scim(next scimHandler) http.Handler {
+func (s *Server) scim(next scimHandler, limit int64) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		scheme, token, _ := strings.Cut(r.Header.Get("Authorization"), " ")
 		if !strings.EqualFold(scheme, "Bearer") {
@@ -100,7 +133,7 @@ func (s *Server) scim(next scimHandler) http.Handler {
 			s.scimError(w, r, err)
 			return
 		}
-		body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxSCIMBody))
+		body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, limit))
 		if err != nil {
 			refused := &scim.Error{Status: http.StatusBadRequest, Detail: "o corpo não chegou inteiro"}
 			if _, large := errors.AsType[*http.MaxBytesError](err); large {
@@ -114,8 +147,11 @@ func (s *Server) scim(next scimHandler) http.Handler {
 			s.scimError(w, r, err)
 			return
 		}
-		if u, ok := out.(scim.User); ok {
-			w.Header().Set("Location", u.Meta.Location)
+		switch made := out.(type) {
+		case scim.User:
+			w.Header().Set("Location", made.Meta.Location)
+		case scim.Group:
+			w.Header().Set("Location", made.Meta.Location)
 		}
 		s.writeSCIM(w, r, status, out)
 	})

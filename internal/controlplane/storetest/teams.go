@@ -85,8 +85,8 @@ func testTeams(t *testing.T, s cp.Store) {
 	check("time ou pessoa que não existe", errors.Is(s.AddMember(ctx, "nao", ana.ID, cp.TeamMember), cp.ErrNotFound) &&
 		errors.Is(s.AddMember(ctx, "team-a", "nao", cp.TeamMember), cp.ErrNotFound))
 	members, err := s.ListMembers(ctx, "team-b")
-	check("membros por nome", err == nil && slices.Equal(members, []cp.Member{
-		{UserID: ana.ID, Name: "Ana", Email: "ana@x.com", Role: cp.TeamMaintainer}, {UserID: bia.ID, Name: "bia", Email: "bia@x.com", Role: cp.TeamMember},
+	check("membros por nome", err == nil && reflect.DeepEqual(members, []cp.Member{
+		{UserID: ana.ID, Name: "Ana", Email: "ana@x.com", Role: cp.TeamMaintainer, Via: []string{}}, {UserID: bia.ID, Name: "bia", Email: "bia@x.com", Role: cp.TeamMember, Via: []string{}},
 	}))
 	web, err := s.GetTeam(ctx, "team-b")
 	check("time", err == nil && web.Name == "Web" && web.Members == 2 && reflect.DeepEqual(web.Policy, cp.Unrestricted) && !web.CreatedAt.IsZero())

@@ -111,6 +111,8 @@ type Member struct {
 	// provedor foi desligado ou se o último login não trouxe os grupos.
 	FromGroup bool `json:"fromGroup"`
 	Fixed     bool `json:"fixed"`
+	// Via são os nomes dos grupos que a mantêm no time, quando eles vêm do SCIM.
+	Via []string `json:"via,omitempty"`
 }
 
 // Membership é o time visto da pessoa, com o que a autorização precisa saber.

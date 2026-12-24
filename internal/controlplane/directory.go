@@ -37,6 +37,8 @@ type Directory struct {
 	Claim string `json:"claim"`
 	// MaxBlocks é quantas pessoas o provedor desliga por hora; zero não limita.
 	MaxBlocks int `json:"maxBlocksPerHour"`
+	// MaxLeaves é quantas pessoas os grupos dele tiram de times por hora; zero não limita.
+	MaxLeaves int `json:"maxLeavesPerHour"`
 	// Stopped é por que o SCIM está parado, mesmo ligado: absent ou moved. Desligar o provedor
 	// de login não o para: quem sai precisa continuar saindo.
 	Stopped GroupsStop `json:"stopped,omitempty"`
@@ -50,7 +52,7 @@ type Directory struct {
 
 // NewDirectory é o de quem nunca o ligou.
 func NewDirectory(provider string) Directory {
-	return Directory{Provider: provider, Claim: SubClaim, MaxBlocks: DefaultMaxBlocks}
+	return Directory{Provider: provider, Claim: SubClaim, MaxBlocks: DefaultMaxBlocks, MaxLeaves: DefaultMaxLeaves}
 }
 
 // Judge preenche Stopped. issuer é o endereço do provedor agora; vazio, ele não existe.
@@ -104,6 +106,9 @@ type DirectoryUser struct {
 	// BlockedAt é a última vez que um aviso do provedor tirou o acesso da conta. É o que o freio
 	// conta: religar não o apaga.
 	BlockedAt *time.Time
+	// LeftAt é a última vez que um aviso do provedor tirou a pessoa de um time, para o freio dos
+	// grupos: voltar não o apaga.
+	LeftAt    *time.Time
 	CreatedAt time.Time
 	UpdatedAt time.Time
 	// DeletedAt diz que o provedor a apagou. O registro fica para recusar o login dela.
@@ -158,6 +163,43 @@ func DirectoryBlock(d Directory, u DirectoryUser, acc User, recent int, lastAdmi
 	return true, false, nil
 }
 
+// DirectoryProblem é por que uma pessoa pede a atenção de quem administra.
+type DirectoryProblem string
+
+const (
+	// PersonWaiting: o provedor a mandou, e ela ainda não entrou.
+	PersonWaiting DirectoryProblem = "waiting"
+	// PersonConflict: mais de uma conta tem o identificador.
+	PersonConflict DirectoryProblem = "conflict"
+	// PersonLost: o provedor a desligou, e nenhuma conta foi achada para bloquear.
+	PersonLost DirectoryProblem = "lost"
+	// PersonRestored: veio de um backup e espera confirmação.
+	PersonRestored DirectoryProblem = "restored"
+	// PersonUnmanaged: entra por este provedor, mas ele não a mandou: não a desliga.
+	PersonUnmanaged DirectoryProblem = "unmanaged"
+	// PersonOtherAccount: o provedor a desligou, e outra conta com o mesmo e-mail continua ativa.
+	PersonOtherAccount DirectoryProblem = "other_account"
+)
+
+// DirectoryAttention é uma pessoa que pede atenção.
+type DirectoryAttention struct {
+	Problem DirectoryProblem `json:"problem"`
+	Name    string           `json:"name"`
+	Email   string           `json:"email"`
+	// UserID é a conta; vazio, não há uma.
+	UserID string `json:"userId,omitempty"`
+}
+
+// DirectoryReview conta as pessoas que um provedor mandou.
+type DirectoryReview struct {
+	// Total e Off são quantas ele mandou, e quantas desligou.
+	Total int `json:"total"`
+	Off   int `json:"off"`
+	// Attention são as que pedem alguém, só as primeiras de cada situação; Pending, quantas são.
+	Attention []DirectoryAttention     `json:"attention"`
+	Pending   map[DirectoryProblem]int `json:"pending"`
+}
+
 // DirectoryQuery acha pessoas de um provedor. Field vazio traz todas.
 type DirectoryQuery struct {
 	Field DirectoryField
@@ -177,6 +219,8 @@ const (
 	// DirectoryByAccount é a conta na plataforma: só daqui de dentro, e traz também quem foi
 	// apagada, porque é ela que explica o bloqueio.
 	DirectoryByAccount DirectoryField = "account"
+	// DirectoryByName é o nome de um grupo.
+	DirectoryByName DirectoryField = "displayName"
 )
 
 // DirectoryStore guarda o SCIM de cada provedor de login. Quem muda uma pessoa muda a conta
@@ -184,8 +228,9 @@ const (
 type DirectoryStore interface {
 	// Directory devolve NewDirectory se ninguém o ligou.
 	Directory(ctx context.Context, provider string) (Directory, error)
-	// PutDirectory guarda Enabled, Claim e MaxBlocks, para o provedor como ele é agora, e apaga
-	// o problema. Se o endereço dele mudou, apaga as pessoas, os tokens e os avisos do anterior.
+	// PutDirectory guarda Enabled, Claim, MaxBlocks e MaxLeaves, para o provedor como ele é
+	// agora, e apaga o problema. Se o endereço dele mudou, apaga as pessoas, os grupos, os tokens
+	// e os avisos do anterior, e solta as ligações desses grupos.
 	PutDirectory(ctx context.Context, d Directory) error
 	// NoteDirectoryProblem anota a última recusa.
 	NoteDirectoryProblem(ctx context.Context, provider, problem string, at time.Time) error
@@ -214,6 +259,8 @@ type DirectoryStore interface {
 	// MeetDirectory liga a conta que acabou de entrar à pessoa que o provedor mandou. key é o
 	// que o login trouxe no campo combinado; vazio, ele não veio.
 	MeetDirectory(ctx context.Context, provider, accountID, key string, at time.Time) (DirectoryChange, error)
+	// ReviewDirectory conta as pessoas do provedor, com até limit de cada situação.
+	ReviewDirectory(ctx context.Context, provider string, limit int) (DirectoryReview, error)
 	// ManagedAccounts são as contas que um provedor desliga e religa: as das pessoas que ele
 	// mandou, e as que ele bloqueou e depois apagou.
 	ManagedAccounts(ctx context.Context, provider string) ([]string, error)
@@ -223,4 +270,29 @@ type DirectoryStore interface {
 	SweepDirectoryUsers(ctx context.Context, provider string, at time.Time, keepFor time.Duration, keep int) error
 	// ReleaseFromProvider desfaz o bloqueio de um provedor que não responde mais pela pessoa.
 	ReleaseFromProvider(ctx context.Context, accountID string) error
+}
+
+// DirectoryGroupStore guarda os grupos que um provedor manda por SCIM. As mudanças dos grupos de
+// um provedor entram em fila, que não é a das pessoas: um grupo grande não segura os logins.
+type DirectoryGroupStore interface {
+	// CreateDirectoryGroup guarda um grupo. ErrConflict se já há um com o nome ou o ExternalID.
+	CreateDirectoryGroup(ctx context.Context, g DirectoryGroup) (DirectoryGroupChange, error)
+	// ChangeDirectoryGroup muda o grupo com change; nil o apaga. Um erro de change ou
+	// ErrLeavesBrake não mudam nada.
+	ChangeDirectoryGroup(ctx context.Context, provider, id string, at time.Time, change func(*DirectoryGroup) error) (DirectoryGroupChange, error)
+	// FindDirectoryGroups traz os grupos, pela ordem de criação, e quantos são. Só a busca pelo
+	// ID traz os membros.
+	FindDirectoryGroups(ctx context.Context, provider string, q DirectoryQuery) ([]DirectoryGroup, int, error)
+	// ReceivedGroups traz os grupos por nome, com os membros contados.
+	ReceivedGroups(ctx context.Context, provider string) ([]ReceivedGroup, error)
+	// GroupStanding diz o que os grupos recebidos dão a uma conta agora.
+	GroupStanding(ctx context.Context, provider, accountID string) (GroupStanding, error)
+	// GroupGaps são as contas cujos times, ou papel, não são os que os grupos recebidos dão:
+	// primeiro as que têm a mais. accountID vazio olha todas. Sem os grupos do SCIM valendo,
+	// nenhuma.
+	GroupGaps(ctx context.Context, provider, accountID string, limit int) ([]string, error)
+	// SetGroupAdmin dá ou tira o papel de administrador pelo grupo do provedor, se ele ainda o
+	// diz: senão, ErrNotFound. Quem deixa o papel vira desenvolvedor. ErrLastAdmin se não
+	// sobraria ninguém que entre.
+	SetGroupAdmin(ctx context.Context, accountID, provider string, admin bool) error
 }

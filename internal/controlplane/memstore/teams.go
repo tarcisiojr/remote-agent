@@ -216,7 +216,7 @@ func (s *Store) ListMembers(_ context.Context, teamID string) ([]cp.Member, erro
 	out := []cp.Member{}
 	for id, m := range s.members[teamID] {
 		u := s.users[id]
-		out = append(out, cp.Member{UserID: id, Name: u.Name, Email: u.Email, Role: m.role, FromGroup: m.provider != "", Fixed: s.groupHolds(teamID, m)})
+		out = append(out, cp.Member{UserID: id, Name: u.Name, Email: u.Email, Role: m.role, FromGroup: m.provider != "", Fixed: s.groupHolds(teamID, id, m), Via: s.via(m.provider, teamID, id)})
 	}
 	slices.SortFunc(out, func(a, b cp.Member) int {
 		return cmp.Or(cmp.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name)), cmp.Compare(a.UserID, b.UserID))

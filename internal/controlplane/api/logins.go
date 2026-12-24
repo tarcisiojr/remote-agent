@@ -52,7 +52,7 @@ func (l *LoginRoutes) Register(mux *http.ServeMux, s *Server) {
 		},
 		route{
 			pattern: "PUT /api/v1/access/groups/{provider}", summary: "Liga os grupos de um provedor de login a times", handler: s.handleSetLoginGroups, action: cp.ManageAccess,
-			note: "Vale a partir do próximo login de cada pessoa. Com `claim` vazio, os grupos deixam de valer e as ligações ficam guardadas.",
+			note: "Com `source` `login`, vale a partir do próximo login de cada pessoa; com `claim` vazio, os grupos deixam de valer e as ligações ficam guardadas. Com `scim`, vale na hora para quem está em cada grupo de `received` escolhido por `groupId`; quem fica sem ligação sai no próximo login.",
 			body: loginGroupsBody{}, needs: []string{"claim", "links"}, out: cp.LoginGroups{},
 		},
 		route{pattern: "DELETE /api/v1/access/providers/{id}", summary: "Apaga um provedor de login", handler: l.handleDeleteProvider, action: cp.ManageAccess},
@@ -116,6 +116,9 @@ type (
 		Password string `json:"password"`
 	}
 	loginGroupsBody struct {
+		// Source é "login" ou "scim"; vazio é "login".
+		Source       cp.GroupSource `json:"source"`
+		AdminGroupID string         `json:"adminGroupId"`
 		// Claim é o campo do id_token que traz os grupos.
 		Claim string `json:"claim"`
 		// AdminGroup é o grupo que dá o papel de administrador; ausente ou vazio, nenhum dá.
@@ -388,7 +391,7 @@ func (s *Server) handleSetLoginGroups(w http.ResponseWriter, r *http.Request) {
 	if !DecodeJSON(w, r, &req) {
 		return
 	}
-	respond(w, http.StatusOK)(s.groups.SetRules(r.Context(), UserFrom(r), cp.LoginGroups{Provider: r.PathValue("provider"), Claim: req.Claim, AdminGroup: req.AdminGroup, Links: req.Links, Revision: req.Revision}))
+	respond(w, http.StatusOK)(s.groups.SetRules(r.Context(), UserFrom(r), cp.LoginGroups{Provider: r.PathValue("provider"), Source: req.Source, Claim: req.Claim, AdminGroup: req.AdminGroup, AdminGroupID: req.AdminGroupID, Links: req.Links, Revision: req.Revision}))
 }
 
 func (l *LoginRoutes) handleCreatePerson(w http.ResponseWriter, r *http.Request) {

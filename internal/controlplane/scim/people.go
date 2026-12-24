@@ -29,18 +29,29 @@ type Query struct{ Filter, StartIndex, Count string }
 // onlyEquals é o filtro que os provedores usam para achar quem já mandaram.
 var onlyEquals = regexp.MustCompile(`^\s*([A-Za-z0-9:.]+)\s+(?i:eq)\s+("(?:[^"\\]|\\.)*")\s*$`)
 
-func parseFilter(filter string) (cp.DirectoryQuery, error) {
+// searched é por onde se acha cada recurso.
+type searched struct {
+	schema, example string
+	fields          []cp.DirectoryField
+}
+
+var (
+	people = searched{userSchema, `userName, externalId e id, como userName eq "ana@example.com"`, []cp.DirectoryField{cp.DirectoryByUserName, cp.DirectoryByExternalID, cp.DirectoryByID}}
+	groups = searched{groupSchema, `displayName, externalId e id, como displayName eq "Engenharia"`, []cp.DirectoryField{cp.DirectoryByName, cp.DirectoryByExternalID, cp.DirectoryByID}}
+)
+
+func parseFilter(filter string, in searched) (cp.DirectoryQuery, error) {
 	if strings.TrimSpace(filter) == "" {
 		return cp.DirectoryQuery{}, nil
 	}
-	refused := bad(invalidFilter, `só há o filtro de igualdade em userName, externalId e id, como userName eq "ana@example.com"`)
+	refused := bad(invalidFilter, "só há o filtro de igualdade em %s", in.example)
 	m := onlyEquals.FindStringSubmatch(filter)
 	var value string
 	if len(filter) > maxFilter || m == nil || json.Unmarshal([]byte(m[2]), &value) != nil || strings.ContainsRune(value, 0) {
 		return cp.DirectoryQuery{}, refused
 	}
-	name := strings.TrimPrefix(strings.ToLower(m[1]), strings.ToLower(userSchema)+":")
-	for _, field := range []cp.DirectoryField{cp.DirectoryByUserName, cp.DirectoryByExternalID, cp.DirectoryByID} {
+	name := strings.TrimPrefix(strings.ToLower(m[1]), strings.ToLower(in.schema)+":")
+	for _, field := range in.fields {
 		if name == strings.ToLower(string(field)) {
 			return cp.DirectoryQuery{Field: field, Value: value}, nil
 		}
@@ -60,28 +71,32 @@ func number(name, text string, standard int) (int, error) {
 	return n, nil
 }
 
-// Find busca pessoas. base é o endereço do SCIM, para os endereços delas.
-func (s *Service) Find(ctx context.Context, c Caller, q Query, base string) (List, error) {
-	find, err := parseFilter(q.Filter)
-	if err != nil {
-		return List{}, s.note(ctx, c, err)
+// parseQuery lê uma busca. start é a posição da primeira da resposta.
+func (s *Service) parseQuery(ctx context.Context, c Caller, q Query, in searched) (find cp.DirectoryQuery, start int, err error) {
+	if find, err = parseFilter(q.Filter, in); err != nil {
+		return find, 0, s.note(ctx, c, err)
 	}
-	start, err := number("startIndex", q.StartIndex, 1)
-	if err != nil {
-		return List{}, err
+	if start, err = number("startIndex", q.StartIndex, 1); err != nil {
+		return find, 0, err
 	}
 	count, err := number("count", q.Count, maxPage)
-	if err != nil {
-		return List{}, err
-	}
 	start = max(start, 1) // o padrão manda ler assim o que é menor
 	find.Offset, find.Limit = start-1, min(max(count, 0), maxPage)
-	people, total, err := s.store.FindDirectoryUsers(ctx, c.provider, find)
+	return find, start, err
+}
+
+// Find busca pessoas. base é o endereço do SCIM, para os endereços delas.
+func (s *Service) Find(ctx context.Context, c Caller, q Query, base string) (List, error) {
+	find, start, err := s.parseQuery(ctx, c, q, people)
 	if err != nil {
 		return List{}, err
 	}
-	out := make([]User, len(people))
-	for i, u := range people {
+	list, total, err := s.store.FindDirectoryUsers(ctx, c.provider, find)
+	if err != nil {
+		return List{}, err
+	}
+	out := make([]User, len(list))
+	for i, u := range list {
 		out[i] = c.user(u, base)
 	}
 	return listOf(out, total, start), nil
@@ -125,6 +140,7 @@ func (s *Service) Create(ctx context.Context, c Caller, raw []byte, base string)
 	}
 	s.platform.Audit(context.WithoutCancel(ctx), author(c.name), "directory.user_create", out.User.ID, u.UserName)
 	s.settled(ctx, c.name, out)
+	s.follow(ctx, c.provider, out.User.AccountID)
 	return c.user(out.User, base), nil
 }
 
@@ -139,7 +155,7 @@ func (s *Service) Replace(ctx context.Context, c Caller, id string, raw []byte, 
 
 // Patch muda parte de uma pessoa.
 func (s *Service) Patch(ctx context.Context, c Caller, id string, raw []byte, base string) (User, error) {
-	ops, err := parsePatch(raw)
+	ops, err := parsePatch(raw, maxOperations)
 	if err != nil {
 		return User{}, s.note(ctx, c, err)
 	}
@@ -186,6 +202,7 @@ func (s *Service) change(ctx context.Context, c Caller, id, base string, change 
 		s.platform.Audit(context.WithoutCancel(ctx), author(c.name), "directory.user_update", id, out.User.UserName)
 	}
 	s.settled(ctx, c.name, out)
+	s.follow(ctx, c.provider, out.User.AccountID)
 	return c.user(out.User, base), nil
 }
 
@@ -245,12 +262,14 @@ type resourceType struct {
 	Meta     Meta     `json:"meta"`
 }
 
-// ResourceTypes diz o que há: só pessoas.
+// ResourceTypes diz o que há: pessoas e grupos.
 func ResourceTypes(base string) List {
-	return listOf([]resourceType{{
-		Schemas: []string{"urn:ietf:params:scim:schemas:core:2.0:ResourceType"}, ID: "User", Name: "User", Endpoint: "/Users", Schema: userSchema,
-		Meta: Meta{ResourceType: "ResourceType", Location: base + "/ResourceTypes/User"},
-	}}, 1, 1)
+	list := []resourceType{{ID: "User", Endpoint: "/Users", Schema: userSchema}, {ID: "Group", Endpoint: "/Groups", Schema: groupSchema}}
+	for i, t := range list {
+		list[i].Schemas, list[i].Name = []string{"urn:ietf:params:scim:schemas:core:2.0:ResourceType"}, t.ID
+		list[i].Meta = Meta{ResourceType: "ResourceType", Location: base + "/ResourceTypes/" + t.ID}
+	}
+	return listOf(list, len(list), 1)
 }
 
 type attribute struct {
@@ -279,22 +298,29 @@ func field(name, kind, about string, sub ...attribute) attribute {
 	return attribute{Name: name, Type: kind, Description: about, Mutability: "readWrite", Returned: "default", Uniqueness: "none", SubAttributes: sub}
 }
 
-// Schemas descreve o que é guardado de uma pessoa.
+// Schemas descreve o que é guardado de uma pessoa e de um grupo.
 func Schemas(base string) List {
 	userName, externalID := field("userName", "string", "O nome de entrada no provedor"), field("externalId", "string", "O identificador fixo da pessoa no provedor, o mesmo que o login traz")
 	userName.Required, userName.Uniqueness = true, "server"
 	externalID.Required, externalID.Uniqueness, externalID.CaseExact = true, "server", true
 	emails := field("emails", "complex", "Só o principal é guardado", field("value", "string", "O e-mail"), field("type", "string", "Sempre work"), field("primary", "boolean", "Sempre verdadeiro"))
 	emails.MultiValued = true
-	return listOf([]schema{{
-		Schemas: []string{"urn:ietf:params:scim:schemas:core:2.0:Schema"}, ID: userSchema, Name: "User", Description: "Pessoa",
+	name, id := field("displayName", "string", "O nome do grupo"), field("externalId", "string", "O identificador do grupo no provedor")
+	name.Required, name.Uniqueness, id.Uniqueness, id.CaseExact = true, "server", "server", true
+	members := field("members", "complex", "Quem está nele. A busca não os traz: leia um grupo pelo id", field("value", "string", "O id da pessoa aqui"), field("type", "string", "Sempre User"))
+	members.MultiValued = true
+	list := []schema{{
+		ID: userSchema, Name: "User", Description: "Pessoa",
 		Attributes: []attribute{
 			userName, externalID, field("displayName", "string", "O nome mostrado"),
 			field("name", "complex", "O nome em partes", field("formatted", "string", "Inteiro"), field("givenName", "string", "Primeiro nome"), field("familyName", "string", "Sobrenome")),
 			emails, field("active", "boolean", "Falso bloqueia a conta na hora"),
 		},
-		Meta: Meta{ResourceType: "Schema", Location: base + "/Schemas/" + userSchema},
-	}}, 1, 1)
+	}, {ID: groupSchema, Name: "Group", Description: "Grupo, que dá os times que quem administra a plataforma ligou a ele", Attributes: []attribute{name, id, members}}}
+	for i, one := range list {
+		list[i].Schemas, list[i].Meta = []string{"urn:ietf:params:scim:schemas:core:2.0:Schema"}, Meta{ResourceType: "Schema", Location: base + "/Schemas/" + one.ID}
+	}
+	return listOf(list, len(list), 1)
 }
 
 // RetryAfter é o prazo em segundos, para o cabeçalho.

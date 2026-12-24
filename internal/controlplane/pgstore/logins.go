@@ -108,7 +108,7 @@ func (s *Store) SetUserAccess(ctx context.Context, userID string, role cp.Role, 
 			return cp.ErrLastAdmin
 		}
 		tag, err := tx.Exec(ctx, `WITH out AS (DELETE FROM web_sessions WHERE $3 AND user_id::text = $1), steps AS (DELETE FROM login_steps WHERE $3 AND user_id::text = $1)
-			UPDATE users SET role = $2, blocked_by_admin = $3, disabled = $3 OR blocked_by_provider WHERE id::text = $1`, userID, string(role), disabled)
+			UPDATE users SET role = $2, admin_group = CASE role WHEN $2 THEN admin_group ELSE '' END, blocked_by_admin = $3, disabled = $3 OR blocked_by_provider WHERE id::text = $1`, userID, string(role), disabled)
 		if err == nil && tag.RowsAffected() == 0 {
 			return cp.ErrNotFound
 		}

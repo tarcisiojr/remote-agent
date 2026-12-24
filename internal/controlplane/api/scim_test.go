@@ -125,7 +125,7 @@ func TestSCIMFalaOFormatoDoPadrao(t *testing.T) {
 			t.Errorf("%s: %d %v", path, resp.StatusCode, resp.Header)
 		}
 	}
-	for _, c := range []struct{ method, path string }{{"GET", "/Groups"}, {"POST", "/Bulk"}, {"GET", "/Me"}, {"POST", "/Users/x"}, {"GET", "/"}} {
+	for _, c := range []struct{ method, path string }{{"POST", "/Groups/.search"}, {"POST", "/Bulk"}, {"GET", "/Me"}, {"POST", "/Users/x"}, {"GET", "/"}} {
 		if out := h.call(t, c.method, c.path, "", 404); !strings.Contains(out, "messages:2.0:Error") {
 			t.Error(out)
 		}

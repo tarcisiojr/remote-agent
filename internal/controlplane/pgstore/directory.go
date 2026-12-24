@@ -19,8 +19,8 @@ func (s *Store) Directory(ctx context.Context, provider string) (cp.Directory, e
 // directory lê o SCIM de um provedor, travado por lock, se houver uma.
 func (s *Store) directory(ctx context.Context, db querier, provider, lock string) (cp.Directory, error) {
 	d := cp.NewDirectory(provider)
-	err := db.QueryRow(ctx, "SELECT enabled, claim, max_blocks, issuer, last_change_at, problem, problem_at FROM directories WHERE provider = $1 "+lock, provider).
-		Scan(&d.Enabled, &d.Claim, &d.MaxBlocks, &d.Issuer, &d.LastChangeAt, &d.Problem, &d.ProblemAt)
+	err := db.QueryRow(ctx, "SELECT enabled, claim, max_blocks, max_leaves, issuer, last_change_at, problem, problem_at FROM directories WHERE provider = $1 "+lock, provider).
+		Scan(&d.Enabled, &d.Claim, &d.MaxBlocks, &d.MaxLeaves, &d.Issuer, &d.LastChangeAt, &d.Problem, &d.ProblemAt)
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		return d, err
 	}
@@ -44,18 +44,24 @@ func (s *Store) PutDirectory(ctx context.Context, d cp.Directory) error {
 		if err != nil {
 			return err
 		}
+		// Antes das pessoas, como quem muda um grupo.
+		if err := lockGroups(ctx, tx, d.Provider, false); err != nil {
+			return err
+		}
 		// O endereço do provedor não muda enquanto isto é guardado para ele.
 		if _, err := tx.Exec(ctx, "SELECT 1 FROM login_providers WHERE id = $1 FOR SHARE", d.Provider); err != nil {
 			return err
 		}
-		if _, err := tx.Exec(ctx, `UPDATE directories SET enabled = $2, claim = $3, max_blocks = $4, problem = '', problem_at = NULL,
+		if _, err := tx.Exec(ctx, `UPDATE directories SET enabled = $2, claim = $3, max_blocks = $4, max_leaves = $6, problem = '', problem_at = NULL,
 			issuer = CASE provider WHEN '`+cp.SSOProvider+`' THEN $5 ELSE coalesce((SELECT issuer_url FROM login_providers WHERE id = provider), '') END
-			WHERE provider = $1`, d.Provider, d.Enabled, d.Claim, d.MaxBlocks, s.SSOIssuer); err != nil {
+			WHERE provider = $1`, d.Provider, d.Enabled, d.Claim, d.MaxBlocks, s.SSOIssuer, d.MaxLeaves); err != nil {
 			return err
 		}
 		if old.Stopped == cp.GroupsMoved {
 			// Outro servidor: os identificadores e os tokens do anterior não dizem nada sobre ele.
-			if _, err := tx.Exec(ctx, `WITH gone AS (DELETE FROM directory_users WHERE provider = $1), told AS (DELETE FROM directory_notices WHERE provider = $1)
+			if _, err := tx.Exec(ctx, `WITH gone AS (DELETE FROM directory_users WHERE provider = $1), told AS (DELETE FROM directory_notices WHERE provider = $1),
+				groups AS (DELETE FROM directory_groups WHERE provider = $1), links AS (UPDATE login_group_links SET directory_group = '' WHERE provider = $1),
+				chiefs AS (UPDATE login_groups SET admin_directory_group = '' WHERE provider = $1)
 				DELETE FROM directory_tokens WHERE provider = $1`, d.Provider); err != nil {
 				return err
 			}
@@ -147,11 +153,11 @@ func (s *Store) DeleteDirectoryToken(ctx context.Context, provider, id string) e
 	return s.changeOne(ctx, "DELETE FROM directory_tokens WHERE provider = $1 AND id = $2", provider, id)
 }
 
-const directoryUserCols = "id, provider, external_id, user_name, data, active, coalesce(account_id::text, ''), conflict, restored, blocked_at, created_at, updated_at, deleted_at"
+const directoryUserCols = "id, provider, external_id, user_name, data, active, coalesce(account_id::text, ''), conflict, restored, blocked_at, left_at, created_at, updated_at, deleted_at"
 
 func scanDirectoryUser(row pgx.CollectableRow) (cp.DirectoryUser, error) {
 	var u cp.DirectoryUser
-	err := row.Scan(&u.ID, &u.Provider, &u.ExternalID, &u.UserName, &u.Profile, &u.Active, &u.AccountID, &u.Conflict, &u.Restored, &u.BlockedAt, &u.CreatedAt, &u.UpdatedAt, &u.DeletedAt)
+	err := row.Scan(&u.ID, &u.Provider, &u.ExternalID, &u.UserName, &u.Profile, &u.Active, &u.AccountID, &u.Conflict, &u.Restored, &u.BlockedAt, &u.LeftAt, &u.CreatedAt, &u.UpdatedAt, &u.DeletedAt)
 	return u, err
 }
 

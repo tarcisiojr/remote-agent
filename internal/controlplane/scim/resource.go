@@ -16,6 +16,7 @@ const (
 	MediaType = "application/scim+json"
 
 	userSchema  = "urn:ietf:params:scim:schemas:core:2.0:User"
+	groupSchema = "urn:ietf:params:scim:schemas:core:2.0:Group"
 	listSchema  = "urn:ietf:params:scim:api:messages:2.0:ListResponse"
 	patchSchema = "urn:ietf:params:scim:api:messages:2.0:PatchOp"
 	errorSchema = "urn:ietf:params:scim:api:messages:2.0:Error"
@@ -71,7 +72,7 @@ func AsError(err error) *Error {
 		return &Error{Status: 401, Detail: err.Error()}
 	case errors.Is(err, cp.ErrNotFound):
 		return &Error{Status: 404, Detail: "não encontrado"}
-	case errors.Is(err, cp.ErrDirectoryBrake):
+	case errors.Is(err, cp.ErrDirectoryBrake), errors.Is(err, cp.ErrLeavesBrake):
 		return &Error{Status: 429, Detail: err.Error(), Retry: 10 * time.Minute}
 	case errors.Is(err, cp.ErrLastAdmin):
 		return &Error{Status: 409, Detail: "esta pessoa é o último administrador que consegue entrar na plataforma; escolha outro antes"}

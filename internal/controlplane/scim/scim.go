@@ -55,6 +55,8 @@ var ErrToken = errors.New("o token do SCIM não existe, venceu ou foi revogado")
 // Store é o que o serviço guarda e consulta.
 type Store interface {
 	cp.DirectoryStore
+	cp.DirectoryGroupStore
+	LoginGroups(ctx context.Context, provider string) (cp.LoginGroups, error)
 	ListUsers(ctx context.Context) ([]cp.User, error)
 	ListLoginProviders(ctx context.Context) ([]cp.LoginProvider, error)
 }
@@ -74,12 +76,17 @@ type Service struct {
 	// CutOff e LoginsEnded são os de access.Service: o que um bloqueio encerra é o mesmo.
 	CutOff      func(ctx context.Context, userID string)
 	LoginsEnded func(ctx context.Context)
+	// Follow deixa os times das contas do provedor como os grupos que ele mandou dizem; sem
+	// conta, os de todas. Nil não mexe em time.
+	Follow func(ctx context.Context, provider, accountID string) error
 
 	// Meter recebe o fim de cada rodada de Watch; nil não mede.
 	Meter interface{ Routine(name string, err error) }
 
 	mu      sync.Mutex
 	buckets map[string]bucket // por provedor
+
+	again chan struct{} // pede a Watch uma rodada agora
 }
 
 // bucket é quanto um provedor ainda pode pedir.
@@ -90,7 +97,7 @@ type bucket struct {
 
 // New cria o serviço.
 func New(store Store, platform Platform, log *slog.Logger) *Service {
-	return &Service{store: store, platform: platform, log: log, now: time.Now, buckets: map[string]bucket{}}
+	return &Service{store: store, platform: platform, log: log, now: time.Now, buckets: map[string]bucket{}, again: make(chan struct{}, 1)}
 }
 
 const ssoName = "SSO da instalação"
@@ -117,40 +124,8 @@ func author(name string) cp.User { return cp.User{Name: "SCIM de " + name} }
 // View é o SCIM de um provedor para quem administra.
 type View struct {
 	cp.Directory
+	cp.DirectoryReview
 	Tokens []cp.DirectoryToken `json:"tokens"`
-	// Total e Off são quantas pessoas o provedor mandou, e quantas ele desligou.
-	Total int `json:"total"`
-	Off   int `json:"off"`
-	// Attention são as que pedem alguém, até 50 de cada situação; Pending, quantas são.
-	Attention []Attention     `json:"attention"`
-	Pending   map[Problem]int `json:"pending"`
-}
-
-// Problem é por que uma pessoa pede a atenção de quem administra.
-type Problem string
-
-const (
-	// Waiting: o provedor a mandou, e ela ainda não entrou.
-	Waiting Problem = "waiting"
-	// Conflict: mais de uma conta tem o identificador.
-	Conflict Problem = "conflict"
-	// Lost: o provedor a desligou, e nenhuma conta foi achada para bloquear.
-	Lost Problem = "lost"
-	// Restored: veio de um backup e espera confirmação.
-	Restored Problem = "restored"
-	// Unmanaged: entra por este provedor, mas ele não a mandou: não a desliga.
-	Unmanaged Problem = "unmanaged"
-	// OtherAccount: o provedor a desligou, e outra conta com o mesmo e-mail continua ativa.
-	OtherAccount Problem = "other_account"
-)
-
-// Attention é uma pessoa que pede atenção.
-type Attention struct {
-	Problem Problem `json:"problem"`
-	Name    string  `json:"name"`
-	Email   string  `json:"email"`
-	// UserID é a conta; vazio, não há uma.
-	UserID string `json:"userId,omitempty"`
 }
 
 // Show devolve o SCIM de um provedor.
@@ -165,72 +140,14 @@ func (s *Service) Show(ctx context.Context, user cp.User, provider string) (View
 	if err != nil {
 		return View{}, err
 	}
-	v := View{Directory: d, Attention: []Attention{}, Pending: map[Problem]int{}}
+	v := View{Directory: d}
 	if v.Tokens, err = s.store.ListDirectoryTokens(ctx, provider); err != nil {
 		return View{}, err
 	}
 	now := s.now()
 	v.Tokens = slices.DeleteFunc(v.Tokens, func(t cp.DirectoryToken) bool { return t.Expired(now) })
-	people, total, err := s.store.FindDirectoryUsers(ctx, provider, cp.DirectoryQuery{Limit: maxPeople})
-	if err != nil {
-		return View{}, err
-	}
-	accounts, err := s.store.ListUsers(ctx)
-	if err != nil {
-		return View{}, err
-	}
-	v.Total = total
-	v.review(people, accounts)
-	return v, nil
-}
-
-// review conta as pessoas e separa as que pedem atenção.
-func (v *View) review(people []cp.DirectoryUser, accounts []cp.User) {
-	add := func(p Problem, name, email, id string) {
-		if v.Pending[p]++; v.Pending[p] <= attentionLimit {
-			v.Attention = append(v.Attention, Attention{Problem: p, Name: name, Email: email, UserID: id})
-		}
-	}
-	sent := map[string]bool{}
-	var lost []Attention
-	for _, u := range people {
-		if sent[u.AccountID] = true; u.Off() && !u.Restored {
-			v.Off++
-		}
-		name, email := display(u), cmp.Or(u.Profile.Email, u.UserName)
-		switch {
-		case u.AccountID == "" && u.Off() && !u.Restored:
-			id := ""
-			if same := lookalikes(accounts, u); len(same) > 0 {
-				id = same[0].ID
-			}
-			lost = append(lost, Attention{Name: name, Email: email, UserID: id})
-		case u.Conflict:
-			add(Conflict, name, email, u.AccountID)
-		case u.Restored:
-			add(Restored, name, email, u.AccountID)
-		case u.AccountID == "":
-			add(Waiting, name, email, "")
-		}
-	}
-	// Primeiro quem parece ter uma conta ativa: é quem pode continuar entrando.
-	slices.SortStableFunc(lost, func(a, b Attention) int { return -cmp.Compare(min(len(a.UserID), 1), min(len(b.UserID), 1)) })
-	for _, a := range lost {
-		add(Lost, a.Name, a.Email, a.UserID)
-	}
-	for _, a := range accounts {
-		if a.Origin() != v.Provider {
-			continue
-		}
-		if !a.Disabled && v.Enabled && !sent[a.ID] {
-			add(Unmanaged, a.Name, a.Email, a.ID)
-		}
-		if a.BlockedByProvider {
-			for _, o := range sameEmail(accounts, a) {
-				add(OtherAccount, o.Name, o.Email, o.ID)
-			}
-		}
-	}
+	v.DirectoryReview, err = s.store.ReviewDirectory(ctx, provider, attentionLimit)
+	return v, err
 }
 
 // sameEmail são as outras contas ativas com o e-mail de a. Só o e-mail as liga, e ele não
@@ -247,10 +164,6 @@ func lookalikes(accounts []cp.User, u cp.DirectoryUser) []cp.User {
 	return slices.DeleteFunc(slices.Clone(accounts), func(a cp.User) bool {
 		return a.Disabled || a.Email == "" || a.Origin() != u.Provider || !strings.EqualFold(a.Email, u.Profile.Email) && !strings.EqualFold(a.Email, u.UserName)
 	})
-}
-
-func display(u cp.DirectoryUser) string {
-	return cmp.Or(u.Profile.DisplayName, u.Profile.Formatted, strings.TrimSpace(u.Profile.GivenName+" "+u.Profile.FamilyName), u.UserName)
 }
 
 // sources são os provedores que podem falar SCIM, com o nome de cada um.
@@ -292,6 +205,8 @@ type Settings struct {
 	Claim string `json:"claim"`
 	// MaxBlocks é quantas pessoas o provedor desliga por hora; zero não limita.
 	MaxBlocks *int `json:"maxBlocksPerHour"`
+	// MaxLeaves é quantas pessoas os grupos dele tiram de times por hora; zero não limita.
+	MaxLeaves *int `json:"maxLeavesPerHour"`
 }
 
 // Configure liga, desliga ou muda o SCIM de um provedor.
@@ -315,18 +230,22 @@ func (s *Service) Configure(ctx context.Context, user cp.User, provider string, 
 	if set.MaxBlocks != nil {
 		d.MaxBlocks = *set.MaxBlocks
 	}
+	if set.MaxLeaves != nil {
+		d.MaxLeaves = *set.MaxLeaves
+	}
 	switch {
 	case !clean(d.Claim, maxClaim):
 		return View{}, fmt.Errorf("%w: o nome do campo tem até %d caracteres, sem quebra de linha", cp.ErrInvalidInput, maxClaim)
 	case slices.Contains(personalClaims, strings.ToLower(d.Claim)):
 		return View{}, fmt.Errorf("%w: o campo %q pode mudar de mãos e não prova de quem é a conta; use um identificador fixo, como sub", cp.ErrInvalidInput, d.Claim)
-	case d.MaxBlocks < 0 || d.MaxBlocks > maxBrake:
+	case min(d.MaxBlocks, d.MaxLeaves) < 0 || max(d.MaxBlocks, d.MaxLeaves) > maxBrake:
 		return View{}, fmt.Errorf("%w: o freio vai de 1 a %d pessoas por hora; 0 não limita", cp.ErrInvalidInput, maxBrake)
 	}
 	if err := s.store.PutDirectory(ctx, d); err != nil {
 		return View{}, err
 	}
 	s.platform.Audit(context.WithoutCancel(ctx), user, "directory.update", provider, name+": "+describe(old, d))
+	s.wake() // o que parou enquanto estava desligado
 	return s.Show(ctx, user, provider)
 }
 
@@ -334,7 +253,7 @@ func (s *Service) Configure(ctx context.Context, user cp.User, provider string, 
 func describe(old, now cp.Directory) string {
 	var parts []string
 	if old.Stopped == cp.GroupsMoved {
-		parts = append(parts, "conferiu para o endereço novo do provedor; as pessoas e os tokens do anterior foram apagados")
+		parts = append(parts, "conferiu para o endereço novo do provedor; as pessoas, os grupos e os tokens do anterior foram apagados")
 	}
 	if old.Enabled != now.Enabled {
 		parts = append(parts, map[bool]string{true: "ligou", false: "desligou"}[now.Enabled])
@@ -344,6 +263,9 @@ func describe(old, now cp.Directory) string {
 	}
 	if old.MaxBlocks != now.MaxBlocks {
 		parts = append(parts, fmt.Sprintf("freio de %d para %d por hora", old.MaxBlocks, now.MaxBlocks))
+	}
+	if old.MaxLeaves != now.MaxLeaves {
+		parts = append(parts, fmt.Sprintf("freio dos grupos de %d para %d por hora", old.MaxLeaves, now.MaxLeaves))
 	}
 	return cmp.Or(strings.Join(parts, "; "), "sem mudanças")
 }

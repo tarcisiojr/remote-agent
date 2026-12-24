@@ -26,6 +26,10 @@ func (s *Service) Watch(ctx context.Context, interval time.Duration) {
 	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
 	for {
+		select {
+		case <-s.again: // a rodada que começa atende o que foi pedido até aqui
+		default:
+		}
 		err := s.Maintain(ctx)
 		if ctx.Err() != nil { // o desligamento não é falha
 			return
@@ -40,11 +44,21 @@ func (s *Service) Watch(ctx context.Context, interval time.Duration) {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
+		case <-s.again:
 		}
 	}
 }
 
-// Maintain avisa do SCIM que parou, ou vai parar, de receber, e apaga os registros antigos.
+// wake pede uma rodada agora. Um pedido já à espera basta: a rodada olha tudo.
+func (s *Service) wake() {
+	select {
+	case s.again <- struct{}{}:
+	default:
+	}
+}
+
+// Maintain avisa do SCIM que parou, ou vai parar, de receber, termina o que os grupos pediram e
+// apaga os registros antigos.
 func (s *Service) Maintain(ctx context.Context) error {
 	list, err := s.sources(ctx)
 	if err != nil {
@@ -75,6 +89,9 @@ func (s *Service) maintain(ctx context.Context, provider cp.LoginProvider) error
 	}
 	if key, problem := ailing(d, tokens, now); key != "" && s.claim(ctx, provider.ID, key, remindEvery) {
 		s.tell(ctx, provider.Name, problem)
+	}
+	if s.Follow != nil && d.Active() {
+		return s.Follow(ctx, provider.ID, "")
 	}
 	return nil
 }

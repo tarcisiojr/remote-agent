@@ -55,6 +55,14 @@ func (s *Store) PutDirectory(_ context.Context, d cp.Directory) error {
 	}
 	if old.Stopped == cp.GroupsMoved {
 		saved.users, saved.tokens, saved.notices = nil, nil, map[string]time.Time{}
+		s.dropDirectoryGroups(d.Provider)
+		if g, ok := s.loginGroups[d.Provider]; ok {
+			g.AdminGroupID, g.Links = "", slices.Clone(g.Links)
+			for i := range g.Links {
+				g.Links[i].GroupID = ""
+			}
+			s.loginGroups[d.Provider] = g
+		}
 	}
 	if old.Stopped == cp.GroupsMoved || old.Claim != d.Claim {
 		saved.logins = map[string]string{}

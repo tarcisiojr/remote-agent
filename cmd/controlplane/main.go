@@ -326,7 +326,6 @@ func run(log *slog.Logger) error {
 	sessions := access.NewSessions(store, svc, log)
 	directory := scim.New(store, svc, log)
 	directory.Meter = measures
-	go directory.Watch(ctx, 10*time.Minute)
 	previews := wireLogins(sessions, logins, directory, svc, shares, relay, preview.Config{
 		Domain:   os.Getenv("CP_PREVIEW_DOMAIN"),
 		Secure:   os.Getenv("CP_SECURE_COOKIES") == "true",
@@ -354,6 +353,9 @@ func run(log *slog.Logger) error {
 		SCM: cfg.SCM, Log: log, PublicURL: publicURL, Profiles: profiles, Playbooks: profiles,
 	})
 	recheckShares(sessions, shares, people, automation)
+	groups := access.NewGroups(store, svc, people)
+	directory.Follow, groups.KeptAdmin, groups.Behind = groups.Sync, directory.KeptAdmin, directory.Behind
+	go directory.Watch(ctx, 10*time.Minute)
 	if err := automation.AdoptKeys(ctx); err != nil {
 		return fmt.Errorf("registrando a chave nova nos webhooks: %w", err)
 	}
@@ -370,7 +372,7 @@ func run(log *slog.Logger) error {
 		AllowedOrigins: split(os.Getenv("CP_ALLOWED_ORIGINS")),
 		SecureCookies:  os.Getenv("CP_SECURE_COOKIES") == "true",
 		Preview:        previews,
-	}, api.Services{Sandboxes: svc, Blueprints: blueprints, Memories: memory.New(store, svc), Profiles: profiles, Sessions: sessions, Groups: access.NewGroups(store, svc, people), Directory: directory, Themes: themes.New(store, svc, log), Teams: people, Sharing: shares, Tokens: apiTokens, Webhooks: hooks}, authn, relay, log,
+	}, api.Services{Sandboxes: svc, Blueprints: blueprints, Memories: memory.New(store, svc), Profiles: profiles, Sessions: sessions, Groups: groups, Directory: directory, Themes: themes.New(store, svc, log), Teams: people, Sharing: shares, Tokens: apiTokens, Webhooks: hooks}, authn, relay, log,
 		api.HealthRoutes{Checker: sources.Health},
 		&api.Integrations{Secrets: userSecrets, Connections: accounts},
 		&api.VariableRoutes{Variables: vars},

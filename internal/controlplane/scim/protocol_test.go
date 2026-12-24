@@ -142,12 +142,9 @@ func TestDescricaoDoServico(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{`"patch":{"supported":true}`, `"changePassword":{"supported":false}`, `"maxResults":100`, `"endpoint":"/Users"`, `"location":"` + base + `/ResourceTypes/User"`, `"name":"externalId"`, `"status":"404"`} {
+	for _, want := range []string{`"patch":{"supported":true}`, `"changePassword":{"supported":false}`, `"maxResults":100`, `"endpoint":"/Users"`, `"location":"` + base + `/ResourceTypes/User"`, `"name":"externalId"`, `"status":"404"`, `"endpoint":"/Groups"`, `"id":"urn:ietf:params:scim:schemas:core:2.0:Group"`, `"name":"members"`, `"totalResults":2`} {
 		if !strings.Contains(string(all), want) {
 			t.Errorf("falta %s em %s", want, all)
 		}
-	}
-	if strings.Contains(string(all), "/Groups") {
-		t.Error("anuncia grupos, que não há")
 	}
 }

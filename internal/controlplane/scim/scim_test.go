@@ -300,7 +300,7 @@ func TestCicloDeUmaPessoa(t *testing.T) {
 	if err != nil || len(c.cut) != 2 || len(c.audited()) != audited || len(c.notices.sent) != 1 {
 		t.Errorf("%v %v %v", err, c.cut, c.audited())
 	}
-	if v, err := c.s.Show(ctx, c.Admin, c.provider); err != nil || v.Off != 1 || v.Pending[scim.OtherAccount] != 1 || v.Attention[0].UserID != other.ID {
+	if v, err := c.s.Show(ctx, c.Admin, c.provider); err != nil || v.Off != 1 || v.Pending[cp.PersonOtherAccount] != 1 || v.Attention[0].UserID != other.ID {
 		t.Errorf("%+v %v", v, err)
 	}
 
@@ -417,7 +417,7 @@ func TestLoginDeQuemOProvedorMandou(t *testing.T) {
 	c.create(caller, "o-2")
 	c.create(caller, "o-3")
 	v, err := c.s.Show(ctx, c.Admin, c.provider)
-	if err != nil || v.Pending[scim.Conflict] != 1 || v.Pending[scim.Waiting] != 1 || v.Pending[scim.Unmanaged] != 2 || v.Total != 3 || v.Off != 1 || !strings.Contains(v.Problem, "mais de uma conta") {
+	if err != nil || v.Pending[cp.PersonConflict] != 1 || v.Pending[cp.PersonWaiting] != 1 || v.Pending[cp.PersonUnmanaged] != 2 || v.Total != 3 || v.Off != 1 || !strings.Contains(v.Problem, "mais de uma conta") {
 		t.Errorf("%+v %v", v, err)
 	}
 	c.create(caller, "o-9")
@@ -453,11 +453,11 @@ func TestRestauradaEsperaOProvedor(t *testing.T) {
 	u := c.create(caller, "ana")
 	_, err := c.db.ChangeDirectoryUser(ctx, c.provider, u.ID, time.Now(), func(u *cp.DirectoryUser) error { u.Active, u.Restored = false, true; return nil })
 	c.must(err)
-	if v, _ := c.s.Show(ctx, c.Admin, c.provider); v.Pending[scim.Restored] != 1 || v.Off != 0 {
+	if v, _ := c.s.Show(ctx, c.Admin, c.provider); v.Pending[cp.PersonRestored] != 1 || v.Off != 0 {
 		t.Errorf("%+v", v)
 	}
 	_, err = c.s.Patch(ctx, caller, u.ID, patchOf(turnOn), base)
-	if v, _ := c.s.Show(ctx, c.Admin, c.provider); err != nil || v.Pending[scim.Restored] != 0 || c.account(ana.ID).Disabled {
+	if v, _ := c.s.Show(ctx, c.Admin, c.provider); err != nil || v.Pending[cp.PersonRestored] != 0 || c.account(ana.ID).Disabled {
 		t.Errorf("%+v %v", v, err)
 	}
 }
@@ -473,8 +473,7 @@ func TestFalhasDoBanco(t *testing.T) {
 	}{
 		{"Directory", func() error { _, err := c.s.Show(ctx, c.Admin, c.provider); return err }},
 		{"ListDirectoryTokens", func() error { _, err := c.s.Show(ctx, c.Admin, c.provider); return err }},
-		{"FindDirectoryUsers", func() error { _, err := c.s.Show(ctx, c.Admin, c.provider); return err }},
-		{"ListUsers", func() error { _, err := c.s.Show(ctx, c.Admin, c.provider); return err }},
+		{"ReviewDirectory", func() error { _, err := c.s.Show(ctx, c.Admin, c.provider); return err }},
 		{"ListLoginProviders", func() error { _, err := c.s.Show(ctx, c.Admin, c.provider); return err }},
 		{"Directory", func() error { _, err := c.s.Configure(ctx, c.Admin, c.provider, scim.Settings{}); return err }},
 		{"PutDirectory", func() error {
@@ -535,7 +534,7 @@ func TestDesligadaSemContaAchada(t *testing.T) {
 	if c.account(ana.ID).Disabled || len(c.notices.sent) != 1 || !strings.Contains(c.notices.sent[0], "não sabe qual é a conta") || !strings.Contains(v.Problem, "nenhuma foi bloqueada") {
 		t.Errorf("%v %q", c.notices.sent, v.Problem)
 	}
-	if v.Pending[scim.Lost] != 2 || v.Attention[0].Problem != scim.Lost || v.Attention[0].UserID != ana.ID || v.Attention[1].UserID != "" {
+	if v.Pending[cp.PersonLost] != 2 || v.Attention[0].Problem != cp.PersonLost || v.Attention[0].UserID != ana.ID || v.Attention[1].UserID != "" {
 		t.Errorf("primeiro quem parece ter conta: %+v", v.Attention)
 	}
 	if got := strings.Join(c.audited(), "\n"); strings.Count(got, "user_lost") != 2 || !strings.Contains(got, "nunca-entrou@example.com") {

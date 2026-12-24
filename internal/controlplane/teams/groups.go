@@ -18,15 +18,15 @@ const byGroup = ", pelo grupo do provedor de login"
 
 // FollowGroups deixa a pessoa só nos times que os grupos dela dão, entre os que um grupo
 // deste provedor lhe deu. Quem foi incluído à mão continua como está, também se um grupo
-// der o mesmo time.
-func (s *Service) FollowGroups(ctx context.Context, person cp.User, provider string, want map[string]cp.TeamRole) error {
+// der o mesmo time. keep são os times em que ela fica, se está, sem que um grupo a ponha.
+func (s *Service) FollowGroups(ctx context.Context, person cp.User, provider string, want map[string]cp.TeamRole, keep []string) error {
 	had := map[string]cp.TeamRole{}
 	for _, m := range person.Teams {
 		if m.FromGroup != provider {
 			continue
 		}
 		had[m.TeamID] = m.Role
-		if _, stays := want[m.TeamID]; stays {
+		if _, stays := want[m.TeamID]; stays || slices.Contains(keep, m.TeamID) {
 			continue
 		}
 		// Só se ainda for do grupo: quem administra pode tê-la incluído à mão neste meio-tempo.
@@ -46,9 +46,9 @@ func (s *Service) FollowGroups(ctx context.Context, person cp.User, provider str
 		}
 		switch before, in := had[teamID]; {
 		case !in:
-			s.audit.Audit(ctx, cp.Platform, "team.member_add", teamID, person.Email+", "+string(role)+byGroup)
+			s.audit.Audit(context.WithoutCancel(ctx), cp.Platform, "team.member_add", teamID, person.Email+", "+string(role)+byGroup)
 		case before != role:
-			s.audit.Audit(ctx, cp.Platform, "team.member_role", teamID, person.Email+", "+string(role)+byGroup)
+			s.audit.Audit(context.WithoutCancel(ctx), cp.Platform, "team.member_role", teamID, person.Email+", "+string(role)+byGroup)
 		}
 	}
 	return nil

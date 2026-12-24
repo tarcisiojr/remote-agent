@@ -57,6 +57,8 @@ type User struct {
 
 	// ExternalRole indica que o provedor de login define o papel.
 	ExternalRole bool `json:"-"`
+	// AdminGroup é o provedor cujo grupo, por SCIM, a fez administradora: sair dele a rebaixa.
+	AdminGroup string `json:"-"`
 	// Disabled impede a pessoa de entrar e os agentes dela de iniciar tarefas.
 	Disabled bool `json:"-"`
 	// BlockedByAdmin e BlockedByProvider dizem quem a bloqueou: cada um só desfaz o seu.

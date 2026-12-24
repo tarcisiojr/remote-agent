@@ -37,7 +37,7 @@ func TestGruposDaoETiramTimes(t *testing.T) {
 	}
 	follow := func(want map[string]cp.TeamRole) error {
 		ana, _ := e.Store.GetUser(ctx, e.Ana.ID)
-		return s.FollowGroups(ctx, ana, cp.SSOProvider, want)
+		return s.FollowGroups(ctx, ana, cp.SSOProvider, want, []string{"fica"})
 	}
 	now := func() string {
 		ana, _ := e.Store.GetUser(ctx, e.Ana.ID)
@@ -127,6 +127,11 @@ func (g gone) RemoveMember(ctx context.Context, teamID, userID string) error {
 	return g.Faulty.RemoveMember(ctx, teamID, userID)
 }
 
+func (g gone) PutGroupMember(ctx context.Context, teamID, userID, provider string, role cp.TeamRole) error {
+	defer g.cancel()
+	return g.Faulty.PutGroupMember(ctx, teamID, userID, provider, role)
+}
+
 // auditor não grava para quem já desistiu, como o banco de verdade.
 type auditor struct {
 	teams.Sandboxes
@@ -144,7 +149,7 @@ func TestASaidaTerminaSemQuemPediu(t *testing.T) {
 	link := cp.GroupLink{Group: "a", TeamID: "t1", Role: cp.TeamMember}
 	for name, leave := range map[string]func(*teams.Service, context.Context, cp.User) error{
 		"pelo grupo": func(s *teams.Service, ctx context.Context, ana cp.User) error {
-			return s.FollowGroups(ctx, ana, cp.SSOProvider, nil)
+			return s.FollowGroups(ctx, ana, cp.SSOProvider, nil, nil)
 		},
 		"à mão": func(s *teams.Service, ctx context.Context, ana cp.User) error {
 			return s.Remove(ctx, e.Admin, "t1", ana.ID)
@@ -167,5 +172,20 @@ func TestASaidaTerminaSemQuemPediu(t *testing.T) {
 		if err := e.Store.DeleteTeam(ctx, "t1"); err != nil {
 			t.Fatal(err)
 		}
+	}
+}
+
+func TestAEntradaVaiParaAAuditoriaSemQuemPediu(t *testing.T) {
+	e, db := cptest.SetupFaulty(t, nil)
+	link := cp.GroupLink{Group: "a", TeamID: "t1", Role: cp.TeamMember}
+	if err := errors.Join(e.Store.CreateTeam(ctx, cp.Team{ID: "t1", Name: "t1", Policy: cp.Unrestricted}),
+		e.Store.PutLoginGroups(ctx, cp.LoginGroups{Provider: cp.SSOProvider, Claim: "groups", Links: []cp.GroupLink{link}})); err != nil {
+		t.Fatal(err)
+	}
+	request, cancel := context.WithCancel(ctx)
+	log := &auditor{Sandboxes: e.Svc}
+	err := teams.New(gone{db, cancel}, log, cptest.NoAccounts{}).FollowGroups(request, e.Ana, cp.SSOProvider, map[string]cp.TeamRole{"t1": cp.TeamMember}, nil)
+	if err != nil || !slices.Equal(log.seen, []string{"team.member_add"}) {
+		t.Errorf("a auditoria se perdeu: %v, %v", log.seen, err)
 	}
 }

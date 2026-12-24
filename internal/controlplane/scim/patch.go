@@ -16,7 +16,7 @@ type operation struct {
 	Value json.RawMessage `json:"value"`
 }
 
-func parsePatch(raw []byte) ([]operation, error) {
+func parsePatch(raw []byte, most int) ([]operation, error) {
 	var b struct {
 		Schemas    []string    `json:"schemas"`
 		Operations []operation `json:"Operations"`
@@ -24,8 +24,8 @@ func parsePatch(raw []byte) ([]operation, error) {
 	if err := json.Unmarshal(raw, &b); err != nil || !slices.Contains(b.Schemas, patchSchema) {
 		return nil, bad(invalidSyntax, "o corpo não é um PatchOp em JSON, como o padrão descreve")
 	}
-	if len(b.Operations) == 0 || len(b.Operations) > maxOperations {
-		return nil, bad(invalidValue, "um PATCH traz de 1 a %d operações", maxOperations)
+	if len(b.Operations) == 0 || len(b.Operations) > most {
+		return nil, bad(invalidValue, "um PATCH traz de 1 a %d operações", most)
 	}
 	return b.Operations, nil
 }
