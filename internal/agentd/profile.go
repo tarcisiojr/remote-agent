@@ -214,7 +214,7 @@ func syncSkills(dir string, skills []protocol.ProfileSkill) error {
 	errs = append(errs, err)
 	for _, e := range entries {
 		if !keep[e.Name()] {
-			errs = append(errs, removeSkill(root, e.Name()))
+			errs = append(errs, removeLocked(root, e.Name()))
 		}
 	}
 	return errors.Join(errs...)
@@ -222,7 +222,7 @@ func syncSkills(dir string, skills []protocol.ProfileSkill) error {
 
 func putSkill(root *os.Root, s protocol.ProfileSkill) error {
 	next := staged + s.Name
-	if err := removeSkill(root, next); err != nil {
+	if err := removeLocked(root, next); err != nil {
 		return err
 	}
 	for name, text := range s.Files {
@@ -238,7 +238,7 @@ func putSkill(root *os.Root, s protocol.ProfileSkill) error {
 			return err
 		}
 	}
-	if err := removeSkill(root, s.Name); err != nil {
+	if err := removeLocked(root, s.Name); err != nil {
 		return err
 	}
 	return root.Rename(next, s.Name)
@@ -246,9 +246,10 @@ func putSkill(root *os.Root, s protocol.ProfileSkill) error {
 
 const ownerAll fs.FileMode = 0o700
 
-// removeSkill apaga name mesmo que alguém tenha tirado a permissão de escrita
-// das pastas: senão, a skill adulterada resistiria à troca e à retirada.
-func removeSkill(root *os.Root, name string) error {
+// removeLocked apaga name mesmo que alguém tenha tirado a permissão de escrita
+// das pastas: senão, a skill adulterada resistiria à troca e à retirada, e o
+// login, ao apagar.
+func removeLocked(root *os.Root, name string) error {
 	unlocked := unlock(root, name)
 	if err := root.RemoveAll(name); err != nil {
 		return errors.Join(err, unlocked)

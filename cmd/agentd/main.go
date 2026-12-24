@@ -102,6 +102,9 @@ func main() {
 			if errors.Is(err, agentd.ErrOtherLogin) {
 				os.Exit(protocol.OtherLoginExit)
 			}
+			if errors.Is(err, agentd.ErrLoginNotOwned) {
+				os.Exit(protocol.LoginNotOwnedExit)
+			}
 			os.Exit(1)
 		}
 		return

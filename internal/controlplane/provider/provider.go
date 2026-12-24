@@ -34,6 +34,9 @@ const VolumeDoubtText = "não dá para saber se o volume é o original"
 // ErrOtherLogin recusa apagar um login que já é de outra conta.
 var ErrOtherLogin = errors.New("o login guardado já é de outra conta")
 
+// ErrLoginNotOwned: o login guardado é de outro usuário do sistema, e a limpeza não o alcança.
+var ErrLoginNotOwned = errors.New("o login guardado é de outro usuário do sistema")
+
 // ErrRemoving indica um volume que ainda existe, mas já está sendo removido.
 var ErrRemoving = errors.New("o volume está sendo removido; tente de novo em instantes")
 
@@ -170,7 +173,7 @@ type Provider interface {
 	// container da plataforma, sem rede e fora das sandboxes. Sem o volume, não há nenhum.
 	SavedLogins(ctx context.Context, image, volume string) ([]protocol.SavedLogin, error)
 	// EraseLogin apaga do volume o login do agente, se ele ainda é da conta de login; senão,
-	// ErrOtherLogin.
+	// ErrOtherLogin. Devolve ErrLoginNotOwned se não tem permissão para apagá-lo.
 	EraseLogin(ctx context.Context, image, volume string, login protocol.SavedLogin) error
 }
 
@@ -203,6 +206,8 @@ func erased(code int, err error) error {
 		return err
 	case code == protocol.OtherLoginExit:
 		return ErrOtherLogin
+	case code == protocol.LoginNotOwnedExit:
+		return ErrLoginNotOwned
 	}
 	return fmt.Errorf("a limpeza do login terminou com código %d", code)
 }

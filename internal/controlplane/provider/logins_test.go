@@ -97,6 +97,10 @@ func TestApagarDizSeOLoginJaEDeOutraConta(t *testing.T) {
 	if err := k.EraseLogin(ctx, "img", "ra-home-ana", wantLogin[0]); !errors.Is(err, ErrOtherLogin) {
 		t.Errorf("no Kubernetes: %v", err)
 	}
+	kube.exitCode = protocol.LoginNotOwnedExit
+	if err := k.EraseLogin(ctx, "img", "ra-home-ana", wantLogin[0]); !errors.Is(err, ErrLoginNotOwned) {
+		t.Errorf("de outro usuário do sistema: %v", err)
+	}
 	if got := eraseLoginScript(protocol.SavedLogin{Agent: "claude", Account: "a'; rm -rf /to"}); got != `exec `+agentdPath+` erase-login /to 'claude' 'a'\''; rm -rf /to'` {
 		t.Errorf("a conta é um argumento só: %s", got)
 	}

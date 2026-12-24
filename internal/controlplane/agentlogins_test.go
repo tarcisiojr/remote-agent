@@ -9,6 +9,7 @@ import (
 
 	cp "remote-agents/internal/controlplane"
 	"remote-agents/internal/controlplane/cptest"
+	"remote-agents/internal/controlplane/provider"
 	"remote-agents/internal/controlplane/storetest"
 )
 
@@ -479,5 +480,23 @@ func TestAgenteCadastradoQueDivideOLoginApareceSemConferencia(t *testing.T) {
 	}
 	if !slices.Equal(unchecked, []string{"Acme", "Acme (cópia)"}) {
 		t.Fatalf("sem conferência: %v", unchecked)
+	}
+}
+
+// Onde a plataforma não roda como root, o que o Docker da sandbox gravou não sai: a pessoa lê o
+// que fazer, e a pergunta continua de pé.
+func TestApagarOLoginDeOutroUsuarioDizOQueFazer(t *testing.T) {
+	ctx := context.Background()
+	e := cptest.Setup(t, nil, nil)
+	e.Prov.SetLogin(e.Ana.ID, "claude", "")
+	e.Prov.Logins[cp.LoginVolume(e.Ana.ID)][0].Odd = true
+	openSandbox(t, e, e.Ana)
+	e.Prov.Fail["erase-login"] = provider.ErrLoginNotOwned
+	err := e.Svc.EraseAgentLogin(ctx, e.Ana, "claude", "")
+	if !errors.Is(err, cp.ErrConflict) || !strings.Contains(err.Error(), "a pasta claude") || !strings.Contains(err.Error(), cp.LoginVolume(e.Ana.ID)) {
+		t.Errorf("%v", err)
+	}
+	if got := claudeState(t, e, e.Ana); got.State != cp.AgentLoginAsked {
+		t.Errorf("nada foi apagado: %+v", got)
 	}
 }

@@ -13,8 +13,12 @@ import (
 	"remote-agents/internal/protocol"
 )
 
-// ErrOtherLogin recusa apagar um login que já é de outra conta.
-var ErrOtherLogin = errors.New("o login guardado é de outra conta")
+var (
+	// ErrOtherLogin recusa apagar um login que já é de outra conta.
+	ErrOtherLogin = errors.New("o login guardado é de outra conta")
+	// ErrLoginNotOwned: o que está no lugar do login é de outro usuário, e quem roda não o apaga.
+	ErrLoginNotOwned = errors.New("o login guardado é de outro usuário do sistema")
+)
 
 // RunLogins escreve em out, em JSON, de que conta é o login de cada agente guardado em dir.
 // Quem o chama é a plataforma, num container à parte e com a pasta só para leitura: qualquer
@@ -54,13 +58,35 @@ func EraseLogin(dir, agent, account string) error {
 	if login.Account != account {
 		return ErrOtherLogin
 	}
-	return root.RemoveAll(place)
+	openTo(root, place)
+	err = removeLocked(root, place)
+	if errors.Is(err, fs.ErrPermission) {
+		return errors.Join(ErrLoginNotOwned, err)
+	}
+	return err
+}
+
+// openTo devolve ao dono o acesso às pastas acima de place. A de outro usuário fica como está,
+// e quem diz se isso impediu é a remoção. Links não são seguidos.
+func openTo(root *os.Root, place string) {
+	parts := strings.Split(place, "/")
+	for i := range parts {
+		dir := path.Join(append([]string{"."}, parts[:i]...)...)
+		info, err := root.Lstat(dir)
+		if err != nil || !info.IsDir() {
+			return
+		}
+		if info.Mode()&ownerAll != ownerAll {
+			_ = root.Chmod(dir, info.Mode()|ownerAll)
+		}
+	}
 }
 
 // savedLogin lê o login do agente; nil, não há nenhum. place é o que se apaga para tirá-lo: o
 // arquivo ou, com Odd, o primeiro pedaço do caminho que não é o que deveria. Um link não é
 // seguido: ele pode levar a um lugar aqui e a outro na sandbox, onde a pasta fica noutro
-// endereço. O arquivo que existe e não se deixa ler é um erro, e não uma troca de conta.
+// endereço. O que não dá permissão de leitura também é Odd: qualquer sandbox pode tirá-la, e
+// uma falha deixaria a pessoa sem ter como sair dela. As outras falhas são erros.
 func savedLogin(root *os.Root, a adapter.Adapter) (login *protocol.SavedLogin, place string, err error) {
 	name := a.LoginFile()
 	if name == "" {
@@ -72,6 +98,9 @@ func savedLogin(root *os.Root, a adapter.Adapter) (login *protocol.SavedLogin, p
 		info, err := root.Lstat(place)
 		if errors.Is(err, fs.ErrNotExist) {
 			return nil, "", nil
+		}
+		if errors.Is(err, fs.ErrPermission) {
+			return &protocol.SavedLogin{Agent: a.ID(), Odd: true}, place, nil
 		}
 		if err != nil {
 			return nil, "", err
@@ -85,6 +114,9 @@ func savedLogin(root *os.Root, a adapter.Adapter) (login *protocol.SavedLogin, p
 		}
 	}
 	data, err := readSaved(path.Join(root.Name(), name))
+	if errors.Is(err, fs.ErrPermission) {
+		return &protocol.SavedLogin{Agent: a.ID(), Odd: true}, place, nil
+	}
 	if err != nil {
 		return nil, "", err
 	}

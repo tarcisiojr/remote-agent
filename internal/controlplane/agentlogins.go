@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"path"
 	"slices"
 	"time"
 
@@ -392,6 +393,10 @@ func (s *Service) EraseAgentLogin(ctx context.Context, user User, agent, account
 			return fmt.Errorf("o login mudou, e não deu para ler de que conta é: %w", err)
 		}
 		return errLoginMoved
+	}
+	if errors.Is(err, provider.ErrLoginNotOwned) {
+		// Só acontece onde a limpeza não roda como root, e o Docker da sandbox gravou ali.
+		return fmt.Errorf("%w: a pasta %s do seu login tem arquivos de outro usuário do sistema, e a plataforma não consegue apagá-la. Apague-a como root por uma sandbox ligada ou peça a um administrador, no volume %s", ErrConflict, path.Dir(a.LoginFile()), LoginVolume(user.ID))
 	}
 	if err != nil {
 		return fmt.Errorf("apagando o login do %s: %w", a.Name(), err)

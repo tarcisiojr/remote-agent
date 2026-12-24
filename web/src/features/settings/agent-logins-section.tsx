@@ -41,7 +41,7 @@ const ERASED =
 /** O que a pergunta diz: a troca, um login novo depois de apagado, ou algo que nem é um login. */
 function askedText(login: AgentLogin) {
   if (login.odd) {
-    return "No lugar do login há algo que nenhum agente grava, como um link. Só dá para apagar"
+    return "No lugar do login há algo que nenhum agente grava, como um link ou um arquivo sem permissão de leitura. Só dá para apagar"
   }
   return login.fresh ? "Há um login novo, e ele espera a sua resposta" : STATES.asked.text
 }

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"syscall"
@@ -102,24 +103,77 @@ func TestPastaDoLoginQueEUmLink(t *testing.T) {
 	}
 }
 
-func TestLoginQueNaoSeDeixaLerEUmaFalha(t *testing.T) {
+// Uma sandbox pode tirar a permissão do login, e onde a plataforma não roda como root isso não
+// pode deixar a pessoa sem saída: ela é perguntada, e o apagar funciona.
+func TestLoginSemPermissaoSoSeApaga(t *testing.T) {
 	if os.Getuid() == 0 {
-		t.Skip("root lê qualquer arquivo")
+		t.Skip("root lê e apaga qualquer arquivo")
 	}
+	for name, prepare := range map[string]func(folder, file string) error{
+		"arquivo sem leitura": func(_, file string) error { return os.WriteFile(file, []byte(claudeLogin("")), 0) },
+		"pasta fechada": func(folder, file string) error {
+			return errors.Join(os.WriteFile(file, []byte(claudeLogin("")), 0o600), os.Chmod(folder, 0))
+		},
+		"pastas fechadas no lugar do arquivo": func(_, file string) error {
+			inner := filepath.Join(file, "a", "b")
+			return errors.Join(os.MkdirAll(inner, 0o700), os.WriteFile(filepath.Join(inner, "x"), nil, 0),
+				os.Chmod(inner, 0), os.Chmod(filepath.Dir(inner), 0), os.Chmod(file, 0))
+		},
+		"arquivo sem leitura em pasta sem escrita": func(folder, file string) error {
+			return errors.Join(os.WriteFile(file, nil, 0), os.Chmod(folder, 0o500))
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			folder := filepath.Join(dir, "claude")
+			file := filepath.Join(folder, ".credentials.json")
+			t.Cleanup(func() { _ = exec.Command("chmod", "-R", "u+rwX", dir).Run() })
+			if err := errors.Join(os.Mkdir(folder, 0o700), prepare(folder, file)); err != nil {
+				t.Fatal(err)
+			}
+			var out bytes.Buffer
+			if err := RunLogins(dir, &out); err != nil || strings.TrimSpace(out.String()) != `[{"agent":"claude","odd":true}]` {
+				t.Fatalf("leitura: %q %v", out.String(), err)
+			}
+			if err := EraseLogin(dir, "claude", orgA); !errors.Is(err, ErrOtherLogin) {
+				t.Errorf("a pessoa viu outra conta: %v", err)
+			}
+			if err := EraseLogin(dir, "claude", ""); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := os.Lstat(file); !errors.Is(err, os.ErrNotExist) {
+				t.Errorf("o login ficou: %v", err)
+			}
+		})
+	}
+}
+
+// Devolver a permissão não alcança o outro lado de um link.
+func TestApagarNaoMudaPermissaoPorUmLink(t *testing.T) {
+	dir, elsewhere := t.TempDir(), filepath.Join(t.TempDir(), "fora")
+	place := filepath.Join(dir, "claude", ".credentials.json")
+	if err := errors.Join(os.Mkdir(elsewhere, 0o500), os.MkdirAll(place, 0o700), os.Symlink(elsewhere, filepath.Join(place, "link"))); err != nil {
+		t.Fatal(err)
+	}
+	if err := EraseLogin(dir, "claude", ""); err != nil {
+		t.Fatal(err)
+	}
+	if info, err := os.Stat(elsewhere); err != nil || info.Mode().Perm() != 0o500 {
+		t.Errorf("a pasta de fora mudou: %v %v", info, err)
+	}
+}
+
+// As outras falhas não viram uma pergunta: um disco com defeito não é uma troca de conta.
+func TestFalhaDeLeituraDoLoginEUmErro(t *testing.T) {
 	dir := t.TempDir()
-	path := filepath.Join(dir, "claude", ".credentials.json")
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+	root, err := os.OpenRoot(dir)
+	if err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(path, []byte(claudeLogin("")), 0); err != nil {
-		t.Fatal(err)
-	}
-	var out bytes.Buffer
-	if err := RunLogins(dir, &out); err == nil || out.Len() > 0 {
-		t.Errorf("uma falha não é uma troca de conta: %q %v", out.String(), err)
-	}
-	if err := EraseLogin(dir, "claude", ""); err == nil || errors.Is(err, ErrOtherLogin) {
-		t.Errorf("sem ler, não se apaga: %v", err)
+	_ = root.Close()
+	a, _ := adapter.ByID("claude")
+	if login, _, err := savedLogin(root, a); err == nil || login != nil {
+		t.Errorf("%+v %v", login, err)
 	}
 }
 
