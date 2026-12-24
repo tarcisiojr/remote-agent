@@ -397,6 +397,12 @@ func (s *Service) NotifyMoveStuck(ctx context.Context, old Sandbox, noRoom error
 	s.Notify(old.OwnerID, s.retentionText(ctx, old, "ficou suspensa: a troca por uma com mais recursos falhou, e "+why+" e retome esta para o agente continuar"))
 }
 
+// NotifyMoveRefused avisa o dono que a troca nem começou e que o agente, que a pediu e parou à
+// espera dela, não ficou sabendo.
+func (s *Service) NotifyMoveRefused(ctx context.Context, sb Sandbox, reason error) {
+	s.Notify(sb.OwnerID, s.retentionText(ctx, sb, "tem um agente parado: a troca por uma com mais recursos não começou ("+notify.Plain(reason.Error())+"), e não deu para avisá-lo. Diga a ele para continuar"))
+}
+
 // NotifyQueueWaiting avisa o dono que as tarefas da fila de um quadro esperam uma
 // vaga. title é a primeira delas.
 func (s *Service) NotifyQueueWaiting(ownerID, title, reason string) {

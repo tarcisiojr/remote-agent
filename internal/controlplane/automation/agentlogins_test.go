@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"remote-agents/internal/agenttoken"
@@ -98,6 +99,96 @@ func TestTrocaRecusadaForaDeTarefaAvisaQuemPediu(t *testing.T) {
 			}
 		})
 	}
+}
+
+// O agente parou à espera da troca: sem o aviso, ninguém o faria continuar.
+func TestAvisoDaTrocaRecusadaQueNaoChega(t *testing.T) {
+	ctx := context.Background()
+	broken := func(a cptest.AutoEnv) { a.Sessions.InputErr = errors.New("sessão encerrada") }
+	for name, c := range map[string]struct {
+		open    []string
+		asking  string
+		noTask  bool
+		prepare func(cptest.AutoEnv)
+		fails   bool
+	}{
+		"a entrega falha":                    {open: []string{"issue-7"}, asking: "issue-7", prepare: broken, fails: true},
+		"a sessão da tarefa sumiu":           {open: []string{"s1", "s2"}, fails: true},
+		"quem pediu foi outra sessão":        {open: []string{"issue-7", "s2"}, asking: "s2", prepare: broken},
+		"fora de tarefa":                     {open: []string{"s1"}, noTask: true, prepare: broken},
+		"fora de tarefa, sem saber a sessão": {open: []string{"s1", "s2"}, noTask: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			a := liveSessions(t, c.open...)
+			a.Prov.SetLogin(a.Ana.ID, "claude", "org-a")
+			var tr cp.Trigger
+			id := ""
+			if c.noTask {
+				id = cptest.RunningSandbox(t, a.Env).ID
+			} else {
+				var task cp.Task
+				tr, task = runningTask(t, a)
+				id = task.SandboxID
+			}
+			a.Prov.Fail["logins"] = errors.New("nó cheio")
+			if c.prepare != nil {
+				c.prepare(a)
+			}
+			sent := make(inbox, 5)
+			a.Svc.UseNotifier(sent, "")
+			if _, err := a.Auto.MoveSandbox(ctx, id, c.asking, "maior", "preciso de Docker"); err != nil {
+				t.Fatal(err)
+			}
+			a.Svc.Wait()
+			a.Auto.Wait()
+			if !c.noTask {
+				got, _ := a.Store.FindTaskByIssue(ctx, tr.ID, 7)
+				if failed := got.State == cp.TaskFailed && strings.Contains(got.Detail, "não deu para conferir") && got.SandboxID == id; failed != c.fails || !c.fails && got.State != cp.TaskRunning {
+					t.Errorf("a tarefa: %+v", got)
+				}
+			}
+			if len(sent) != 1 {
+				t.Fatalf("avisos: %d", len(sent))
+			}
+			if text := <-sent; !strings.HasPrefix(text, a.Ana.ID+"|") || strings.Contains(text, "agente parado") == c.fails {
+				t.Errorf("aviso: %q", text)
+			}
+		})
+	}
+}
+
+// A sandbox segue ligada, mas a conexão com ela pode ter caído na hora do aviso.
+func TestAvisoDaTrocaRecusadaEsperaASandboxResponder(t *testing.T) {
+	ctx := context.Background()
+	a := liveSessions(t, "issue-7")
+	a.Prov.SetLogin(a.Ana.ID, "claude", "org-a")
+	tr, task := runningTask(t, a)
+	live := &comingBack{LiveAll: cptest.LiveAll{Store: a.Store, Sessions: []protocol.SessionInfo{{Name: "issue-7"}}}}
+	a.Build(cp.Config{AgentKeys: agenttoken.Keys{Current: cptest.Key}, MaxPerUser: 5}, a.Store, a.Prov, live, nil)
+	a.BuildAuto(a.Store, cptest.Accounts{Username: "ana"})
+	a.Prov.SetLogin(a.Ana.ID, "claude", "org-b")
+	live.away.Store(3)
+	if _, err := a.Auto.MoveSandbox(ctx, task.SandboxID, "issue-7", "maior", "preciso de Docker"); err != nil {
+		t.Fatal(err)
+	}
+	a.Svc.Wait()
+	a.Auto.Wait()
+	if got, _ := a.Store.FindTaskByIssue(ctx, tr.ID, 7); got.State != cp.TaskRunning || len(a.Sessions.Inputs) != 1 {
+		t.Errorf("%+v %v", got, a.Sessions.Inputs)
+	}
+}
+
+// comingBack não vê sandbox nenhuma nas primeiras away consultas.
+type comingBack struct {
+	cptest.LiveAll
+	away atomic.Int32
+}
+
+func (l *comingBack) List(ctx context.Context) ([]cp.LiveSandbox, error) {
+	if l.away.Add(-1) >= 0 {
+		return nil, nil
+	}
+	return l.LiveAll.List(ctx)
 }
 
 // Trocado o login depois de a sandbox parar, nada mais liga: a tarefa termina com o motivo.

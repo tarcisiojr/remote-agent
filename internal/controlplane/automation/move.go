@@ -103,10 +103,39 @@ func (a *Service) backToOld(ctx context.Context, owner cp.User, old cp.Sandbox, 
 }
 
 // stayed avisa o agente de que a troca nem começou. A sandbox não parou, e a sessão dele, a da
-// tarefa inclusive, segue aberta: não há o que religar, nem sessão a abrir.
+// tarefa inclusive, segue aberta: não há o que religar, nem sessão a abrir. O agente parou à
+// espera da troca: se o aviso não chega, a tarefa termina, ou o dono fica sabendo.
 func (a *Service) stayed(ctx context.Context, sb cp.Sandbox, task cp.Task, hasTask bool, session string, moveErr error) {
 	a.log.Warn("a troca de sandbox não começou", "sandbox", sb.ID, "erro", moveErr)
+	err := a.tellStayed(ctx, sb, task, hasTask, session, moveErr)
+	if err == nil {
+		return
+	}
+	a.log.Error("não foi possível avisar o agente da troca que não começou", "sandbox", sb.ID, "erro", err)
+	// Outra sessão da sandbox também pode pedir a troca, e a tarefa não parou por isso.
+	if hasTask && (session == "" || session == sessionName(task)) {
+		defer a.lockTask(task.ID)()
+		now, getErr := a.store.GetTask(ctx, task.ID)
+		if getErr != nil {
+			now = task
+		}
+		if now.State == cp.TaskRunning && now.SandboxID == sb.ID {
+			_ = a.fail(ctx, now, sb.ID, fmt.Errorf("a troca de sandbox não começou: %w; e não deu para avisar o agente: %w", moveErr, err))
+			return
+		}
+	}
+	a.svc.NotifyMoveRefused(ctx, sb, moveErr)
+}
+
+// tellStayed acha a sessão que pediu a troca e escreve nela.
+func (a *Service) tellStayed(ctx context.Context, sb cp.Sandbox, task cp.Task, hasTask bool, session string, moveErr error) error {
+	if err := a.waitReady(ctx, sb.ID); err != nil { // a conexão com ela pode ter caído
+		return err
+	}
 	live, _, err := a.svc.Live(ctx, sb.ID)
+	if err != nil {
+		return err
+	}
 	open := func(name string) bool {
 		return slices.ContainsFunc(live.Sessions, func(s protocol.SessionInfo) bool { return s.Name == name })
 	}
@@ -116,17 +145,12 @@ func (a *Service) stayed(ctx context.Context, sb cp.Sandbox, task cp.Task, hasTa
 	if !open(session) && len(live.Sessions) == 1 {
 		session = live.Sessions[0].Name
 	}
-	if err == nil && !open(session) {
+	if !open(session) {
 		// Com várias, digitar na errada atrapalharia outro trabalho.
-		err = errors.New("não dá para saber que sessão pediu a troca")
+		return errors.New("não dá para saber que sessão pediu a troca")
 	}
-	if err == nil {
-		a.settle(ctx)
-		err = a.sessions.SendInput(ctx, sb.ID, session, oneLine(movedPrompt(sb, sb, moveErr)))
-	}
-	if err != nil {
-		a.log.Error("não foi possível avisar o agente da troca que não começou", "sandbox", sb.ID, "erro", err)
-	}
+	a.settle(ctx)
+	return a.sessions.SendInput(ctx, sb.ID, session, oneLine(movedPrompt(sb, sb, moveErr)))
 }
 
 // oneLine junta as linhas: na sessão, uma quebra enviaria o texto pela metade.
