@@ -233,7 +233,7 @@ func (a *Agent) serveDrive(ctx context.Context, msg protocol.ControlMessage) err
 
 // serveVisit mostra a sessão a outra pessoa. typed recebe as teclas dela; nil as descarta.
 func (a *Agent) serveVisit(ctx context.Context, msg protocol.ControlMessage, enter func(context.Context, string) (Visit, error), limit int64, typed func(Terminal, []byte) error) error {
-	conn, err := a.dial(ctx, "/v1/agent/streams/"+msg.StreamID)
+	conn, err := a.dial(ctx, "/v1/agent/streams/"+msg.StreamID, dialTimeout)
 	if err != nil {
 		return err
 	}

@@ -27,11 +27,18 @@ const (
 	// controlReadLimit comporta o maior comando escapado (6 × MaxInputSize).
 	controlReadLimit = 8 * protocol.MaxInputSize
 	dialTimeout      = 10 * time.Second
+	// controlDialTimeout é menor: um Relay travado aceita a conexão e não responde, e o que
+	// assumiu no lugar dele já pode estar esperando.
+	controlDialTimeout = 5 * time.Second
 )
 
 const (
 	defaultReportInterval = 2 * time.Second
 	commandTimeout        = 10 * time.Second
+	// O nó do Relay que cai não fecha a conexão: sem o ping, o agentd só perceberia minutos
+	// depois, pelo TCP.
+	defaultPingInterval = 5 * time.Second
+	defaultPingTimeout  = 10 * time.Second
 )
 
 // Config reúne as opções do agentd.
@@ -45,6 +52,8 @@ type Config struct {
 	AttachmentsDir string
 	// ReportInterval é o intervalo do relatório de sessões (padrão 2 s).
 	ReportInterval time.Duration
+	// PingInterval é de quanto em quanto tempo se confere se o Relay responde (padrão 5 s).
+	PingInterval time.Duration
 	// OnInput recebe o que é digitado em cada sessão; nil ignora.
 	OnInput func(session string, data []byte)
 	// OnDriver recebe o nome de quem começou a digitar na sandbox sem ser o dono.
@@ -100,6 +109,8 @@ type Agent struct {
 	backoff  Backoff
 	// refresh pede um relatório de sessões imediato (após criar ou encerrar).
 	refresh chan struct{}
+	// pingTimeout é quanto o Relay tem para responder ao ping.
+	pingTimeout time.Duration
 }
 
 // New valida a configuração e cria o Agent.
@@ -109,6 +120,9 @@ func New(cfg Config, sessions SessionManager, spawner Spawner, log *slog.Logger)
 	}
 	if cfg.ReportInterval <= 0 {
 		cfg.ReportInterval = defaultReportInterval
+	}
+	if cfg.PingInterval <= 0 {
+		cfg.PingInterval = defaultPingInterval
 	}
 	if cfg.Ports == nil {
 		cfg.Ports = func() []int { return ListeningPorts("/proc") }
@@ -123,19 +137,23 @@ func New(cfg Config, sessions SessionManager, spawner Spawner, log *slog.Logger)
 		sessions: sessions,
 		spawner:  spawner,
 		log:      log,
-		backoff:  Backoff{Min: 500 * time.Millisecond, Max: 30 * time.Second},
+		backoff:  Backoff{Min: 500 * time.Millisecond, Max: 5 * time.Second},
 		refresh:  make(chan struct{}, 1),
+
+		pingTimeout: defaultPingTimeout,
 	}, nil
 }
 
-// Run conecta ao Relay e reconecta com backoff até ctx ser cancelado.
+// Run conecta ao Relay e reconecta com backoff até ctx ser cancelado. A espera é sorteada,
+// para as sandboxes não voltarem todas juntas, e curta: com reserva, outro Relay assume em
+// segundos.
 func (a *Agent) Run(ctx context.Context) error {
 	for {
 		err := a.connectOnce(ctx)
 		if ctx.Err() != nil {
 			return nil
 		}
-		wait := a.backoff.Next()
+		wait := spread(a.backoff.Next())
 		a.log.Warn("conexão com o relay perdida; tentando de novo", "erro", err, "espera", wait)
 		select {
 		case <-ctx.Done():
@@ -147,7 +165,7 @@ func (a *Agent) Run(ctx context.Context) error {
 
 // connectOnce abre a conexão de controle, apresenta-se e atende mensagens até cair.
 func (a *Agent) connectOnce(ctx context.Context) error {
-	conn, err := a.dial(ctx, "/v1/agent/connect")
+	conn, err := a.dial(ctx, "/v1/agent/connect", controlDialTimeout)
 	if err != nil {
 		return err
 	}
@@ -172,6 +190,7 @@ func (a *Agent) connectOnce(ctx context.Context) error {
 	defer cancel()
 	go a.reportSessions(connCtx, conn)
 	go a.presentToken(connCtx, conn)
+	go a.watchRelay(connCtx, conn)
 	// Um aviso pode ter se perdido enquanto não havia conexão.
 	go func() { _ = a.refreshEnv(ctx) }()
 
@@ -181,6 +200,26 @@ func (a *Agent) connectOnce(ctx context.Context) error {
 			return err
 		}
 		a.handleControl(connCtx, conn, msg)
+	}
+}
+
+// watchRelay fecha a conexão quando o Relay deixa de responder.
+func (a *Agent) watchRelay(ctx context.Context, conn *websocket.Conn) {
+	ticker := time.NewTicker(a.cfg.PingInterval)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+		}
+		pingCtx, cancel := context.WithTimeout(ctx, a.pingTimeout)
+		err := conn.Ping(pingCtx)
+		cancel()
+		if err != nil {
+			_ = conn.CloseNow()
+			return
+		}
 	}
 }
 
@@ -361,7 +400,7 @@ func (a *Agent) sendReportIfChanged(ctx context.Context, conn *websocket.Conn, l
 
 // serveTerminal abre o fluxo de dados com o Relay e o liga a um novo terminal.
 func (a *Agent) serveTerminal(ctx context.Context, msg protocol.ControlMessage) error {
-	conn, err := a.dial(ctx, "/v1/agent/streams/"+msg.StreamID)
+	conn, err := a.dial(ctx, "/v1/agent/streams/"+msg.StreamID, dialTimeout)
 	if err != nil {
 		return err
 	}
@@ -465,12 +504,12 @@ func (a *Agent) applyControl(data []byte, term Terminal) {
 }
 
 // dial abre um WebSocket autenticado com o Relay no caminho indicado.
-func (a *Agent) dial(ctx context.Context, path string) (*websocket.Conn, error) {
+func (a *Agent) dial(ctx context.Context, path string, limit time.Duration) (*websocket.Conn, error) {
 	target, err := url.JoinPath(a.cfg.RelayURL, path)
 	if err != nil {
 		return nil, err
 	}
-	dialCtx, cancel := context.WithTimeout(ctx, dialTimeout)
+	dialCtx, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()
 	header := http.Header{"Authorization": []string{"Bearer " + a.cfg.Identity.Token()}}
 	conn, resp, err := websocket.Dial(dialCtx, target, &websocket.DialOptions{HTTPHeader: header, HTTPClient: a.client})

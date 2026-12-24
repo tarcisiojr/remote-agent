@@ -26,7 +26,7 @@ const tcpListen = "0A"
 // servePort liga o fluxo do Relay a uma porta TCP da sandbox (preview). Os bytes
 // passam sem interpretação: HTTP, WebSocket ou o que a aplicação falar.
 func (a *Agent) servePort(ctx context.Context, msg protocol.ControlMessage) error {
-	conn, err := a.dial(ctx, "/v1/agent/streams/"+msg.StreamID)
+	conn, err := a.dial(ctx, "/v1/agent/streams/"+msg.StreamID, dialTimeout)
 	if err != nil {
 		return err
 	}

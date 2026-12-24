@@ -22,7 +22,7 @@ const maxNameAttempts = 100
 
 // serveUpload recebe um anexo pelo fluxo indicado e responde com o caminho gravado.
 func (a *Agent) serveUpload(ctx context.Context, msg protocol.ControlMessage) error {
-	conn, err := a.dial(ctx, "/v1/agent/streams/"+msg.StreamID)
+	conn, err := a.dial(ctx, "/v1/agent/streams/"+msg.StreamID, dialTimeout)
 	if err != nil {
 		return err
 	}

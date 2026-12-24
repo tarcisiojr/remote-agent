@@ -306,7 +306,7 @@ func TestRecusaDoRelayPedeRenovacao(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := a.dial(context.Background(), "/v1/agent/connect"); err == nil || strings.Contains(err.Error(), "recusado") {
+	if _, err := a.dial(context.Background(), "/v1/agent/connect", time.Second); err == nil || strings.Contains(err.Error(), "recusado") {
 		t.Fatalf("dial: %v", err)
 	}
 	select {

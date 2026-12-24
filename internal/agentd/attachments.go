@@ -171,7 +171,7 @@ func (a *Agent) answerAttachments(ctx context.Context, conn *websocket.Conn, msg
 // serveAttachment envia um anexo pelo fluxo: o tamanho, o conteúdo e o fim. Sem o fim,
 // quem recebe sabe que faltou uma parte.
 func (a *Agent) serveAttachment(ctx context.Context, msg protocol.ControlMessage) error {
-	conn, err := a.dial(ctx, "/v1/agent/streams/"+msg.StreamID)
+	conn, err := a.dial(ctx, "/v1/agent/streams/"+msg.StreamID, dialTimeout)
 	if err != nil {
 		return err
 	}
