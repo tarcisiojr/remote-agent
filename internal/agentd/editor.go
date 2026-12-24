@@ -78,7 +78,7 @@ func (e *EditorServer) serverConfig() (*ssh.ServerConfig, error) {
 
 // serveEditor liga o fluxo do Relay ao servidor SSH.
 func (a *Agent) serveEditor(ctx context.Context, msg protocol.ControlMessage) error {
-	conn, err := a.dial(ctx, "/v1/agent/streams/"+msg.StreamID)
+	conn, err := a.dial(ctx, "/v1/agent/streams/"+msg.StreamID, dialTimeout)
 	if err != nil {
 		return err
 	}

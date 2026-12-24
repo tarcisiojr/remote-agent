@@ -132,10 +132,7 @@ Plataforma para provisionar ambientes remotos (VMs e pods) e operar **clients de
 | [0061](adr/0061-login-de-cada-pessoa-nos-servidores-mcp.md) | Login de cada pessoa nos servidores MCP: o token na plataforma, o endereço de login aprovado e só o dono | Aceito |
 | [0062](adr/0062-reserva-do-relay.md) | Um Relay de reserva: a vez pelo control plane, o tráfego levado por ele, e os acessos cortados entregues junto | Aceito |
 | [0063](adr/0063-grupos-por-scim.md) | Grupos por SCIM: uma origem só por provedor, a ligação ao grupo escolhido e não ao nome, e um freio para o grupo esvaziado por engano | Aceito |
-<<<<<<< HEAD
 | [0064](adr/0064-gravar-sessoes.md) | Gravar sessões: só a saída, com aviso a quem acompanha, cifrada no Postgres, e só quem gravou abre | Aceito |
-=======
 | [0065](adr/0065-editor-na-maquina-da-pessoa.md) | Editor na máquina da pessoa por SSH, sem porta na sandbox: código de uso único, acesso que acaba com o login e desligado de fábrica | Aceito |
->>>>>>> 3445997b (docs(editor): guia, ADR 0065 e regras do editor local)
 
 Modelo de ADR: [adr/template.md](adr/template.md).
