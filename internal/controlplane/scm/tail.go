@@ -11,7 +11,6 @@ import (
 	"net/http/httptrace"
 	"net/netip"
 	"strings"
-	"syscall"
 	"time"
 
 	"remote-agents/internal/netguard"
@@ -23,6 +22,8 @@ import (
 const (
 	// tailTimeout é o prazo do download inteiro.
 	tailTimeout = time.Minute
+	// tailDial é o prazo de cada conexão.
+	tailDial = 10 * time.Second
 	// maxTail é quanto se lê até desistir de chegar ao fim.
 	maxTail      = 64 << 20
 	maxTailJumps = 3
@@ -44,13 +45,34 @@ func (r *reach) allows(addr netip.Addr) bool {
 	return !netguard.Never(addr) && (netguard.Internet(addr) || r.private && netguard.Private(addr) || r.loopback && addr.IsLoopback())
 }
 
-// control recusa a conexão já com o IP escolhido, depois do DNS.
-func (r *reach) control(_, address string, _ syscall.RawConn) error {
-	to, err := netip.ParseAddrPort(address)
-	if err != nil || !r.allows(to.Addr()) {
-		return errJump
+// dial resolve o nome, confere cada IP e conecta a ele por next, que não consulta mais o
+// DNS. Passar por next mantém o que o transporte de base impõe às conexões, como a guarda
+// da vez de quem tem reserva.
+func (r *reach) dial(next func(ctx context.Context, network, addr string) (net.Conn, error)) func(ctx context.Context, network, addr string) (net.Conn, error) {
+	return func(ctx context.Context, network, addr string) (net.Conn, error) {
+		host, port, err := net.SplitHostPort(addr)
+		if err != nil {
+			return nil, err
+		}
+		ips, err := net.DefaultResolver.LookupNetIP(ctx, "ip", host)
+		if err != nil {
+			return nil, err
+		}
+		failed := errJump
+		for _, ip := range ips {
+			if !r.allows(ip) {
+				continue
+			}
+			attempt, cancel := context.WithTimeout(ctx, tailDial)
+			conn, err := next(attempt, network, net.JoinHostPort(ip.Unmap().String(), port))
+			cancel()
+			if err == nil {
+				return conn, nil
+			}
+			failed = err
+		}
+		return nil, failed
 	}
-	return nil
 }
 
 // Tail devolve o fim da resposta, até limit bytes. O redirecionamento a outro endereço é
@@ -161,7 +183,11 @@ func (r *reach) transport(rt http.RoundTripper, to *http.Request) (*http.Transpo
 	}
 	own := base.Clone()
 	if !proxied(own, to) {
-		own.DialContext = (&net.Dialer{Timeout: 10 * time.Second, Control: r.control}).DialContext
+		next := base.DialContext
+		if next == nil {
+			next = (&net.Dialer{}).DialContext
+		}
+		own.DialContext = r.dial(next)
 		own.DialTLSContext = nil
 	}
 	return own, nil

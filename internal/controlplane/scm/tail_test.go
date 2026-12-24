@@ -3,6 +3,7 @@ package scm
 import (
 	"context"
 	"errors"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
@@ -145,9 +146,56 @@ func TestAteOndeOTailVai(t *testing.T) {
 			t.Errorf("de %s para %s: %v", c.server, c.to, got)
 		}
 	}
-	var r reach
-	if r.control("tcp", "10.0.0.1:443", nil) == nil || r.control("tcp", "nome", nil) == nil {
-		t.Error("a conexão confere o endereço")
+}
+
+// O download conecta por onde o transporte de base conecta, já com o IP conferido: é nele
+// que fica a guarda da vez de quem tem reserva.
+func TestTailConectaPelaBase(t *testing.T) {
+	refused := errors.New("fora da vez")
+	var asked []string
+	base := &http.Transport{DialContext: func(_ context.Context, _, addr string) (net.Conn, error) {
+		asked = append(asked, addr)
+		return nil, refused
+	}}
+	next, err := http.NewRequest(http.MethodGet, "http://localhost:1/log", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	where := reach{loopback: true}
+	transport, err := where.transport(base, next)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := transport.RoundTrip(next); !errors.Is(err, refused) || len(asked) == 0 {
+		t.Errorf("conectou por fora: %v %v", err, asked)
+	}
+	for _, addr := range asked {
+		if to, err := netip.ParseAddrPort(addr); err != nil || !to.Addr().IsLoopback() || to.Port() != 1 {
+			t.Errorf("pediu %q, e não um IP conferido", addr)
+		}
+	}
+	asked = nil
+	where.loopback = false
+	if _, err := transport.RoundTrip(next); !errors.Is(err, errJump) || len(asked) != 0 {
+		t.Errorf("um nome levou à própria máquina: %v %v", err, asked)
+	}
+	// Uma base sem conexão própria usa a comum.
+	ts := httptest.NewServer(http.NotFoundHandler())
+	defer ts.Close()
+	where.loopback = true
+	plain, err := where.transport(&http.Transport{}, next)
+	if err != nil {
+		t.Fatal(err)
+	}
+	conn, err := plain.DialContext(t.Context(), "tcp", ts.Listener.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	conn.Close()
+	for _, bad := range []string{"sem-porta", "nada.invalid:80"} {
+		if _, err := plain.DialContext(t.Context(), "tcp", bad); err == nil {
+			t.Errorf("%q", bad)
+		}
 	}
 }
 
