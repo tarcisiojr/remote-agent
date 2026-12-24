@@ -140,7 +140,7 @@ func TestImagensSemUsoSaoApagadas(t *testing.T) {
 	}
 	removed := func(call string) bool { return strings.Contains(strings.Join(e.Prov.Calls, "|"), call) }
 	first := save(0)
-	if removed("rmi") {
+	if removed("rmi ") { // com o espaço: o ID sorteado pode ter essas letras
 		t.Fatalf("a imagem em vigor fica: %v", e.Prov.Calls)
 	}
 	derivada, err := e.Blueprints.Duplicate(ctx, e.Bia, copia.ID) // usa a primeira imagem
