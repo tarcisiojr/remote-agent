@@ -29,8 +29,8 @@ export function DirectoryBlock({ access }: { access: Access }) {
   return (
     <SettingsGroupBlock title="Contas pelo provedor (SCIM)">
       <p className="max-w-[65ch] text-sm text-muted-foreground">
-        O provedor avisa quando alguém sai da empresa, e a pessoa perde o acesso na hora. As sandboxes dela ficam. O
-        papel e os times não vêm por aqui.
+        O provedor avisa quando alguém sai da empresa, e a pessoa perde o acesso na hora. As sandboxes dela ficam. Ele
+        também manda grupos, que você liga a times em Grupos e times.
       </p>
       {sources.length === 0 ? (
         <p className="max-w-[65ch] text-sm text-muted-foreground">
@@ -107,7 +107,7 @@ function summary(d: Directory): string {
 const STOPPED = {
   absent: "A instalação não tem mais este login, e o provedor não pode mais mandar ninguém.",
   moved:
-    "O endereço do provedor mudou, e o SCIM parou: as pessoas podem ser de outra organização. Editar e salvar apaga as pessoas e os tokens do anterior.",
+    "O endereço do provedor mudou, e o SCIM parou: as pessoas podem ser de outra organização. Editar e salvar apaga as pessoas, os grupos e os tokens do anterior.",
 }
 
 function Warning({ children }: { children: ReactNode }) {
@@ -348,9 +348,15 @@ function DirectoryForm({ name, saved, onClose }: { name: string; saved: Director
   const [enabled, setEnabled] = useState(saved.enabled)
   const [claim, setClaim] = useState(saved.claim)
   const [brake, setBrake] = useState(String(saved.maxBlocksPerHour))
+  const [leaves, setLeaves] = useState(String(saved.maxLeavesPerHour))
   const save = useMutation({
     mutationFn: () =>
-      api.setDirectory(saved.provider, { enabled, claim: claim.trim(), maxBlocksPerHour: Number(brake) }),
+      api.setDirectory(saved.provider, {
+        enabled,
+        claim: claim.trim(),
+        maxBlocksPerHour: Number(brake),
+        maxLeavesPerHour: Number(leaves),
+      }),
     onSuccess: async () => {
       toast.success(`SCIM de ${name} salvo`)
       onClose()
@@ -358,7 +364,7 @@ function DirectoryForm({ name, saved, onClose }: { name: string; saved: Director
     },
     onError: toastError("Não foi possível salvar o SCIM"),
   })
-  const ready = claim.trim() !== "" && /^\d{1,5}$/.test(brake)
+  const ready = claim.trim() !== "" && [brake, leaves].every((n) => /^\d{1,5}$/.test(n))
   return (
     <form
       className="max-w-2xl py-1"
@@ -396,6 +402,14 @@ function DirectoryForm({ name, saved, onClose }: { name: string; saved: Director
           value={brake}
           onChange={setBrake}
           help="Um erro no provedor não tira todo mundo de uma vez: acima disso ele recebe um erro, e você, um aviso. Zero não limita."
+        />
+        <TextField
+          id={`${id}-leaves`}
+          label="Saídas de time por hora"
+          type="number"
+          value={leaves}
+          onChange={setLeaves}
+          help="Quantas pessoas os grupos deste provedor podem tirar de times. Um aviso que passa disso é recusado inteiro, e ninguém sai. Zero não limita."
         />
         <div className="flex gap-2">
           <Button type="submit" size="sm" className="pointer-coarse:h-11" disabled={!ready || save.isPending}>

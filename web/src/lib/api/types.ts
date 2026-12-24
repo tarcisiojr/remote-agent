@@ -943,6 +943,8 @@ export interface TeamMember {
   fromGroup?: boolean
   /** O grupo ainda responde por ela, que só muda ou sai por ele. */
   fixed?: boolean
+  /** Os grupos que a mantêm no time, quando vêm do SCIM. */
+  via?: string[]
 }
 
 /** O que a tela de login oferece. */
@@ -983,16 +985,35 @@ export const SSO_PROVIDER = "sso"
 export interface GroupLink {
   /** Como o provedor escreve o grupo. */
   group: string
+  /** No SCIM, o grupo recebido que alguém escolheu com esse nome; ausente, ninguém escolheu. */
+  groupId?: string
   teamId: string
   role: TeamRole
 }
 
+/** Por que um membro do grupo não entra no time. */
+export type MemberState = "unknown" | "conflict" | "off" | "waiting"
+
+/** Um grupo que o provedor mandou por SCIM. */
+export interface ReceivedGroup {
+  id: string
+  name: string
+  members: number
+  /** Quantos não entram, por motivo; `issues` traz os primeiros. */
+  pending: Partial<Record<MemberState, number>>
+  issues: { state: MemberState; name: string }[]
+}
+
 /** Que times e papéis os grupos de um provedor dão. */
 export interface LoginGroupsInput {
+  /** De onde vêm os grupos: do token de cada login, ou do provedor, na hora. Só uma vale. */
+  source: "login" | "scim"
   /** O campo do token com os grupos; vazio, eles não valem. */
   claim: string
   /** Grupo que dá o papel de administrador; vazio, nenhum. */
   adminGroup: string
+  /** No SCIM, o grupo recebido que dá o papel. */
+  adminGroupId?: string
   links: GroupLink[]
   /** A que a pessoa viu: se as regras ou o endereço do provedor mudaram desde então, o servidor recusa. */
   revision?: string
@@ -1001,8 +1022,11 @@ export interface LoginGroupsInput {
 export interface LoginGroups extends LoginGroupsInput {
   provider: string
   revision: string
-  /** Os grupos não valem agora: a instalação não tem mais o login, o provedor passou a ser outro ou está desligado. */
-  stopped?: "absent" | "moved" | "disabled"
+  /** O provedor pode mandar grupos por SCIM agora. */
+  scim: boolean
+  received: ReceivedGroup[]
+  /** Os grupos não valem agora: a instalação não tem mais o login, o provedor passou a ser outro, ele ou o SCIM está desligado. */
+  stopped?: "absent" | "moved" | "disabled" | "scim_off"
   /** Por que o último login veio sem os grupos; some quando um deles volta a trazê-los. */
   problem?: string
   problemAt?: string
@@ -1027,6 +1051,8 @@ export interface DirectoryInput {
   claim: string
   /** Quantas pessoas o provedor desliga por hora; 0 não limita. */
   maxBlocksPerHour: number
+  /** Quantas pessoas os grupos dele tiram de times por hora; 0 não limita. */
+  maxLeavesPerHour: number
 }
 
 /** O SCIM de um provedor de login: quem ele manda, e com que token. */

@@ -71,13 +71,19 @@ function MemberRow({ team, member, manages }: { team: Team; member: TeamMember; 
         <span className="flex min-w-0 items-center gap-2 text-sm">
           <span className="truncate">{name}</span>
           {isMe && <span className="shrink-0 text-xs text-muted-foreground">você</span>}
-          {member.fromGroup && (
+          {member.fromGroup && !member.via?.length && (
             <span className="shrink-0 text-xs text-muted-foreground">
               {member.fixed ? "pelo grupo" : "pelo grupo, sem confirmação"}
             </span>
           )}
         </span>
         <span className="truncate text-xs text-muted-foreground">{member.email}</span>
+        {!!member.via?.length && (
+          <span className="text-xs wrap-anywhere text-muted-foreground">
+            {member.via.length === 1 ? "pelo grupo " : "pelos grupos "}
+            <span className="font-mono">{member.via.join(", ")}</span>
+          </span>
+        )}
       </div>
       {manages && !member.fixed ? (
         <>

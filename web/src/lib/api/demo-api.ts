@@ -471,6 +471,7 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
             role: "maintainer",
             fromGroup: true,
             fixed: true,
+            via: ["Pagamentos: cuidam"],
           },
           { userId: "demo", name: "Dev Demonstração", email: "demo@localhost", role: "member" },
         ],
@@ -1283,6 +1284,7 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
     enabled: false,
     claim: "sub",
     maxBlocksPerHour: 10,
+    maxLeavesPerHour: 10,
     tokens: [],
     total: 0,
     off: 0,
@@ -1324,15 +1326,43 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
       SSO_PROVIDER,
       {
         provider: SSO_PROVIDER,
+        source: "scim",
+        scim: true,
         claim: "groups",
         adminGroup: "",
         revision: "1",
-        links: [{ group: "/pagamentos/cuidam", teamId: "team-pagamentos", role: "maintainer" }],
+        links: [
+          { group: "Pagamentos: cuidam", groupId: "scg-cuidam", teamId: "team-pagamentos", role: "maintainer" },
+          { group: "Pagamentos", groupId: "scg-pagamentos", teamId: "team-pagamentos", role: "member" },
+        ],
+        received: [
+          { id: "scg-cuidam", name: "Pagamentos: cuidam", members: 1, pending: {}, issues: [] },
+          {
+            id: "scg-pagamentos",
+            name: "Pagamentos e assinaturas",
+            members: 9,
+            pending: { unknown: 1, waiting: 1 },
+            issues: [
+              { state: "unknown", name: "7c1e4d0a-58b2-4f6e-9a37-0d2b6c8e1f45" },
+              { state: "waiting", name: "Elisa Nunes" },
+            ],
+          },
+          { id: "scg-todos", name: "Todos", members: 24, pending: {}, issues: [] },
+        ],
       },
     ],
   ])
-  const groupsOf = (provider: string) =>
-    loginGroups.get(provider) ?? { provider, claim: "", adminGroup: "", links: [], revision: "0" }
+  const groupsOf = (provider: string): LoginGroups =>
+    loginGroups.get(provider) ?? {
+      provider,
+      source: "login",
+      claim: "",
+      adminGroup: "",
+      links: [],
+      revision: "0",
+      scim: directoryOf(provider).enabled,
+      received: [],
+    }
   const place = (id: string, device: string, age: number, unused: number): LoginPlace => ({
     id,
     device,
@@ -1945,10 +1975,14 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
       return structuredClone(groupsOf(provider))
     },
     async setLoginGroups(provider, groups) {
-      const saved = { ...structuredClone(groups), provider, revision: String(Number(groupsOf(provider).revision) + 1) }
+      const old = groupsOf(provider)
+      const saved = { ...old, ...structuredClone(groups), revision: String(Number(old.revision) + 1) }
       loginGroups.set(provider, saved)
       for (const { team, members } of teams.values()) {
-        const linked = provider === SSO_PROVIDER && saved.claim !== "" && saved.links.some((l) => l.teamId === team.id)
+        const linked =
+          provider === SSO_PROVIDER &&
+          (saved.source === "scim" || saved.claim !== "") &&
+          saved.links.some((l) => l.teamId === team.id)
         for (const m of members) if (m.fromGroup) m.fixed = linked
       }
       return structuredClone(saved)

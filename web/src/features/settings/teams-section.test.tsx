@@ -119,6 +119,18 @@ it("quem veio do grupo do provedor só muda por ele, enquanto o grupo responde p
   expect(screen.getByRole("button", { name: "Tirar Caio do time" })).toBeInTheDocument()
 })
 
+it("diz de que grupos do SCIM a pessoa veio", async () => {
+  const bySCIM = { role: "member", fromGroup: true, fixed: true } as const
+  api.listTeamMembers.mockResolvedValue([
+    { ...bySCIM, userId: "bia", name: "Bia", email: "bia@example.com", via: ["Gestão", "Dados"] },
+    { ...bySCIM, userId: "caio", name: "Caio", email: "caio@example.com", via: ["Gestão"] },
+  ])
+  renderWithQuery(<TeamsSection {...links} />, { teams: [TEAM_WEB] })
+  await openTeam()
+  expect((await screen.findByText("Gestão, Dados")).parentElement).toHaveTextContent("pelos grupos Gestão, Dados")
+  expect(screen.getByText("Gestão").parentElement).toHaveTextContent("pelo grupo Gestão")
+})
+
 it("mostra o time a um membro sem deixar mudar nada", async () => {
   api.listTeams.mockResolvedValue([web({ can: ["team:share", "team:view"] })])
   renderWithQuery(<TeamsSection {...links} />, { teams: [TEAM_WEB] })

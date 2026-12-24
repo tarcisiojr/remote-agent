@@ -32,6 +32,7 @@ beforeEach(() => {
     enabled: true,
     claim: "sub",
     maxBlocksPerHour: 10,
+    maxLeavesPerHour: 10,
     tokens: [{ id: "sct-1", hint: "9f3a", createdAt: "2026-12-01T12:00:00Z" }],
     total: 24,
     off: 1,
@@ -73,7 +74,12 @@ it("liga, escolhe o campo e recusa um freio que não é número", async () => {
   await userEvent.clear(brake)
   expect(within(form).getByRole("button", { name: "Salvar" })).toBeDisabled()
   await userEvent.type(brake, "25{Enter}")
-  expect(api.setDirectory).toHaveBeenCalledWith("sso", { enabled: true, claim: "oid", maxBlocksPerHour: 25 })
+  expect(api.setDirectory).toHaveBeenCalledWith("sso", {
+    enabled: true,
+    claim: "oid",
+    maxBlocksPerHour: 25,
+    maxLeavesPerHour: 10,
+  })
   expect(await screen.findByText("Ligado. O provedor ainda não mandou ninguém.")).toBeInTheDocument()
   expect(screen.getByRole("button", { name: "Criar token" })).toBeInTheDocument()
 })
@@ -122,7 +128,7 @@ it("diz quem pede atenção, a última recusa e o que fazer", async () => {
 it("parado por outro endereço, explica antes de apagar o que veio do anterior", async () => {
   saved = { ...saved, stopped: "moved" }
   renderWithQuery(<DirectoryBlock access={access()} />)
-  expect(await screen.findByText(/apaga as pessoas e os tokens do anterior/)).toBeInTheDocument()
+  expect(await screen.findByText(/apaga as pessoas, os grupos e os tokens do anterior/)).toBeInTheDocument()
   expect(screen.queryByText("Endereço")).toBeNull()
   expect(screen.queryByText(/Nenhum token vale/)).toBeNull()
   expect(screen.getByRole("button", { name: /Revogar o token.*9f3a/ })).toBeInTheDocument()

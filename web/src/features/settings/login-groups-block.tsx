@@ -1,6 +1,6 @@
 import { useRef, useState, type ReactNode } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
-import { PencilIcon, PlusIcon, Trash2Icon, TriangleAlertIcon } from "lucide-react"
+import { ChevronRightIcon, PencilIcon, PlusIcon, Trash2Icon, TriangleAlertIcon } from "lucide-react"
 import { toast } from "sonner"
 
 import { OptionSelect } from "@/components/option-select"
@@ -10,7 +10,17 @@ import { Input } from "@/components/ui/input"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Spinner } from "@/components/ui/spinner"
 import { Switch } from "@/components/ui/switch"
-import { api, ApiError, SSO_PROVIDER, type Access, type GroupLink, type LoginGroups, type Team } from "@/lib/api"
+import {
+  api,
+  ApiError,
+  SSO_PROVIDER,
+  type Access,
+  type GroupLink,
+  type LoginGroups,
+  type MemberState,
+  type ReceivedGroup,
+  type Team,
+} from "@/lib/api"
 import { queryKeys } from "@/lib/query-keys"
 import { toastError } from "@/lib/toast-error"
 import { LoadError } from "./load-error"
@@ -28,7 +38,7 @@ export function LoginGroupsBlock({ access }: { access: Access }) {
     queryFn: () => api.getLoginGroups(SSO_PROVIDER),
     enabled: !access.sso,
   })
-  const leftover = !!old.data && (old.data.claim !== "" || old.data.links.length > 0)
+  const leftover = !!old.data && (old.data.source === "scim" || old.data.claim !== "" || old.data.links.length > 0)
   const sources = [
     ...(access.sso || leftover ? [{ id: SSO_PROVIDER, name: "SSO da instalação" }] : []),
     // O Google não informa os grupos de ninguém no login.
@@ -37,8 +47,8 @@ export function LoginGroupsBlock({ access }: { access: Access }) {
   return (
     <SettingsGroupBlock title="Grupos e times">
       <p className="max-w-[65ch] text-sm text-muted-foreground">
-        Quem está em um grupo do provedor entra no time ligado a ele, e sai quando deixa o grupo. Vale no próximo login
-        de cada pessoa. Quem foi incluído à mão continua no time.
+        Quem está em um grupo do provedor entra no time ligado a ele, e sai quando deixa o grupo. Quem foi incluído à
+        mão continua no time.
       </p>
       {sources.length === 0 ? (
         <p className="max-w-[65ch] text-sm text-muted-foreground">
@@ -71,34 +81,50 @@ function Source({ id, name }: { id: string; name: string }) {
   if (editing) {
     return <GroupsForm name={name} saved={groups.data} teams={teams.data} onClose={() => setEditing(false)} />
   }
-  const ruled = groups.data.claim !== "" || groups.data.links.length > 0
+  const fromSCIM = groups.data.source === "scim"
+  const ruled = fromSCIM || groups.data.claim !== "" || groups.data.links.length > 0
   const stopped = ruled && groups.data.stopped && STOPPED[groups.data.stopped]
+  const doubts = fromSCIM && !stopped ? toCheck(groups.data) : 0
   return (
-    <div className="flex items-center gap-3">
-      <div className="flex min-w-0 flex-1 flex-col">
-        <span className="truncate text-sm font-medium">{name}</span>
-        <span className="text-xs wrap-anywhere text-muted-foreground">
-          <Summary groups={groups.data} />
-        </span>
-        {stopped && <Warning>{stopped}</Warning>}
-        {groups.data.problem && (
-          <Warning>
-            Um login veio sem os grupos
-            {groups.data.problemAt && ` em ${WHEN.format(new Date(groups.data.problemAt))}`}: {groups.data.problem}.
-            Ninguém saiu de time por isso.
-          </Warning>
-        )}
+    <div className="flex flex-col gap-1">
+      <div className="flex items-center gap-3">
+        <div className="flex min-w-0 flex-1 flex-col">
+          <span className="truncate text-sm font-medium">{name}</span>
+          <span className="text-xs wrap-anywhere text-muted-foreground">
+            <Summary groups={groups.data} />
+          </span>
+          {stopped && <Warning>{stopped}</Warning>}
+          {doubts > 0 && (
+            <Warning>
+              {doubts === 1 ? "1 ligação espera" : `${doubts} ligações esperam`} você conferir: o grupo foi renomeado,
+              apagado ou ainda não foi escolhido. Até lá, ninguém entra por ela. Edite para ver qual.
+            </Warning>
+          )}
+          {!fromSCIM && groups.data.scim && groups.data.received.length > 0 && (
+            <span className="mt-1 max-w-[65ch] text-xs text-pretty text-muted-foreground">
+              Este provedor também manda grupos por SCIM. Para valerem na hora, edite e escolha essa origem.
+            </span>
+          )}
+          {!fromSCIM && groups.data.problem && (
+            <Warning>
+              Um login veio sem os grupos
+              {groups.data.problemAt && ` em ${WHEN.format(new Date(groups.data.problemAt))}`}: {groups.data.problem}.
+              Ninguém saiu de time por isso.
+            </Warning>
+          )}
+        </div>
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          className="pointer-coarse:size-11"
+          aria-label={`Editar os grupos de ${name}`}
+          title="Editar"
+          onClick={() => setEditing(true)}
+        >
+          <PencilIcon />
+        </Button>
       </div>
-      <Button
-        variant="ghost"
-        size="icon-sm"
-        className="pointer-coarse:size-11"
-        aria-label={`Editar os grupos de ${name}`}
-        title="Editar"
-        onClick={() => setEditing(true)}
-      >
-        <PencilIcon />
-      </Button>
+      <Received groups={groups.data} teams={teams.data} />
     </div>
   )
 }
@@ -110,6 +136,91 @@ const STOPPED = {
   moved:
     "O endereço do provedor mudou, e os grupos pararam: os nomes podem ser de outra organização. Confira as ligações e salve para voltarem a valer.",
   disabled: "Este provedor está desligado, e os grupos dele não valem.",
+  scim_off:
+    "O SCIM deste provedor está desligado, e os grupos pararam. Ligue-o em Contas pelo provedor, ou edite e volte a usar os do login.",
+}
+
+/** O grupo de uma ligação já não é, sem dúvida, o que alguém escolheu. */
+function doubt(received: ReceivedGroup[], group: string, groupId?: string): string | undefined {
+  if (!groupId) return "ninguém escolheu ainda o grupo recebido"
+  const now = received.find((r) => r.id === groupId)
+  if (!now) return "o provedor apagou este grupo"
+  return now.name === group ? undefined : `no provedor, ele agora se chama ${now.name}`
+}
+
+function toCheck({ received, links, adminGroup, adminGroupId }: LoginGroups): number {
+  const all = links.map((l) => doubt(received, l.group, l.groupId))
+  if (adminGroup) all.push(doubt(received, adminGroup, adminGroupId))
+  return all.filter(Boolean).length
+}
+
+/** Por que cada membro não entra, e o que fazer. */
+const PENDING: { id: MemberState; text: (n: number) => string }[] = [
+  {
+    id: "unknown",
+    text: (n) =>
+      `${n === 1 ? "1 não é uma pessoa" : `${n} não são pessoas`} que este provedor mandou, e não entra no time`,
+  },
+  { id: "conflict", text: (n) => `${n} com mais de uma conta: resolva em Contas pelo provedor` },
+  { id: "off", text: (n) => (n === 1 ? "1 desligada" : `${n} desligadas`) },
+  { id: "waiting", text: (n) => `${n} ainda sem conta: entra no time no primeiro login` },
+]
+
+/** Os grupos que o provedor mandou, e a que time cada um está ligado. */
+function Received({ groups, teams }: { groups: LoginGroups; teams: Team[] }) {
+  const { received, links, source } = groups
+  if (source !== "scim" && !groups.scim) return null
+  if (received.length === 0) {
+    return source === "scim" && !groups.stopped ? (
+      <p className="max-w-[65ch] text-xs text-pretty text-muted-foreground">
+        O provedor ainda não mandou nenhum grupo. Inclua-os no que ele envia por SCIM.
+      </p>
+    ) : null
+  }
+  const destiny = (g: ReceivedGroup) => {
+    if (source !== "scim") return ""
+    const to = links
+      .filter((l) => l.groupId === g.id)
+      .map((l) => teams.find((t) => t.id === l.teamId)?.name ?? "time apagado")
+    if (groups.adminGroupId === g.id) to.push("administradores")
+    return to.join(", ")
+  }
+  return (
+    <details className="group max-w-2xl">
+      <summary className="flex min-h-8 cursor-pointer list-none items-center gap-2 rounded-sm text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:min-h-11 [&::-webkit-details-marker]:hidden">
+        <ChevronRightIcon aria-hidden className="size-4 shrink-0 text-muted-foreground group-open:rotate-90" />
+        Grupos recebidos
+        <span className="text-xs text-muted-foreground tabular-nums">{received.length}</span>
+      </summary>
+      <ul className="flex flex-col gap-2.5 pt-1 pb-3 pl-6 text-xs">
+        {received.map((g) => {
+          const shown = destiny(g)
+          return (
+            <li key={g.id} className="flex flex-col gap-0.5">
+              <span className="wrap-anywhere">
+                <span className="font-mono">{g.name}</span>
+                <span className="text-muted-foreground">
+                  {" "}
+                  · {g.members === 1 ? "1 membro" : `${g.members} membros`} ·{" "}
+                  {shown ? `ligado a ${shown}` : "sem ligação"}
+                </span>
+              </span>
+              {PENDING.filter((p) => g.pending[p.id]).map((p) => {
+                const names = g.issues.filter((i) => i.state === p.id).map((i) => i.name)
+                const rest = g.pending[p.id]! - names.length
+                return (
+                  <span key={p.id} className="wrap-anywhere text-muted-foreground">
+                    {p.text(g.pending[p.id]!)}
+                    {names.length > 0 && ` (${names.join(", ")}${rest > 0 ? ` e mais ${rest}` : ""})`}.
+                  </span>
+                )
+              })}
+            </li>
+          )
+        })}
+      </ul>
+    </details>
+  )
 }
 
 function Warning({ children }: { children: ReactNode }) {
@@ -121,15 +232,22 @@ function Warning({ children }: { children: ReactNode }) {
   )
 }
 
-function Summary({ groups: { claim, links, adminGroup } }: { groups: LoginGroups }) {
+function Summary({ groups: { source, claim, links, adminGroup } }: { groups: LoginGroups }) {
   const linked =
     links.length === 0 ? "nenhum grupo ligado" : links.length === 1 ? "1 ligação" : `${links.length} ligações`
-  if (!claim) {
+  if (source === "login" && !claim) {
     return links.length === 0 ? "Desligado" : `Desligado, com ${linked} à espera do nome do campo`
   }
   return (
     <>
-      Campo <span className="font-mono">{claim}</span> · {linked}
+      {source === "scim" ? (
+        "Vêm do SCIM e valem na hora"
+      ) : (
+        <>
+          Vêm do login, no campo <span className="font-mono">{claim}</span>
+        </>
+      )}{" "}
+      · {linked}
       {adminGroup && (
         <>
           {" · "}administradores: <span className="font-mono">{adminGroup}</span>
@@ -154,18 +272,29 @@ function GroupsForm({
   const id = `groups-${saved.provider}`
   const added = useRef(saved.links.length)
   const addButton = useRef<HTMLButtonElement>(null)
+  const [source, setSource] = useState(saved.source)
+  const fromSCIM = source === "scim"
+  const { received } = saved
   const [claim, setClaim] = useState(saved.claim)
   const [links, setLinks] = useState(() => saved.links.map((link, key) => ({ ...link, key })))
   const [admins, setAdmins] = useState(saved.adminGroup !== "")
   const [adminGroup, setAdminGroup] = useState(saved.adminGroup)
+  const [adminGroupId, setAdminGroupId] = useState(saved.adminGroupId)
   const change = (key: number, patch: Partial<GroupLink>) =>
     setLinks((all) => all.map((l) => (l.key === key ? { ...l, ...patch } : l)))
   const save = useMutation({
     mutationFn: () =>
       api.setLoginGroups(saved.provider, {
+        source,
         claim: claim.trim(),
         adminGroup: admins ? adminGroup.trim() : "",
-        links: links.map(({ group, teamId, role }) => ({ group: group.trim(), teamId, role })),
+        ...(fromSCIM && admins && { adminGroupId }),
+        links: links.map(({ group, groupId, teamId, role }) => ({
+          group: group.trim(),
+          ...(fromSCIM && { groupId }),
+          teamId,
+          role,
+        })),
         revision: saved.revision,
       }),
     onSuccess: async () => {
@@ -182,7 +311,10 @@ function GroupsForm({
       }
     },
   })
-  const ready = links.every((l) => l.group.trim() && l.teamId) && (!admins || (adminGroup.trim() && claim.trim()))
+  const adminDoubt = adminGroup ? doubt(received, adminGroup, adminGroupId) : undefined
+  const ready =
+    links.every((l) => l.group.trim() && l.teamId) &&
+    (!admins || (adminGroup.trim() && (fromSCIM ? adminGroupId : claim.trim())))
   return (
     <form
       className="max-w-2xl py-1"
@@ -194,21 +326,44 @@ function GroupsForm({
     >
       <FieldGroup>
         <h4 className="text-sm font-medium">{name}</h4>
-        <TextField
-          id={`${id}-claim`}
-          label="Campo do token com os grupos"
-          placeholder="groups"
-          mono
-          value={claim}
-          onChange={setClaim}
-          help="O nome exato, como o provedor o envia no ID token. Vazio, os grupos não valem. Use um campo que só quem administra o provedor possa mudar."
-        />
+        {(saved.scim || saved.source === "scim") && (
+          <Field>
+            <FieldLabel htmlFor={`${id}-source`}>De onde vêm os grupos</FieldLabel>
+            <OptionSelect
+              id={`${id}-source`}
+              describedBy={`${id}-source-help`}
+              options={SOURCES.map((s) => (s.value === "scim" && !saved.scim ? { ...s, unavailable: "desligado" } : s))}
+              value={source}
+              onChange={(v) => setSource(v as LoginGroups["source"])}
+            />
+            <FieldDescription id={`${id}-source-help`}>
+              {fromSCIM
+                ? "O provedor avisa a cada mudança, e a pessoa ganha ou perde o time na hora. O token do login não conta. Ao salvar, quem está nos grupos entra; quem ficar sem ligação sai no próximo login."
+                : "Valem no próximo login de cada pessoa. Os grupos que o provedor manda por SCIM não contam."}
+            </FieldDescription>
+          </Field>
+        )}
+        {!fromSCIM && (
+          <TextField
+            id={`${id}-claim`}
+            label="Campo do token com os grupos"
+            placeholder="groups"
+            mono
+            value={claim}
+            onChange={setClaim}
+            help="O nome exato, como o provedor o envia no ID token. Vazio, os grupos não valem. Use um campo que só quem administra o provedor possa mudar."
+          />
+        )}
         <div role="group" aria-labelledby={`${id}-links`} className="flex flex-col gap-2">
           <span id={`${id}-links`} className="text-sm font-medium">
             Ligações
           </span>
           {teams.length === 0 ? (
             <p className="text-sm text-muted-foreground">Crie um time antes, em Times, para ligar um grupo a ele.</p>
+          ) : fromSCIM && received.length === 0 && links.length === 0 ? (
+            <p className="text-sm text-muted-foreground">
+              O provedor ainda não mandou nenhum grupo. Salve assim, e ligue-os quando chegarem.
+            </p>
           ) : (
             <>
               {links.length > 0 && (
@@ -224,6 +379,7 @@ function GroupsForm({
                   id={`${id}-${l.key}`}
                   position={i + 1}
                   link={l}
+                  received={fromSCIM ? received : undefined}
                   isNew={l.key >= saved.links.length}
                   teams={teams}
                   onChange={(patch) => change(l.key, patch)}
@@ -254,14 +410,31 @@ function GroupsForm({
           <FieldContent>
             <FieldLabel htmlFor={`${id}-admins`}>Um grupo dá acesso de administrador</FieldLabel>
             <FieldDescription>
-              Quem está nele administra a plataforma inteira. Quem não está vira desenvolvedor no próximo login por este
-              provedor, também auditores e administradores escolhidos à mão. Só o último administrador ativo mantém o
-              papel.
+              {fromSCIM
+                ? "Quem está nele administra a plataforma inteira, e volta a desenvolvedor na hora em que sai. Os administradores escolhidos à mão continuam. O último administrador ativo mantém o papel."
+                : "Quem está nele administra a plataforma inteira. Quem não está vira desenvolvedor no próximo login por este provedor, também auditores e administradores escolhidos à mão. Só o último administrador ativo mantém o papel."}
             </FieldDescription>
           </FieldContent>
           <Switch id={`${id}-admins`} checked={admins} onCheckedChange={setAdmins} />
         </Field>
-        {admins && (
+        {admins && fromSCIM && (
+          <Field>
+            <FieldLabel htmlFor={`${id}-admin-group`}>Grupo dos administradores</FieldLabel>
+            <ReceivedSelect
+              id={`${id}-admin-group`}
+              describedBy={adminDoubt && `${id}-admin-doubt`}
+              received={received}
+              group={adminGroup}
+              groupId={adminGroupId}
+              onChange={(g) => {
+                setAdminGroup(g.name)
+                setAdminGroupId(g.id)
+              }}
+            />
+            {adminDoubt && <Doubt id={`${id}-admin-doubt`} group={adminGroup} why={adminDoubt} />}
+          </Field>
+        )}
+        {admins && !fromSCIM && (
           <TextField
             id={`${id}-admin-group`}
             label="Grupo dos administradores"
@@ -285,6 +458,64 @@ function GroupsForm({
   )
 }
 
+const SOURCES = [
+  { value: "login", label: "Do token, a cada login" },
+  { value: "scim", label: "Do provedor, por SCIM" },
+]
+
+/** Escolhe um grupo recebido. O que deixou de ser o escolhido aparece à parte; Doubt diz o motivo. */
+function ReceivedSelect({
+  id,
+  label,
+  describedBy,
+  received,
+  group,
+  groupId,
+  autoFocus,
+  onChange,
+}: {
+  id: string
+  label?: string
+  describedBy?: string
+  received: ReceivedGroup[]
+  group: string
+  groupId?: string
+  autoFocus?: boolean
+  onChange: (group: ReceivedGroup) => void
+}) {
+  const why = group && doubt(received, group, groupId)
+  return (
+    <OptionSelect
+      id={id}
+      label={label}
+      describedBy={describedBy}
+      autoFocus={autoFocus}
+      options={[
+        ...(why ? [{ value: STALE, label: `${group} (confira)` }] : []),
+        ...received.map((r) => ({ value: r.id, label: r.name })),
+      ]}
+      value={why ? STALE : (groupId ?? "")}
+      placeholder="Escolha o grupo"
+      onChange={(value) => {
+        const chosen = received.find((r) => r.id === value)
+        if (chosen) onChange(chosen)
+      }}
+    />
+  )
+}
+
+const STALE = "confira"
+
+function Doubt({ id, group, why }: { id: string; group: string; why: string }) {
+  return (
+    <div id={id} className="col-span-full">
+      <Warning>
+        <span className="font-mono">{group}</span>: {why}. Escolha o grupo certo ou desfaça a ligação.
+      </Warning>
+    </div>
+  )
+}
+
 const ROW =
   "grid grid-cols-[minmax(0,1fr)_auto] gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_8.5rem_2rem] pointer-coarse:sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_8.5rem_2.75rem]"
 
@@ -292,6 +523,7 @@ function LinkRow({
   id,
   position,
   link,
+  received,
   isNew,
   teams,
   onChange,
@@ -300,27 +532,43 @@ function LinkRow({
   id: string
   position: number
   link: GroupLink
+  /** Os do SCIM, para escolher um; sem eles, o nome é digitado. */
+  received?: ReceivedGroup[]
   isNew: boolean
   teams: Team[]
   onChange: (patch: Partial<GroupLink>) => void
   onRemove: () => void
 }) {
+  const why = received && link.group ? doubt(received, link.group, link.groupId) : undefined
   return (
     <div className={`${ROW} items-end border-b border-border pb-3 sm:border-0 sm:pb-0`}>
       <Field className="max-sm:col-span-2">
         <FieldLabel htmlFor={`${id}-group`} className="sm:hidden">
           Grupo no provedor
         </FieldLabel>
-        <Input
-          id={`${id}-group`}
-          aria-label={`Grupo no provedor da ligação ${position}`}
-          autoFocus={isNew}
-          autoComplete="off"
-          autoCapitalize="none"
-          className="font-mono pointer-coarse:h-11"
-          value={link.group}
-          onChange={(e) => onChange({ group: e.target.value })}
-        />
+        {received ? (
+          <ReceivedSelect
+            id={`${id}-group`}
+            label={`Grupo no provedor da ligação ${position}`}
+            received={received}
+            group={link.group}
+            groupId={link.groupId}
+            describedBy={why && `${id}-doubt`}
+            autoFocus={isNew}
+            onChange={(g) => onChange({ group: g.name, groupId: g.id })}
+          />
+        ) : (
+          <Input
+            id={`${id}-group`}
+            aria-label={`Grupo no provedor da ligação ${position}`}
+            autoFocus={isNew}
+            autoComplete="off"
+            autoCapitalize="none"
+            className="font-mono pointer-coarse:h-11"
+            value={link.group}
+            onChange={(e) => onChange({ group: e.target.value })}
+          />
+        )}
       </Field>
       <Field className="max-sm:col-span-2">
         <FieldLabel htmlFor={`${id}-team`} className="sm:hidden">
@@ -358,6 +606,7 @@ function LinkRow({
       >
         <Trash2Icon />
       </Button>
+      {why && <Doubt id={`${id}-doubt`} group={link.group} why={why} />}
     </div>
   )
 }

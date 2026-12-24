@@ -1038,7 +1038,7 @@ it("um time usa o App instalado, e a conta dele passa do token para o App", asyn
 it("SCIM: troca o token sem parar, com dois valendo no máximo", async () => {
   const api = createDemoApi()
   expect((await api.getDirectory("idp-x")).enabled).toBe(false)
-  await api.setDirectory("idp-x", { enabled: true, claim: "oid", maxBlocksPerHour: 0 })
+  await api.setDirectory("idp-x", { enabled: true, claim: "oid", maxBlocksPerHour: 0, maxLeavesPerHour: 0 })
   const first = await api.createDirectoryToken("idp-x", 0)
   expect(first.expiresAt).toBeUndefined()
   const second = await api.createDirectoryToken("idp-x", 90)
@@ -1058,14 +1058,17 @@ it("grupos do login: guarda as ligações, que respondem por quem veio delas", a
   const fixed = async () => (await api.listTeamMembers("team-pagamentos")).find((m) => m.userId === "bia")?.fixed
   expect(await fixed()).toBe(true)
   const { claim, adminGroup, links } = await api.getLoginGroups("sso")
-  await api.setLoginGroups("sso", { claim: "", adminGroup, links })
+  await api.setLoginGroups("sso", { source: "login", claim: "", adminGroup, links })
   expect(await fixed()).toBe(false)
-  await api.setLoginGroups("sso", { claim, adminGroup, links })
+  await api.setLoginGroups("sso", { source: "scim", claim, adminGroup, links })
   expect(await fixed()).toBe(true)
   await api.deleteTeam("team-pagamentos")
   expect((await api.getLoginGroups("sso")).links).toEqual([])
   expect(await api.getLoginGroups("idp-x")).toEqual({
     provider: "idp-x",
+    source: "login",
+    scim: false,
+    received: [],
     claim: "",
     adminGroup: "",
     links: [],
