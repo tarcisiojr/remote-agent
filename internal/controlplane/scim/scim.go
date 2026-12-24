@@ -32,8 +32,9 @@ const (
 	noticeEvery = time.Hour
 	// recordEvery é de quanto em quanto tempo a mesma recusa volta à auditoria: o provedor a repete.
 	recordEvery = time.Minute
-	// lostNotices é quantas pessoas desligadas sem conta achada são avisadas uma a uma por hora.
-	lostNotices = 10
+	// manyNotices é quantos casos do mesmo assunto, como pessoas desligadas sem conta achada, são
+	// avisados um a um por hora.
+	manyNotices = 10
 	// maxPeople é quantas pessoas um provedor pode mandar.
 	maxPeople = 100_000
 	// attentionLimit é quantas pessoas a tela mostra em cada situação.
@@ -487,9 +488,15 @@ func (s *Service) lost(ctx context.Context, name string, out cp.DirectoryChange)
 	}
 	problem := "o provedor desligou " + u.UserName + ", mas a plataforma não sabe qual é a conta dela, e nenhuma foi bloqueada. Se ela tem uma, bloqueie-a em Pessoas"
 	s.problem(ctx, u.Provider, problem)
-	for i := range lostNotices { // cada pessoa tem o seu aviso, até o limite da hora
-		if s.claim(ctx, u.Provider, fmt.Sprint("lost:", i), noticeEvery) {
-			if i == lostNotices-1 {
+	s.tellSome(ctx, u.Provider, name, "lost", problem)
+}
+
+// tellSome avisa de um caso entre vários do mesmo assunto, cada um com o seu aviso, até o limite
+// da hora.
+func (s *Service) tellSome(ctx context.Context, provider, name, kind, problem string) {
+	for i := range manyNotices {
+		if s.claim(ctx, provider, fmt.Sprint(kind, ":", i), noticeEvery) {
+			if i == manyNotices-1 {
 				problem += ". Pode haver outras: a lista está na tela"
 			}
 			s.tell(ctx, name, problem)

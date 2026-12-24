@@ -394,12 +394,25 @@ func (s *Service) regrouped(ctx context.Context, c Caller, out cp.DirectoryGroup
 	for _, l := range links {
 		switch {
 		case out.Before.ID != "" && l.GroupID == out.Group.ID && l.Group != out.Group.Name:
-			s.refused(ctx, c.provider, "group_name", out.Group.ID, fmt.Sprintf("o grupo %q, ligado a um time, passou a se chamar %q. Ninguém mais entra por ele até alguém conferir a ligação", l.Group, out.Group.Name))
+			s.unsettled(ctx, c, out.Group.ID, fmt.Sprintf("o grupo %q, ligado a um time, passou a se chamar %q. Ninguém mais entra por ele até alguém conferir a ligação", l.Group, out.Group.Name))
 			return
 		case out.Before.ID == "" && l.GroupID != "" && strings.EqualFold(l.Group, out.Group.Name):
-			s.refused(ctx, c.provider, "group_again", out.Group.ID, fmt.Sprintf("chegou outro grupo %q, com o nome de um que estava ligado a um time. Ele não herda a ligação: escolha-o de novo, se for o mesmo", out.Group.Name))
+			s.unsettled(ctx, c, out.Group.ID, fmt.Sprintf("chegou outro grupo %q, com o nome de um que estava ligado a um time. Ele não herda a ligação: escolha-o de novo, se for o mesmo", out.Group.Name))
 			return
 		}
+	}
+}
+
+// unsettled registra que um grupo ligado mudou e espera alguém conferir. Cada grupo tem o seu
+// aviso, uma vez por hora, até o limite dela: um não esconde o outro.
+func (s *Service) unsettled(ctx context.Context, c Caller, id, problem string) {
+	ctx = context.WithoutCancel(ctx)
+	s.problem(ctx, c.provider, problem)
+	if s.claim(ctx, c.provider, "group:"+id, recordEvery) {
+		s.platform.Audit(ctx, author(c.name), "directory.refused", c.provider, problem)
+	}
+	if s.claim(ctx, c.provider, "group_told:"+id, noticeEvery) {
+		s.tellSome(ctx, c.provider, c.name, "group_name", problem)
 	}
 }
 
@@ -413,6 +426,18 @@ func (s *Service) follow(ctx context.Context, provider, accountID string) {
 	defer cancel()
 	if err := s.Follow(ctx, provider, accountID); err != nil {
 		s.Behind(context.WithoutCancel(ctx), provider, err)
+	}
+}
+
+// followPerson acerta os times de uma pessoa que o provedor mudou. Sem conta, não há time a mudar.
+// Desligada, o bloqueio já a cortou: a resposta não espera, e Watch acerta o que faltar.
+func (s *Service) followPerson(ctx context.Context, u cp.DirectoryUser) {
+	switch {
+	case u.AccountID == "":
+	case u.Off():
+		s.wake()
+	default:
+		s.follow(ctx, u.Provider, u.AccountID)
 	}
 }
 

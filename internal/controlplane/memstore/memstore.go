@@ -164,10 +164,9 @@ func (s *Store) UpsertUser(_ context.Context, u cp.User) (cp.User, error) {
 	for id, existing := range s.users {
 		if existing.Subject == u.Subject {
 			// O token não tira o papel que um grupo do SCIM deu: quem o tira é o grupo.
-			rules := s.loginGroups[existing.AdminGroup]
-			byGroup := existing.Role == cp.RoleAdmin && existing.AdminGroup != "" && rules.Source == cp.GroupsFromSCIM && rules.AdminGroupID != ""
+			byGroup := existing.Role == cp.RoleAdmin && existing.AdminGroup != "" && s.groupsOf(existing.AdminGroup).GivesAdmin()
 			existing.Email, existing.Name, existing.ExternalRole = u.Email, u.Name, u.ExternalRole || byGroup
-			if u.ExternalRole && !byGroup && existing.Role != u.Role && (u.Role == cp.RoleAdmin || !s.lastAdmin(id)) {
+			if u.ExternalRole && !byGroup && (u.Role == cp.RoleAdmin || !s.lastAdmin(id)) {
 				existing.Role, existing.AdminGroup = u.Role, ""
 			}
 			if !u.LastLoginAt.IsZero() {

@@ -96,6 +96,10 @@ func (g LoginGroups) Active() bool {
 // ActiveSCIM diz se os grupos valem agora e vêm do SCIM.
 func (g LoginGroups) ActiveSCIM() bool { return g.Active() && g.Source == GroupsFromSCIM }
 
+// GivesAdmin diz se um grupo do SCIM responde agora pelo papel de administrador de quem ele
+// promoveu. Enquanto responde, só ele o tira; sem isso, voltam a mandar o login e quem administra.
+func (g LoginGroups) GivesAdmin() bool { return g.ActiveSCIM() && g.AdminGroupID != "" }
+
 // GroupLink põe num time quem está num grupo do provedor.
 type GroupLink struct {
 	Group string `json:"group"`

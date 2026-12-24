@@ -94,7 +94,7 @@ func (s *Store) SetUserAccess(_ context.Context, userID string, role cp.Role, di
 		return cp.ErrLastAdmin
 	}
 	if u.Role != role {
-		u.AdminGroup = ""
+		u.AdminGroup, u.ExternalRole = "", false
 	}
 	u.Role, u.BlockedByAdmin, u.Disabled = role, disabled, disabled || u.BlockedByProvider
 	s.users[userID] = u

@@ -116,7 +116,7 @@ type (
 		Password string `json:"password"`
 	}
 	loginGroupsBody struct {
-		// Source é "login" ou "scim"; vazio é "login".
+		// Source é "login" ou "scim"; ausente, fica a que está.
 		Source       cp.GroupSource `json:"source"`
 		AdminGroupID string         `json:"adminGroupId"`
 		// Claim é o campo do id_token que traz os grupos.

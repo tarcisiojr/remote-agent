@@ -550,7 +550,7 @@ func TestRegrasDosGruposDoSCIM(t *testing.T) {
 	if err != nil || len(saved.Received) != 1 || saved.Received[0].Pending[cp.MemberUnknown] != 1 {
 		t.Fatalf("%+v %v", saved, err)
 	}
-	back, err := set(cp.LoginGroups{Claim: "groups", AdminGroup: "Chefia", AdminGroupID: web.ID, Links: []cp.GroupLink{to(web, "web")}})
+	back, err := set(cp.LoginGroups{Source: cp.GroupsFromLogin, Claim: "groups", AdminGroup: "Chefia", AdminGroupID: web.ID, Links: []cp.GroupLink{to(web, "web")}})
 	if err != nil || back.Source != cp.GroupsFromLogin || back.Links[0].GroupID != "" || back.AdminGroupID != "" {
 		t.Errorf("de volta ao login: %+v %v", back, err)
 	}
@@ -567,4 +567,146 @@ func TestRegrasDosGruposDoSCIM(t *testing.T) {
 	if _, err := c.s.Configure(ctx, c.Admin, c.provider, scim.Settings{Enabled: true, MaxLeaves: &wrong}); !errors.Is(err, cp.ErrInvalidInput) {
 		t.Errorf("freio negativo: %v", err)
 	}
+}
+
+func TestPapelDoGrupoNaoFicaPreso(t *testing.T) {
+	for name, stop := range map[string]func(c *groupScene){
+		"opção desligada": func(c *groupScene) { c.link(scim.Group{}) },
+		"SCIM desligado": func(c *groupScene) {
+			_, err := c.s.Configure(ctx, c.Admin, c.provider, scim.Settings{})
+			c.must(err)
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			c := setupGroups(t, 0)
+			ana := c.person("ana", cp.RoleDev)
+			c.link(c.group("Chefia", c.create(c.caller, "ana").ID))
+			fixed := func() bool {
+				t.Helper()
+				list, err := c.logins.People(ctx)
+				c.must(err)
+				return list[slices.IndexFunc(list, func(u cp.User) bool { return u.ID == ana.ID })].ExternalRole
+			}
+			if err := c.logins.SetAccess(ctx, c.Admin, ana.ID, cp.RoleDev, false); !errors.Is(err, cp.ErrConflict) || !fixed() {
+				t.Fatalf("enquanto o grupo responde: %v", err)
+			}
+			stop(c)
+			if c.account(ana.ID).Role != cp.RoleAdmin || fixed() {
+				t.Error("desligar não rebaixa ninguém, e libera a mudança à mão")
+			}
+			c.db.Fail("LoginGroups")
+			if err := c.logins.SetAccess(ctx, c.Admin, ana.ID, cp.RoleDev, false); !errors.Is(err, storetest.ErrInjected) {
+				t.Errorf("sem saber quem responde: %v", err)
+			}
+			if _, err := c.logins.People(ctx); !errors.Is(err, storetest.ErrInjected) {
+				t.Errorf("a lista, sem saber: %v", err)
+			}
+			c.db.Fail()
+			c.must(c.logins.SetAccess(ctx, c.Admin, ana.ID, cp.RoleDev, false))
+			if c.account(ana.ID).Role != cp.RoleDev || fixed() {
+				t.Error("mudado à mão")
+			}
+			c.must(c.logins.SetAccess(ctx, c.Admin, ana.ID, cp.RoleAuditor, false))
+		})
+	}
+}
+
+func TestAuditoriaDoGrupoRecriado(t *testing.T) {
+	c := setupGroups(t, 0)
+	c.person("ana", cp.RoleDev)
+	first := c.group("Chefia")
+	c.link(first)
+	c.must(c.s.DeleteGroup(ctx, c.caller, first.ID))
+	second := c.group("Chefia", c.create(c.caller, "ana").ID)
+	c.link(second)
+	list, _ := c.Store.PageAudit(ctx, cp.PageQuery{Limit: 1, Filters: []cp.Filter{{Field: "action", Op: cp.OpEq, Values: []any{"login.groups_update"}}}})
+	if len(list) != 1 || !strings.Contains(list[0].Detail, `passou a ser outro "Chefia"`) || !strings.Contains(list[0].Detail, second.ID) {
+		t.Errorf("%+v", list)
+	}
+}
+
+// Quem não tem conta não muda time nenhum, e quem foi desligada já foi cortada: nenhuma das duas
+// respostas espera um acerto dos times em curso.
+func TestAPessoaNaoEsperaOsTimes(t *testing.T) {
+	c := setupGroups(t, 0)
+	ana := c.person("ana", cp.RoleDev)
+	a := c.create(c.caller, "ana").ID
+	var asked []string
+	c.s.Follow = func(_ context.Context, _, accountID string) error {
+		asked = append(asked, accountID)
+		return nil
+	}
+	caio := c.create(c.caller, "caio").ID
+	_, err := c.s.Patch(ctx, c.caller, caio, patchOf(`{"op":"replace","path":"displayName","value":"Caio"}`), base)
+	c.must(err)
+	_, err = c.s.Patch(ctx, c.caller, a, patchOf(turnOff), base)
+	c.must(err)
+	if len(asked) != 0 || !c.account(ana.ID).Disabled {
+		t.Errorf("esperou os times de %q", asked)
+	}
+	rounds := make(meter)
+	c.s.Meter = rounds
+	running, stop := context.WithCancel(ctx)
+	defer stop()
+	go c.s.Watch(running, time.Hour)
+	c.must(<-rounds)
+	_, err = c.s.Patch(ctx, c.caller, a, patchOf(turnOff), base)
+	c.must(err)
+	c.must(<-rounds) // a rotina acerta o resto, sem esperar o intervalo
+}
+
+func TestCadaGrupoRenomeadoTemOSeuAviso(t *testing.T) {
+	c := setupGroups(t, 0)
+	var groups []scim.Group
+	var links []cp.GroupLink
+	for i := range 12 {
+		g := c.group(fmt.Sprint("g", i))
+		groups, links = append(groups, g), append(links, to(g, "web"))
+	}
+	c.link(scim.Group{}, links...)
+	for i, g := range groups {
+		c.must(c.patch(g, fmt.Sprintf(`{"op":"replace","path":"displayName","value":"novo %d"}`, i)))
+		c.must(c.patch(g, fmt.Sprintf(`{"op":"replace","path":"displayName","value":"outro %d"}`, i)))
+	}
+	sent := c.notices.sent
+	if len(sent) != 10 || !strings.Contains(sent[0], "novo 0") || !strings.Contains(sent[1], "novo 1") || strings.Contains(sent[8], "Pode haver outras") || !strings.Contains(sent[9], "Pode haver outras") {
+		t.Errorf("%d: %s", len(sent), strings.Join(sent, "\n"))
+	}
+	if n := strings.Count(strings.Join(c.audited(), "\n"), "directory.refused"); n != 12 {
+		t.Errorf("a auditoria tem cada grupo: %d", n)
+	}
+}
+
+// Um pedido de quem não conhece a origem não troca o SCIM pelo token, nem apaga a escolha.
+func TestPedidoAntigoNaoTrocaAOrigem(t *testing.T) {
+	c := setupGroups(t, 0)
+	web, chiefs := c.group("Web"), c.group("Chefia")
+	c.link(chiefs, to(web, "web"))
+	plain := func(name string) cp.GroupLink { return cp.GroupLink{Group: name, TeamID: "web", Role: cp.TeamMember} }
+	for name, r := range map[string]cp.LoginGroups{
+		"ligação de antes":              {Claim: "groups", Links: []cp.GroupLink{plain("Web")}},
+		"ligação nova":                  {Links: []cp.GroupLink{plain("Outro")}},
+		"administradores de antes":      {AdminGroup: "Chefia"},
+		"com a origem, sem a escolha":   {Source: cp.GroupsFromSCIM, Links: []cp.GroupLink{plain("Web")}},
+		"com a origem, administradores": {Source: cp.GroupsFromSCIM, AdminGroup: "Chefia"},
+	} {
+		r.Provider = c.provider
+		if _, err := c.groups.SetRules(ctx, c.Admin, r); !errors.Is(err, cp.ErrConflict) || !strings.Contains(err.Error(), "groupId") {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	now, err := c.groups.Rules(ctx, c.provider)
+	c.must(err)
+	if now.Source != cp.GroupsFromSCIM || now.AdminGroupID != chiefs.ID || len(now.Links) != 1 || now.Links[0].GroupID != web.ID {
+		t.Fatalf("a recusa mudou as regras: %+v", now)
+	}
+	saved, err := c.groups.SetRules(ctx, c.Admin, cp.LoginGroups{Provider: c.provider, Links: []cp.GroupLink{to(web, "web")}})
+	if err != nil || saved.Source != cp.GroupsFromSCIM || saved.Links[0].GroupID != web.ID {
+		t.Errorf("com os ids, vale sem dizer a origem: %+v %v", saved, err)
+	}
+	// Uma ligação que ninguém conferiu continua à espera, e pode ser salva assim.
+	_, err = c.groups.SetRules(ctx, c.Admin, cp.LoginGroups{Provider: c.provider, Source: cp.GroupsFromSCIM, Links: []cp.GroupLink{to(web, "web"), plain("Antiga")}})
+	c.must(err)
+	_, err = c.groups.SetRules(ctx, c.Admin, cp.LoginGroups{Provider: c.provider, Source: cp.GroupsFromLogin, Claim: "groups", Links: []cp.GroupLink{plain("Web")}})
+	c.must(err)
 }

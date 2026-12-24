@@ -140,7 +140,7 @@ func (s *Service) Create(ctx context.Context, c Caller, raw []byte, base string)
 	}
 	s.platform.Audit(context.WithoutCancel(ctx), author(c.name), "directory.user_create", out.User.ID, u.UserName)
 	s.settled(ctx, c.name, out)
-	s.follow(ctx, c.provider, out.User.AccountID)
+	s.followPerson(ctx, out.User)
 	return c.user(out.User, base), nil
 }
 
@@ -202,7 +202,7 @@ func (s *Service) change(ctx context.Context, c Caller, id, base string, change 
 		s.platform.Audit(context.WithoutCancel(ctx), author(c.name), "directory.user_update", id, out.User.UserName)
 	}
 	s.settled(ctx, c.name, out)
-	s.follow(ctx, c.provider, out.User.AccountID)
+	s.followPerson(ctx, out.User)
 	return c.user(out.User, base), nil
 }
 

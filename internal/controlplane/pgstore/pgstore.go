@@ -323,12 +323,24 @@ func scanUser(row pgx.Row) (cp.User, error) {
 }
 
 // byGroup diz que um grupo do SCIM responde pelo papel de administrador da pessoa: o token não o
-// tira. Quem o tira é o grupo.
-const byGroup = `users.role = 'admin' AND users.admin_group <> '' AND EXISTS (
-	SELECT 1 FROM login_groups g WHERE g.provider = users.admin_group AND g.source = 'scim' AND g.admin_directory_group <> '')`
+// tira. $7 é o provedor cujo grupo a promoveu, se cp.LoginGroups.GivesAdmin.
+const byGroup = `users.role = 'admin' AND users.admin_group <> '' AND users.admin_group = $7`
 
 func (s *Store) UpsertUser(ctx context.Context, u cp.User) (out cp.User, err error) {
 	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		giver := ""
+		if err := tx.QueryRow(ctx, "SELECT coalesce((SELECT admin_group FROM users WHERE subject = $1), '')", u.Subject).Scan(&giver); err != nil {
+			return err
+		}
+		if giver != "" {
+			rules, err := s.loginGroups(ctx, tx, giver)
+			if err != nil {
+				return err
+			}
+			if !rules.GivesAdmin() {
+				giver = ""
+			}
+		}
 		last := ""
 		if u.Role != "" && u.Role != cp.RoleAdmin {
 			admins, err := lockAdmins(ctx, tx)
@@ -348,8 +360,8 @@ func (s *Store) UpsertUser(ctx context.Context, u cp.User) (out cp.User, err err
 			ON CONFLICT (subject) DO UPDATE SET email = EXCLUDED.email, name = EXCLUDED.name, external_role = EXCLUDED.external_role OR `+byGroup+`,
 				last_login_at = coalesce(EXCLUDED.last_login_at, users.last_login_at),
 				role = CASE WHEN $4 = '' OR users.id::text = $5 OR `+byGroup+` THEN users.role ELSE $4 END,
-				admin_group = CASE WHEN $4 IN ('', users.role) OR users.id::text = $5 OR `+byGroup+` THEN users.admin_group ELSE '' END
-			RETURNING `+userCols, u.Subject, u.Email, u.Name, string(u.Role), last, login))
+				admin_group = CASE WHEN $4 = '' OR users.id::text = $5 OR `+byGroup+` THEN users.admin_group ELSE '' END
+			RETURNING `+userCols, u.Subject, u.Email, u.Name, string(u.Role), last, login, giver))
 		return err
 	})
 	return out, err

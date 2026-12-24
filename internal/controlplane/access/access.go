@@ -297,7 +297,33 @@ func (l *Service) verify(stored, password string) bool {
 // --- pessoas
 
 // People lista quem já entrou ou tem conta.
-func (l *Service) People(ctx context.Context) ([]cp.User, error) { return l.store.ListUsers(ctx) }
+func (l *Service) People(ctx context.Context) ([]cp.User, error) {
+	list, err := l.store.ListUsers(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return list, l.settleRoles(ctx, list)
+}
+
+// settleRoles acerta ExternalRole de quem um grupo do SCIM promoveu: se ele não responde mais pelo
+// papel, porque a opção ou o SCIM foi desligado, quem administra pode mudá-lo.
+func (l *Service) settleRoles(ctx context.Context, people []cp.User) error {
+	gives := map[string]bool{}
+	for i, u := range people {
+		if u.Role != cp.RoleAdmin || u.AdminGroup == "" {
+			continue
+		}
+		if _, seen := gives[u.AdminGroup]; !seen {
+			rules, err := l.store.LoginGroups(ctx, u.AdminGroup)
+			if err != nil {
+				return err
+			}
+			gives[u.AdminGroup] = rules.GivesAdmin()
+		}
+		people[i].ExternalRole = gives[u.AdminGroup]
+	}
+	return nil
+}
 
 func newPassword() string {
 	return base64.RawURLEncoding.EncodeToString(ids.Bytes(15))
@@ -394,6 +420,11 @@ func (l *Service) SetAccess(ctx context.Context, actor cp.User, userID string, r
 	if err != nil {
 		return err
 	}
+	one := []cp.User{u}
+	if err := l.settleRoles(ctx, one); err != nil {
+		return err
+	}
+	u = one[0]
 	switch {
 	case !cp.ValidRole(role):
 		return fmt.Errorf("%w: papel desconhecido", cp.ErrInvalidInput)

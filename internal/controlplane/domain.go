@@ -55,7 +55,8 @@ type User struct {
 	Role      Role      `json:"role"`
 	CreatedAt time.Time `json:"createdAt"`
 
-	// ExternalRole indica que o provedor de login define o papel.
+	// ExternalRole indica que o provedor de login define o papel. Com AdminGroup, só enquanto o
+	// grupo responde por ele: ver LoginGroups.GivesAdmin.
 	ExternalRole bool `json:"-"`
 	// AdminGroup é o provedor cujo grupo, por SCIM, a fez administradora: sair dele a rebaixa.
 	AdminGroup string `json:"-"`

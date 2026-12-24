@@ -1,6 +1,7 @@
 package access
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -162,12 +163,19 @@ func (g *Groups) SetRules(ctx context.Context, actor cp.User, r cp.LoginGroups) 
 	if err != nil {
 		return cp.LoginGroups{}, err
 	}
-	if r, err = normalizeGroups(r); err != nil {
-		return cp.LoginGroups{}, err
-	}
 	old, err := g.store.LoginGroups(ctx, r.Provider)
 	if err != nil {
 		return cp.LoginGroups{}, err
+	}
+	kept := r.Source == ""
+	if kept {
+		r.Source, r.Revision = old.Source, cmp.Or(r.Revision, old.Revision) // a origem que se mantém é a que foi lida
+	}
+	if r, err = normalizeGroups(r); err != nil {
+		return cp.LoginGroups{}, err
+	}
+	if r.Source == cp.GroupsFromSCIM && forgets(old, r, kept) {
+		return cp.LoginGroups{}, fmt.Errorf("%w: os grupos deste provedor vêm do SCIM, e este pedido não diz qual foi escolhido; mande groupId em cada ligação e adminGroupId, ou source \"login\" para voltar ao token", cp.ErrConflict)
 	}
 	if r.Source == cp.GroupsFromSCIM && !old.SCIM {
 		return cp.LoginGroups{}, fmt.Errorf("%w: ligue o SCIM deste provedor antes de usar os grupos dele", cp.ErrConflict)
@@ -189,6 +197,20 @@ func (g *Groups) SetRules(ctx context.Context, actor cp.User, r cp.LoginGroups) 
 	return g.Rules(context.WithoutCancel(ctx), r.Provider)
 }
 
+// forgets diz se r apagaria a escolha de um grupo recebido sem querer: a ligação, ou o grupo dos
+// administradores, continua, mas sem o id. unaware é um pedido de quem não conhece a origem, e
+// nele toda ligação sem o id conta.
+func forgets(old, r cp.LoginGroups, unaware bool) bool {
+	if r.AdminGroup != "" && r.AdminGroupID == "" && (unaware || old.AdminGroupID != "" && old.AdminGroup == r.AdminGroup) {
+		return true
+	}
+	return slices.ContainsFunc(r.Links, func(l cp.GroupLink) bool {
+		return l.GroupID == "" && (unaware || slices.ContainsFunc(old.Links, func(o cp.GroupLink) bool {
+			return o.GroupID != "" && o.Group == l.Group && o.TeamID == l.TeamID
+		}))
+	})
+}
+
 // describeGroups diz, para a auditoria, o que mudou nas regras.
 func describeGroups(old, now cp.LoginGroups) string {
 	var parts []string
@@ -202,6 +224,9 @@ func describeGroups(old, now cp.LoginGroups) string {
 		if c.from != c.to {
 			parts = append(parts, fmt.Sprintf("%s de %q para %q", c.what, c.from, c.to))
 		}
+	}
+	if old.AdminGroup == now.AdminGroup && now.AdminGroupID != "" && old.AdminGroupID != now.AdminGroupID {
+		parts = append(parts, fmt.Sprintf("grupo de administradores passou a ser outro %q, recebido com o mesmo nome (%s)", now.AdminGroup, now.AdminGroupID))
 	}
 	for _, d := range []struct {
 		verb    string

@@ -223,17 +223,27 @@ func (s *Store) FindDirectoryGroups(ctx context.Context, provider string, q cp.D
 
 // ReceivedGroups traz os grupos por nome, com o que impede cada membro de entrar.
 func (s *Store) ReceivedGroups(ctx context.Context, provider string) ([]cp.ReceivedGroup, error) {
+	// Cada conta é feita uma vez para todos: são até mil grupos, com milhares de membros.
+	// A pessoa é achada só pela chave: pelo provedor também, sem estatísticas o banco as varre todas
+	// para cada membro.
 	rows, err := s.pool.Query(ctx, `WITH state AS (
-			SELECT i.group_id, i.member, coalesce(d.data, '{}') AS data, coalesce(d.user_name, i.member) AS user_name, CASE
-				WHEN d.id IS NULL THEN 'unknown' WHEN d.conflict THEN 'conflict' WHEN NOT d.active THEN 'off' WHEN d.account_id IS NULL THEN 'waiting' ELSE '' END AS state
+			SELECT i.group_id, i.member, CASE
+				WHEN d.id IS NULL OR d.provider <> $1 OR d.deleted_at IS NOT NULL THEN 'unknown' WHEN d.conflict THEN 'conflict' WHEN NOT d.active THEN 'off' WHEN d.account_id IS NULL THEN 'waiting' ELSE '' END AS state
 			FROM directory_groups o JOIN directory_members i ON i.group_id = o.id
-			LEFT JOIN directory_users d ON d.id = i.member AND d.provider = o.provider AND d.deleted_at IS NULL WHERE o.provider = $1
-		), count AS (SELECT group_id, state, count(*) AS n FROM state GROUP BY 1, 2),
-		first AS (SELECT *, row_number() OVER (PARTITION BY group_id ORDER BY array_position(ARRAY['unknown', 'conflict', 'off', 'waiting'], state), member COLLATE "C") AS place FROM state WHERE state <> '')
-		SELECT o.id, o.name, coalesce((SELECT sum(n) FROM count c WHERE c.group_id = o.id), 0)::int,
-			coalesce((SELECT jsonb_object_agg(state, n) FROM count c WHERE c.group_id = o.id AND state <> ''), '{}'),
-			coalesce((SELECT jsonb_agg(jsonb_build_object('state', state, 'profile', data, 'userName', user_name) ORDER BY place) FROM first f WHERE f.group_id = o.id AND place <= $2), '[]')
-		FROM directory_groups o WHERE o.provider = $1 ORDER BY lower(o.name), o.id`, provider, cp.MaxMemberIssues)
+			LEFT JOIN directory_users d ON d.id = i.member WHERE o.provider = $1
+		), counts AS (
+			SELECT group_id, sum(n)::int AS members, jsonb_object_agg(state, n) FILTER (WHERE state <> '') AS pending
+			FROM (SELECT group_id, state, count(*) AS n FROM state GROUP BY 1, 2) x GROUP BY 1
+		), first AS (
+			SELECT * FROM (SELECT *, row_number() OVER (PARTITION BY group_id ORDER BY array_position(ARRAY['unknown', 'conflict', 'off', 'waiting'], state), member COLLATE "C") AS place
+				FROM state WHERE state <> '') x WHERE place <= $2
+		), issues AS (
+			SELECT f.group_id, jsonb_agg(jsonb_build_object('state', f.state, 'profile', coalesce(d.data, '{}'), 'userName', coalesce(d.user_name, f.member)) ORDER BY f.place) AS list
+			FROM first f LEFT JOIN directory_users d ON d.id = f.member AND f.state <> 'unknown' GROUP BY 1
+		)
+		SELECT o.id, o.name, coalesce(c.members, 0), coalesce(c.pending, '{}'), coalesce(i.list, '[]')
+		FROM directory_groups o LEFT JOIN counts c ON c.group_id = o.id LEFT JOIN issues i ON i.group_id = o.id
+		WHERE o.provider = $1 ORDER BY lower(o.name), o.id`, provider, cp.MaxMemberIssues)
 	if err != nil {
 		return nil, err
 	}

@@ -359,6 +359,55 @@ func testGroupAdmin(t *testing.T, s cp.Store) {
 	c.must(c.rules("", ""))
 	again, err = s.UpsertUser(ctx, cp.User{Subject: ana.Subject, Email: ana.Email, Name: ana.Name, Role: cp.RoleDev})
 	c.check("sem a opção, o token volta a mandar", err == nil && again.Role == cp.RoleDev && again.AdminGroup == "")
+
+	// Com o SCIM desligado ou o endereço mudado, o grupo não responde, e o papel não fica preso.
+	login := func(role cp.Role) cp.User {
+		t.Helper()
+		u, err := s.UpsertUser(ctx, cp.User{Subject: ana.Subject, Email: ana.Email, Name: ana.Name, Role: role})
+		c.must(err)
+		return u
+	}
+	scim := func(on bool) {
+		t.Helper()
+		d, err := s.Directory(ctx, "idp-s")
+		c.must(err)
+		d.Enabled = on
+		c.must(s.PutDirectory(ctx, d))
+	}
+	providers, err := s.ListLoginProviders(ctx)
+	c.must(err)
+	provider := providers[slices.IndexFunc(providers, func(p cp.LoginProvider) bool { return p.ID == "idp-s" })]
+	home := provider.IssuerURL
+	move := func(issuer string) {
+		t.Helper()
+		provider.IssuerURL = issuer
+		c.must(s.PutLoginProvider(ctx, provider))
+	}
+	for name, stop := range map[string][2]func(){
+		"SCIM desligado":  {func() { scim(false) }, func() { scim(true) }},
+		"endereço mudado": {func() { move("https://outro.example.com") }, func() { move(home) }},
+	} {
+		c.must(c.rules("scg-1", "Chefia"))
+		_, err = c.members("scg-1", a)
+		c.must(err)
+		c.must(s.SetGroupAdmin(ctx, ana.ID, "idp-s", true))
+		c.check(name+": antes, o token não o tira", login(cp.RoleDev).Role == cp.RoleAdmin)
+		stop[0]()
+		u := login("")
+		c.check(name+": sem o token dizer, fica, e não é mais do provedor", u.Role == cp.RoleAdmin && !u.ExternalRole)
+		u = login(cp.RoleAdmin)
+		c.check(name+": o token que o dá passa a responder", u.Role == cp.RoleAdmin && u.ExternalRole && u.AdminGroup == "")
+		u = login(cp.RoleDev)
+		c.check(name+": o login o acerta", u.Role == cp.RoleDev && u.AdminGroup == "")
+		stop[1]()
+		c.must(s.SetGroupAdmin(ctx, ana.ID, "idp-s", true))
+		stop[0]()
+		c.check(name+": direto a desenvolvedora", login(cp.RoleDev).Role == cp.RoleDev)
+		stop[1]()
+		c.must(s.SetGroupAdmin(ctx, ana.ID, "idp-s", true))
+		c.must(s.SetUserAccess(ctx, ana.ID, cp.RoleDev, false))
+		c.check(name+": mudado à mão, não fica preso no papel novo", !c.account(ana.ID).ExternalRole)
+	}
 }
 
 func testReceivedGroups(t *testing.T, s cp.Store) {
