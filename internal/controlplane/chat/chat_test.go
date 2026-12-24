@@ -906,6 +906,36 @@ func threadOf(c *scene, who string) string {
 	return threads[0].Thread
 }
 
+// A plataforma está parando, ou o prazo de quem espera acabou: ninguém fica preso à vez de
+// outro, e o serviço não leva a culpa.
+func TestDesistirNaoCulpaOServico(t *testing.T) {
+	c := start(t)
+	c.linkAna()
+	gone, cancel := context.WithCancel(ctx)
+	release, err := c.s.hold(ctx, c.Ana.ID, "slack")
+	c.must(err)
+	cancel()
+	if _, err := c.s.hold(gone, c.Ana.ID, "slack"); !errors.Is(err, context.Canceled) {
+		t.Error(err)
+	}
+	c.alert("sbx-ana", protocol.AlertQuestion, "Qual?", protocol.InputReady)
+	if err := c.s.Pass(gone); !errors.Is(err, context.Canceled) || len(c.f.take()) != 0 {
+		t.Errorf("avisou sem a vez: %v", err)
+	}
+	release()
+	c.f.fail = ErrUnavailable
+	if _, err := c.s.send(gone, c.f, nil, Address{dm, ""}, Message{Text: "x"}); err == nil {
+		t.Error("não saiu")
+	}
+	c.f.fail = nil
+	if list, _ := c.s.Channels(ctx, c.Admin); list[0].Failure != "" || c.s.resting("slack", dm) {
+		t.Errorf("%+v", list[0])
+	}
+	if out := c.pass(); len(out) != 1 {
+		t.Errorf("o aviso continua devido: %+v", out)
+	}
+}
+
 // Uma sandbox pode inventar quantos alertas quiser: a pessoa recebe alguns por minuto, e os
 // outros esperam.
 func TestLimiteDeAvisosPorPessoa(t *testing.T) {
