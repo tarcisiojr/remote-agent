@@ -113,6 +113,7 @@ services:
       - ../../e2e/platform/scm.py:/scm/server.py:ro
       - ../../e2e/platform/oauth.py:/scm/oauth.py:ro
       - ../../e2e/platform/mcp.py:/scm/mcp.py:ro
+      - ../../e2e/platform/mcp_login.py:/scm/mcp_login.py:ro
       - ../../e2e/platform/conversas.py:/scm/conversas.py:ro
       - ../../e2e/platform/identidades.py:/scm/identidades.py:ro
       - ../../e2e/platform/instalacoes.py:/scm/instalacoes.py:ro

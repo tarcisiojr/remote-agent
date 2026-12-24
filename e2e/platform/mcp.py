@@ -29,6 +29,11 @@ def server(method, name, headers, body):
     """O status, o corpo e o tipo da resposta a um pedido em /mcp/<nome>."""
     if headers.get("Authorization") != f"Bearer chave-{name}":
         return 401, {"message": f"não conheço {headers.get('Authorization')}"}
+    return answer(method, name, headers, body)
+
+
+def answer(method, name, headers, body):
+    """A resposta a um pedido cuja credencial já foi conferida."""
     if method != "POST":
         return 405, {"message": "só POST"}
     request = json.loads(body)

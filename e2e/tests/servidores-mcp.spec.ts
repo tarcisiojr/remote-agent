@@ -2,45 +2,11 @@ import { randomUUID } from "node:crypto"
 
 import { Api } from "../support/api.ts"
 import { docker, logsOf } from "../support/docker.ts"
+import { ask, configured, containerOf, send, use } from "../support/mcp.ts"
 import { platform, REPO_URL } from "../support/platform.ts"
 import { askScm, toolCallsTo } from "../support/scm.ts"
 import { expect, test } from "../support/test.ts"
 import { expectConnected } from "../support/ui.ts"
-
-const CONFIG = "/home/dev/.remote-agents/mcp.json"
-
-interface Entry {
-  url: string
-  headers: Record<string, string>
-}
-
-interface Answer {
-  status: number
-  text: string
-}
-
-const containerOf = async (id: string) => (await docker("ps", "-q", "--filter", `label=remote-agents.sandbox=${id}`)).trim()
-
-/** Os servidores que os agentes da sandbox têm na configuração. */
-async function configured(id: string): Promise<Record<string, Entry>> {
-  const text = await docker("exec", await containerOf(id), "cat", CONFIG)
-  return (JSON.parse(text) as { mcpServers: Record<string, Entry> }).mcpServers
-}
-
-/** Manda uma mensagem de dentro da sandbox, como um agente com aquela configuração. */
-async function send(id: string, entry: Entry, message: object): Promise<Answer> {
-  const headers = { ...entry.headers, "Content-Type": "application/json", Accept: "application/json, text/event-stream" }
-  const flags = Object.entries(headers).flatMap(([name, value]) => ["-H", `${name}: ${value}`])
-  const curl = ["curl", "-s", "--noproxy", "*", "--max-time", "20", "-w", "\n%{http_code}", ...flags, "-d", JSON.stringify(message), entry.url]
-  const lines = (await docker("exec", await containerOf(id), ...curl)).trimEnd().split("\n")
-  return { status: Number(lines.pop()), text: lines.join("\n") }
-}
-
-const ask = (id: string, entry: Entry, method: string, params: object = {}) =>
-  send(id, entry, { jsonrpc: "2.0", id: 1, method, params })
-
-const use = (id: string, entry: Entry, tool: string, termo = "x") =>
-  ask(id, entry, "tools/call", { name: tool, arguments: { termo } })
 
 test("o time cadastra um servidor na tela, e o agente o usa sem ver a credencial", async ({ app, admin, person, newPerson }) => {
   test.setTimeout(180_000)

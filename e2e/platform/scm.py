@@ -11,7 +11,8 @@ em /leituras, para o teste conferir.
 
 Também recebe webhooks de saída, em /hooks/<nome>, e os lista em /entregas. A
 primeira entrega de um nome que começa com "instavel" é recusada com 500. Os servidores
-MCP dos cenários estão em mcp.py, e os de chat, em conversas.py.
+MCP dos cenários estão em mcp.py, os que pedem o login de cada pessoa, em mcp_login.py, e
+os de chat, em conversas.py.
 """
 import base64
 import email
@@ -27,6 +28,7 @@ import conversas
 import identidades
 import instalacoes
 import mcp
+import mcp_login
 import oauth
 import pipelines
 import quadros
@@ -201,6 +203,8 @@ class Handler(BaseHTTPRequestHandler):
             self.reply(*mcp.server(self.command, url.path.removeprefix("/mcp/"), self.headers, body))
         elif self.command == "POST" and url.path.startswith("/servidores-mcp/"):
             self.reply(200, mcp.act(url.path.removeprefix("/servidores-mcp/"), json.loads(body)))
+        elif self.command == "POST" and url.path.startswith("/logins-mcp/"):
+            self.reply(200, mcp_login.act(url.path.removeprefix("/logins-mcp/"), json.loads(body)))
         elif self.command == "POST" and url.path.startswith("/quadros/"):
             self.reply(200, quadros.act(url.path.removeprefix("/quadros/"), json.loads(body)))
         elif self.command == "POST" and url.path.startswith("/revisoes/"):
@@ -220,6 +224,8 @@ class Handler(BaseHTTPRequestHandler):
         elif self.command == "POST" and url.path == "/conversas/chave":
             self.reply(200, conversas.add_key(json.loads(body)))
         elif answer := conversas.server(self.command, url.path, self.headers, body):
+            self.reply(*answer)
+        elif answer := mcp_login.server(self.command, url.path, self.headers, body):
             self.reply(*answer)
         elif answer := identidades.server(self.command, url.path, self.headers, body):
             self.reply(*answer)
