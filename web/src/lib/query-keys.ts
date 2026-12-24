@@ -46,7 +46,7 @@ export const queryKeys = {
   limitsPreview: (limits: unknown) => ["limits", "preview", limits],
   retention: ["retention"],
   recordings: ["recordings"],
-  recordingContent: (id: string) => ["recordings", id, "content"],
+  recordingContent: (id: string) => ["recording-content", id],
   storedRecordings: ["stored-recordings"],
   sessionRecording: (sandboxId: string, session: string) => ["session-recording", sandboxId, session],
   retentionPreview: (days: unknown) => ["retention", "preview", days],

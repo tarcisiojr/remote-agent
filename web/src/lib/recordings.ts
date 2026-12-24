@@ -37,6 +37,7 @@ export const RECORDING_ENDS: Record<RecordingEnd, string> = {
   person_full: "Suas gravações ocupam todo o espaço que você pode usar.",
   platform_full: "O espaço da plataforma para gravações acabou.",
   not_allowed: "A regra da organização ou do time mudou, ou a sandbox mudou de time.",
+  too_many_secrets: "Os valores das suas variáveis são grandes demais para apagar da gravação.",
   lost: "A plataforma perdeu o contato com a sessão ou com o que protege a gravação.",
 }
 

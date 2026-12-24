@@ -52,8 +52,8 @@ export function StoredRecordings({ onOpenRules }: { onOpenRules: () => void }) {
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {data.map((r) => (
-                  <TableRow key={r.id} className="tabular-nums">
+                {data.map((r, i) => (
+                  <TableRow key={i} className="tabular-nums">
                     <TableCell title={r.ownerEmail}>{r.ownerName || r.ownerEmail}</TableCell>
                     <TableCell>
                       {MOMENT.format(new Date(r.startedAt))}

@@ -51,7 +51,7 @@ export function watchUrl(
   channel: "terminal" | "control"
 ): string {
   const scheme = location.protocol === "https:" ? "wss:" : "ws:"
-  return `${scheme}//${location.host}${API_BASE}/v1/shared-sessions/${encodeURIComponent(shareId)}/${channel}`
+  return `${scheme}//${location.host}${API_BASE}/v1/shared-sessions/${encodeURIComponent(shareId)}/${channel}?notices=recording`
 }
 
 /** O tamanho da tela do dono, se a mensagem de controle for essa. */

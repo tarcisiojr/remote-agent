@@ -231,7 +231,7 @@ describe("quem acompanha", () => {
     const WS = FakeWebSocket as unknown as typeof WebSocket
     const close = watchByWebSocket("shr1", h, { protocol: "https:", host: "x" }, WS)
     const ws = FakeWebSocket.instances.at(-1)!
-    expect(ws.url).toBe("wss://x/api/v1/shared-sessions/shr1/terminal")
+    expect(ws.url).toBe("wss://x/api/v1/shared-sessions/shr1/terminal?notices=recording")
     ws.onmessage?.({ data: '{"type":"size","cols":100,"rows":30}' })
     ws.onmessage?.({ data: '{"type":"outra"}' })
     ws.onmessage?.({ data: "não é JSON" })
@@ -272,7 +272,7 @@ describe("quem acompanha", () => {
       FakeWebSocket as unknown as typeof WebSocket
     )
     const ws = FakeWebSocket.instances.at(-1)!
-    expect(ws.url).toBe("wss://ra.example.com/api/v1/shared-sessions/shr%2F1/control")
+    expect(ws.url).toBe("wss://ra.example.com/api/v1/shared-sessions/shr%2F1/control?notices=recording")
     expect(drive.send("cedo")).toBe(false)
     ws.onmessage?.({ data: new TextEncoder().encode("$ ").buffer })
     expect(drive.send("ls")).toBe(true)

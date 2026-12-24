@@ -207,7 +207,7 @@ export type RecordingPolicy = { [K in keyof RecordingRules]-?: Setting<NonNullab
 
 /** Por que uma gravação parou. */
 export type RecordingEnd =
-  "stopped" | "session_ended" | "session_full" | "person_full" | "platform_full" | "not_allowed" | "lost"
+  "stopped" | "session_ended" | "session_full" | "person_full" | "platform_full" | "not_allowed" | "too_many_secrets" | "lost"
 
 /** Uma gravação da pessoa. Pode ser de uma sandbox que não existe mais. */
 export interface Recording {
@@ -236,7 +236,6 @@ export interface SessionRecording {
 
 /** Uma gravação como quem administra a vê: nada diz de que sessão é. */
 export interface StoredRecording {
-  id: string
   ownerName: string
   ownerEmail: string
   startedAt: string

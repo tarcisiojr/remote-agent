@@ -125,15 +125,14 @@ export function demoRecordings({
         const others = [
           { ownerName: "Bia Campos", ownerEmail: "bia@empresa.com", days: 1, bytes: 6_400_000, durationMs: 5_400_000 },
           { ownerName: "Caio Lima", ownerEmail: "caio@empresa.com", days: 12, bytes: 812_000, durationMs: 940_000 },
-        ].map(({ days, ...r }, i) => ({
+        ].map(({ days, ...r }) => ({
           ...r,
-          id: `rec-outra${i}`,
           startedAt: new Date(now() - days * DAY).toISOString(),
           recording: false,
           expiresAt: new Date(now() + (30 - days) * DAY).toISOString(),
         }))
-        const mine = list.map(grown).map(({ id, startedAt, recording, bytes, durationMs, expiresAt }) => ({
-          ...{ id, startedAt, recording, bytes, durationMs, expiresAt },
+        const mine = list.map(grown).map(({ startedAt, recording, bytes, durationMs, expiresAt }) => ({
+          ...{ startedAt, recording, bytes, durationMs, expiresAt },
           ownerName: "Demonstração",
           ownerEmail: "demo@empresa.com",
         }))
