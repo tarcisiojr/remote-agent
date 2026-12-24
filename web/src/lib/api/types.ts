@@ -645,6 +645,8 @@ export interface Sharing {
   attachments?: boolean
   /** O dono pode deixar quem acompanha abrir uma porta da sandbox. */
   preview?: boolean
+  /** O que se conversa com o agente pode sair para os serviços de chat. */
+  chatContent?: boolean
   /** O dono pode passar o trabalho de uma sandbox a outra pessoa. */
   handoff?: boolean
   /** Também quem não divide um time com o dono. */
@@ -670,6 +672,7 @@ export interface SharingPolicy {
   attachments: Setting<boolean>
   /** Só tem efeito com `watch`, e onde o preview das sandboxes é permitido. */
   preview: Setting<boolean>
+  chatContent: Setting<boolean>
   handoff: Setting<boolean>
   outsideTeam: Setting<boolean>
   /** Só tem efeito com `watch`. */
@@ -1475,6 +1478,46 @@ export interface FileDiff {
 /** Onde a pessoa recebe os avisos da plataforma (o webhook nunca volta). */
 export interface NotificationSettings {
   googleChat: boolean
+}
+
+export type ChatServiceId = "slack" | "google-chat"
+
+/** Um serviço de chat, para quem administra. Nenhum segredo volta. */
+export interface ChatChannel {
+  service: ChatServiceId
+  name: string
+  configured: boolean
+  enabled: boolean
+  app?: string
+  /** O que se cadastra no serviço. */
+  endpoint: string
+  /** Quantas pessoas ligaram a conta. */
+  people: number
+  receivedAt?: string
+  sentAt?: string
+  failedAt?: string
+  failure?: string
+}
+
+/** Um serviço de chat ligado e a conta da pessoa nele. */
+export interface ChatAccount {
+  service: ChatServiceId
+  name: string
+  app: string
+  linked: boolean
+  as?: string
+  linkedAt?: string
+}
+
+export interface ChatAccounts {
+  items: ChatAccount[]
+  /** A organização deixa conversar; sem isso, vai só o aviso. */
+  content: boolean
+}
+
+export interface ChatCode {
+  code: string
+  expiresAt: string
 }
 
 /** Ação da plataforma que depende de uma permissão do token. */
@@ -2934,6 +2977,16 @@ export interface PlatformApi {
   /** Liga os avisos no espaço do webhook; a plataforma manda uma mensagem de boas-vindas antes de guardar. */
   connectGoogleChat(url: string): Promise<void>
   disconnectGoogleChat(): Promise<void>
+  /** Só para quem administra. */
+  listChatChannels(): Promise<ChatChannel[]>
+  /** Os segredos são conferidos no serviço antes de guardados; o que faltar fica como estava. */
+  setChatChannel(service: ChatServiceId, req: { enabled: boolean; secrets?: Record<string, string> }): Promise<void>
+  testChatChannel(service: ChatServiceId): Promise<void>
+  deleteChatChannel(service: ChatServiceId): Promise<void>
+  listChatAccounts(): Promise<ChatAccounts>
+  /** O código que a pessoa manda ao app; cancela o anterior. */
+  createChatCode(service: ChatServiceId): Promise<ChatCode>
+  unlinkChatAccount(service: ChatServiceId): Promise<void>
   listSecrets(): Promise<string[]>
   putSecret(name: string, value: string): Promise<void>
   deleteSecret(name: string): Promise<void>

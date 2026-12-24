@@ -1,5 +1,7 @@
 import {
   ApiError,
+  type ChatChannel,
+  type ChatServiceId,
   type Access,
   type ApiToken,
   type ApiTokenPolicy,
@@ -678,6 +680,24 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
     }
   }
   let googleChat = false
+  const chatChannels: ChatChannel[] = (["slack", "google-chat"] as const).map((service) => ({
+    service,
+    name: service === "slack" ? "Slack" : "Google Chat",
+    configured: false,
+    enabled: false,
+    endpoint: `https://agentes.example.com/api/hooks/chat/${service}`,
+    people: 0,
+  }))
+  Object.assign(chatChannels[0], {
+    configured: true,
+    enabled: true,
+    app: "agentes (Acme)",
+    people: 1,
+    receivedAt: new Date(now() - 4 * 60_000).toISOString(),
+    sentAt: new Date(now() - 3 * 60_000).toISOString(),
+  })
+  const chatLinks = new Map<ChatServiceId, string>()
+  const chatChannel = (service: ChatServiceId) => chatChannels.find((c) => c.service === service)!
   /** As da pessoa ou, com `teamId`, as do time. */
   const connectionsAt = (repoUrl: string, teamId?: string) =>
     connections.filter((c) => c.teamId === (teamId || undefined) && hostOf(c.baseUrl) === hostOf(repoUrl))
@@ -1626,6 +1646,7 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
           "audit:export",
           "audit:read",
           "budgets:manage",
+          "chat:manage",
           "images:exceptions",
           "images:clean",
           "images:signing_key",
@@ -2840,6 +2861,43 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
     },
     async disconnectGoogleChat() {
       googleChat = false
+    },
+    async listChatChannels() {
+      return structuredClone(chatChannels)
+    },
+    async setChatChannel(service, { enabled, secrets = {} }) {
+      const c = chatChannel(service)
+      if (!c.configured && Object.keys(secrets).length === 0) {
+        throw new ApiError(422, "validation_failed", "faltam os segredos do canal")
+      }
+      Object.assign(c, { enabled, configured: true, app: c.app ?? "agentes (Acme)" })
+    },
+    async testChatChannel() {},
+    async deleteChatChannel(service) {
+      Object.assign(chatChannel(service), { enabled: false, configured: false, app: undefined, people: 0 })
+      chatLinks.delete(service)
+    },
+    async listChatAccounts() {
+      return {
+        content: !!organization.policy.sharing?.chatContent,
+        items: chatChannels
+          .filter((c) => c.enabled || chatLinks.has(c.service))
+          .map(({ service, name, app = "" }) => ({
+            service,
+            name,
+            app,
+            linked: chatLinks.has(service),
+            linkedAt: chatLinks.get(service),
+          })),
+      }
+    },
+    /** Sem um chat de verdade, a conta se liga sozinha pouco depois. */
+    async createChatCode(service) {
+      setTimeout(() => chatLinks.set(service, new Date(now()).toISOString()), 8_000)
+      return { code: "K7QFM-2XWPA", expiresAt: new Date(now() + 10 * 60_000).toISOString() }
+    },
+    async unlinkChatAccount(service) {
+      chatLinks.delete(service)
     },
     async listSchedules() {
       return schedules.map((s) => ({ ...s, ...triggerState(s) }))

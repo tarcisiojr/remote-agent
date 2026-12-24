@@ -292,6 +292,13 @@ export const POLICY_RULES: Record<string, PolicyRule> = {
     opening:
       "O dono poderá deixar quem convidou baixar os arquivos enviados na sessão. Eles podem ter senhas e chaves, e o que se baixa não volta.",
   },
+  "sharing.chatContent": {
+    label: "Conversar com o agente pelo chat",
+    value: allowed,
+    closing: "Os próximos avisos levam só o link, e o que se escreve nos fios deixa de chegar ao agente.",
+    opening:
+      "O pedido e a resposta do agente saem para o serviço de chat, que os guarda fora da plataforma, e o dono da sessão responde por lá.",
+  },
   "sharing.preview": {
     label: "Abrir o preview a quem acompanha",
     value: allowed,

@@ -86,6 +86,25 @@ it("passar adiante tem a escolha dele, na organização e no time", async () => 
   expect(onChange).toHaveBeenLastCalledWith({ handoff: false })
 })
 
+it("a conversa pelo chat vem desligada, não depende de convites, e o time só a fecha", async () => {
+  const onOrganization = vi.fn()
+  const { unmount } = render(
+    <OrganizationSharing sharing={{ watch: false }} disabled={false} onChange={onOrganization} />
+  )
+  const chat = screen.getByRole("switch", { name: "Deixar conversar pelo chat" })
+  expect(chat).not.toBeChecked()
+  await userEvent.click(chat)
+  expect(onOrganization).toHaveBeenLastCalledWith({ watch: false, chatContent: true })
+  unmount()
+
+  const closed = render(<TeamSharing organization={{}} team={{}} disabled={false} onChange={vi.fn()} />)
+  expect(screen.queryByLabelText("Deixar conversar pelo chat")).toBeNull()
+  closed.unmount()
+  const onChange = openTeam({ watch: false, chatContent: true })
+  await choose("Deixar conversar pelo chat", "Desligado")
+  expect(onChange).toHaveBeenLastCalledWith({ chatContent: false })
+})
+
 it("dar o controle vem desligado, e o time só o fecha ou encurta", async () => {
   const onOrganization = vi.fn()
   const { unmount } = render(<OrganizationSharing disabled={false} onChange={onOrganization} />)

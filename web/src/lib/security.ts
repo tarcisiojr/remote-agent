@@ -192,6 +192,8 @@ export function looserThanFactory(rules: Rules): string[] {
     sharing.watch.value &&
       sharing.preview.value &&
       "O dono pode deixar quem acompanha usar a aplicação que roda na sandbox, com o que ela alcança.",
+    sharing.chatContent.value &&
+      "O que se conversa com os agentes pode sair para o serviço de chat, que o guarda fora da plataforma.",
     login.maxSeconds.value > LOGIN_FACTORY.maxSeconds &&
       `Um login no navegador vale por ${formatDuration(login.maxSeconds.value)}, e um computador esquecido aberto também.`,
     sharing.maxSeconds.value > DAY && "Um convite para uma sessão pode durar mais de um dia.",

@@ -30,6 +30,7 @@ export function effectiveSharing(organization: Sharing = {}, team: Sharing = {})
   const drive = setting(false, organization.drive)
   const driveSeconds = setting(30 * MINUTE, organization.driveSeconds)
   const driveIdleSeconds = setting(5 * MINUTE, organization.driveIdleSeconds)
+  const chatContent = setting(false, organization.chatContent)
   const maxSeconds = setting(DAY, organization.maxSeconds)
   return {
     watch: watch.value && team.watch === false ? byTeam(false) : watch,
@@ -37,6 +38,7 @@ export function effectiveSharing(organization: Sharing = {}, team: Sharing = {})
     changes: changes.value && team.changes === false ? byTeam(false) : changes,
     attachments: attachments.value && team.attachments === false ? byTeam(false) : attachments,
     preview: preview.value && team.preview === false ? byTeam(false) : preview,
+    chatContent: chatContent.value && team.chatContent === false ? byTeam(false) : chatContent,
     handoff: handoff.value && team.handoff === false ? byTeam(false) : handoff,
     outsideTeam: outsideTeam.value && team.outsideTeam === false ? byTeam(false) : outsideTeam,
     drive: drive.value && team.drive === false ? byTeam(false) : drive,

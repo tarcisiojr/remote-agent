@@ -32,6 +32,10 @@ const DRIVE_IDLE = "Espera pelo dono ausente"
 const DRIVE_IDLE_HELP =
   "Se o dono passar este tempo sem usar a plataforma, o controle acaba, mesmo com a tela aberta. " +
   "Um minuto antes, a tela pergunta se ele ainda está ali."
+const CHAT = "Deixar conversar pelo chat"
+const CHAT_HELP =
+  "O pedido e a resposta do agente vão para o serviço de chat, que os guarda fora da plataforma, e a pessoa responde por lá. " +
+  "Desligado, vai só o aviso com o link. Vale também para o aviso no espaço do Google Chat."
 const HANDOFF = "Deixar passar o trabalho adiante"
 const HANDOFF_HELP =
   "O dono oferece o branch e um resumo, e a outra pessoa continua numa sandbox dela. Nada mais da sandbox vai junto."
@@ -156,6 +160,13 @@ export function OrganizationSharing({
           </>
         )}
         <PolicySwitch
+          label={CHAT}
+          help={`${CHAT_HELP} Cada time pode desligar.`}
+          checked={policy.chatContent.value}
+          disabled={disabled}
+          onChange={(chatContent) => onChange({ ...sharing, chatContent })}
+        />
+        <PolicySwitch
           label={HANDOFF}
           help={`${HANDOFF_HELP} Cada time pode desligar.`}
           checked={policy.handoff.value}
@@ -223,7 +234,8 @@ export function TeamSharing({
     )
   }
   const onOff = (
-    key: "watch" | "suggest" | "changes" | "attachments" | "preview" | "handoff" | "outsideTeam" | "drive",
+    key:
+      "watch" | "suggest" | "changes" | "attachments" | "preview" | "handoff" | "outsideTeam" | "drive" | "chatContent",
     label: string,
     help: string
   ) => (
@@ -250,7 +262,8 @@ export function TeamSharing({
       <FieldDescription>
         {allowed.watch.value ? INTRO : "A organização não deixa compartilhar sessões."}{" "}
         {!allowed.handoff.value && "A organização não deixa passar o trabalho adiante. "}
-        {(allowed.watch.value || allowed.handoff.value) && `O time só restringe o que a organização permite. ${NOW}`}
+        {(allowed.watch.value || allowed.handoff.value || allowed.chatContent.value) &&
+          `O time só restringe o que a organização permite. ${NOW}`}
       </FieldDescription>
       <FieldGroup className="gap-4">
         {allowed.watch.value && onOff("watch", "Convidar para acompanhar", "Vale para as sandboxes deste time.")}
@@ -267,6 +280,7 @@ export function TeamSharing({
             {policy.drive.value && limit("driveIdleSeconds", DRIVE_IDLE, DRIVE_IDLE_TIMES, DRIVE_IDLE_HELP)}
           </>
         )}
+        {allowed.chatContent.value && onOff("chatContent", CHAT, CHAT_HELP)}
         {allowed.handoff.value && onOff("handoff", HANDOFF, HANDOFF_HELP)}
         {(policy.watch.value || policy.handoff.value) &&
           allowed.outsideTeam.value &&

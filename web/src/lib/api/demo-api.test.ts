@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest"
+import { describe, expect, it, vi } from "vitest"
 
 import { ALL_REPOS } from "../repo-rule"
 import { createDemoApi, DEMO_TEST_MS } from "./demo-api"
@@ -1091,4 +1091,30 @@ it("liga, renova e desliga o segundo fator, e zera o de outra pessoa", async () 
   await expect(api.finishLogin("1")).resolves.toEqual({ recoveryCodes: [] })
   await api.resetPersonSecondFactor("caio")
   expect((await api.getAccess()).people.find((p) => p.id === "caio")?.secondFactor).toBe(false)
+})
+
+it("simula o canal de chat e a conta de cada pessoa", async () => {
+  vi.useFakeTimers()
+  try {
+    const api = createDemoApi()
+    expect((await api.listChatChannels()).map((c) => [c.service, c.enabled])).toEqual([
+      ["slack", true],
+      ["google-chat", false],
+    ])
+    await expect(api.setChatChannel("google-chat", { enabled: true })).rejects.toBeInstanceOf(ApiError)
+    await api.setChatChannel("google-chat", { enabled: true, secrets: { serviceAccount: "{}" } })
+    await api.testChatChannel("google-chat")
+    expect((await api.createChatCode("slack")).code).toMatch(/^\w{5}-\w{5}$/)
+    await vi.advanceTimersByTimeAsync(8_000)
+    const linked = async () => (await api.listChatAccounts()).items.map((a) => [a.service, a.linked])
+    expect(await linked()).toEqual([
+      ["slack", true],
+      ["google-chat", false],
+    ])
+    await api.unlinkChatAccount("slack")
+    await api.deleteChatChannel("google-chat")
+    expect(await linked()).toEqual([["slack", false]])
+  } finally {
+    vi.useRealTimers()
+  }
 })

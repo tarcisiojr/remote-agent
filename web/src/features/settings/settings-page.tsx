@@ -17,6 +17,7 @@ import { AuditSection } from "./audit-section"
 import { RetentionSection } from "./retention-section"
 import { AutomationSection } from "./automation/automation-section"
 import { BlueprintsSection } from "./blueprints-section"
+import { ChatSection } from "./chat-section"
 import { ConnectionsSection } from "./connections/connections-section"
 import { LimitsSection } from "./limits-section"
 import { LoginsSection } from "./logins-section"
@@ -80,6 +81,7 @@ export function SettingsPage({
           <TeamsSection onShowSandbox={onShowSandbox} onOpenAutomation={() => onSectionChange("automation")} />
         )}
         {current === "security" && <SecuritySection onOpen={onSectionChange} />}
+        {current === "chat" && <ChatSection onOpen={onSectionChange} />}
         {current === "agents" && <AgentsSection />}
         {current === "limits" && <LimitsSection />}
         {current === "network" && <NetworkSection />}

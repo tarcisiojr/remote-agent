@@ -16,6 +16,7 @@ export type SettingsSectionId =
   | "access"
   | "teams"
   | "security"
+  | "chat"
   | "agents"
   | "limits"
   | "network"
@@ -55,6 +56,7 @@ const COMPANY: GuardedItem[] = [
   { id: "access", label: "Acesso", action: "access:manage" },
   { id: "teams", label: "Times", action: "teams:create" },
   { id: "security", label: "Segurança" },
+  { id: "chat", label: "Chat", action: "chat:manage" },
   { id: "agents", label: "Agentes homologados", action: "agents:manage" },
   { id: "limits", label: "Tempos e limites", action: "limits:manage" },
   { id: "network", label: "Rede", action: "network:manage" },

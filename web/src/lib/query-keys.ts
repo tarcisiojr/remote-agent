@@ -74,6 +74,9 @@ export const queryKeys = {
   memories: ["memories"],
   memory: (id: string) => ["memories", id],
   notifications: ["notifications"],
+  chat: ["chat"],
+  chatChannels: ["chat", "channels"],
+  chatAccounts: ["chat", "accounts"],
   productName: ["product-name"],
   /** Alcança tudo o que muda quando um perfil muda, inclusive o "há perfil novo" das sandboxes. */
   profiles: ["profiles"],

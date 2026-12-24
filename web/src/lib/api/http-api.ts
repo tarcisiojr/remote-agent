@@ -7,6 +7,7 @@ import {
   type AuditEntry,
   type Blueprint,
   type BrowserPrint,
+  type ChatChannel,
   type BusySandbox,
   type BlueprintProposal,
   type BlueprintRun,
@@ -439,6 +440,14 @@ export function createHttpApi(fetcher: typeof fetch = fetch): PlatformApi {
     getNotifications: () => request("/v1/notifications", undefined, fetcher),
     connectGoogleChat: (url) => mutate("/v1/notifications/google-chat", "PUT", { url }, fetcher),
     disconnectGoogleChat: () => mutate("/v1/notifications/google-chat", "DELETE", undefined, fetcher),
+    listChatChannels: async () =>
+      (await request<{ items: ChatChannel[] }>("/v1/chat/channels", undefined, fetcher)).items,
+    setChatChannel: (service, req) => mutate(`/v1/chat/channels/${service}`, "PUT", req, fetcher),
+    testChatChannel: (service) => mutate(`/v1/chat/channels/${service}/test`, "POST", undefined, fetcher),
+    deleteChatChannel: (service) => mutate(`/v1/chat/channels/${service}`, "DELETE", undefined, fetcher),
+    listChatAccounts: () => request("/v1/chat/accounts", undefined, fetcher),
+    createChatCode: (service) => mutate(`/v1/chat/accounts/${service}/code`, "POST", undefined, fetcher),
+    unlinkChatAccount: (service) => mutate(`/v1/chat/accounts/${service}`, "DELETE", undefined, fetcher),
     async listSecrets() {
       return (await listAll<{ name: string }>("/v1/secrets", fetcher)).map((s) => s.name)
     },

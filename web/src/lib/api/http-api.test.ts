@@ -386,6 +386,7 @@ describe("integrações, segredos e automação", () => {
       }
       if (url.includes("/v1/connections?")) return jsonResponse(200, list([{ id: "con-1" }]))
       if (url.endsWith("/connections/servers")) return jsonResponse(200, { items: [{ provider: "gitlab" }] })
+      if (url.endsWith("/chat/channels")) return jsonResponse(200, { items: [{ service: "slack" }] })
       if (url.includes("/v1/secrets?")) return jsonResponse(200, list([{ name: "A" }, { name: "B" }]))
       if (url.includes("/v1/triggers?")) return jsonResponse(200, list([{ id: "trg-1" }]))
       if (url.includes("/v1/tasks?")) return jsonResponse(200, list([{ id: "tsk-1" }]))
@@ -408,6 +409,13 @@ describe("integrações, segredos e automação", () => {
     await api.getNotifications()
     await api.connectGoogleChat("https://chat.googleapis.com/v1/spaces/A/messages")
     await api.disconnectGoogleChat()
+    await expect(api.listChatChannels()).resolves.toEqual([{ service: "slack" }])
+    await api.setChatChannel("slack", { enabled: true })
+    await api.testChatChannel("slack")
+    await api.deleteChatChannel("slack")
+    await api.listChatAccounts()
+    await api.createChatCode("google-chat")
+    await api.unlinkChatAccount("google-chat")
     await expect(api.listSecrets()).resolves.toEqual(["A", "B"])
     await api.putSecret("NPM_TOKEN", "x")
     await api.deleteSecret("NPM_TOKEN")
@@ -447,6 +455,13 @@ describe("integrações, segredos e automação", () => {
       "GET /api/v1/notifications",
       "PUT /api/v1/notifications/google-chat",
       "DELETE /api/v1/notifications/google-chat",
+      "GET /api/v1/chat/channels",
+      "PUT /api/v1/chat/channels/slack",
+      "POST /api/v1/chat/channels/slack/test",
+      "DELETE /api/v1/chat/channels/slack",
+      "GET /api/v1/chat/accounts",
+      "POST /api/v1/chat/accounts/google-chat/code",
+      "DELETE /api/v1/chat/accounts/google-chat",
       "GET /api/v1/secrets?_limit=200",
       "PUT /api/v1/secrets/NPM_TOKEN",
       "DELETE /api/v1/secrets/NPM_TOKEN",

@@ -8,6 +8,7 @@ import { NotificationsSection } from "./notifications-section"
 const { api, toast } = vi.hoisted(() => ({
   api: {
     getNotifications: vi.fn(),
+    listChatAccounts: vi.fn(),
     connectGoogleChat: vi.fn(),
     disconnectGoogleChat: vi.fn(),
   },
@@ -21,6 +22,7 @@ const hook = "https://chat.googleapis.com/v1/spaces/AAA/messages?key=k&token=t"
 beforeEach(() => {
   vi.clearAllMocks()
   api.getNotifications.mockResolvedValue({ googleChat: false })
+  api.listChatAccounts.mockResolvedValue({ items: [], content: false })
   api.connectGoogleChat.mockResolvedValue(undefined)
   api.disconnectGoogleChat.mockResolvedValue(undefined)
 })

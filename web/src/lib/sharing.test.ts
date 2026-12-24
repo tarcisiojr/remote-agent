@@ -7,6 +7,7 @@ const parts = {
   changes: { value: true, origin: "installation" },
   attachments: { value: false, origin: "installation" },
   preview: { value: false, origin: "installation" },
+  chatContent: { value: false, origin: "installation" },
 }
 const noDrive = {
   drive: { value: false, origin: "installation" },
@@ -49,6 +50,13 @@ it("o time desliga e encurta; o que ampliaria não conta", () => {
   expect(effectiveSharing({ preview: true }).preview).toEqual({ value: true, origin: "organization" })
   expect(effectiveSharing({ preview: true }, { preview: false }).preview).toEqual({ value: false, origin: "team" })
   expect(effectiveSharing({}, { preview: true }).preview).toEqual({ value: false, origin: "installation" })
+  // O time só fecha a conversa pelo chat.
+  expect(effectiveSharing({ chatContent: true }).chatContent).toEqual({ value: true, origin: "organization" })
+  expect(effectiveSharing({ chatContent: true }, { chatContent: false }).chatContent).toEqual({
+    value: false,
+    origin: "team",
+  })
+  expect(effectiveSharing({}, { chatContent: true }).chatContent).toEqual({ value: false, origin: "installation" })
   expect(effectiveSharing({}, { handoff: false }).handoff).toEqual({ value: false, origin: "team" })
   expect(effectiveSharing({ handoff: false }, { handoff: true }).handoff).toEqual({
     value: false,

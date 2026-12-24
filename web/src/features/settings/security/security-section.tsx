@@ -209,6 +209,13 @@ function OtherRules({ policy, onOpen }: { policy: Policy; onOpen?: (section: Set
           </p>
         </RuleRow>
         <RuleRow
+          label="Conversar com o agente pelo chat"
+          help="O pedido e a resposta do agente saem para o serviço de chat. Proibido, vai só o aviso com o link."
+          origin={sharing.chatContent.origin}
+        >
+          <p className="text-sm">{sharing.chatContent.value ? "Permitido, só ao dono da sessão" : "Proibido"}</p>
+        </RuleRow>
+        <RuleRow
           label="Passar o trabalho adiante"
           help="Vão o branch e um resumo. A outra pessoa continua numa sandbox dela, com as contas dela."
           origin={sharing.handoff.origin}

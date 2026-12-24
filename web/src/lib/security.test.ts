@@ -91,6 +91,9 @@ describe("o que vale", () => {
       sharing: { outsideTeam: true, drive: true, attachments: true, preview: true, maxSeconds: 7 * 86_400 },
     }
     expect(looserThanFactory(effectiveRules(open))).toHaveLength(10)
+    expect(looserThanFactory(effectiveRules({ sharing: { chatContent: true } }))).toEqual([
+      expect.stringContaining("serviço de chat"),
+    ])
     // Um branch protegido já recusa as opções de push.
     const guarded = { ...open, git: { ...open.git, protected: ["main"] } }
     expect(looserThanFactory(effectiveRules(guarded))).toHaveLength(9)
