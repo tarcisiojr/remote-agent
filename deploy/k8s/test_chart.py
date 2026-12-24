@@ -46,12 +46,13 @@ class HighAvailabilityTest(unittest.TestCase):
 
     def test_off_by_default(self):
         out = self.chart()
-        for text in ("remote-agents.active", "CP_STANDBY", "PodDisruptionBudget", "ValidatingAdmissionPolicy", "topologySpread", "active-route"):
+        for text in ("remote-agents.active", "remote-agents.standby", "CP_STANDBY", "RELAY_STANDBY", "controlplane-turn", "PodDisruptionBudget", "ValidatingAdmissionPolicy", "topologySpread", "active-route"):
             self.assertNotIn(text, out)
-        self.assertIn("type: Recreate", self.deployment("controlplane"))
+        for app in ("controlplane", "relay"):
+            self.assertIn("type: Recreate", self.deployment(app))
 
     def test_two_replicas_in_two_nodes(self):
-        for app in ("controlplane", "web"):
+        for app in ("controlplane", "relay", "web"):
             on = self.deployment(app, *self.ON)
             self.assertIn("replicas: 2", on)
             self.assertIn("whenUnsatisfiable: DoNotSchedule", on)
@@ -62,9 +63,21 @@ class HighAvailabilityTest(unittest.TestCase):
 
     def test_only_the_active_replica_gets_traffic(self):
         out = self.chart(*self.ON)
-        self.assertRegex(out, r"selector: \{ app: controlplane, remote-agents.active: .true. \}")
-        self.assertNotIn("type: Recreate", self.deployment("controlplane", *self.ON))
-        self.assertEqual(out.count("kind: PodDisruptionBudget"), 2)
+        for app in ("controlplane", "relay"):
+            self.assertRegex(out, rf"selector: \{{ app: {app}, remote-agents.active: .true. \}}")
+            self.assertNotIn("type: Recreate", self.deployment(app, *self.ON))
+        self.assertEqual(out.count("kind: PodDisruptionBudget"), 3)
+
+    def test_relay_competes_through_every_controlplane(self):
+        relay = self.deployment("relay", *self.ON, "--set", "highAvailability.leaseSeconds=30")
+        for text in ('remote-agents.standby: "true"', '{ name: RELAY_STANDBY, value: "true" }', '{ name: RELAY_STANDBY_TTL, value: "30s" }',
+                     'value: "http://controlplane-turn:8090"', "status.podIP", "path: /readyz", "path: /healthz"):
+            self.assertIn(text, relay)
+        docs = self.chart(*self.ON, only="availability").split("\n---\n")
+        turn = next(d for d in docs if "name: controlplane-turn " in d)
+        self.assertIn("publishNotReadyAddresses: true", turn)  # a que espera também leva a vez
+        self.assertIn("clusterIP: None", turn)
+        self.assertNotIn("remote-agents.active", turn)
 
     def test_permission_comes_with_its_limit(self):
         out = self.chart(*self.ON, only="availability")

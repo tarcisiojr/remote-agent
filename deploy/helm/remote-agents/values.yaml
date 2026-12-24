@@ -302,12 +302,12 @@ controlplane:
   # reiniciado, e a migração, desfeita, recomeça do zero: deixe folga.
   startupMinutes: 60
 
-# Uma segunda réplica do control plane, pronta para assumir se a primeira parar, travar ou
-# ficar sem rede (docs/operations/alta-disponibilidade.md). Exige Kubernetes 1.30 ou mais
-# novo e CP_DATABASE_URL direto no Postgres, sem PgBouncer. O Relay continua com uma.
+# Uma segunda réplica do control plane e uma do Relay, prontas para assumir se a primeira
+# parar, travar ou ficar sem rede (docs/operations/alta-disponibilidade.md). Exige Kubernetes
+# 1.30 ou mais novo e CP_DATABASE_URL direto no Postgres, sem PgBouncer.
 highAvailability:
   enabled: false
-  # Quanto a vez dura sem renovação, de 10 a 120. A ativa que perde o banco para em dois
+  # Quanto cada vez dura sem renovação, de 10 a 120. A ativa que perde o banco para em dois
   # terços disso, e a outra assume depois do prazo inteiro. Maior tolera um banco lento;
   # menor assume antes.
   leaseSeconds: 15

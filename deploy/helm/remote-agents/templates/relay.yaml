@@ -1,14 +1,28 @@
-# Uma réplica só: o Relay guarda as conexões em memória. Ao reiniciar, os agentd
-# reconectam sozinhos e as sessões continuam.
+# Uma réplica atende por vez: o Relay guarda as conexões em memória. Ao reiniciar, os agentd
+# reconectam sozinhos e as sessões continuam. Com highAvailability, a outra espera pronta.
 apiVersion: apps/v1
 kind: Deployment
 metadata: { name: relay }
 spec:
+  {{- if .Values.highAvailability.enabled }}
+  replicas: 2
+  strategy: { type: RollingUpdate, rollingUpdate: { maxSurge: 1, maxUnavailable: 0 } }
+  {{- else }}
   strategy: { type: Recreate }
+  {{- end }}
   selector: { matchLabels: { app: relay } }
   template:
+    {{- if .Values.highAvailability.enabled }}
+    # remote-agents.standby diz que este Relay só trabalha na vez dele. Enquanto houver um sem
+    # a marca, de antes da opção, ninguém assume.
+    metadata: { labels: { app: relay, remote-agents.standby: "true" } }
+    {{- else }}
     metadata: { labels: { app: relay } }
+    {{- end }}
     spec:
+      {{- with include "ra.spread" (dict "root" . "app" "relay") }}
+      {{- . | nindent 6 }}
+      {{- end }}
       automountServiceAccountToken: false
       {{- include "ra.podSecurity" . | nindent 6 }}
       containers:
@@ -20,12 +34,26 @@ spec:
             {{- include "ra.secretEnv" (dict "name" "RELAY_AGENT_KEY_PREVIOUS" "key" "AGENT_KEY_PREVIOUS" "optional" true "secret" (include "ra.secret" .)) | nindent 12 }}
             {{- include "ra.secretEnv" (dict "name" "RELAY_API_TOKEN" "secret" (include "ra.secret" .)) | nindent 12 }}
             {{- include "ra.observabilityEnv" (dict "root" . "prefix" "RELAY") | nindent 12 }}
+            {{- if .Values.highAvailability.enabled }}
+            - { name: RELAY_STANDBY, value: "true" }
+            - { name: RELAY_STANDBY_TTL, value: "{{ int .Values.highAvailability.leaseSeconds }}s" }
+            - { name: RELAY_TURN_URL, value: "http://controlplane-turn:8090" }
+            - name: POD_NAME
+              valueFrom: { fieldRef: { fieldPath: metadata.name } }
+            - name: RELAY_POD_IP
+              valueFrom: { fieldRef: { fieldPath: status.podIP } }
+            {{- end }}
             - { name: RELAY_PLATFORM_URL, value: "http://controlplane:8090" }
             - { name: RELAY_ALLOWED_ORIGINS, value: {{ (urlParse (required "publicURL é obrigatório" .Values.publicURL)).host | quote }} }
             - { name: RELAY_TLS_CERT_FILE, value: /tls/tls.crt }
             - { name: RELAY_TLS_KEY_FILE, value: /tls/tls.key }
+          {{- if .Values.highAvailability.enabled }}
+          livenessProbe: { httpGet: { path: /healthz, port: 8080, scheme: HTTPS }, periodSeconds: 10, timeoutSeconds: 3, failureThreshold: 4, terminationGracePeriodSeconds: 5 }
+          readinessProbe: { httpGet: { path: /readyz, port: 8080, scheme: HTTPS }, timeoutSeconds: 5 }
+          {{- else }}
           livenessProbe: { httpGet: { path: /healthz, port: 8080, scheme: HTTPS }, periodSeconds: 20, timeoutSeconds: 5, failureThreshold: 6 }
           readinessProbe: { httpGet: { path: /healthz, port: 8080, scheme: HTTPS } }
+          {{- end }}
           volumeMounts: [{ name: tls, mountPath: /tls, readOnly: true }]
       volumes: [{ name: tls, secret: { secretName: {{ required "relay.tlsSecret é obrigatório" .Values.relay.tlsSecret }} } }]
 ---
@@ -33,5 +61,5 @@ apiVersion: v1
 kind: Service
 metadata: { name: relay }
 spec:
-  selector: { app: relay }
+  selector: { app: relay{{ if .Values.highAvailability.enabled }}, remote-agents.active: "true"{{ end }} }
   ports: [{ port: 8080 }]

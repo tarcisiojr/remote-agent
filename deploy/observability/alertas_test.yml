@@ -137,6 +137,26 @@ tests:
         eval_time: 15m
         exp_samples: [{ labels: '{alertname="RemoteAgentsNinguemNaVez",severity="critical"}', value: 1 }]
 
+  # O Relay disputa outra vez: a dele falta com a do control plane em ordem.
+  - name: o Relay sem ninguém na vez e, depois, sem reserva
+    interval: 1m
+    input_series:
+      - { series: 'remote_agents_build_info{component="controlplane"}', values: "1x40" }
+      - { series: 'remote_agents_build_info{component="relay"}', values: "1x40" }
+      - { series: 'remote_agents_build_info{component="egress"}', values: "1x40" }
+      - { series: 'remote_agents_active{component="controlplane",instance="a"}', values: "1x40" }
+      - { series: 'remote_agents_active{component="relay",instance="a"}', values: "0x10 1x30" }
+      - { series: 'remote_agents_active{component="relay",instance="b"}', values: "0x40" }
+      - { series: 'remote_agents_standby_replicas{component="controlplane",instance="a"}', values: "1x40" }
+      - { series: 'remote_agents_standby_replicas{component="relay",instance="a"}', values: "_x10 0x30" }
+    promql_expr_test:
+      - expr: count by (alertname, component, severity) (ALERTS{alertstate="firing"})
+        eval_time: 5m
+        exp_samples: [{ labels: '{alertname="RemoteAgentsNinguemNaVez",component="relay",severity="critical"}', value: 1 }]
+      - expr: count by (alertname, component, severity) (ALERTS{alertstate="firing"})
+        eval_time: 30m
+        exp_samples: [{ labels: '{alertname="RemoteAgentsSemReserva",component="relay",severity="warning"}', value: 1 }]
+
   - name: ninguém responde desde o começo
     interval: 1m
     input_series: []

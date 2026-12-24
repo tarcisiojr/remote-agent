@@ -36,16 +36,16 @@ groups:
         for: 2m
         labels: { severity: critical }
         annotations:
-          summary: "Nenhuma réplica do control plane está atendendo"
-          description: "As réplicas estão de pé e nenhuma atende. Veja nos registros delas o que esperam: o banco, uma conexão da réplica anterior que não termina ou uma migração demorada, que acaba sozinha (docs/operations/alta-disponibilidade.md)."
+          summary: "Nenhuma réplica de {{ $labels.component }} está atendendo"
+          description: "As réplicas estão de pé e nenhuma atende. Veja nos registros delas o que esperam: o banco, uma conexão da réplica anterior que não termina ou uma migração demorada, que acaba sozinha. As do Relay esperam a vez pelo control plane, e também um Relay sem reserva que ainda não terminou (docs/operations/alta-disponibilidade.md)."
       - alert: RemoteAgentsSemReserva
         expr: >-
           max by (component) (remote_agents_standby_replicas) == 0
         for: 10m
         labels: { severity: warning }
         annotations:
-          summary: "Não há reserva do control plane pronta para assumir"
-          description: "A plataforma funciona, mas uma queda da réplica ativa a deixa fora até outra subir. Veja por que o segundo pod não está pronto: falta de nó livre, banco ou configuração."
+          summary: "Não há reserva de {{ $labels.component }} pronta para assumir"
+          description: "A plataforma funciona, mas uma queda da réplica ativa a deixa fora até outra subir. Veja por que o segundo pod não está pronto: falta de nó livre, banco ou configuração; o do Relay, também o caminho até o control plane."
       - alert: RemoteAgentsErrosNaAPI
         expr: >-
           sum(rate(remote_agents_http_requests_total{component="controlplane",status="5xx"}[10m])) / sum(rate(remote_agents_http_requests_total{component="controlplane"}[10m])) > 0.05 and sum(increase(remote_agents_http_requests_total{component="controlplane",status="5xx"}[10m])) > 5

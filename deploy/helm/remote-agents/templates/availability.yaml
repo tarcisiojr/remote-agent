@@ -19,6 +19,25 @@ spec:
   unhealthyPodEvictionPolicy: AlwaysAllow
   selector: { matchLabels: { app: web } }
 ---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata: { name: relay }
+spec:
+  maxUnavailable: 1
+  unhealthyPodEvictionPolicy: AlwaysAllow
+  selector: { matchLabels: { app: relay } }
+---
+# Por onde o Relay disputa a vez dele: todas as réplicas do control plane, inclusive a que
+# espera e a que ainda não está pronta. A queda de uma não tira a vez do Relay.
+apiVersion: v1
+kind: Service
+metadata: { name: controlplane-turn }
+spec:
+  clusterIP: None
+  publishNotReadyAddresses: true
+  selector: { app: controlplane }
+  ports: [{ port: 8090 }]
+---
 # O que a réplica ativa usa para trazer o tráfego: o rótulo dos pods deste namespace.
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
@@ -51,8 +70,8 @@ spec:
     - { name: after, expression: "object.metadata.?labels.orValue({})" }
   validations:
     - expression: >-
-        variables.before.?app.orValue('') == 'controlplane'
-      message: "o control plane só marca as próprias réplicas"
+        variables.before.?app.orValue('') in ['controlplane', 'relay']
+      message: "o control plane só marca as próprias réplicas e as do Relay"
     - expression: >-
         variables.after.all(k, k == 'remote-agents.active' || (k in variables.before && variables.before[k] == variables.after[k]))
         && variables.before.all(k, k == 'remote-agents.active' || k in variables.after)
