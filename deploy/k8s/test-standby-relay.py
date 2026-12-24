@@ -107,7 +107,7 @@ def sandbox_token(sid):
 def relay_says(state, token):
     """O que o Relay na vez responde a este token, pelo caminho das sandboxes: 426 é aceito, sem
     o WebSocket, e 401, recusado."""
-    ask = """curl -sk --noproxy '*' -m 5 -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $0" "$(echo "$AGENTD_RELAY_URL" | sed s/^ws/http/)/v1/agent/connect" """
+    ask = """curl -sk --http1.1 --noproxy '*' -m 5 -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $0" "$(echo "$AGENTD_RELAY_URL" | sed s/^ws/http/)/v1/agent/connect" """
     return kubectl("-n", "ra-exec", "exec", state["pod"], "--", "sh", "-c", ask, token).stdout
 
 

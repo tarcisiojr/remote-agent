@@ -53,7 +53,7 @@ Tempo sem interface medido por `make kube-standby-check`, em dois nós kind na m
 | O processo ou o pod morre sem aviso | Assume quando o prazo vence | 16 s |
 | O processo trava ou congela | Assume quando o prazo vence. Se ele voltar, não fala com mais ninguém e termina | 16 s |
 | A réplica perde a rede | A isolada para sozinha em 10 s, e a outra assume aos 15 | 16 s |
-| Atualização, `helm upgrade` | A antiga termina o que está no meio, entrega a vez e sai | 1 a 2 s, sem nada no meio |
+| Atualização, `helm upgrade` | A antiga termina o que está no meio, entrega a vez e sai | 1 a 6 s, sem nada no meio |
 | Pod apagado, nó esvaziado (`kubectl drain`) | O mesmo | 1 a 2 s, sem nada no meio |
 | O Postgres para por mais de 10 s e volta | A ativa para. Quando ele volta, a reserva espera o prazo inteiro antes de assumir | 17 s depois da volta |
 
