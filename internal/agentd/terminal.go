@@ -68,7 +68,7 @@ func (t *ptyTerminal) Read(p []byte) (int, error)  { return t.file.Read(p) }
 func (t *ptyTerminal) Write(p []byte) (int, error) { return t.file.Write(p) }
 
 func (t *ptyTerminal) Resize(cols, rows uint16) error {
-	return pty.Setsize(t.file, &pty.Winsize{Cols: cols, Rows: rows})
+	return setSize(t.file, &pty.Winsize{Cols: cols, Rows: rows})
 }
 
 // Close fecha o PTY, pede ao processo que termine (SIGHUP) e o mata se ele não sair.

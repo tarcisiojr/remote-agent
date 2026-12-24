@@ -266,7 +266,7 @@ func (p *editorProcess) setTerminal(payload []byte) bool {
 
 func (p *editorProcess) resize(payload []byte) bool {
 	var t struct{ Cols, Rows, Width, Height uint32 }
-	return p.term != nil && ssh.Unmarshal(payload, &t) == nil && pty.Setsize(p.term, terminalSize(t.Cols, t.Rows)) == nil
+	return p.term != nil && ssh.Unmarshal(payload, &t) == nil && setSize(p.term, terminalSize(t.Cols, t.Rows)) == nil
 }
 
 // terminalSize traz o tamanho pedido para dentro dos limites.
