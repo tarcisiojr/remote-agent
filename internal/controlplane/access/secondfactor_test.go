@@ -489,6 +489,10 @@ func TestLoginAEsperaVence(t *testing.T) {
 		e.fails("cinco minutos", finish(func() { time.Sleep(5 * time.Minute) }), access.ErrLoginStep)
 		e.fails("a conta bloqueada", finish(func() { must(e.SetAccess(ctx, e.a.Admin, e.lia.ID, cp.RoleDev, true)) }), access.ErrLoginStep)
 		must(e.SetAccess(ctx, e.a.Admin, e.lia.ID, cp.RoleDev, false))
+		e.fails("bloqueada e liberada no meio", finish(func() {
+			must(e.SetAccess(ctx, e.a.Admin, e.lia.ID, cp.RoleDev, true))
+			must(e.SetAccess(ctx, e.a.Admin, e.lia.ID, cp.RoleDev, false))
+		}), access.ErrLoginStep)
 		e.fails("a senha trocada", finish(func() { must(e.ChangePassword(ctx, e.lia, strong, "outra senha comprida", false)) }), access.ErrLoginStep)
 		must(e.ChangePassword(ctx, e.lia, "outra senha comprida", strong, false))
 		e.fails("o fator zerado", finish(func() { must(e.ResetFactor(ctx, e.a.Admin, e.lia.ID)) }), access.ErrLoginStep)

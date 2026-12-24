@@ -354,7 +354,7 @@ func (s *Server) handleCallback(w http.ResponseWriter, r *http.Request) {
 	user, err := s.sessions.SignIn(r.Context(), id.Subject, id.Email, id.Name, groups.Role(id.Role))
 	if user.ID != "" && (err == nil || errors.Is(err, cp.ErrForbidden)) {
 		// Também para quem está bloqueada: é o login que prova de quem é a conta.
-		if user, err = s.directory.Met(r.Context(), user, id.Claims); err == nil && user.Disabled {
+		if user, err = s.directory.Met(r.Context(), user, id.Claims); err == nil && (user.Disabled || user.ID == "") {
 			err = cp.ErrForbidden
 		}
 	}
@@ -362,7 +362,7 @@ func (s *Server) handleCallback(w http.ResponseWriter, r *http.Request) {
 		// Antes de o login valer: quem saiu de um grupo não entra ainda com o time dele.
 		err = s.groups.Follow(r.Context(), user, groups)
 	}
-	if errors.Is(err, cp.ErrForbidden) || err == nil && user.ID == "" {
+	if errors.Is(err, cp.ErrForbidden) {
 		s.loginFailed(w, r, "not_allowed")
 		return
 	}

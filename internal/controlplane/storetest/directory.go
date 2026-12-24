@@ -200,16 +200,20 @@ func testDirectoryUsers(t *testing.T, s cp.Store) {
 	on, err := c.turn(made.User.ID, true, c.at)
 	c.check("reativar", err == nil && on.Released && !c.account(ana.ID).Disabled && on.User.BlockedAt != nil)
 
-	// Um login gravado ao mesmo tempo que o corte não volta a valer.
+	// Um login gravado ao mesmo tempo que o corte não volta a valer, nem o que existia antes dele.
 	late := func(cookie string) {
 		c.must(s.CreateWebLogin(ctx, cookie, cp.WebLogin{ID: "lgn-" + cookie, UserID: ana.ID, CreatedAt: c.at, LastSeenAt: c.at, ExpiresAt: c.at.Add(time.Hour)}))
+		c.must(s.CreateLoginStep(ctx, cookie, cp.LoginStep{UserID: ana.ID, ExpiresAt: c.at.Add(time.Hour)}))
 	}
 	gone := func(cookie string) bool {
 		_, err := s.FindWebLogin(ctx, cookie)
+		_, step := s.GetLoginStep(ctx, cookie, c.at) // a senha certa, à espera do segundo fator
+		c.check("o login e o que espera o código têm o mesmo fim", errors.Is(err, cp.ErrNotFound) == errors.Is(step, cp.ErrNotFound))
 		return errors.Is(err, cp.ErrNotFound)
 	}
+	late("antes")
 	_, err = c.turn(made.User.ID, false, c.at)
-	c.must(err)
+	c.check("o corte apaga o que havia", err == nil && gone("antes"))
 	late("repetido")
 	_, err = c.turn(made.User.ID, false, c.at)
 	c.check("a repetição apaga o login atrasado", err == nil && gone("repetido"))
