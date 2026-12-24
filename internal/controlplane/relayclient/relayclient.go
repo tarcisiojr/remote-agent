@@ -352,6 +352,22 @@ func (c *Client) dial(ctx context.Context, path string, query url.Values) (*webs
 	return websocket.Dial(ctx, u.String(), &websocket.DialOptions{HTTPClient: c.client, HTTPHeader: header})
 }
 
+// Editor abre um fluxo com o servidor SSH da sandbox. cp.ErrEditorOutdated é a que não o tem.
+func (c *Client) Editor(ctx context.Context, sandboxID string) (*websocket.Conn, error) {
+	conn, resp, err := c.dial(ctx, "/v1/sandboxes/"+url.PathEscape(sandboxID)+"/editor", nil)
+	if err == nil {
+		return conn, nil
+	}
+	if resp == nil || resp.StatusCode < http.StatusBadRequest {
+		return nil, fmt.Errorf("abrindo o editor da sandbox: %w", err)
+	}
+	refused := statusError(resp)
+	if status, ok := errors.AsType[*StatusError](refused); ok && status.Code == "sandbox_outdated" {
+		return nil, cp.ErrEditorOutdated
+	}
+	return nil, refused
+}
+
 // DialPort abre uma conexão com a porta TCP da sandbox, pelo Relay e pelo
 // agentd. É o que o proxy de preview usa no lugar de uma conexão de rede.
 func (c *Client) DialPort(ctx context.Context, sandboxID string, port int) (net.Conn, error) {

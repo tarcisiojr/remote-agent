@@ -10,7 +10,7 @@ import (
 // never são as ações que nenhum token faz, nem o de um administrador.
 var never = []Action{
 	ManageAccess, ManageAgents, ManageLimits, ManageNetwork, ManageRetention, ManageThemes, ManageOrganization, CreateTeam, UseAnyImage, RotateSigningKey, ManageImageExceptions, CleanImages,
-	ViewTeam, EditTeam, ManageMembers, PreviewSandbox, ReadTriggerSecret, FollowTask, RevokeToken,
+	ViewTeam, EditTeam, ManageMembers, PreviewSandbox, ConnectEditor, ReadTriggerSecret, FollowTask, RevokeToken,
 	ViewConnection, EditConnection, DeleteConnection, ChooseSandboxAccount, ChooseTriggerAccount,
 	// Os webhooks mandam dados para fora por conta própria: um token vazado
 	// deixaria um canal aberto depois de revogado.

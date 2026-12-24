@@ -121,6 +121,8 @@ var browserRoutes = []string{
 	// Passar um trabalho adiante, recebê-lo e ler o resumo dele.
 	"GET /sandboxes/{id}/handoff", "POST /sandboxes/{id}/handoff", "DELETE /sandboxes/{id}/handoff", "GET /sandboxes/{id}/brief", "GET /sandboxes/{id}/prompt",
 	"GET /handoffs", "POST /handoffs/{id}/accept", "POST /handoffs/{id}/refuse",
+	"GET /sandboxes/{id}/editor", "POST /sandboxes/{id}/editor", "DELETE /sandboxes/{id}/editor/{accessId}",
+	"POST /editor/access", "DELETE /editor/access", "GET /editor/connect",
 	"POST /sandboxes/{id}/previews", "GET /sandboxes/{id}/previews/{port}",
 	// Credenciais: segredos, contas de código, senha, tokens e o webhook.
 	"GET /secrets", "PUT /secrets/{name}", "DELETE /secrets/{name}",

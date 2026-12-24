@@ -50,6 +50,8 @@
     "sandbox": {
       "browser": false,
       "docker": false,
+      "editor": false,
+      "editorSeconds": 3600,
       "preview": false,
       "publishPrints": false,
       "taskVariables": false,

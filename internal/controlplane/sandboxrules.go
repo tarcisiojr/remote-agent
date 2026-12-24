@@ -10,7 +10,7 @@ import (
 
 // SandboxRules é o que a organização ou o time escolhe sobre as sandboxes. Campo
 // ausente herda: no time, da organização; na organização, o padrão, que permite, menos em
-// PublishPrints. O time só desliga.
+// PublishPrints e Editor. O time só desliga e encurta.
 type SandboxRules struct {
 	// Docker deixa criar sandboxes de blueprints com Docker. As que já existem
 	// ficam como estão.
@@ -27,6 +27,11 @@ type SandboxRules struct {
 	// PublishPrints deixa o agente publicar sozinho, no MR da tarefa, os prints que tirou,
 	// nos gatilhos que o ligam. Ao contrário das outras, vem desligada.
 	PublishPrints *bool `json:"publishPrints,omitempty"`
+	// Editor deixa a pessoa abrir a sandbox dela no editor da máquina, o que lhe dá um shell.
+	// Também vem desligada.
+	Editor *bool `json:"editor,omitempty"`
+	// EditorSeconds é por quanto tempo vale cada acesso.
+	EditorSeconds *int64 `json:"editorSeconds,omitempty"`
 }
 
 // SandboxPolicy é o que as sandboxes podem ter, com a origem de cada valor.
@@ -38,6 +43,9 @@ type SandboxPolicy struct {
 	TeamVariables Toggle `json:"teamVariables"`
 	TaskVariables Toggle `json:"taskVariables"`
 	PublishPrints Toggle `json:"publishPrints"`
+
+	Editor        Toggle  `json:"editor"`
+	EditorSeconds Setting `json:"editorSeconds"`
 }
 
 // EffectiveSandbox junta a organização e o time. team nil é um recurso pessoal.
@@ -49,7 +57,9 @@ func EffectiveSandbox(org SandboxRules, team *SandboxRules) SandboxPolicy {
 		value, origin := effective(standard, org, nil)
 		return onlyOff(Toggle{value, origin}, team)
 	}
+	seconds, origin := effective(int64(defaultEditorSeconds), org.EditorSeconds, nil)
 	return SandboxPolicy{
+		Editor: rule(false, org.Editor, team.Editor), EditorSeconds: atMost(Setting{seconds, origin}, team.EditorSeconds),
 		Docker: rule(true, org.Docker, team.Docker), Preview: rule(true, org.Preview, team.Preview), Browser: rule(true, org.Browser, team.Browser),
 		PublishPrints: rule(false, org.PublishPrints, team.PublishPrints),
 		TeamVariables: rule(true, org.TeamVariables, team.TeamVariables),

@@ -24,6 +24,7 @@ import (
 	"remote-agents/internal/controlplane/auth"
 	"remote-agents/internal/controlplane/blueprints"
 	"remote-agents/internal/controlplane/cptest"
+	"remote-agents/internal/controlplane/editor"
 	"remote-agents/internal/controlplane/images"
 	"remote-agents/internal/controlplane/memory"
 	"remote-agents/internal/controlplane/memstore"
@@ -170,6 +171,8 @@ func testServicesOn(prov provider.Provider, cfg cp.Config, db cp.Store, live cp.
 	groups.AccessChanged, groups.Leaving = func(ctx context.Context) { shares.Recheck(ctx); recorder.Recheck(ctx) }, shares.Leaving
 	return Services{
 		Sharing: shares, Recordings: recorder,
+		Sharing:   shares,
+		Editor:    editor.New(svc, echoSandbox{}, access.NewSessions(db, svc, log).Check, log),
 		Sandboxes: svc, Blueprints: blueprints.New(cfg, library, db, prov, svc, users, log),
 		Memories: memory.New(db, svc), Profiles: profiles.New(db, svc, library, nopApplier{}, log), Sessions: access.NewSessions(db, svc, log), Groups: access.NewGroups(db, svc, groups), Directory: scim.New(db, svc, log), Themes: themes.New(db, svc, log), Teams: groups, Tokens: tokens.New(db, svc, log),
 		Webhooks: webhooks.New(db, secrets.NewStore(secrets.NewMemory()), svc, sender, nil, log),

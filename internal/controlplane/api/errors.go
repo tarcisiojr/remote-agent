@@ -11,6 +11,7 @@ import (
 	cp "remote-agents/internal/controlplane"
 	"remote-agents/internal/controlplane/blueprints"
 	"remote-agents/internal/controlplane/connections"
+	"remote-agents/internal/controlplane/editor"
 	"remote-agents/internal/controlplane/mcpservers"
 	"remote-agents/internal/controlplane/network"
 	"remote-agents/internal/controlplane/sharing"
@@ -138,6 +139,16 @@ func writeDomainError(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusConflict, "personal_account", err.Error())
 	case errors.As(err, &rejected):
 		writeError(w, http.StatusBadGateway, rejected.Provider+"_error", err.Error())
+	case errors.Is(err, editor.ErrRejected):
+		writeError(w, http.StatusUnauthorized, "editor_access_ended", err.Error())
+	case errors.Is(err, editor.ErrTooMany):
+		writeError(w, http.StatusConflict, "editor_connections", err.Error())
+	case errors.As(err, new(*cp.EditorOffError)):
+		writeError(w, http.StatusForbidden, "editor_not_allowed", err.Error())
+	case errors.Is(err, cp.ErrEditorOutdated):
+		writeError(w, http.StatusConflict, "sandbox_outdated", err.Error())
+	case errors.Is(err, cp.ErrLoginEnded):
+		writeError(w, http.StatusUnauthorized, "unauthenticated", err.Error())
 	case errors.Is(err, cp.ErrSecretsUnavailable):
 		writeError(w, http.StatusBadGateway, "secrets_unavailable", err.Error())
 	case errors.Is(err, themes.ErrInvalid):

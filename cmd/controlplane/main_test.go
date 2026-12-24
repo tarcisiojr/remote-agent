@@ -22,6 +22,7 @@ import (
 	"remote-agents/internal/controlplane/access"
 	"remote-agents/internal/controlplane/automation"
 	"remote-agents/internal/controlplane/cptest"
+	"remote-agents/internal/controlplane/editor"
 	"remote-agents/internal/controlplane/memstore"
 	"remote-agents/internal/controlplane/preview"
 	"remote-agents/internal/controlplane/provider"
@@ -160,6 +161,114 @@ func TestMudancasDeAcessoConferemOsConvites(t *testing.T) {
 	recheckShares(&access.Sessions{}, func(context.Context) {}, &sharing.Service{}, people, auto)
 	if people.AccessChanged == nil || people.Leaving == nil || auto.TeamChanged == nil {
 		t.Error("alguém muda o acesso sem conferir os convites")
+	}
+}
+
+// silentSandbox é o Relay com uma sandbox que nunca fala.
+type silentSandbox struct{ url string }
+
+func (s silentSandbox) Editor(ctx context.Context, _ string) (*websocket.Conn, error) {
+	conn, _, err := websocket.Dial(ctx, s.url, nil)
+	return conn, err
+}
+
+// O editor aberto cai pelos mesmos avisos do terminal: o login que acaba, o time e a regra. O
+// relógio de verdade só chegaria à conferência de rotina meio minuto depois.
+func TestEditorAbertoCaiComOAcesso(t *testing.T) {
+	ctx, log := context.Background(), cptest.QuietLog()
+	sandbox := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if conn, err := websocket.Accept(w, r, nil); err == nil {
+			_, _, _ = conn.Read(context.Background())
+		}
+	}))
+	defer sandbox.Close()
+	type scene struct {
+		cptest.Env
+		sessions *access.Sessions
+		logins   *access.Service
+		people   *teams.Service
+		auto     *automation.Service
+		login    string
+	}
+	for name, do := range map[string]func(s scene) error{
+		"a pessoa sai":             func(s scene) error { return s.sessions.End(ctx, s.login) },
+		"a administração bloqueia": func(s scene) error { return s.logins.SetAccess(ctx, s.Admin, s.Ana.ID, cp.RoleDev, true) },
+		"a pessoa sai do time":     func(s scene) error { return s.people.Remove(ctx, s.Admin, "web", s.Ana.ID) },
+		"a regra desliga": func(s scene) error {
+			_, err := s.people.SetOrganization(ctx, s.Admin, "Acme", teams.PolicyChange{Sandbox: &cp.SandboxRules{Editor: new(false)}}, "")
+			return err
+		},
+		"o agendamento muda de time com as sandboxes": func(s scene) error {
+			// O que vale na sandbox mudou direto no banco: só o aviso do agendamento diz.
+			err := s.Store.SetOrganization(ctx, cp.Organization{Name: "Acme"})
+			s.auto.TeamChanged(ctx)
+			return err
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := scene{Env: cptest.Setup(t, nil, nil)}
+			s.Team(t, "web", map[*cp.User]cp.TeamRole{&s.Ana: cp.TeamMember})
+			sb := cp.Sandbox{ID: "sbx-web", OwnerID: s.Ana.ID, TeamID: "web", Blueprint: "linux-claude", State: cp.StateRunning}
+			if err := errors.Join(s.Store.CreateSandbox(ctx, sb, cp.Quota{}),
+				s.Store.SetOrganization(ctx, cp.Organization{Name: "Acme", Policy: cp.TeamPolicy{Sandbox: cp.SandboxRules{Editor: new(true)}}})); err != nil {
+				t.Fatal(err)
+			}
+			s.sessions, s.logins, s.people = access.NewSessions(s.Store, s.Svc, log), access.New(s.Svc, s.Store, nil), teams.New(s.Store, s.Svc, cptest.NoAccounts{})
+			shares, directory := sharing.New(s.Store, s.Svc, nil, nil, nil, log), scim.New(s.Store, s.Svc, log)
+			editors := editor.New(s.Svc, silentSandbox{"ws" + strings.TrimPrefix(sandbox.URL, "http")}, s.sessions.Check, log)
+			defer editors.Close()
+			recheck := func(ctx context.Context) { editors.Recheck(); shares.Recheck(ctx) }
+			wireLogins(s.sessions, s.logins, directory, s.Svc, recheck, nil, preview.Config{})
+			s.auto = &automation.Service{}
+			recheckShares(s.sessions, recheck, shares, s.people, s.auto)
+
+			token, _, err := s.sessions.Start(ctx, s.Ana, false, "Firefox/140.0 (Linux)", "")
+			if err != nil {
+				t.Fatal(err)
+			}
+			s.login = token
+			_, login, err := s.sessions.Find(ctx, token)
+			if err != nil {
+				t.Fatal(err)
+			}
+			code, err := editors.NewCode(ctx, s.Ana, login.ID, sb.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			credential, err := editors.Exchange(ctx, code.Code, "")
+			if err != nil {
+				t.Fatal(err)
+			}
+			front := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				open, err := editors.Open(r.Context(), credential.Token)
+				if err != nil {
+					http.Error(w, err.Error(), http.StatusConflict)
+					return
+				}
+				conn, _ := websocket.Accept(w, r, nil)
+				open.Carry(r.Context(), conn)
+			}))
+			defer front.Close()
+			limit, stop := context.WithTimeout(ctx, 10*time.Second) // menos que a conferência de rotina
+			defer stop()
+			conn, _, err := websocket.Dial(limit, "ws"+strings.TrimPrefix(front.URL, "http"), nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer conn.CloseNow()
+			if err := do(s); err != nil {
+				t.Fatal(err)
+			}
+			if _, _, err := conn.Read(limit); websocket.CloseStatus(err) != websocket.StatusPolicyViolation {
+				t.Errorf("a conexão continuou: %v", err)
+			}
+			if again, err := editors.Open(ctx, credential.Token); !errors.Is(err, editor.ErrRejected) {
+				t.Errorf("a credencial ainda vale: %v", err)
+				if err == nil {
+					again.Drop()
+				}
+			}
+		})
 	}
 }
 

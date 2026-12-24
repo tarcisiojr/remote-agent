@@ -72,6 +72,8 @@
     "sandbox": {
       "browser": true,
       "docker": true,
+      "editor": false,
+      "editorSeconds": 28800,
       "preview": true,
       "publishPrints": false,
       "taskVariables": true,

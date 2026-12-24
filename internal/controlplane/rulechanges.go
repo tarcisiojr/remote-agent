@@ -204,6 +204,21 @@ var ruleLoosens = map[string]loosens{
 		}
 		return allows(to) && !allows(from)
 	},
+	"sandbox.editor": func(from, to TeamPolicy, team bool) bool {
+		allows := func(p TeamPolicy) bool {
+			return p.Sandbox.Editor == nil && team || p.Sandbox.Editor != nil && *p.Sandbox.Editor
+		}
+		return allows(to) && !allows(from)
+	},
+	"sandbox.editorSeconds": func(from, to TeamPolicy, team bool) bool {
+		size := func(p TeamPolicy) int64 {
+			if team && p.Sandbox.EditorSeconds == nil {
+				return MaxEditorSeconds
+			}
+			return EffectiveSandbox(p.Sandbox, nil).EditorSeconds.Value
+		}
+		return size(to) > size(from)
+	},
 	// Guardar por mais tempo o que a tela mostrou abre.
 	"limits.printKeep": lasts(func(l TeamLimits) *int64 { return l.PrintKeep }, false),
 	// No time, não escolher é o mais aberto.

@@ -11,6 +11,7 @@ import (
 // O que segura uma sandbox ligada.
 const (
 	AwakeTerminal = "terminal" // alguém está com o terminal aberto
+	AwakeEditor   = "editor"   // o dono está com a sandbox aberta no editor
 	AwakeBusy     = "busy"     // o agente roda um comando
 	AwakeKept     = "kept"     // o dono mandou manter
 	AwakeUnseen   = "unseen"   // desconectada: na dúvida, fica ligada
@@ -20,7 +21,7 @@ const (
 type Lifecycle struct {
 	// SuspendAt é quando ela será suspensa se nada acontecer.
 	SuspendAt *time.Time `json:"suspendAt,omitempty"`
-	// Awake diz o que a segura ligada: terminal, busy, kept ou unseen.
+	// Awake diz o que a segura ligada: terminal, editor, busy, kept ou unseen.
 	Awake string `json:"awake,omitempty"`
 	// DeleteAt é quando ela será apagada se ninguém voltar.
 	DeleteAt *time.Time `json:"deleteAt,omitempty"`
@@ -95,6 +96,9 @@ func (p Policy) keptUntil(sb Sandbox) time.Time {
 // ainda não tem sessões.
 func lastUse(sb Sandbox, live LiveSandbox) (last time.Time, awake string) {
 	last = sb.UpdatedAt
+	if live.Editors > 0 {
+		return last, AwakeEditor
+	}
 	for _, session := range live.Sessions {
 		switch {
 		case session.Attached > 0:

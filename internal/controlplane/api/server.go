@@ -22,6 +22,7 @@ import (
 	"remote-agents/internal/controlplane/authorship"
 	"remote-agents/internal/controlplane/automation"
 	"remote-agents/internal/controlplane/blueprints"
+	"remote-agents/internal/controlplane/editor"
 	"remote-agents/internal/controlplane/memory"
 	"remote-agents/internal/controlplane/preview"
 	"remote-agents/internal/controlplane/profiles"
@@ -90,6 +91,7 @@ type Services struct {
 	Sharing   *sharing.Service
 	// Recordings grava as sessões e mostra as gravações.
 	Recordings *recordings.Service
+	Editor     *editor.Service
 }
 
 // Server agrupa as dependências dos handlers.
@@ -108,6 +110,7 @@ type Server struct {
 	webhooks   *webhooks.Service
 	sharing    *sharing.Service
 	recordings *recordings.Service
+	editor     *editor.Service
 	auth       auth.Authenticator // nil se a instalação só tem login próprio
 	logins     *LoginRoutes
 	relay      Relay
@@ -127,7 +130,7 @@ type Extension interface {
 
 // New cria o servidor da API.
 func New(cfg Config, services Services, authn auth.Authenticator, relay Relay, log *slog.Logger, ext ...Extension) *Server {
-	s := &Server{cfg: cfg, svc: services.Sandboxes, blueprints: services.Blueprints, memories: services.Memories, profiles: services.Profiles, sessions: services.Sessions, groups: services.Groups, directory: services.Directory, themes: services.Themes, teams: services.Teams, tokens: services.Tokens, webhooks: services.Webhooks, sharing: services.Sharing, recordings: services.Recordings, auth: authn, relay: relay, ext: ext, log: log, now: time.Now}
+	s := &Server{cfg: cfg, svc: services.Sandboxes, blueprints: services.Blueprints, memories: services.Memories, profiles: services.Profiles, sessions: services.Sessions, groups: services.Groups, directory: services.Directory, themes: services.Themes, teams: services.Teams, tokens: services.Tokens, webhooks: services.Webhooks, sharing: services.Sharing, recordings: services.Recordings, editor: services.Editor, auth: authn, relay: relay, ext: ext, log: log, now: time.Now}
 	if cfg.Preview != nil {
 		cfg.Preview.UseGuests(s.previewGuest)
 	}
@@ -148,6 +151,7 @@ func (s *Server) Handler() http.Handler {
 	s.printRoutes(mux)
 	s.shareRoutes(mux)
 	s.recordingRoutes(mux)
+	s.editorRoutes(mux)
 	s.handoffRoutes(mux)
 	s.blueprintRoutes(mux)
 	s.upkeepRoutes(mux)
@@ -225,10 +229,7 @@ func loginFrom(r *http.Request) cp.WebLogin {
 // anti-CSRF. Um token de API não entra aqui: quem o aceita é userOrToken.
 func (s *Server) User(next http.HandlerFunc) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if token, ok := platformToken(r); ok {
-			if _, ok := s.tokenUser(w, r, token); ok {
-				writeError(w, http.StatusForbidden, "token_not_allowed", "esta rota não aceita token de API; use a interface")
-			}
+		if s.refusedToken(w, r) {
 			return
 		}
 		if s.loginToken(r) == "" {
@@ -255,6 +256,18 @@ func (s *Server) User(next http.HandlerFunc) http.Handler {
 		}
 		next(w, withUser(r.WithContext(context.WithValue(r.Context(), loginCtxKey{}, login)), user))
 	})
+}
+
+// refusedToken responde a quem usou um token de API numa rota que não o aceita.
+func (s *Server) refusedToken(w http.ResponseWriter, r *http.Request) bool {
+	token, ok := platformToken(r)
+	if !ok {
+		return false
+	}
+	if _, ok := s.tokenUser(w, r, token); ok {
+		writeError(w, http.StatusForbidden, "token_not_allowed", "esta rota não aceita token de API; use a interface")
+	}
+	return true
 }
 
 // sessionLogin devolve a pessoa e o login do pedido; cp.ErrLoginEnded, se ele não tem um

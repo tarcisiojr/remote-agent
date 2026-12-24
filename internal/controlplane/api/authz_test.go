@@ -158,6 +158,7 @@ var routeAccess = map[string]struct {
 	"DELETE /sandboxes/{id}":                                  {"", []string{"dona", "maintainer", "admin"}},
 	"POST /sandboxes/{id}/blueprints":                         {`{"name":"x"}`, []string{"dona"}},
 	"POST /sandboxes/{id}/merge-requests":                     {`{"title":"x"}`, []string{"dona"}},
+	"GET /sandboxes/{id}/editor":                              {"", []string{"dona"}},
 	"POST /sandboxes/{id}/previews":                           {`{"port":3000}`, []string{"dona"}},
 	"POST /sandboxes/{id}/sessions":                           {`{"name":"s"}`, []string{"dona"}},
 	"DELETE /sandboxes/{id}/sessions/{name}":                  {"", []string{"dona"}},
@@ -365,6 +366,8 @@ var otherRoutes = map[string]string{
 	"DELETE /secrets/{name}":                       "o nome é procurado só entre as variáveis de quem pede",
 	"GET /themes/{id}/theme.css":                   "os temas são de toda a organização",
 	"GET /shared-sessions/{id}/preview":            "responde páginas; ver TestPreviewDoConvitePelaAPI",
+	"POST /sandboxes/{id}/editor":                  "a regra vem desligada; ver TestEditorPelaAPI",
+	"DELETE /sandboxes/{id}/editor/{accessId}":     "o acesso é procurado só entre os da sandbox; ver TestEditorPelaAPI",
 	"GET /sandboxes/{id}/previews/{port}":          "responde páginas; ver TestEnderecoFixoPassaPelaPlataforma",
 	"GET /connection-authorizations/{id}":          "a autorização é procurada só entre as da sessão de quem pede; ver TestConectarPelaAplicacaoNaAPI",
 	"POST /connection-authorizations/{id}/confirm": "a autorização é procurada só entre as da sessão de quem pede",
@@ -444,6 +447,9 @@ var organizationRoutes = map[string]struct {
 // openRoutes atendem qualquer pessoa logada, e por que isso não mostra nem muda o
 // que é de outra.
 var openRoutes = map[string]string{
+	"POST /editor/access":                   "vale o código, e não o login; ver TestEditorPelaAPI",
+	"DELETE /editor/access":                 "vale a credencial, e não o login; ver TestEditorPelaAPI",
+	"GET /editor/connect":                   "vale a credencial, e não o login; ver TestEditorPelaAPI",
 	"GET /me":                               "a própria pessoa",
 	"PUT /me/password":                      "a própria pessoa",
 	"GET /me/logins":                        "só os da própria pessoa; ver TestOndeEstouConectado",

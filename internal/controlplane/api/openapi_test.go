@@ -195,6 +195,7 @@ var answered sync.Map
 // unanswered são as que nenhum teste daqui faz responder como de verdade.
 var unanswered = []string{
 	"DELETE /api/v1/sandboxes/{id}/sessions/{name}",       // quem responde é o Relay
+	"GET /api/v1/editor/connect",                          // WebSocket
 	"GET /api/v1/sandboxes/{id}/sessions/{name}/terminal", // WebSocket
 	"GET /api/v1/shared-sessions/{id}/control",            // WebSocket
 	"GET /api/v1/shared-sessions/{id}/terminal",           // WebSocket

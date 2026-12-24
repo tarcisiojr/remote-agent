@@ -43,6 +43,8 @@ type LiveSandbox struct {
 	Attachments bool `json:"attachments,omitempty"`
 	// Variables diz se a sandbox busca as variáveis dela, de time e de repositório.
 	Variables bool `json:"variables,omitempty"`
+	// Editors é quantas conexões de editor o dono tem abertas, como o Relay as conta.
+	Editors int `json:"editors,omitempty"`
 }
 
 // LiveSource consulta o Relay.

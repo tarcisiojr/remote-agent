@@ -94,6 +94,7 @@ import (
 	"remote-agents/internal/controlplane/blueprints"
 	conversation "remote-agents/internal/controlplane/chat"
 	"remote-agents/internal/controlplane/connections"
+	"remote-agents/internal/controlplane/editor"
 	"remote-agents/internal/controlplane/github"
 	"remote-agents/internal/controlplane/gitlab"
 	"remote-agents/internal/controlplane/googlechat"
@@ -345,7 +346,8 @@ func run(log *slog.Logger) error {
 	sessions := access.NewSessions(store, svc, log)
 	directory := scim.New(store, svc, log)
 	directory.Meter = measures
-	recheck := func(ctx context.Context) { shares.Recheck(ctx); recorder.Recheck(ctx) }
+	editors := editor.New(svc, relay, sessions.Check, log)
+	recheck := func(ctx context.Context) { editors.Recheck(); shares.Recheck(ctx); recorder.Recheck(ctx) }
 	previews := wireLogins(sessions, logins, directory, svc, recheck, relay, preview.Config{
 		Domain:   os.Getenv("CP_PREVIEW_DOMAIN"),
 		Secure:   os.Getenv("CP_SECURE_COOKIES") == "true",
@@ -392,7 +394,7 @@ func run(log *slog.Logger) error {
 		AllowedOrigins: split(os.Getenv("CP_ALLOWED_ORIGINS")),
 		SecureCookies:  os.Getenv("CP_SECURE_COOKIES") == "true",
 		Preview:        previews,
-	}, api.Services{Sandboxes: svc, Blueprints: blueprints, Memories: memory.New(store, svc), Profiles: profiles, Sessions: sessions, Groups: groups, Directory: directory, Themes: themes.New(store, svc, log), Teams: people, Sharing: shares, Recordings: recorder, Tokens: apiTokens, Webhooks: hooks}, authn, relay, log,
+	}, api.Services{Sandboxes: svc, Blueprints: blueprints, Memories: memory.New(store, svc), Profiles: profiles, Sessions: sessions, Groups: groups, Directory: directory, Themes: themes.New(store, svc, log), Teams: people, Sharing: shares, Recordings: recorder, Editor: editors, Tokens: apiTokens, Webhooks: hooks}, authn, relay, log,
 		api.HealthRoutes{Checker: sources.Health},
 		&api.Integrations{Secrets: userSecrets, Connections: accounts},
 		&api.VariableRoutes{Variables: vars},
@@ -416,6 +418,7 @@ func run(log *slog.Logger) error {
 	turn.retire()
 	drain, wait := turn.drain()
 	shutDown(log, httpSrv, drain, wait, together(accounts.Close, servers.Close),
+		editors.Close,
 		conversations.Wait, // antes das tarefas: responde a quem já mandou uma mensagem
 		recorder.Wait,
 		automation.Wait, // antes do serviço: as tarefas abrem trabalho nele
@@ -819,8 +822,8 @@ func networkService(store cp.Store, svc *cp.Service, library *blueprints.Library
 	return n
 }
 
-// wireLogins faz o que fica aberto acabar com o login: os previews, que ela cria, e as
-// sessões de outras pessoas. Faz também quem perde o acesso perder as sandboxes.
+// wireLogins faz o que fica aberto acabar com o login: os previews, que ela cria, e o que
+// recheck confere: os editores, as sessões de outras pessoas e as gravações. Faz também quem perde o acesso perder as sandboxes.
 func wireLogins(sessions *access.Sessions, logins *access.Service, directory *scim.Service, svc *cp.Service, recheck func(context.Context), relay preview.Dialer, cfg preview.Config) *preview.Proxy {
 	cutOff := func(ctx context.Context, userID string) {
 		recheck(ctx) // antes, para quem acompanhava saber o motivo certo
@@ -839,8 +842,8 @@ func wireLogins(sessions *access.Sessions, logins *access.Service, directory *sc
 }
 
 // recheckShares faz quem muda pessoas, times e regras, ou leva sandboxes para outro time,
-// conferir na hora o que as sessões mostram a outras pessoas e o que se grava. As regras valem também para os
-// logins, que avisam as sessões e os previews.
+// conferir na hora o que recheck cobre: os editores, o que as sessões mostram a outras pessoas e
+// o que se grava. As regras valem também para os logins, que avisam as sessões e os previews.
 func recheckShares(sessions *access.Sessions, recheck func(context.Context), shares *sharing.Service, people *teams.Service, auto *automation.Service) {
 	people.AccessChanged, people.Leaving = sessions.Recheck, shares.Leaving
 	auto.TeamChanged = recheck

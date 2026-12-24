@@ -221,6 +221,43 @@ func TestDialPort(t *testing.T) {
 	}
 }
 
+func TestEditorPeloRelay(t *testing.T) {
+	relay := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.Header.Get("Authorization") != "Bearer tok":
+			w.WriteHeader(http.StatusUnauthorized)
+		case r.URL.Path == "/v1/sandboxes/sbx-1/editor":
+			if c, err := websocket.Accept(w, r, nil); err == nil {
+				c.Close(websocket.StatusNormalClosure, "")
+			}
+		case r.URL.Path == "/v1/sandboxes/sbx-antiga/editor":
+			w.WriteHeader(http.StatusConflict)
+			_, _ = io.WriteString(w, `{"error":{"code":"sandbox_outdated","message":"x"}}`)
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	c, err := New(relay.URL, "tok", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	conn, err := c.Editor(t.Context(), "sbx-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	conn.CloseNow()
+	if _, err := c.Editor(t.Context(), "sbx-antiga"); !errors.Is(err, cp.ErrEditorOutdated) {
+		t.Errorf("sandbox de antes: %v", err)
+	}
+	if _, err := c.Editor(t.Context(), "sbx-2"); err == nil || errors.Is(err, cp.ErrEditorOutdated) {
+		t.Errorf("desligada: %v", err)
+	}
+	relay.Close()
+	if _, err := c.Editor(t.Context(), "sbx-1"); err == nil {
+		t.Error("sem o Relay")
+	}
+}
+
 func TestVariaveisDaSandbox(t *testing.T) {
 	var got []string
 	relay := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

@@ -3603,6 +3603,115 @@
           "sandboxes"
         ]
       },
+      "EditorAccess": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "device": {
+            "type": "string"
+          },
+          "startedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "connections": {
+            "type": "integer"
+          },
+          "lastUsedAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "startedAt",
+          "expiresAt",
+          "connections"
+        ]
+      },
+      "EditorCode": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "code",
+          "expiresAt"
+        ]
+      },
+      "EditorCredential": {
+        "type": "object",
+        "properties": {
+          "token": {
+            "type": "string"
+          },
+          "sandboxId": {
+            "type": "string"
+          },
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "token",
+          "sandboxId",
+          "expiresAt"
+        ]
+      },
+      "EditorExchangeInput": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "device": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
+      "EditorState": {
+        "type": "object",
+        "properties": {
+          "allowed": {
+            "$ref": "#/components/schemas/Toggle"
+          },
+          "seconds": {
+            "$ref": "#/components/schemas/Setting"
+          },
+          "limit": {
+            "type": "integer"
+          },
+          "accesses": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EditorAccess"
+            }
+          }
+        },
+        "required": [
+          "allowed",
+          "seconds",
+          "limit",
+          "accesses"
+        ]
+      },
       "EndedLogins": {
         "type": "object",
         "properties": {
@@ -9467,6 +9576,12 @@
           },
           "publishPrints": {
             "$ref": "#/components/schemas/Toggle"
+          },
+          "editor": {
+            "$ref": "#/components/schemas/Toggle"
+          },
+          "editorSeconds": {
+            "$ref": "#/components/schemas/Setting"
           }
         },
         "required": [
@@ -9475,7 +9590,9 @@
           "browser",
           "teamVariables",
           "taskVariables",
-          "publishPrints"
+          "publishPrints",
+          "editor",
+          "editorSeconds"
         ]
       },
       "SandboxRules": {
@@ -9515,6 +9632,18 @@
             "type": [
               "null",
               "boolean"
+            ]
+          },
+          "editor": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
+          "editorSeconds": {
+            "type": [
+              "null",
+              "integer"
             ]
           }
         }
@@ -9556,6 +9685,18 @@
             "type": [
               "null",
               "boolean"
+            ]
+          },
+          "editor": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
+          "editorSeconds": {
+            "type": [
+              "null",
+              "integer"
             ]
           }
         },
@@ -18672,6 +18813,108 @@
         ]
       }
     },
+    "/api/v1/editor/access": {
+      "delete": {
+        "description": "É o `ra-editor` que chama, com a credencial em `Authorization: Bearer`.\n\nSó pelo navegador: não aceita token de API.",
+        "operationId": "deleteEditorAccess",
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Encerra o acesso da credencial",
+        "tags": [
+          "editor"
+        ]
+      },
+      "post": {
+        "description": "É o `ra-editor` que chama, sem login: vale o código. A credencial só abre a sandbox do código.\n\nSó pelo navegador: não aceita token de API.",
+        "operationId": "postEditorAccess",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "allOf": [
+                  {
+                    "$ref": "#/components/schemas/EditorExchangeInput"
+                  },
+                  {
+                    "required": [
+                      "code"
+                    ]
+                  }
+                ]
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EditorCredential"
+                }
+              }
+            },
+            "description": "Created"
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Troca o código pela credencial do editor",
+        "tags": [
+          "editor"
+        ]
+      }
+    },
+    "/api/v1/editor/connect": {
+      "get": {
+        "description": "WebSocket com o SSH em quadros binários. É o `ra-editor` que chama, com a credencial em `Authorization: Bearer`.\n\nSó pelo navegador: não aceita token de API.",
+        "operationId": "getEditorConnect",
+        "responses": {
+          "101": {
+            "description": "Switching Protocols"
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Liga o editor ao servidor SSH da sandbox",
+        "tags": [
+          "editor"
+        ]
+      }
+    },
     "/api/v1/handoffs": {
       "get": {
         "description": "Só pelo navegador: não aceita token de API.",
@@ -26739,6 +26982,134 @@
           }
         ],
         "summary": "Diz ao dono quanto a sandbox custou até agora",
+        "tags": [
+          "sandboxes"
+        ]
+      }
+    },
+    "/api/v1/sandboxes/{id}/editor": {
+      "get": {
+        "description": "Só para quem é dono da sandbox. Diz também se as regras deixam usar o editor.\n\nSó pelo navegador: não aceita token de API.",
+        "operationId": "getSandboxesByIdEditor",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EditorState"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Mostra os editores ligados à sandbox",
+        "tags": [
+          "sandboxes"
+        ]
+      },
+      "post": {
+        "description": "Só para quem é dono da sandbox, com ela ligada. O código serve uma vez, em até 5 minutos, e substitui o que ainda não foi usado.\n\nSó pelo navegador: não aceita token de API.",
+        "operationId": "postSandboxesByIdEditor",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EditorCode"
+                }
+              }
+            },
+            "description": "Created"
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Cria o código que liga um editor à sandbox",
+        "tags": [
+          "sandboxes"
+        ]
+      }
+    },
+    "/api/v1/sandboxes/{id}/editor/{accessId}": {
+      "delete": {
+        "description": "Só pelo navegador: não aceita token de API.",
+        "operationId": "deleteSandboxesByIdEditorByAccessId",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "accessId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Encerra um acesso de editor e derruba as conexões dele",
         "tags": [
           "sandboxes"
         ]

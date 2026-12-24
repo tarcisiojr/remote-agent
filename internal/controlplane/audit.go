@@ -14,7 +14,7 @@ var Platform = User{Name: "Plataforma"}
 // outras pode trazer texto das sessões, das tarefas ou das notas, e só quem fez
 // a ação o lê, na lista fechada abaixo.
 var openDetails = []string{
-	"sandbox.create", "sandbox.claim", "sandbox.move", "sandbox.delete", "sandbox.preview",
+	"sandbox.create", "sandbox.claim", "sandbox.move", "sandbox.delete", "sandbox.preview", "sandbox.editor_open", "sandbox.editor_end",
 	"sandbox.delete_notice", "sandbox.delete_hold", "sandbox.delete_expired", "sandbox.keep_on", "sandbox.resize", "sandbox.access_reused", "sandbox.access_stale", "sandbox.access_repeated",
 	"session.create", "session.create_by_agent", "session.kill",
 	"session.share", "session.unshare", "session.share_end", "session.watch_open", "session.watch_close",

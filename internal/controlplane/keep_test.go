@@ -124,6 +124,10 @@ func TestPorQueEQuandoSeraSuspensa(t *testing.T) {
 			t.Errorf("%q: %+v", want, l)
 		}
 	}
+	live.list[0].Editors = 1 // quem edita à mão não abre sessão nem terminal
+	if l := view(); l.Awake != cp.AwakeEditor || l.SuspendAt != nil {
+		t.Errorf("com o editor ligado: %+v", l)
+	}
 	setLimits(t, e, func(l *cp.Limits) { l.IdleSuspend = 0 })
 	if l := view(); l != (cp.Lifecycle{}) {
 		t.Errorf("suspensão desligada: %+v", l)
