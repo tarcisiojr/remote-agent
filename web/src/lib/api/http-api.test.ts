@@ -710,6 +710,13 @@ it("cuida da organização, dos times e dos membros", async () => {
     'PUT /api/v1/teams/t1/members/u1 {"role":"maintainer"}',
     "DELETE /api/v1/teams/t1/members/u1",
   ])
+  // Sem dizer nada do editor, ele ficaria como está, e a tela não voltaria a herdar.
+  await api.updateTeam("t1", { name: "Web", policy: { ...policy, sandbox: { docker: false, editorSeconds: 900 } } })
+  expect(JSON.parse(String(calls.at(-1)?.[1]?.body)).policy.sandbox).toEqual({
+    docker: false,
+    editor: null,
+    editorSeconds: 900,
+  })
 })
 
 it("chama as rotas dos webhooks", async () => {

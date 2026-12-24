@@ -2,7 +2,9 @@
 package teams
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
@@ -129,7 +131,9 @@ type PolicyChange struct {
 	Sharing *cp.Sharing `json:"sharing,omitempty"`
 	// Git ausente fica como está; vazio, volta a herdar tudo.
 	Git *cp.GitRules `json:"git,omitempty"`
-	// Sandbox ausente fica como está; vazio, volta a herdar tudo.
+	// Sandbox ausente fica como está; vazio, volta a herdar tudo, menos editor e editorSeconds.
+	// Esses dois, ausentes, ficam como estão, e com null voltam a herdar: quem não os conhece
+	// não reabre um time fechado.
 	Sandbox *cp.SandboxRules `json:"sandbox,omitempty"`
 	// Blueprints ausente fica como está; vazio, volta a herdar tudo.
 	Blueprints *cp.BlueprintRules `json:"blueprints,omitempty"`
@@ -143,6 +147,27 @@ type PolicyChange struct {
 	Split *cp.SplitRules `json:"split,omitempty"`
 	// Login é só da organização. Ausente fica como está; vazio, volta ao padrão.
 	Login *cp.LoginRules `json:"login,omitempty"`
+
+	// editorUnsaid e editorSecondsUnsaid dizem que o JSON trouxe sandbox sem esses campos.
+	editorUnsaid, editorSecondsUnsaid bool
+}
+
+// UnmarshalJSON separa, nas regras do editor, o campo ausente do null.
+func (c *PolicyChange) UnmarshalJSON(data []byte) error {
+	type plain PolicyChange
+	dec := json.NewDecoder(bytes.NewReader(data))
+	dec.DisallowUnknownFields() // o de fora não vale aqui dentro
+	if err := dec.Decode((*plain)(c)); err != nil {
+		return err
+	}
+	var said struct {
+		Sandbox struct{ Editor, EditorSeconds json.RawMessage }
+	}
+	if err := json.Unmarshal(data, &said); err != nil {
+		return err
+	}
+	c.editorUnsaid, c.editorSecondsUnsaid = said.Sandbox.Editor == nil, said.Sandbox.EditorSeconds == nil
+	return nil
 }
 
 func (c PolicyChange) apply(p cp.TeamPolicy) (cp.TeamPolicy, error) {
@@ -181,7 +206,17 @@ func (c PolicyChange) apply(p cp.TeamPolicy) (cp.TeamPolicy, error) {
 		p.Git = *c.Git
 	}
 	if c.Sandbox != nil {
-		p.Sandbox = *c.Sandbox
+		if err := c.Sandbox.Check(); err != nil {
+			return cp.TeamPolicy{}, err
+		}
+		next := *c.Sandbox
+		if c.editorUnsaid {
+			next.Editor = p.Sandbox.Editor
+		}
+		if c.editorSecondsUnsaid {
+			next.EditorSeconds = p.Sandbox.EditorSeconds
+		}
+		p.Sandbox = next
 	}
 	if c.Blueprints != nil {
 		if err := c.Blueprints.Check(); err != nil {

@@ -138,6 +138,11 @@ async function listAll<T>(path: string, fetcher: typeof fetch): Promise<T[]> {
   return all
 }
 
+/** Nas regras do editor, o campo ausente fica como está: para voltar a herdar, é preciso dizer. */
+const toSend = ({ sandbox, ...policy }: TeamPolicy) => ({
+  ...policy,
+  sandbox: sandbox && { ...sandbox, editor: sandbox.editor ?? null, editorSeconds: sandbox.editorSeconds ?? null },
+})
 const team = (id: string) => `/v1/teams/${encodeURIComponent(id)}`
 const webhook = (id: string) => `/v1/webhooks/${encodeURIComponent(id)}`
 const connections = (teamId?: string) => (teamId ? `${team(teamId)}/connections` : "/v1/connections")
@@ -287,7 +292,8 @@ export function createHttpApi(fetcher: typeof fetch = fetch): PlatformApi {
     getWebhookPolicy: () => request("/v1/webhook-policy", undefined, fetcher),
     setWebhookPolicy: (policy) => mutate("/v1/webhook-policy", "PUT", policy, fetcher),
     getOrganization: () => request("/v1/organization", undefined, fetcher),
-    setOrganization: (organization) => mutate("/v1/organization", "PUT", organization, fetcher),
+    setOrganization: (organization) =>
+      mutate("/v1/organization", "PUT", { ...organization, policy: toSend(organization.policy) }, fetcher),
     listTeams: () => listAll<Team>("/v1/teams", fetcher),
     createTeam: (name) => mutate("/v1/teams", "POST", { name }, fetcher),
     exportPolicy: () => request("/v1/organization/policy-file", undefined, fetcher),
@@ -300,7 +306,8 @@ export function createHttpApi(fetcher: typeof fetch = fetch): PlatformApi {
     getTeamRepos: (id) => request(`${team(id)}/repositories`, undefined, fetcher),
     setTeamRepos: (id, change) => mutate(`${team(id)}/repositories`, "PUT", change, fetcher),
     getTeamReposImpact: (id, rule) => mutate(`${team(id)}/repositories/impact`, "POST", rule, fetcher),
-    updateTeam: (id, { name, policy, revision }) => mutate(team(id), "PUT", { name, policy, revision }, fetcher),
+    updateTeam: (id, { name, policy, revision }) => 
+      mutate(team(id), "PUT", { name, policy: toSend(policy), revision }, fetcher),
     deleteTeam: (id) => mutate(team(id), "DELETE", undefined, fetcher),
     listTeamMembers: (teamId) => listAll<TeamMember>(`${team(teamId)}/members`, fetcher),
     addTeamMember: (teamId, email, role) => mutate(`${team(teamId)}/members`, "POST", { email, role }, fetcher),
