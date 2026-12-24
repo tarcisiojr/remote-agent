@@ -40,6 +40,9 @@ type hookState struct {
 	Pending map[string]notice `json:"pending,omitempty"`
 	// Finished é como o último turno terminou.
 	Finished *notice `json:"finished,omitempty"`
+	// Reply é a resposta do agente nesse fim, cortada em protocol.MaxReply (ReplyCut).
+	Reply    string `json:"reply,omitempty"`
+	ReplyCut bool   `json:"replyCut,omitempty"`
 	// Asked é a pergunta feita com ask_human neste turno: quando ele termina, a
 	// sessão espera a resposta, em vez de só ter terminado.
 	Asked *notice `json:"asked,omitempty"`
@@ -157,6 +160,8 @@ func (s *hookState) apply(in hookInput, now time.Time) {
 		}
 		asked := s.Asked
 		s.Pending, s.Finished, s.Asked = nil, &notice{Kind: protocol.AlertDone, Text: firstLine(in.LastMessage), At: now}, nil
+		s.Reply = cutText(in.LastMessage, protocol.MaxReply)
+		s.ReplyCut = len(s.Reply) < len(in.LastMessage)
 		s.Working = len(in.BackgroundJob) > 0 || s.Queued // volta sozinho
 		s.Queued = false
 		if in.Event == "StopFailure" {

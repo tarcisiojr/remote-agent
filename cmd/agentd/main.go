@@ -202,7 +202,7 @@ func run(log *slog.Logger) error {
 	}
 	setupLog := filepath.Join(filepath.Dir(attachments), "setup.log")
 	workspace := agentd.Workspace{Dir: workdir, Activity: hooks.Activity}
-	answer := workspace.Answer
+	answer := hooks.WithReplies(workspace.Answer)
 	trial, err := trialOf(workspace, setupLog)
 	if err != nil {
 		return err
