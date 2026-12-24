@@ -654,6 +654,19 @@ export function createHttpApi(fetcher: typeof fetch = fetch): PlatformApi {
       mutate(`${received(shareId)}/${encodeURIComponent(id)}`, "DELETE", undefined, fetcher),
     acceptSuggestion: (sandboxId, id, req) => mutate(`${suggestion(sandboxId, id)}/accept`, "POST", req, fetcher),
     refuseSuggestion: (sandboxId, id) => mutate(`${suggestion(sandboxId, id)}/refuse`, "POST", undefined, fetcher),
+    getSandboxEditors: (sandboxId) => request(`${sbx(sandboxId)}/editor`, undefined, fetcher),
+    createEditorCode: (sandboxId) => mutate(`${sbx(sandboxId)}/editor`, "POST", undefined, fetcher),
+    endEditor: (sandboxId, id) =>
+      mutate(`${sbx(sandboxId)}/editor/${encodeURIComponent(id)}`, "DELETE", undefined, fetcher),
+    async listEditorDownloads() {
+      const res = await fetcher("/downloads/SHA256SUMS")
+      if (res.status === 404) return []
+      if (!res.ok) throw new ApiError(res.status, "unavailable", "Não foi possível ler a lista de programas.")
+      // Um servidor que responde a página da interface a tudo também não tem o programa.
+      return [...(await res.text()).matchAll(/^([0-9a-f]{64}) [ *](ra-editor-[a-z0-9-]+)$/gm)].map(
+        ([, sha256, name]) => ({ name, sha256 })
+      )
+    },
     openPreview: (sandboxId, port) => mutate(`${sbx(sandboxId)}/previews`, "POST", { port }, fetcher),
     uploadAttachment(sandboxId, file, session) {
       if (file.size > MAX_UPLOAD_BYTES) {

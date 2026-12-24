@@ -26,6 +26,7 @@ const HOLD: Record<NonNullable<Lifecycle["hold"]>, LifecycleText> = {
 
 const AWAKE: Record<Exclude<NonNullable<Lifecycle["awake"]>, "kept">, string> = {
   terminal: "Continua ligada enquanto houver um terminal aberto.",
+  editor: "Continua ligada enquanto houver um editor conectado.",
   busy: "Continua ligada enquanto o agente roda um comando.",
   unseen: "Sem contato com a sandbox agora, então ela não será suspensa.",
 }

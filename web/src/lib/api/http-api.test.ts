@@ -816,6 +816,9 @@ describe("perfis", () => {
     ["apagar do time", (a) => a.deleteTeamVariable("t1", "v1"), "DELETE", "/teams/t1/variables/v1", undefined],
     ["liberar", (a) => a.freeSandboxVariable("s1", "CHAVE"), "PUT", "/sandboxes/s1/variables/CHAVE", undefined],
     ["desfazer", (a) => a.holdSandboxVariable("s1", "CHAVE"), "DELETE", "/sandboxes/s1/variables/CHAVE", undefined],
+    ["editores", (a) => a.getSandboxEditors("s1"), "GET", "/sandboxes/s1/editor", undefined],
+    ["código do editor", (a) => a.createEditorCode("s1"), "POST", "/sandboxes/s1/editor", undefined],
+    ["fim do editor", (a) => a.endEditor("s1", "edt/1"), "DELETE", "/sandboxes/s1/editor/edt%2F1", undefined],
     ["origem", (a) => a.getSandboxVariables("s1"), "GET", "/sandboxes/s1/variables", undefined],
     ["sandbox", (a) => a.getSandboxProfile("s1"), "GET", "/sandboxes/s1/profile", undefined],
     ["usar", (a) => a.listPlaybooks(), "GET", "/playbooks", undefined],
@@ -1109,4 +1112,16 @@ it("chama as rotas da instalação de um App no time", async () => {
     "POST /api/v1/teams/t1/installations",
     "PUT /api/v1/teams/t1/connections/con-1/installation",
   ])
+})
+
+it("lê a lista de programas do editor, e não toma a página da interface por ela", async () => {
+  const list = (body: string, status = 200) =>
+    createHttpApi(async () => new Response(body, { status })).listEditorDownloads()
+  const sum = "ab".repeat(32)
+  expect(await list(`${sum}  ra-editor-linux-amd64\n${sum}  outro\n`)).toEqual([
+    { name: "ra-editor-linux-amd64", sha256: sum },
+  ])
+  expect(await list("<!doctype html>")).toEqual([])
+  expect(await list("", 404)).toEqual([])
+  await expect(list("", 502)).rejects.toThrow("lista de programas")
 })

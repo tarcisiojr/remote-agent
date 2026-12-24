@@ -64,12 +64,12 @@ export function SharePopover({ ref, menu, ...shared }: PanelProps & Shared) {
               {watching.length > 0 && (
                 <Badge
                   aria-hidden
-                  className="absolute bottom-1/2 left-1/2 mb-0.5 ml-0.5 h-4 min-w-4 px-1 text-[0.6875rem] tabular-nums @min-[72rem]/header:static @min-[72rem]/header:m-0"
+                  className="absolute bottom-1/2 left-1/2 mb-0.5 ml-0.5 h-4 min-w-4 px-1 text-[0.6875rem] tabular-nums @min-[76rem]/header:static @min-[76rem]/header:m-0"
                 >
                   {watching.length}
                 </Badge>
               )}
-              <span aria-hidden className="hidden @min-[72rem]/header:inline">
+              <span aria-hidden className="hidden @min-[76rem]/header:inline">
                 {watching.length > 0 ? "acompanhando" : "Compartilhar"}
               </span>
             </Button>

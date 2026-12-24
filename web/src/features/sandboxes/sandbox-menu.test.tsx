@@ -26,6 +26,7 @@ const { api, toast } = vi.hoisted(() => ({
     setSandboxConnection: vi.fn(),
     getSandboxCost: vi.fn(),
     getHandoff: vi.fn(),
+    getSandboxEditors: vi.fn(),
   },
   toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn() },
 }))
@@ -548,4 +549,29 @@ it("com uma oferta esperando, a desligada ainda deixa cancelar, e apagar avisa",
   expect(await screen.findByRole("menuitem", { name: /Esperando Bia/ })).not.toHaveAttribute("aria-disabled", "true")
   await userEvent.click(screen.getByRole("menuitem", { name: "Apagar sandbox" }))
   expect(await screen.findByText(/A oferta do trabalho a Bia é cancelada/)).toBeTruthy()
+})
+
+it("abre o passo a passo do editor, e some com a regra desligada", async () => {
+  const state = (value: boolean) => ({
+    allowed: { value, origin: "organization" },
+    seconds: { value: 3600, origin: "installation" },
+    limit: 4,
+    accesses: [],
+  })
+  api.getSandboxEditors.mockResolvedValue(state(true))
+  await open(sandbox())
+  await userEvent.click(await screen.findByRole("menuitem", { name: "Abrir no editor" }))
+  expect(await screen.findByRole("dialog", { name: "Abrir no editor" })).toBeTruthy()
+  cleanup()
+
+  api.getSandboxEditors.mockResolvedValue(state(false))
+  await open(sandbox())
+  await screen.findByRole("menuitem", { name: "Renomear" })
+  expect(screen.queryByRole("menuitem", { name: /editor/ })).toBeNull()
+  cleanup()
+
+  // A de outra pessoa nem pergunta.
+  api.getSandboxEditors.mockClear()
+  await open(sandbox({ can: ["sandbox:view"] }))
+  expect(api.getSandboxEditors).not.toHaveBeenCalled()
 })

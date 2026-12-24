@@ -17,6 +17,21 @@ describe("o que vale", () => {
     ])
   })
 
+  it("o time desliga o editor e encurta o acesso, e não abre nenhum dos dois", () => {
+    const { sandbox } = effectiveRules(
+      { sandbox: { editor: true, editorSeconds: 3600 } },
+      { sandbox: { editor: false, editorSeconds: 900 } }
+    )
+    expect(sandbox.editor).toEqual({ value: false, origin: "team" })
+    expect(sandbox.editorSeconds).toEqual({ value: 900, origin: "team" })
+    const opened = effectiveRules({}, { sandbox: { editor: true, editorSeconds: 43_200 } })
+    expect(opened.sandbox.editor.value).toBe(false)
+    expect(opened.sandbox.editorSeconds.value).toBe(28_800)
+    expect(looserThanFactory(effectiveRules({ sandbox: { editor: true } }))).toEqual([
+      expect.stringContaining("editor da própria máquina"),
+    ])
+  })
+
   it("o time fecha mais, e o que abriria não conta", () => {
     const org = {
       maintainersEdit: true,
@@ -46,6 +61,8 @@ describe("o que vale", () => {
       teamVariables: { value: false, origin: "team" },
       taskVariables: { value: true, origin: "installation" },
       publishPrints: { value: false, origin: "installation" },
+      editor: { value: false, origin: "installation" },
+      editorSeconds: { value: 28_800, origin: "installation" },
     })
     for (const rule of [
       rules.maintainersEdit,

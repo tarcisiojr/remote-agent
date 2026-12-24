@@ -47,6 +47,7 @@ export const OWNER_CAN = {
     "activity",
     "cost",
     "delete",
+    "editor",
     "handoff",
     "keep",
     "network",

@@ -35,6 +35,7 @@ describe("lifecycleText", () => {
   it("explica o que a segura ligada e quando será suspensa", () => {
     expect(text({ awake: "busy" })?.full).toContain("o agente roda um comando")
     expect(text({ awake: "terminal" })?.full).toContain("terminal aberto")
+    expect(text({ awake: "editor" })?.full).toContain("um editor conectado")
     expect(text({ awake: "unseen" })?.full).toContain("Sem contato")
     expect(text({ awake: "kept", suspendAt: later(1) })?.full).toMatch(/^Mantida ligada até 23\/12/)
     expect(text({ suspendAt: later(0.125), origin: "organization" })?.full).toBe(

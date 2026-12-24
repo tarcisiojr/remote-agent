@@ -2,6 +2,7 @@ import { useState, type ReactElement } from "react"
 import { useMutation } from "@tanstack/react-query"
 import {
   ArrowRightLeftIcon,
+  CodeXmlIcon,
   CopyPlusIcon,
   VariableIcon,
   ExternalLinkIcon,
@@ -23,6 +24,8 @@ import {
 } from "@/components/ui/dropdown-menu"
 import { canChooseAccount, useSandboxAccounts } from "@/features/connections/use-connections"
 import { HandoffDialog } from "@/features/handoff/handoff-dialog"
+import { EditorDialog } from "@/features/editor/editor-dialog"
+import { useEditors } from "@/features/editor/use-editors"
 import { BlockedHostsDialog, BlockedHostsItem } from "@/features/network/blocked-hosts"
 import { useHandoff } from "@/features/handoff/use-handoffs"
 import { useOrigin } from "@/features/teams/use-teams"
@@ -49,6 +52,7 @@ export function SandboxMenu({ sandbox, trigger }: { sandbox: SandboxView; trigge
   const [renaming, setRenaming] = useState(false)
   const [seeingBlocked, setSeeingBlocked] = useState(false)
   const [seeingVariables, setSeeingVariables] = useState(false)
+  const [openingEditor, setOpeningEditor] = useState(false)
   const [handingOff, setHandingOff] = useState(false)
   const [choosingAccount, setChoosingAccount] = useState(false)
   const { possible, actions, suspend, resume, askDelete, dialogs } = useSandboxActions(sandbox)
@@ -128,6 +132,7 @@ export function SandboxMenu({ sandbox, trigger }: { sandbox: SandboxView; trigge
             {allows(sandbox, "sandbox:handoff") && sandbox.repoUrl && (
               <HandoffItem sandbox={sandbox} onSelect={() => setHandingOff(true)} />
             )}
+            <EditorItem sandbox={sandbox} onSelect={() => setOpeningEditor(true)} />
             {allows(sandbox, "sandbox:variables") && (
               <DropdownMenuItem onClick={() => setSeeingVariables(true)}>
                 <VariableIcon />
@@ -174,6 +179,7 @@ export function SandboxMenu({ sandbox, trigger }: { sandbox: SandboxView; trigge
       <RenameDialog sandbox={sandbox} open={renaming} onOpenChange={setRenaming} />
       <BlockedHostsDialog sandbox={sandbox} open={seeingBlocked} onOpenChange={setSeeingBlocked} />
       <SandboxVariablesDialog sandbox={sandbox} open={seeingVariables} onOpenChange={setSeeingVariables} />
+      <EditorDialog sandbox={sandbox} open={openingEditor} onOpenChange={setOpeningEditor} />
       <HandoffDialog sandbox={sandbox} open={handingOff} onOpenChange={setHandingOff} />
       <SaveBlueprintDialog
         sandboxId={sandbox.id}
@@ -207,5 +213,22 @@ function HandoffItem({ sandbox, onSelect }: { sandbox: SandboxView; onSelect: ()
         {data?.offer && <span className="text-xs text-muted-foreground">Esperando {data.offer.name}</span>}
       </span>
     </DropdownMenuItem>
+  )
+}
+
+function EditorItem({ sandbox, onSelect }: { sandbox: SandboxView; onSelect: () => void }) {
+  const { usable, connected } = useEditors(sandbox)
+  return (
+    usable && (
+      <DropdownMenuItem onClick={onSelect}>
+        <CodeXmlIcon />
+        Abrir no editor
+        {connected > 0 && (
+          <span className="ml-auto text-xs text-muted-foreground">
+            {connected === 1 ? "1 ligado" : `${connected} ligados`}
+          </span>
+        )}
+      </DropdownMenuItem>
+    )
   )
 }

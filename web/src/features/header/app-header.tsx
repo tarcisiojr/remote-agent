@@ -7,6 +7,8 @@ import { SidebarTrigger, useSidebar } from "@/components/ui/sidebar"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { AlertsPopover } from "@/features/alerts/alerts-popover"
+import { EditorButton } from "@/features/editor/editor-button"
+import { useEditors } from "@/features/editor/use-editors"
 import type { useBrowserNotices } from "@/features/alerts/use-alert-notices"
 import { useProductName } from "@/features/auth/use-product-name"
 import { ChangesSheet } from "@/features/changes/changes-sheet"
@@ -75,6 +77,7 @@ export function AppHeader(props: AppHeaderProps) {
   const mergeRequest = useRef<PanelHandle>(null)
   const share = useRef<PanelHandle>(null)
   const record = useRef<PanelHandle>(null)
+  const editor = useRef<PanelHandle>(null)
   const shortcuts = useRef<PanelHandle>(null)
   const space = useHeaderSpace(header)
   const touch = useIsTouch()
@@ -105,6 +108,7 @@ export function AppHeader(props: AppHeaderProps) {
   }).data
   // Gravando, quem diz isso e para é a faixa acima do terminal.
   const canRecord = recordable && !!recording?.policy.enabled.value && !recording.current
+  const editors = useEditors(focused ? sandbox : null)
   const available: HeaderAction[] = ["alerts", "overview", "shortcuts"]
   if (session) {
     available.push("changes")
@@ -122,6 +126,10 @@ export function AppHeader(props: AppHeaderProps) {
     }
     if (canRecord) {
       available.push("record")
+    }
+    // O mesmo, com uma máquina ligada à sandbox.
+    if (editors.usable && editors.connected === 0) {
+      available.push("editor")
     }
   }
   const hidden = focused ? placeActions(space, available) : []
@@ -144,6 +152,8 @@ export function AppHeader(props: AppHeaderProps) {
         return share.current?.open()
       case "record":
         return record.current?.open()
+      case "editor":
+        return editor.current?.open()
       case "shortcuts":
         return shortcuts.current?.open()
       case "attach":
@@ -224,6 +234,15 @@ export function AppHeader(props: AppHeaderProps) {
                   sandboxId={session.sandboxId}
                   session={session.name}
                   state={recording}
+                />
+              )}
+              {sandbox && editors.usable && (
+                <EditorButton
+                  key={`editor/${sandbox.id}`}
+                  ref={editor}
+                  menu={hidden.includes("editor") ? menu : undefined}
+                  sandbox={sandbox}
+                  connected={editors.connected}
                 />
               )}
               {sandbox && canOpenSessions(sandbox) && <EndSessionButton session={session} onEnded={props.onEnded} />}

@@ -78,6 +78,7 @@ import {
   demoUsage,
 } from "./demo-lifecycle"
 import { reaches } from "../network-hosts"
+import { demoEditor } from "./demo-editor"
 import { demoCheck, demoFindings } from "./demo-images"
 import { demoQueue } from "./demo-queue"
 import { demoReviews } from "./demo-reviews"
@@ -144,7 +145,7 @@ interface DemoSandbox extends DemoKeeping {
 const verbs = (kind: string, list: string) => list.split(" ").map((v) => `${kind}:${v}`)
 const SANDBOX_CAN = verbs(
   "sandbox",
-  "account activity cost delete handoff keep lend network open preview record rename resume share suspend variables variables_free view"
+  "account activity cost delete editor handoff keep lend network open preview record rename resume share suspend variables variables_free view"
 )
 /** Os quadros de qualquer repositório na demonstração. */
 const demoBoards = (repoUrl: string): BoardChoice[] => {
@@ -454,6 +455,7 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
       maintainersEdit: false,
       teamAccounts: true,
       git: { protectDefault: "tasks", protected: ["release/*"] },
+      sandbox: { editor: true },
     },
   }
   const teams = new Map<string, { team: Omit<Team, "members" | "can">; members: TeamMember[] }>([
@@ -1673,6 +1675,10 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
       tasks: (teamId) =>
         effectiveRules(organization.policy, teams.get(teamId ?? "")?.team.policy).sandbox.taskVariables.value,
       sandbox: (id) => find(id),
+    }),
+    ...demoEditor({
+      now,
+      rules: (id) => effectiveRules(organization.policy, teams.get(find(id).teamId ?? "")?.team.policy).sandbox,
     }),
     ...budgets,
     ...demoRetention(),

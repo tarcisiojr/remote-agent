@@ -116,6 +116,17 @@ const PUBLISH_PRINTS = {
   help: "Nos gatilhos que o ligam, o agente publica no MR da tarefa os prints que tirou, sem ninguém olhar antes. Uma imagem pode mostrar senha, token ou dado de alguém. Quem é dono da sandbox publica de qualquer jeito.",
 }
 
+const EDITOR = {
+  label: "Editor na máquina da pessoa",
+  help: "O dono abre a sandbox no editor que já usa, por SSH, com os arquivos e um terminal dela. Permitido, os arquivos podem ser copiados para a máquina dele. A rede da sandbox continua a mesma.",
+}
+const EDITOR_TIME = {
+  label: "Duração do acesso pelo editor",
+  help: "Passado o prazo, a conexão cai, e a pessoa pede outro código. Sair da plataforma também a encerra.",
+  steps: [15 * MINUTE, HOUR, 4 * HOUR, 8 * HOUR, 12 * HOUR],
+  names: formatDuration,
+}
+
 const FIX_SWITCHES = {
   enabled: {
     label: "Correção do CI",
@@ -434,6 +445,20 @@ export function EditableRules({
     own: sandbox.publishPrints,
     to: (value) => ({ sandbox: { ...sandbox, publishPrints: value } }),
   })
+  const editor = switchRule(EDITOR, {
+    rule: "sandbox.editor",
+    above: team ? base.sandbox.editor.value : FACTORY.editor,
+    setting: policy.sandbox.editor,
+    own: sandbox.editor,
+    to: (value) => ({ sandbox: { ...sandbox, editor: value } }),
+  })
+  const editorTime = limitRule(EDITOR_TIME, {
+    rule: "sandbox.editorSeconds",
+    above: team ? base.sandbox.editorSeconds.value : FACTORY.editorSeconds,
+    setting: policy.sandbox.editorSeconds,
+    own: sandbox.editorSeconds,
+    to: (value) => ({ sandbox: { ...sandbox, editorSeconds: value } }),
+  })
   const dockerOn = policy.sandbox.docker.value
   const own = git.protected ?? []
 
@@ -497,6 +522,8 @@ export function EditableRules({
             {...allowed("browser")}
           />
           <ChoiceRule {...publishPrints} />
+          <ChoiceRule {...editor} />
+          <ChoiceRule {...editorTime} />
           <ChoiceRule
             label="Variáveis de time"
             help="As sandboxes de um time recebem as variáveis que os maintainers guardam nele. Proibido, as sessões novas abrem sem elas; as já abertas continuam com os valores até terminar."

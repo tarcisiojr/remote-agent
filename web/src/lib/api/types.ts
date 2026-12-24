@@ -88,8 +88,8 @@ export interface SandboxInfo extends Owned, Permitted {
 /** O próximo passo automático de uma sandbox; vazio, nenhum. */
 export interface Lifecycle {
   suspendAt?: string
-  /** O que a segura ligada: terminal aberto, comando rodando, pedido do dono ou agentd sem contato. */
-  awake?: "terminal" | "busy" | "kept" | "unseen"
+  /** O que a segura ligada: terminal ou editor aberto, comando rodando, pedido do dono ou agentd sem contato. */
+  awake?: "terminal" | "editor" | "busy" | "kept" | "unseen"
   deleteAt?: string
   /** O dono já foi avisado: a data não se adianta mais. */
   deleteNoticed?: boolean
@@ -127,7 +127,7 @@ export interface Policy extends Record<LimitedTime, Setting<number>> {
   /** O que é do time sai pelos webhooks. */
   webhooks: Setting<boolean>
   git: GitPolicy
-  sandbox: Record<keyof SandboxRules, Setting<boolean>>
+  sandbox: { [K in keyof SandboxRules]-?: Setting<NonNullable<SandboxRules[K]>> }
   teamAccounts: { enabled: Setting<boolean>; anyRepo: Setting<boolean> }
   /** Um gatilho pode obedecer a quem só move cartões no quadro. */
   boardMovers: Setting<boolean>
@@ -414,6 +414,41 @@ export interface SandboxRules {
   taskVariables?: boolean
   /** O agente publica prints no MR da tarefa, nos gatilhos que o ligam. De fábrica, não. */
   publishPrints?: boolean
+  /** A pessoa abre a sandbox dela no editor da própria máquina, por SSH. De fábrica, não. */
+  editor?: boolean
+  /** Por quanto tempo cada acesso do editor vale. O time só encurta. */
+  editorSeconds?: number
+}
+
+/** Uma máquina ligada à sandbox pelo ra-editor. */
+export interface EditorAccess {
+  id: string
+  /** Sistema e arquitetura, como "darwin/arm64". Quem diz é o programa. */
+  device?: string
+  startedAt: string
+  expiresAt: string
+  /** Conexões abertas agora: um editor abre mais de uma. */
+  connections: number
+  lastUsedAt?: string
+}
+
+export interface SandboxEditors {
+  allowed: Setting<boolean>
+  seconds: Setting<number>
+  /** Quantos acessos a sandbox pode ter. */
+  limit: number
+  accesses: EditorAccess[]
+}
+
+export interface EditorCode {
+  code: string
+  expiresAt: string
+}
+
+export interface EditorDownload {
+  /** "ra-editor-darwin-arm64". */
+  name: string
+  sha256: string
 }
 
 /** Modelo de ambiente para criar sandboxes. */
@@ -3394,6 +3429,14 @@ export interface PlatformApi {
   /** Só o dono da sandbox. O agente recebe o texto se estiver parado. */
   acceptSuggestion(sandboxId: string, id: string, req: SuggestionAcceptance): Promise<Suggestion>
   refuseSuggestion(sandboxId: string, id: string): Promise<void>
+  /** Os editores ligados à sandbox (só o dono), e o que as regras deixam. */
+  getSandboxEditors(sandboxId: string): Promise<SandboxEditors>
+  /** O código que liga um editor. Vale uma vez, por 5 minutos, e substitui o anterior. */
+  createEditorCode(sandboxId: string): Promise<EditorCode>
+  /** Encerra um acesso; as conexões dele caem na hora. */
+  endEditor(sandboxId: string, id: string): Promise<void>
+  /** O ra-editor que esta instalação oferece, com a soma de cada arquivo; vazio, nenhum. */
+  listEditorDownloads(): Promise<EditorDownload[]>
   /** Link de um minuto que abre a porta da sandbox no navegador (só o dono). */
   openPreview(sandboxId: string, port: number): Promise<{ url: string }>
 }

@@ -2,6 +2,7 @@ import { useRef, type ReactNode, type RefObject } from "react"
 import {
   BellIcon,
   VideoIcon,
+  CodeXmlIcon,
   EllipsisIcon,
   FileDiffIcon,
   GitPullRequestIcon,
@@ -79,6 +80,12 @@ export function MoreMenu({
       <>
         <VideoIcon />
         Gravar a sessão
+      </>
+    ),
+    editor: (
+      <>
+        <CodeXmlIcon />
+        Abrir no editor
       </>
     ),
     shortcuts: (

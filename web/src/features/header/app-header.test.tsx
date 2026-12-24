@@ -1,4 +1,4 @@
-import { act, screen, waitFor, within } from "@testing-library/react"
+import { act, cleanup, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { afterEach, beforeEach, expect, it, vi } from "vitest"
 
@@ -118,6 +118,33 @@ it("no espaço mínimo ficam o título, Encerrar e o menu, que avisa quem espera
     "Compartilhar",
     "Atalhos de teclado",
   ])
+})
+
+it("o editor aparece se a regra deixa, e não vai para o menu com uma máquina conectada", async () => {
+  const access = { id: "edt-1", startedAt: now.toISOString(), expiresAt: "2099-01-01T00:00:00Z", connections: 1 }
+  const editors = vi.spyOn(api as { getSandboxEditors: () => unknown }, "getSandboxEditors")
+  const state = (accesses: unknown[]) => ({
+    allowed: { value: true, origin: "organization" },
+    seconds: { value: 3600, origin: "installation" },
+    limit: 4,
+    accesses,
+  })
+  editors.mockResolvedValue(state([]))
+  renderHeader(320)
+  await choose(/^Abrir no editor/)
+  expect(await screen.findByRole("dialog", { name: "Abrir no editor" })).toBeTruthy()
+  cleanup()
+
+  editors.mockResolvedValue(state([access]))
+  renderHeader(320)
+  expect(await screen.findByRole("button", { name: "Abrir no editor: 1 editor conectado" })).toBeTruthy()
+  cleanup()
+
+  editors.mockClear()
+  editors.mockResolvedValue({ ...state([]), allowed: { value: false, origin: "installation" } })
+  renderHeader(1200)
+  await waitFor(() => expect(editors).toHaveBeenCalled())
+  expect(screen.queryByRole("button", { name: /^Abrir no editor/ })).toBeNull()
 })
 
 it("com espaço, tudo fica à vista e o menu some", () => {

@@ -111,6 +111,20 @@ export const POLICY_RULES: Record<string, PolicyRule> = {
     opening:
       "Quem edita um gatilho poderá deixar o agente publicar prints no MR sem ninguém olhar antes. Uma imagem pode mostrar senha, token ou dado de alguém, nenhum filtro garante o contrário, e num repositório público qualquer pessoa a vê.",
   },
+  "sandbox.editor": {
+    label: "Editor na máquina da pessoa",
+    value: allowed,
+    closing: "Os editores ligados caem na hora, e ninguém liga outro. O que já foi salvo continua na sandbox.",
+    opening:
+      "Quem é dono de uma sandbox poderá abri-la no VS Code, no Zed ou em outro editor da própria máquina, com um terminal dentro dela, e copiar os arquivos para fora. O que ela alcança na rede não muda.",
+  },
+  "sandbox.editorSeconds": {
+    label: "Duração do acesso pelo editor",
+    value: formatDuration,
+    closing: "Vale também para os editores já ligados. Os que passaram do novo prazo caem na hora.",
+    opening:
+      "Uma máquina esquecida aberta, ou copiada, terá acesso à sandbox por mais tempo. Os editores já ligados ficam com o prazo que tinham.",
+  },
   "sandbox.teamVariables": {
     label: "Variáveis de time",
     value: allowed,
