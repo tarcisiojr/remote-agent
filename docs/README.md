@@ -36,9 +36,9 @@ Plataforma para provisionar ambientes remotos (VMs e pods) e operar **clients de
 | [Trabalhar pelo quadro](operations/trabalhar-pelo-quadro.md) | Acionar e acompanhar o agente pelos quadros do GitLab e do GitHub: passo a passo, quem comanda e o que fazer quando o cartão não anda |
 | [Acesso das sandboxes e troca da chave](operations/chave-dos-agentes.md) | Prazo do token das sandboxes, trocar a `AGENT_KEY` sem parar ninguém e o que fazer quando uma perde o acesso |
 | [Políticas de segurança](operations/politicas-de-seguranca.md) | Branches protegidos, opções de push, Docker, preview, navegador e variáveis de time, por organização e time, e o que o token precisa |
-| [Grupos do login e times](operations/grupos-do-login.md) | Que grupo do provedor de login dá que time, o que acontece a cada login e quando os grupos não vêm |
+| [Grupos do login e times](operations/grupos-do-login.md) | Que grupo do provedor de login dá que time, o que acontece a cada login ou na hora, por SCIM, e quando os grupos não vêm |
 | [Segundo fator](operations/segundo-fator.md) | Ligar o seu, exigir de todos ou do SSO, e o que fazer quando alguém perde o celular |
-| [Contas pelo provedor (SCIM)](operations/contas-pelo-provedor.md) | O provedor de login avisa quem entrou, mudou ou saiu: ligar, trocar o token, o que ele alcança, o freio e o que fazer depois de restaurar um backup |
+| [Contas pelo provedor (SCIM)](operations/contas-pelo-provedor.md) | O provedor de login avisa quem entrou, mudou ou saiu, também dos grupos: ligar, trocar o token, o que ele alcança, o freio e o que fazer depois de restaurar um backup |
 | [Login no navegador](operations/login.md) | Validade e tempo sem uso, onde cada um está conectado, encerrar os logins de alguém e o que sair faz no provedor |
 | [Rede](operations/rede.md) | A que destinos da internet as sandboxes chegam: a lista da organização, a de cada blueprint, os destinos de cada time, os pedidos e o que o cluster precisa garantir |
 | [Navegador da sandbox](operations/navegador.md) | O agente abre a aplicação, testa e tira prints: oferecer a imagem, ligar no blueprint, quem vê, publicar no MR e o que fica de fora |
@@ -127,5 +127,6 @@ Plataforma para provisionar ambientes remotos (VMs e pods) e operar **clients de
 | [0059](adr/0059-contas-pelo-provedor.md) | Contas criadas e desligadas pelo provedor, por SCIM: o login prova de quem é a conta, o bloqueio tem dois donos, e um freio segura o engano | Aceito |
 | [0060](adr/0060-conversa-pelo-chat.md) | Conversar com a sessão pelo chat: só mensagem direta, a conta ligada por código, o texto pelo caminho das sugestões e o conteúdo fechado de fábrica | Aceito |
 | [0061](adr/0061-login-de-cada-pessoa-nos-servidores-mcp.md) | Login de cada pessoa nos servidores MCP: o token na plataforma, o endereço de login aprovado e só o dono | Aceito |
+| [0063](adr/0063-grupos-por-scim.md) | Grupos por SCIM: uma origem só por provedor, a ligação ao grupo escolhido e não ao nome, e um freio para o grupo esvaziado por engano | Aceito |
 
 Modelo de ADR: [adr/template.md](adr/template.md).

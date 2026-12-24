@@ -42,7 +42,7 @@ As dependências seguem as setas, nunca o contrário. `controlplane` não conhec
 | `authorship` | O texto que identifica o agente em commits, MRs e comentários. Só compõe: não conhece o domínio |
 | `gitpush` | O que um `git push` muda, lido do começo do pedido |
 | `access` | Contas, senhas, segundo fator, provedores de login, os grupos deles e sessões do navegador |
-| `scim` | O SCIM 2.0 dos provedores de login: configuração, tokens, pessoas e o protocolo. Quem decide o bloqueio é `controlplane` (`directory.go`), junto com o banco |
+| `scim` | O SCIM 2.0 dos provedores de login: configuração, tokens, pessoas, grupos e o protocolo. Quem decide o bloqueio e o que cada grupo dá é `controlplane` (`directory.go` e `directorygroups.go`), junto com o banco; quem põe e tira dos times é `access`, chamado pela montagem |
 | `teams` | Organização, times e membros |
 | `policyfile` | As regras de segurança num arquivo: leitura, comparação e os perfis prontos |
 | `sharing` | Convites para acompanhar uma sessão: quem recebe, quando acabam e quem está vendo. Também as sugestões que o dono aceita, o controle que ele dá e os trabalhos passados adiante |

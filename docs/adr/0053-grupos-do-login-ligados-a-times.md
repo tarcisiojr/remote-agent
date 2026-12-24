@@ -1,6 +1,6 @@
 # 0053 — Grupos do provedor de login ligados a times
 
-- **Status:** Aceito
+- **Status:** Aceito. O [ADR 0063](0063-grupos-por-scim.md) acrescenta os grupos por SCIM, que valem sem esperar o login
 - **Data:** 2026-12-23
 
 ## Contexto

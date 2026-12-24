@@ -1,6 +1,6 @@
 # 0059 — Contas criadas e desligadas pelo provedor de login
 
-- **Status:** Aceito
+- **Status:** Aceito. O [ADR 0063](0063-grupos-por-scim.md) acrescenta os grupos, que ficaram fora daqui
 - **Data:** 2026-12-23
 
 ## Contexto

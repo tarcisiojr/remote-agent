@@ -25,7 +25,7 @@ A plataforma precisa ser alcançada pelo provedor, com HTTPS. Se ele está na in
 | Desativa ou apaga | [Bloqueia na hora](#quando-alguém-é-desligado) |
 | Reativa, ou inclui de novo | Devolve o acesso, mas não o que foi encerrado |
 
-- **O provedor não dá papéis nem times.** O papel vem do login ou da administração, e os [grupos](grupos-do-login.md), do login.
+- **Os grupos só valem onde você os ligar.** O provedor também pode mandar [grupos](#grupos), e nenhum dá um time ou um papel até alguém o escolher.
 - **Ele só alcança as contas dele.** Uma conta com senha, ou de outro provedor, não muda, mesmo com o e-mail igual.
 - **Quem ele não mandou continua como está**, e ele não a desliga. A tela mostra quem é.
 
@@ -50,6 +50,30 @@ Num desligamento grande de verdade, aumente o limite antes, em **Desligamentos p
 
 O último administrador que consegue entrar também não é desligado: o provedor recebe um erro (409). Dê o papel a outra pessoa e tente de novo.
 
+## Grupos
+
+O provedor também manda os grupos, e uma mudança neles vale na hora: quem entra no grupo ganha o time, e quem sai perde o time e o que vinha dele, como se alguém a tirasse à mão. As sandboxes dela ficam.
+
+1. No provedor, inclua no envio por SCIM **os grupos e as pessoas deles**. Mande só os que vai usar.
+2. Em **Configurações → Acesso → Grupos e times**, veja se eles chegaram, em **Grupos recebidos**.
+3. Edite o provedor, escolha **Do provedor, por SCIM** em **De onde vêm os grupos**, e ligue cada grupo a um time.
+4. Tire uma pessoa de teste do grupo, no provedor, e veja se ela sai do time.
+
+As regras das ligações estão em [grupos do login e times](grupos-do-login.md#na-hora-por-scim).
+
+**Quem está no grupo e não entra no time** aparece em **Grupos recebidos**, com o motivo:
+
+| Motivo | O que acontece |
+|---|---|
+| Não é uma pessoa que este provedor mandou | Fica de fora. Pode ser alguém que ainda vai chegar, de outro provedor, ou um grupo dentro do grupo, que não é suportado |
+| Ainda sem conta | Entra no time no primeiro login |
+| Desligada | Não entra. Religada, entra |
+| Com mais de uma conta | Não entra, até você [resolver](#o-que-a-tela-mostra) |
+
+**O freio dos grupos** é outro: de fábrica, os grupos de um provedor tiram até **10 pessoas por hora** de times. O aviso que passaria disso é recusado inteiro (429), ninguém sai, e quem administra é avisado. Serve para um grupo esvaziado por engano. Antes de uma mudança grande, aumente **Saídas de time por hora**; zero não limita.
+
+Uma mudança de milhares de pessoas leva alguns minutos, uma por vez, primeiro quem sai. Ela não segura os logins, e continua sozinha se a plataforma reiniciar no meio.
+
 ## Trocar o token
 
 1. Crie outro. O anterior ainda vale por até **7 dias**.
@@ -58,7 +82,7 @@ O último administrador que consegue entrar também não é desligado: o provedo
 
 Um token com validade precisa ser trocado antes de vencer: sem ele, o provedor não consegue avisar quem saiu. Quem administra recebe um aviso **7 dias antes** de o último vencer e outro quando nenhum vale mais, repetido a cada semana. O mesmo acontece se o SCIM parar porque o endereço do provedor mudou.
 
-Só dois valem ao mesmo tempo. Se um vazou, revogue-o na hora: quem o tem pode bloquear pessoas daquele provedor, dentro do freio, religar quem ele desligou e ler os nomes e e-mails que o provedor mandou. Não entra na plataforma com ele.
+Só dois valem ao mesmo tempo. Se um vazou, revogue-o na hora: quem o tem pode bloquear pessoas daquele provedor, dentro do freio, religar quem ele desligou, mudar quem está nos grupos ligados a times e ler os nomes e e-mails que o provedor mandou. Se um grupo dá o papel de administrador, ele o dá a quem quiser entre as pessoas daquele provedor. Não entra na plataforma com ele.
 
 ## O que a tela mostra
 
@@ -75,9 +99,9 @@ A tela mostra também a data do último aviso, o motivo da última recusa e se f
 
 ## Mudar, desligar e remover
 
-- **Trocar o endereço (issuer) do provedor** para o SCIM: o identificador pode ser de outras pessoas. Salvar de novo apaga as pessoas e os tokens do anterior. Quem ele tinha bloqueado continua bloqueada, e agora a administração pode liberá-la.
+- **Trocar o endereço (issuer) do provedor** para o SCIM: o identificador pode ser de outras pessoas. Salvar de novo apaga as pessoas, os grupos e os tokens do anterior, e as ligações esperam você escolher os grupos novos. Quem ele tinha bloqueado continua bloqueada, e agora a administração pode liberá-la.
 - **Trocar o campo do token de login** esquece os identificadores já vistos: cada pessoa ainda não ligada espera o próximo login.
-- **Desligar o SCIM** mantém os bloqueios e deixa a administração desfazê-los.
+- **Desligar o SCIM** mantém os bloqueios e deixa a administração desfazê-los. Se os grupos vinham dele, param: quem está nos times fica e pode ser tirado à mão.
 - **Desligar o provedor de login** não para o SCIM: quem sai continua saindo.
 - **Remover o provedor** apaga tudo do SCIM dele. Os bloqueios ficam, e a administração pode desfazê-los.
 
@@ -89,6 +113,7 @@ A cópia não sabe quem foi desligado depois dela. Por isso, a [restauração](b
 2. Em **Configurações → Acesso**, crie outro token e cole-o no provedor.
 3. No provedor, reinicie a sincronização para ele mandar **todas** as pessoas, e não só o que mudou.
 4. Veja se sobrou alguém em **Veio de um backup**.
+5. Se os grupos vinham do SCIM, a restauração os esqueceu e **tirou dos times quem estava por eles**: um deles pode ter perdido o grupo depois da cópia. Quando o provedor os mandar de novo, volte a escolher a origem e cada grupo em **Grupos e times**.
 
 Se a cópia foi para um ambiente com outro provedor, desligue o SCIM e libere cada pessoa à mão. Se nenhum administrador consegue entrar, veja o [passo no banco](../architecture/04-seguranca.md#papéis-e-times).
 
@@ -96,12 +121,14 @@ Se a cópia foi para um ambiente com outro provedor, desligue o SCIM e libere ca
 
 Para quem configura o provedor ou lê os erros dele:
 
-- `Users`: criar, ler, trocar (`PUT`), mudar (`PATCH` com `add`, `replace` e `remove`) e apagar. `ServiceProviderConfig`, `ResourceTypes` e `Schemas` descrevem o serviço.
+- `Users`: criar, ler, trocar (`PUT`), mudar (`PATCH` com `add`, `replace` e `remove`) e apagar.
+- `Groups`: o mesmo, com `displayName` obrigatório, `externalId` e `members`. A lista de grupos não traz os membros; a leitura de um traz, ou não, com `excludedAttributes=members`. Um `PUT` sem `members` deixa os que estão. O `PATCH` responde 204. Só há um grupo com cada nome.
+- `ServiceProviderConfig`, `ResourceTypes` e `Schemas` descrevem o serviço.
 - Guarda `userName`, `externalId`, `active`, `displayName`, `name` e o e-mail principal. `userName` e `externalId` são obrigatórios. Outros campos do padrão, como cargo, telefone e senha, e as extensões (`urn:…`) são aceitos e descartados, e a resposta não os traz.
-- Busca por igualdade em `userName`, `externalId` ou `id`, com `startIndex` e `count`, até 100 por página. Outros filtros são recusados (`invalidFilter`).
-- Não há `Groups`, `Bulk`, `/Me`, ordenação nem `ETag`.
-- Limites: 256 KB por pedido, 25 pedidos por segundo com folga de 100, e 100 mil pessoas por provedor. Quem ele apagou sem nunca ter entrado é lembrado por um ano, até 10 mil.
+- Busca por igualdade em `userName`, `externalId` ou `id`, e, nos grupos, em `displayName`, `externalId` ou `id`, com `startIndex` e `count`, até 100 por página. Outros filtros são recusados (`invalidFilter`).
+- Não há grupos dentro de grupos, busca por membro, `Bulk`, `/Me`, ordenação nem `ETag`.
+- Limites: 256 KB por pedido (2 MB nos grupos), 25 pedidos por segundo com folga de 100, e 100 mil pessoas e mil grupos por provedor. Um grupo tem até 5 mil membros, e um `PATCH`, até mil operações. Quem ele apagou sem nunca ter entrado é lembrado por um ano, até 10 mil.
 
 Na auditoria, as ações começam com `directory.`, e o autor é **SCIM de** e o nome do provedor. Pela API: [`/access/scim/{provider}`](../development/api-rest.md).
 
-O porquê do desenho está no [ADR 0059](../adr/0059-contas-pelo-provedor.md).
+O porquê do desenho está no [ADR 0059](../adr/0059-contas-pelo-provedor.md) e, para os grupos, no [ADR 0063](../adr/0063-grupos-por-scim.md).

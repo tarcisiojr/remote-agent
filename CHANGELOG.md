@@ -14,6 +14,10 @@ O que muda para quem instala e usa o Remote Agents. O formato segue o [Keep a Ch
 - **Servidores MCP com o login de cada pessoa (OAuth).** Quem cuida do servidor confere e aprova o endereço de login, cada pessoa escolhe **Conectar**, e os agentes dela usam o servidor em nome dela. O token fica na plataforma, que o renova, avisa quando é preciso autorizar de novo e o revoga ao desfazer: [como usar](docs/operations/servidores-mcp.md#login-de-cada-pessoa).
 - **Regra `profiles.mcpLogins`**, em **Configurações → Perfis e skills**, com o nome **Servidores MCP com o login de cada pessoa**. Vem desligada, e cada time só restringe.
 - `CP_MCP_CLIENT_METADATA` (`mcpServers.clientMetadata` no Helm), para uma instalação que a internet alcança se apresentar sem cadastro aos servidores de login.
+- **O provedor de login pode mandar os grupos por SCIM, e o time muda na hora.** Quem sai do grupo perde o time e o que vinha dele sem esperar o próximo login: convites, sessões e previews de outras pessoas, contas e variáveis do time. Quem foi incluído à mão continua. Em **Configurações → Acesso → Grupos e times**, escolha **Do provedor, por SCIM** e ligue cada grupo recebido a um time: [como usar](docs/operations/contas-pelo-provedor.md#grupos). Testado com um provedor simulado, e ainda não com um de verdade.
+- **Um grupo renomeado ou recriado no provedor espera você conferir** antes de pôr alguém no time.
+- **Um freio segura o grupo esvaziado por engano.** De fábrica, os grupos de um provedor tiram até 10 pessoas de times por hora; o aviso que passa disso é recusado inteiro, e quem administra é avisado.
+- A tela mostra os grupos que o provedor mandou, a que time cada um está ligado e quem está neles e não entra, com o motivo. A do time diz por qual grupo cada pessoa está ali.
 
 ### O que muda ao atualizar
 
@@ -22,10 +26,17 @@ O que muda para quem instala e usa o Remote Agents. O formato segue o [Keep a Ch
 - **Se há outro proxy ou Ingress na frente da plataforma**, tire do registro dele tudo o que começa com `/api/auth/mcp/` antes de ligar a regra: a volta do login traz um código na URL.
 - **Quem envia a política de perfis pela API** (`PUT /profile-policy`) precisa incluir `mcpLogins`.
 - **Restaurar um backup** desfaz as conexões das pessoas aos servidores MCP: cada uma conecta de novo.
+- **Nada muda até você escolher o SCIM como origem dos grupos.** Os que vêm do login continuam valendo do mesmo jeito.
+- **Restaurar um backup** apaga os grupos recebidos por SCIM e tira dos times quem estava por eles.
+- **Para devolver o acesso de administrador direto no banco**, o comando também solta o papel do grupo: [o passo](docs/architecture/04-seguranca.md#papéis-e-times).
 
 ### Corrigido
 
 - **Fechar ou recarregar a página de uma sessão** podia, num instante raro, derrubar a conexão da sandbox com a plataforma e interromper por segundos quem mais a usava.
+
+### Alterado
+
+- **A tela do SCIM abre rápido com milhares de pessoas**: a conta é feita no banco.
 
 ## [0.9.0] - 2026-12-23
 
