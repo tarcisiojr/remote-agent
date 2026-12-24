@@ -11,8 +11,9 @@ from erros import Falha
 MOTOR, PREFIXO = "secret", "remote-agents"
 # As variáveis de time e as de um repositório não entram no pacote: restaurá-las
 # reviveria um segredo apagado ou trocado depois da cópia (ajustes.py apaga as linhas).
-# Pela mesma razão, os cabeçalhos dos servidores MCP, que ajustes.py desliga.
-FORA = ("variables/", "mcp/")
+# Pela mesma razão, os cabeçalhos dos servidores MCP, que ajustes.py desliga, e os segredos
+# dos canais de chat, que ele apaga.
+FORA = ("variables/", "mcp/", "chat/")
 PRAZO = 15
 
 

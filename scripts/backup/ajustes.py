@@ -118,6 +118,10 @@ SEMPRE = [
     # E um servidor MCP, que pode ter sido apagado, desligado ou trocado de credencial. O cadastro
     # fica, desligado e sem os cabeçalhos, que não estão no pacote: quem cuida dele o salva de novo.
     ("mcp_servers", "ready", "UPDATE public.mcp_servers SET ready = false, enabled = false, unattended = false"),
+    # E um canal de chat, com as contas ligadas a ele: uma pode ter sido desfeita, e duas cópias
+    # da plataforma responderiam pelo mesmo app. Os segredos não estão no pacote.
+    ("chat_channels", "service", "DELETE FROM public.chat_channels"),
+    ("chat_messages", "service", "DELETE FROM public.chat_messages"),
     # O dono pode ter fechado depois as variáveis que as tarefas dele recebem: ninguém as
     # recebe até ele escolher de novo. As sandboxes que ele mesmo abriu ficam como estão.
     ("triggers", "own_variables", """UPDATE public.triggers SET own_variables = '{"mode": "none"}'"""),
