@@ -4,10 +4,14 @@ package provider
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"path"
+	"time"
 
 	"remote-agents/internal/protocol"
+	"remote-agents/internal/shell"
 )
 
 // ErrNotFound indica container ou volume inexistente.
@@ -160,6 +164,45 @@ type Provider interface {
 	// VolumeSize é o disco de um volume, em bytes: o que ele ocupa ou, no Kubernetes, o
 	// que ele reserva. Mede na hora, e pode demorar.
 	VolumeSize(ctx context.Context, image, name string) (int64, error)
+	// SavedLogins diz de que conta é cada login guardado no volume da pessoa, lido num
+	// container da plataforma, sem rede e fora das sandboxes. Sem o volume, não há nenhum.
+	SavedLogins(ctx context.Context, image, volume string) ([]protocol.SavedLogin, error)
+	// EraseLogin apaga do volume o arquivo de login file, de adapter.LoginFile.
+	EraseLogin(ctx context.Context, image, volume, file string) error
+}
+
+// loginsTimeout é quanto se espera pela leitura ou pela limpeza dos logins. Cobre baixar a
+// imagem da plataforma num nó novo.
+const loginsTimeout = 2 * time.Minute
+
+const loginsScript = "exec " + agentdPath + " " + protocol.LoginsCommand + " /from"
+
+// eraseLoginScript apaga o arquivo sem seguir um link posto no lugar da pasta dele.
+func eraseLoginScript(file string) string {
+	target := "/to/" + file
+	if dir := path.Dir(target); dir != "/to" {
+		return "if [ -d " + shell.Quote(dir) + " ] && [ ! -L " + shell.Quote(dir) + " ]; then rm -rf -- " + shell.Quote(target) + "; else rm -rf -- " + shell.Quote(dir) + "; fi"
+	}
+	return "rm -rf -- " + shell.Quote(target)
+}
+
+// parseLogins lê a saída de loginsScript.
+func parseLogins(code int, out []byte) ([]protocol.SavedLogin, error) {
+	var logins []protocol.SavedLogin
+	if code != 0 {
+		return nil, fmt.Errorf("a leitura dos logins terminou com código %d", code)
+	}
+	if err := json.Unmarshal(out, &logins); err != nil {
+		return nil, fmt.Errorf("lendo de que conta são os logins: %w", err)
+	}
+	return logins, nil
+}
+
+func erased(code int, err error) error {
+	if err == nil && code != 0 {
+		err = fmt.Errorf("a limpeza do login terminou com código %d", code)
+	}
+	return err
 }
 
 // size são os recursos que a Spec pede.

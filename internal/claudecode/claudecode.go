@@ -23,6 +23,9 @@ const (
 	EnvLoginDir = "CLAUDE_SECURESTORAGE_CONFIG_DIR"
 )
 
+// LoginFile é o arquivo do login, em EnvLoginDir.
+const LoginFile = ".credentials.json"
+
 var uuid = regexp.MustCompile(`^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$`)
 
 // Account é o oauthAccount da configuração, com os ids que o arquivo de login traz; nil, ele
@@ -43,6 +46,30 @@ func Account(login []byte) map[string]string {
 		out["accountUuid"] = file.OAuth.Account
 	}
 	return out
+}
+
+// LoginAccount é a conta do arquivo de login, "organização" ou "organização/conta"; vazia, ele
+// não a diz. found é falso se ninguém entrou. O id não é prova: quem escreve o arquivo escolhe
+// o que ele diz, e o token pode ser de outra conta.
+func LoginAccount(login []byte) (account string, found bool) {
+	var file struct {
+		OAuth json.RawMessage `json:"claudeAiOauth"`
+	}
+	if json.Unmarshal(login, &file) != nil {
+		return "", true // há algo ali, e não se sabe o quê
+	}
+	if len(file.OAuth) == 0 || string(file.OAuth) == "null" {
+		return "", false
+	}
+	ids := Account(login)
+	if ids == nil {
+		return "", true
+	}
+	account = ids["organizationUuid"]
+	if person := ids["accountUuid"]; person != "" {
+		account += "/" + person
+	}
+	return strings.ToLower(account), true
 }
 
 // Modos de permissão.

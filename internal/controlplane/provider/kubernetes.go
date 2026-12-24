@@ -23,6 +23,7 @@ import (
 	"time"
 
 	"remote-agents/internal/ids"
+	"remote-agents/internal/protocol"
 )
 
 const (
@@ -562,7 +563,10 @@ type podStatus struct {
 			Ready bool
 			State struct {
 				Waiting    *struct{ Reason, Message string }
-				Terminated *struct{ ExitCode int }
+				Terminated *struct {
+					ExitCode int
+					Message  string
+				}
 			}
 		}
 	}
@@ -870,9 +874,39 @@ func (k *Kubernetes) snapshots(name string) string {
 	return "/apis/snapshot.storage.k8s.io/v1/namespaces/" + url.PathEscape(k.cfg.Namespace) + "/volumesnapshots" + suffix(name)
 }
 
+// SavedLogins lê os logins do volume da pessoa. A resposta sai na mensagem de término do pod.
+func (k *Kubernetes) SavedLogins(ctx context.Context, image, volume string) ([]protocol.SavedLogin, error) {
+	ctx, cancel := context.WithTimeout(ctx, loginsTimeout)
+	defer cancel()
+	if found, err := k.VolumeExists(ctx, volume); err != nil || !found {
+		return nil, err
+	}
+	code, out, err := k.runHelperOutput(ctx, image, loginsScript+" > /dev/termination-log", volume, "")
+	if err != nil {
+		return nil, err
+	}
+	return parseLogins(code, []byte(out))
+}
+
+// EraseLogin apaga um login do volume da pessoa.
+func (k *Kubernetes) EraseLogin(ctx context.Context, image, volume, file string) error {
+	ctx, cancel := context.WithTimeout(ctx, loginsTimeout)
+	defer cancel()
+	if found, err := k.VolumeExists(ctx, volume); err != nil || !found {
+		return err
+	}
+	return erased(k.runHelper(ctx, image, eraseLoginScript(file), volume, volume))
+}
+
 // runHelper roda um script num pod temporário com os volumes em /from (somente
 // leitura) e /to, se houver. Sem o rótulo de sandbox, a política de rede o deixa isolado.
 func (k *Kubernetes) runHelper(ctx context.Context, image, script, from, to string) (int, error) {
+	code, _, err := k.runHelperOutput(ctx, image, script, from, to)
+	return code, err
+}
+
+// runHelperOutput é runHelper com o que o script escreveu em /dev/termination-log.
+func (k *Kubernetes) runHelperOutput(ctx context.Context, image, script, from, to string) (int, string, error) {
 	name := "ra-helper-" + ids.Hex(5)
 	volumes, mounts := []object{claimVolume("from", from)}, []object{{"name": "from", "mountPath": "/from", "readOnly": true}}
 	if to != "" {
@@ -894,15 +928,18 @@ func (k *Kubernetes) runHelper(ctx context.Context, image, script, from, to stri
 		"metadata": object{"name": name, "labels": map[string]string{labelPrefix + "helper": "copy-volume"}}, "spec": pod,
 	}, nil)
 	if err != nil {
-		return 0, err
+		return 0, "", err
 	}
 	defer func() { _ = k.do(context.WithoutCancel(ctx), http.MethodDelete, k.core("pods", name), nil, nil) }()
 
-	code := 0
-	err = k.waitFor(ctx, "a cópia do volume", func() (bool, error) {
+	code, message := 0, ""
+	err = k.waitFor(ctx, "o pod auxiliar", func() (bool, error) {
 		var p podStatus
 		if err := k.do(ctx, http.MethodGet, k.core("pods", name), nil, &p); err != nil {
 			return false, err
+		}
+		if cs := p.Status.ContainerStatuses; len(cs) > 0 && cs[0].State.Terminated != nil {
+			message = cs[0].State.Terminated.Message
 		}
 		switch p.Status.Phase {
 		case "Succeeded":
@@ -916,5 +953,5 @@ func (k *Kubernetes) runHelper(ctx context.Context, image, script, from, to stri
 		}
 		return false, nil
 	})
-	return code, err
+	return code, message, err
 }

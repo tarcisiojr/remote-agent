@@ -61,6 +61,14 @@ type Adapter interface {
 	// LoginEnv são as variáveis que tomam o lugar do login da pessoa no agente. Também
 	// não valem num time: cada membro passaria a usar, e a gastar, a conta de outro.
 	LoginEnv() []string
+	// LoginFile é o arquivo do login na pasta comum às sandboxes da pessoa, a login de Env.
+	// Vazio, o agente não o guarda lá: o login acaba com a sandbox, e outra não o recebe.
+	LoginFile() string
+	// LoginAccount lê o LoginFile. account é o id da conta, sem token nem senha; vazio, o
+	// arquivo não diz de quem é o login. found é falso se não há login nele.
+	LoginAccount(file []byte) (account string, found bool)
+	// AccountHint diz à pessoa como ver, no agente, o id que LoginAccount devolve.
+	AccountHint() string
 }
 
 // MCPServer é um servidor MCP como o agente o alcança: pelo acesso local da sandbox.
@@ -153,3 +161,6 @@ func (generic) Env(string, string) map[string]string    { return nil }
 func (generic) SkillsDir() string                       { return "" }
 func (generic) SteeringEnv() []string                   { return nil }
 func (generic) LoginEnv() []string                      { return nil }
+func (generic) LoginFile() string                       { return "" }
+func (generic) LoginAccount([]byte) (string, bool)      { return "", false }
+func (generic) AccountHint() string                     { return "" }

@@ -17,6 +17,7 @@ func Simulated() map[string]func(t *testing.T) (Provider, func(ref string) map[s
 
 func simulatedKube(t *testing.T) (Provider, func(string) map[string]string) {
 	k, fake := setupKube(t)
+	fake.message = "[]" // nenhum login guardado
 	return k, func(ref string) map[string]string {
 		fake.mu.Lock()
 		defer fake.mu.Unlock()
@@ -31,6 +32,7 @@ func simulatedKube(t *testing.T) (Provider, func(string) map[string]string) {
 
 func simulatedDocker(t *testing.T) (Provider, func(string) map[string]string) {
 	d, fake := setup(t)
+	fake.output = "[]" // nenhum login guardado
 	return d, func(ref string) map[string]string {
 		fake.mu.Lock()
 		defer fake.mu.Unlock()

@@ -63,6 +63,12 @@ func TestClaudeCode(t *testing.T) {
 	if env["CLAUDE_CONFIG_DIR"] != "/home/claude" || env["CLAUDE_SECURESTORAGE_CONFIG_DIR"] != "/login/claude" {
 		t.Fatalf("pastas: %v", env)
 	}
+	if c.LoginFile() != "claude/.credentials.json" || !strings.Contains(c.AccountHint(), "claude auth status") {
+		t.Fatalf("o login: %q %q", c.LoginFile(), c.AccountHint())
+	}
+	if _, found := c.LoginAccount([]byte(`{}`)); found {
+		t.Fatal("arquivo sem login")
+	}
 	if !ValidPermissionMode(ModeAutonomous) || ValidPermissionMode("tudo") {
 		t.Fatal("modos de permissão")
 	}
@@ -76,6 +82,9 @@ func TestAgentesQueSoAbrem(t *testing.T) {
 		if a.Conversations() || continues || a.TaskOptions(ModeAutonomous, "c1", false) != "" || a.Attach("e7") != "" ||
 			a.WithTools("x --y", "/t/m.json") != "x --y" || a.LauncherOptions() != "" || a.Env("/h", "/l") != nil {
 			t.Errorf("%T não deveria ter opções", a)
+		}
+		if _, found := a.LoginAccount([]byte("x")); found || a.LoginFile() != "" || a.AccountHint() != "" {
+			t.Errorf("%T não divide o login entre as sandboxes", a)
 		}
 	}
 	if open.PromptFlag() != "--prompt" || (generic{}).ID() != "" || (generic{}).Name() != "" || (generic{}).Binary() != "" ||

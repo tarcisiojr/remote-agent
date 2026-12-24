@@ -14,6 +14,8 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+
+	"remote-agents/internal/protocol"
 )
 
 const (
@@ -520,6 +522,34 @@ func (d *Docker) VolumeSize(ctx context.Context, image, name string) (int64, err
 		return nil
 	})
 	return size, err
+}
+
+// SavedLogins lê os logins do volume da pessoa.
+func (d *Docker) SavedLogins(ctx context.Context, image, volume string) ([]protocol.SavedLogin, error) {
+	ctx, cancel := context.WithTimeout(ctx, loginsTimeout)
+	defer cancel()
+	if found, err := d.VolumeExists(ctx, volume); err != nil || !found {
+		return nil, err
+	}
+	var out []byte
+	code, err := d.runHelperThen(ctx, image, volume, "", loginsScript, func(id string) (err error) {
+		out, err = d.output(ctx, id, true)
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+	return parseLogins(code, out)
+}
+
+// EraseLogin apaga um login do volume da pessoa.
+func (d *Docker) EraseLogin(ctx context.Context, image, volume, file string) error {
+	ctx, cancel := context.WithTimeout(ctx, loginsTimeout)
+	defer cancel()
+	if found, err := d.VolumeExists(ctx, volume); err != nil || !found {
+		return err
+	}
+	return erased(d.runHelper(ctx, image, volume, volume, eraseLoginScript(file)))
 }
 
 // runHelper roda um script num container temporário, sem rede, com a origem em

@@ -125,7 +125,7 @@ func (f *fakeKube) sync() {
 				phase = "Failed"
 			}
 			obj["status"] = map[string]any{"phase": phase, "containerStatuses": []any{
-				map[string]any{"state": map[string]any{"terminated": map[string]any{"exitCode": f.exitCode}}}}}
+				map[string]any{"state": map[string]any{"terminated": map[string]any{"exitCode": f.exitCode, "message": f.message}}}}}
 		} else if isPod && (strings.HasPrefix(name, "ra-build-") || strings.HasPrefix(name, "ra-scan-")) {
 			state := map[string]any{"terminated": map[string]any{"exitCode": f.exitCode, "message": f.message}}
 			if f.waiting != "" {

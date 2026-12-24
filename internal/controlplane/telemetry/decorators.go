@@ -10,6 +10,7 @@ import (
 	"remote-agents/internal/controlplane/automation"
 	"remote-agents/internal/controlplane/provider"
 	"remote-agents/internal/controlplane/secrets"
+	"remote-agents/internal/protocol"
 )
 
 // vaultError e providerError dizem de onde veio a falha de uma operação de
@@ -150,6 +151,15 @@ func (p *prov) SnapshotVolume(ctx context.Context, image, from, to string) error
 func (p *prov) VolumeSize(ctx context.Context, image, name string) (int64, error) {
 	size, err := p.inner.VolumeSize(ctx, image, name)
 	return size, p.done("volume_size", err)
+}
+
+func (p *prov) SavedLogins(ctx context.Context, image, volume string) ([]protocol.SavedLogin, error) {
+	logins, err := p.inner.SavedLogins(ctx, image, volume)
+	return logins, p.done("saved_logins", err)
+}
+
+func (p *prov) EraseLogin(ctx context.Context, image, volume, file string) error {
+	return p.done("erase_login", p.inner.EraseLogin(ctx, image, volume, file))
 }
 
 // Endpoints diz de quem é cada endereço, se o provider souber.

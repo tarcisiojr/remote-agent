@@ -161,7 +161,7 @@ func (b Bootstrap) configureClaude() error {
 	if err := os.MkdirAll(b.ClaudeLoginDir, 0o700); err != nil {
 		return fmt.Errorf("criando a pasta do login: %w", err)
 	}
-	credentials := filepath.Join(b.ClaudeLoginDir, ".credentials.json")
+	credentials := filepath.Join(b.ClaudeLoginDir, claudecode.LoginFile)
 	_, err := os.Stat(credentials)
 	login, _ := readSaved(credentials) // sem ele, só os ids ficam de fora
 	config := map[string]any{

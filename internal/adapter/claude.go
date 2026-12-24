@@ -89,6 +89,15 @@ func (claude) SteeringEnv() []string {
 // terceira, CLAUDE_CODE_OAUTH_TOKEN, já está em SteeringEnv.
 func (claude) LoginEnv() []string { return []string{"ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN"} }
 
+// LoginFile é o arquivo que o Claude Code grava na pasta de Env.
+func (claude) LoginFile() string { return "claude/" + claudecode.LoginFile }
+
+func (claude) LoginAccount(file []byte) (string, bool) { return claudecode.LoginAccount(file) }
+
+func (claude) AccountHint() string {
+	return "Onde a sua conta estiver aberta no Claude Code, claude auth status mostra o orgId dela, que é a primeira parte do id."
+}
+
 // skillCommand é a marca de um comando que o Claude Code roda ao abrir a skill,
 // antes de o agente lê-la: !`comando` ou um bloco ```!. Vale em qualquer ponto
 // da linha: ele também a reconhece depois de um texto ou num item de lista. Um

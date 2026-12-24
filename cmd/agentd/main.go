@@ -34,6 +34,7 @@
 //	AGENTD_SAVE_WIP         "true" envia o trabalho não commitado ao repositório ao parar
 //
 // "agentd credential <socket> <operação>" é o git pedindo o token de agora.
+// "agentd logins <pasta>" diz de que conta é cada login guardado; só a plataforma o usa.
 // "agentd hook <arquivo>" é chamado pelos hooks do Claude Code, para avisar a
 // plataforma de que uma sessão precisa da pessoa. Chamado de "git", ele é o git
 // das sessões do agente (agentd.RunGit), que usa "agentd commit-editor <arquivo>"
@@ -82,6 +83,13 @@ func main() {
 	}
 	if len(os.Args) == 4 && os.Args[1] == agentd.CredentialCommand {
 		if err := agentd.RunCredential(os.Args[2], os.Args[3], os.Getenv(protocol.SessionEnv), os.Stdout); err != nil {
+			fmt.Fprintln(os.Stderr, "agentd:", err)
+			os.Exit(1)
+		}
+		return
+	}
+	if len(os.Args) == 3 && os.Args[1] == protocol.LoginsCommand {
+		if err := agentd.RunLogins(os.Args[2], os.Stdout); err != nil {
 			fmt.Fprintln(os.Stderr, "agentd:", err)
 			os.Exit(1)
 		}
