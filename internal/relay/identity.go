@@ -20,40 +20,56 @@ import (
 
 const bootTimeout = 5 * time.Second
 
+var errDenied = errors.New("não autorizado")
+
+// refuse responde a quem não passou. Só errDenied diz que o token não vale: com outro motivo,
+// o agentd tenta de novo com o mesmo.
+func refuse(w http.ResponseWriter, err error) {
+	if errors.Is(err, errDenied) {
+		writeError(w, http.StatusUnauthorized, "unauthorized", errDenied.Error())
+		return
+	}
+	w.Header().Set("Retry-After", "5")
+	writeError(w, http.StatusServiceUnavailable, "busy", errCrowded.Error())
+}
+
 // identify confere o token do agentd. O de acesso é conferido aqui mesmo; o do
-// ambiente do container dura mais, e o control plane diz se ainda vale.
-func (s *Server) identify(r *http.Request) (agenttoken.Claims, bool) {
+// ambiente do container dura mais, e o control plane diz se ainda vale. Sem lugar para
+// perguntar, o erro é outro que não errDenied.
+func (s *Server) identify(r *http.Request) (agenttoken.Claims, error) {
 	token, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
 	if !ok {
 		// O git só sabe enviar usuário e senha.
 		if _, token, ok = r.BasicAuth(); !ok {
-			return agenttoken.Claims{}, false
+			return agenttoken.Claims{}, errDenied
 		}
 	}
 	claims, err := s.cfg.AgentKeys.Verify(token, s.cfg.Now())
 	if err != nil || s.revoked.covers(claims) {
-		return agenttoken.Claims{}, false
+		return agenttoken.Claims{}, errDenied
 	}
-	if claims.Kind == agenttoken.Boot && s.boot != nil && !s.boot(r.Context(), claims) {
-		return agenttoken.Claims{}, false
+	if claims.Kind == agenttoken.Boot && s.boot != nil {
+		if err := s.boot(r.Context(), claims); err != nil {
+			return agenttoken.Claims{}, err
+		}
 	}
-	return claims, true
+	return claims, nil
 }
 
 // bootChecker pergunta ao control plane se a sandbox ainda usa o token do
 // ambiente. Sem resposta, ele não vale: o agentd tenta de novo.
-func (s *Server) bootChecker(platform string) func(context.Context, agenttoken.Claims) bool {
-	return func(ctx context.Context, claims agenttoken.Claims) bool {
+func (s *Server) bootChecker(platform string) func(context.Context, agenttoken.Claims) error {
+	return func(ctx context.Context, claims agenttoken.Claims) error {
 		leave, err := s.asking.enter(ctx, claims.SandboxID)
 		if err != nil {
-			return false
+			return err
 		}
 		defer leave()
 		ctx, cancel := context.WithTimeout(ctx, bootTimeout)
 		defer cancel()
 		req, err := http.NewRequestWithContext(ctx, http.MethodGet, strings.TrimRight(platform, "/")+protocol.PlatformBootPath, nil)
 		if err != nil {
-			return false
+			return errDenied
 		}
 		if !claims.IssuedAt.IsZero() {
 			req.URL.RawQuery = protocol.BootIssuedParam + "=" + strconv.FormatInt(claims.IssuedAt.UnixMilli(), 10)
@@ -64,11 +80,14 @@ func (s *Server) bootChecker(platform string) func(context.Context, agenttoken.C
 		resp, err := http.DefaultClient.Do(req)
 		if err != nil {
 			s.log.WarnContext(ctx, "control plane indisponível para conferir o agentd", "sandbox", claims.SandboxID, "erro", err)
-			return false
+			return errDenied
 		}
 		defer resp.Body.Close()
 		// Um control plane anterior à renovação não tem a rota: vale a assinatura.
-		return resp.StatusCode == http.StatusNoContent || resp.StatusCode == http.StatusNotFound
+		if resp.StatusCode != http.StatusNoContent && resp.StatusCode != http.StatusNotFound {
+			return errDenied
+		}
+		return nil
 	}
 }
 
@@ -179,7 +198,8 @@ func (s *Server) closeWhenExpired(ctx context.Context, session *agentSession, cl
 
 // revocations guarda até quando os tokens de acesso de cada sandbox foram
 // revogados. Fica só na memória: se o Relay reinicia, o que limita um token
-// revogado é a validade dele, e, com reserva, quem assume recebe os cortes com a vez. O valor zero está pronto para uso.
+// revogado é a validade dele, e, com reserva, quem assume recebe os cortes com a vez. O valor
+// zero está pronto para uso.
 type revocations struct {
 	mu     sync.Mutex
 	before map[string]time.Time
@@ -202,6 +222,13 @@ func (v *revocations) add(sandboxID string, before, now time.Time) bool {
 	}
 	v.before[sandboxID] = before
 	return true
+}
+
+// last é até quando os tokens da sandbox foram cortados; zero se nunca.
+func (v *revocations) last(sandboxID string) time.Time {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	return v.before[sandboxID]
 }
 
 // covers diz se o token foi revogado. Os do ambiente do container são do

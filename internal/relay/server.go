@@ -66,7 +66,7 @@ type Server struct {
 	log      *slog.Logger
 	platform http.Handler
 	// boot pergunta ao control plane se um token do ambiente ainda vale.
-	boot    func(ctx context.Context, claims agenttoken.Claims) bool
+	boot    func(ctx context.Context, claims agenttoken.Claims) error
 	revoked revocations
 	// strangers limita as credenciais que não têm assinatura de uma chave de agora.
 	strangers renewLimiter
@@ -99,7 +99,7 @@ func NewServer(cfg Config, log *slog.Logger) (*Server, error) {
 	if cfg.OwnerPing <= 0 {
 		cfg.OwnerPing = ownerPing
 	}
-	s := &Server{cfg: cfg, hub: NewHub(), log: log, asking: newCrowd(crowdMax, crowdEach, crowdWait)}
+	s := &Server{cfg: cfg, hub: NewHub(), log: log, asking: newCrowd(crowdMax, crowdEach, crowdLine, crowdWait)}
 	if cfg.PlatformURL != "" {
 		platform, err := s.newPlatformProxy(cfg.PlatformURL)
 		if err != nil {
@@ -180,9 +180,9 @@ func (s *Server) api(next http.HandlerFunc) http.HandlerFunc {
 }
 
 func (s *Server) handleAgentConnect(w http.ResponseWriter, r *http.Request) {
-	claims, ok := s.identify(r)
-	if !ok {
-		writeError(w, http.StatusUnauthorized, "unauthorized", "não autorizado")
+	claims, err := s.identify(r)
+	if err != nil {
+		refuse(w, err)
 		return
 	}
 	conn, err := websocket.Accept(w, r, nil)
@@ -297,9 +297,9 @@ func (s *Server) pingLoop(ctx context.Context, conn *websocket.Conn, onFail cont
 }
 
 func (s *Server) handleAgentStream(w http.ResponseWriter, r *http.Request) {
-	claims, ok := s.identify(r)
-	if !ok {
-		writeError(w, http.StatusUnauthorized, "unauthorized", "não autorizado")
+	claims, err := s.identify(r)
+	if err != nil {
+		refuse(w, err)
 		return
 	}
 	ps, err := s.hub.takeStream(r.PathValue("streamId"), claims.SandboxID)

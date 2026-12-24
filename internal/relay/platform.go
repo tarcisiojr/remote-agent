@@ -1,6 +1,7 @@
 package relay
 
 import (
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httputil"
@@ -67,26 +68,23 @@ func setGitSession(r *httputil.ProxyRequest) {
 
 // handlePlatform autentica o agente e encaminha a chamada em nome da sandbox dele.
 func (s *Server) handlePlatform(w http.ResponseWriter, r *http.Request) {
-	claims, ok := s.identify(r)
-	if !ok {
-		// O git só envia a credencial depois deste cabeçalho.
-		w.Header().Set("WWW-Authenticate", `Basic realm="remote-agents"`)
-		writeError(w, http.StatusUnauthorized, "unauthorized", "não autorizado")
+	claims, err := s.identify(r)
+	if err != nil {
+		if errors.Is(err, errDenied) {
+			// O git só envia a credencial depois deste cabeçalho.
+			w.Header().Set("WWW-Authenticate", `Basic realm="remote-agents"`)
+		}
+		refuse(w, err)
 		return
 	}
 	if s.platform == nil {
 		writeError(w, http.StatusNotFound, "not_found", "ferramentas da plataforma desligadas")
 		return
 	}
-	if r.URL.Path == protocol.AgentVariablesPath || r.URL.Path == protocol.AgentProfilePath {
-		leave, err := s.asking.enter(r.Context(), claims.SandboxID)
-		if err != nil {
-			w.Header().Set("Retry-After", "5")
-			writeError(w, http.StatusServiceUnavailable, "busy", err.Error())
-			return
-		}
-		defer leave()
-	}
 	r.Header.Set(protocol.SandboxHeader, claims.SandboxID)
+	if r.URL.Path == protocol.AgentVariablesPath || r.URL.Path == protocol.AgentProfilePath {
+		s.ask(w, r, claims)
+		return
+	}
 	s.platform.ServeHTTP(w, r)
 }
