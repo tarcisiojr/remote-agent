@@ -1,0 +1,9 @@
+<style id="remote-agents">
+/* O que a imagem não traz sai da tela. É só apresentação: a barreira de segurança é o
+   isolamento do ambiente (docs/operations/editor-no-navegador.md). */
+.menubar-menu-button:is([aria-label="Terminal"], [aria-label="Run"]),
+.monaco-menu .action-item:has(> .action-menu-item > .action-label:is([aria-label="Terminal"], [aria-label="Run"])),
+.activitybar .action-item:is(:has(.codicon-run-view-icon), :has(.codicon-extensions-view-icon), :has(.codicon-test-view-icon), :has(.codicon-accounts-view-bar-icon)),
+.statusbar-item:is([id="status.host"], [id="status.forwardedPorts"], [aria-label*="Pty Host"]),
+.panel .action-item:has(> .action-label:is([aria-label^="Terminal"], [aria-label^="Debug Console"], [aria-label^="Ports"])) { display: none !important; }
+</style>

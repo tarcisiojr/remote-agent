@@ -25,6 +25,9 @@ images:
   web: ghcr.io/tarcisiojr/remote-agents/web:0.12.0
   sandbox: ghcr.io/tarcisiojr/remote-agents/sandbox:0.12.0
   dockerd: ghcr.io/tarcisiojr/remote-agents/dockerd:0.12.0
+  # Editor no navegador (docs/operations/editor-no-navegador.md), montado só para leitura no
+  # pod de cada editor. Só é baixada quando alguém abre um. Vazia, ele não é oferecido.
+  web-editor: ghcr.io/tarcisiojr/remote-agents/web-editor:0.12.0
   # Imagens do dockerd de versões anteriores que a política de admissão ainda
   # aceita: as sandboxes com Docker já criadas continuam na delas.
   previousDockerd: []

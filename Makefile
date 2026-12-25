@@ -35,6 +35,10 @@ up: env ## Sobe a plataforma e espera ela ficar pronta (API em localhost:8090; U
 browser-image: ## Constrói o navegador das sandboxes (docs/operations/navegador.md)
 	docker build -t remote-agents/browser:dev -f deploy/images/browser.Dockerfile .
 
+.PHONY: web-editor-image
+web-editor-image: ## Constrói o editor no navegador (docs/operations/editor-no-navegador.md)
+	docker build -t remote-agents/web-editor:dev -f deploy/images/web-editor.Dockerfile .
+
 .PHONY: browser-test
 browser-test: browser-image ## Testa o agentd com o navegador de verdade, sem rede e sem privilégios
 	@sh scripts/browser-test.sh remote-agents/browser:dev
@@ -53,6 +57,7 @@ logs: ## Acompanha os logs dos serviços
 .PHONY: sandboxes-rm
 sandboxes-rm: ## Remove todos os containers de sandbox criados pelo control plane
 	docker ps -aq --filter label=remote-agents.sandbox --filter network=remote-agents-sandboxes | xargs -r docker rm -f
+	docker ps -aq --filter label=remote-agents.web-editor --filter network=remote-agents-sandboxes | xargs -r docker rm -f
 
 .PHONY: web-dev
 web-dev: ## Interface ligada ao control plane local (http://localhost:5173, ou WEB_PORT)
@@ -130,6 +135,7 @@ kube-check: ## Instala o chart num cluster kind descartável e testa tudo
 	helm lint deploy/helm/remote-agents -f deploy/k8s/test-values.yaml
 	$(COMPOSE) --profile build build -q sandbox-image agent-claude-image agent-opencode-image relay egress controlplane
 	docker build -q -t remote-agents/web:dev -f deploy/images/web.Dockerfile .
+	docker build -q -t remote-agents/web-editor:dev -f deploy/images/web-editor.Dockerfile .
 	sh deploy/k8s/test.sh
 
 .PHONY: kube-standby-check

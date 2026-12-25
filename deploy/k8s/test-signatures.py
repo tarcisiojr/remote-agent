@@ -167,7 +167,7 @@ def ref(repo, image):
 
 def install(image, *args):
     """O chart, com todas as imagens da plataforma na mesma. Não espera os pods."""
-    values = [f"--set=images.{name}={image}" for name in ("controlplane", "relay", "egress", "web", "sandbox", "dockerd")]
+    values = [f"--set=images.{name}={image}" for name in ("controlplane", "relay", "egress", "web", "sandbox", "dockerd", "web-editor")]
     return helm("upgrade", "--install", "remote-agents", "deploy/helm/remote-agents", "-n", "ra-control", "--create-namespace",
                 "-f", "deploy/k8s/test-signatures-values.yaml", f"--set=registry.image={os.environ['RA_TEST_REGISTRY_IMAGE']}",
                 *values, *args)

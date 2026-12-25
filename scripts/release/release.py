@@ -16,7 +16,7 @@ import sys
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 CHART = "deploy/helm/remote-agents"
 # As imagens de agentes ficam de fora: veja docs/operations/versoes.md.
-IMAGES = ["controlplane", "relay", "egress", "web", "sandbox", "dockerd"]
+IMAGES = ["controlplane", "relay", "egress", "web", "sandbox", "dockerd", "web-editor"]
 UNRELEASED = "Não lançado"
 NUMBER = r"(?:0|[1-9]\d*)"
 VERSION = re.compile(rf"({NUMBER}\.{NUMBER}\.{NUMBER})(-rc\.{NUMBER})?")

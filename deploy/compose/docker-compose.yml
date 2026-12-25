@@ -166,6 +166,9 @@ services:
       # Navegador das sandboxes, dos blueprints que o ligam: construa a imagem com
       # "make browser-image" e ponha remote-agents/browser:dev no .env.
       CP_BROWSER_IMAGE: ${CP_BROWSER_IMAGE:-}
+      # Editor no navegador: "make web-editor-image" e remote-agents/web-editor:dev no .env.
+      # Também precisa do PREVIEW_DOMAIN.
+      CP_WEB_EDITOR_IMAGE: ${CP_WEB_EDITOR_IMAGE:-}
       CP_SANDBOX_NETWORK: remote-agents-sandboxes
       CP_BLUEPRINTS_DIR: /etc/remote-agents/blueprints
       CP_ALLOWED_ORIGINS: http://localhost:${WEB_PORT:-5173},http://localhost:8090

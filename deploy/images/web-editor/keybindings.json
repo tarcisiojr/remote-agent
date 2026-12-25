@@ -1,0 +1,9 @@
+[
+  { "key": "ctrl+`", "command": "-workbench.action.terminal.toggleTerminal" },
+  { "key": "ctrl+shift+`", "command": "-workbench.action.terminal.new" },
+  { "key": "f5", "command": "-workbench.action.debug.start" },
+  { "key": "ctrl+f5", "command": "-workbench.action.debug.run" },
+  { "key": "ctrl+shift+d", "command": "-workbench.view.debug" },
+  { "key": "ctrl+shift+b", "command": "-workbench.action.tasks.build" },
+  { "key": "ctrl+shift+x", "command": "-workbench.view.extensions" }
+]

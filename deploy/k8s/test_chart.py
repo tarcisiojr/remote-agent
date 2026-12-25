@@ -9,7 +9,7 @@ ROOT = pathlib.Path(__file__).resolve().parents[2]
 CHART = ROOT / "deploy/helm/remote-agents"
 KYVERNO = ("--api-versions", "policies.kyverno.io/v1/ImageValidatingPolicy")
 A, B = "sha256:" + "a" * 64, "sha256:" + "b" * 64
-PLATFORM = ("controlplane", "relay", "egress", "web", "sandbox", "dockerd")
+PLATFORM = ("controlplane", "relay", "egress", "web", "sandbox", "dockerd", "web-editor")
 CLUSTER_REGISTRY = "10.43.250.250:5000/remote-agents"
 
 
@@ -95,6 +95,34 @@ class HighAvailabilityTest(unittest.TestCase):
             out = render(*args, images=False, only=None)
             self.assertNotEqual(out.returncode, 0)
             self.assertIn(text, out.stderr)
+
+
+class WebEditorTest(unittest.TestCase):
+    IMAGE = f"registry.example.com/ra/web-editor:1@{A}"
+
+    def chart(self, *args, **options):
+        out = render(*args, **options)
+        self.assertEqual(out.returncode, 0, out.stderr)
+        return out.stdout
+
+    def test_leaves_only_through_the_relay_and_the_proxy(self):
+        policy = next(d for d in self.chart(only="sandboxes").split("\n---\n") if "name: web-editor-egress" in d)
+        self.assertIn("{ key: remote-agents.web-editor, operator: Exists }", policy)
+        self.assertEqual(re.findall(r"app: (\w+) .*?port: (\d+)", policy, re.S), [("egress", "3128"), ("relay", "8080")])
+
+    def test_the_cluster_accepts_only_its_image(self):
+        self.assertIn(f"orValue('') == '{self.IMAGE}'", self.chart(*REGISTRY, only="docker"))
+        self.assertNotIn("web-editor", self.chart(*REGISTRY, "--set", "images.web-editor=", only="docker"))
+
+    def test_an_installation_without_it(self):
+        self.assertIn(f'CP_WEB_EDITOR_IMAGE, value: "{self.IMAGE}"', self.chart(only="controlplane"))
+        off = ("--set", "images.web-editor=")
+        self.assertIn('CP_WEB_EDITOR_IMAGE, value: "" ', self.chart(*off, only="controlplane"))
+        self.assertNotIn("web-editor", self.chart("--set", "imageSignatures.enabled=true", *KYVERNO, *off))
+
+    def test_built_in_the_cluster_it_needs_a_digest(self):
+        out = render(*REGISTRY, "--set", f"sandboxes.requireDigest=true,images.web-editor={CLUSTER_REGISTRY}/web-editor:1", only="scan")
+        self.assertIn("exige images.web-editor por digest", out.stderr)
 
 
 class SignaturesTest(unittest.TestCase):

@@ -72,6 +72,26 @@ spec:
           podSelector: { matchLabels: { app: {{ $app }} } }
       ports: [{ protocol: TCP, port: {{ $port }} }]
     {{- end }}
+---
+# O editor no navegador sai pelos mesmos caminhos da sandbox, e ninguém entra nele: quem o
+# liga à plataforma é o agentd de dentro.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: web-editor-egress
+  namespace: {{ .Values.sandboxes.namespace }}
+spec:
+  podSelector:
+    matchExpressions:
+      - { key: remote-agents.web-editor, operator: Exists }
+  policyTypes: [Egress]
+  egress:
+    {{- range $app, $port := dict "relay" 8080 "egress" 3128 }}
+    - to:
+        - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: {{ $.Release.Namespace }} } }
+          podSelector: { matchLabels: { app: {{ $app }} } }
+      ports: [{ protocol: TCP, port: {{ $port }} }]
+    {{- end }}
 {{- if .Values.registry.enabled }}
 ---
 # Pods que constroem imagens de blueprints: baixam pelo proxy de saída, como as

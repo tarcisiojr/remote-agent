@@ -18,6 +18,9 @@
 {{- range $id := list "controlplane" "relay" "egress" "web" "sandbox" "dockerd" }}
 {{- $_ := set $platform (printf "images.%s" $id) (get $images $id) }}
 {{- end }}
+{{- with get $images "web-editor" }}
+{{- $_ := set $platform "images.web-editor" . }}
+{{- end }}
 {{- range $i, $image := $images.previousDockerd }}
 {{- $_ := set $platform (printf "images.previousDockerd[%d]" $i) $image }}
 {{- end }}

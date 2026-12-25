@@ -102,6 +102,7 @@ spec:
             {{- range $id, $image := .Values.images.agents }}{{ if $image }}{{ $agents = append $agents (printf "%s=%s" $id $image) }}{{ end }}{{ end }}
             - { name: CP_AGENT_IMAGES, value: {{ join "," $agents | quote }} }
             - { name: CP_BROWSER_IMAGE, value: {{ .Values.images.browser | quote }} }
+            - { name: CP_WEB_EDITOR_IMAGE, value: {{ index .Values.images "web-editor" | quote }} }
             - { name: CP_MAX_SANDBOXES_PER_USER, value: {{ .Values.sandboxes.maxPerUser | quote }} }
             - { name: CP_IDLE_TIMEOUT, value: {{ .Values.sandboxes.idleTimeout | quote }} }
             - { name: CP_AUDIT_MIN_DAYS, value: {{ .Values.audit.minDays | quote }} }

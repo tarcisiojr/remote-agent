@@ -45,14 +45,27 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - env:
+      - id: last
+        env:
           GH_TOKEN: ${{ github.token }}
-          OWNER: ${{ github.repository_owner }}
         run: |
           tag="$(gh release list --exclude-drafts --exclude-pre-releases --limit 1 --json tagName --jq '.[].tagName')"
-          if [ -z "$tag" ]; then echo "::notice::ainda não há versão publicada"; exit 0; fi
+          if [ -z "$tag" ]; then echo "::notice::ainda não há versão publicada"; fi
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+      # A lista de imagens é a da versão: a da main já pode ter uma que ela não publicou.
+      - if: steps.last.outputs.tag
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ steps.last.outputs.tag }}
+          path: published
+      - if: steps.last.outputs.tag
+        env:
+          OWNER: ${{ github.repository_owner }}
+          tag: ${{ steps.last.outputs.tag }}
+        run: |
           owner="$(echo "$OWNER" | tr '[:upper:]' '[:lower:]')"
-          images="$(python3 scripts/release/release.py images)"
+          images="$(python3 published/scripts/release/release.py images)"
           set --
           for image in $images; do set -- "$@" "ghcr.io/$owner/remote-agents/$image:${tag#v}"; done
           sh scripts/release/scan.sh image "$@"

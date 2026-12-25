@@ -7,7 +7,9 @@ images:
   egress: remote-agents-egress:latest
   web: remote-agents/web:dev
   sandbox: remote-agents/sandbox:dev
+  web-editor: remote-agents/web-editor:dev
   agents: { claude: remote-agents/agent-claude:dev, opencode: remote-agents/agent-opencode:dev }
+preview: { domain: preview.localhost }
 auth: { mode: dev, secureCookies: false }
 relay: { tlsSecret: relay-tls }
 # A interface faz as vezes do Prometheus: a imagem dela tem com que coletar.
