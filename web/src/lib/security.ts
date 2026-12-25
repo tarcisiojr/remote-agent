@@ -242,7 +242,7 @@ export function looserThanFactory(rules: Rules): string[] {
     sandbox.editor.value &&
       "As pessoas abrem as sandboxes delas no editor da própria máquina, e podem copiar os arquivos para ela.",
     sandbox.webEditor.value &&
-      "As pessoas editam o código das sandboxes delas numa aba do navegador, num ambiente à parte.",
+      "As pessoas editam o código das sandboxes delas numa aba do navegador e o enviam ao repositório, num ambiente à parte.",
     boardMovers.value && "Um gatilho pode obedecer a qualquer pessoa que mova cartões no quadro.",
     sharing.outsideTeam.value && "Dá para convidar para uma sessão, ou passar um trabalho a, quem é de fora do time.",
     sharing.watch.value &&

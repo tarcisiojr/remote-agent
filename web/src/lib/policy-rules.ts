@@ -141,7 +141,7 @@ export const POLICY_RULES: Record<string, PolicyRule> = {
     closing:
       "Os editores abertos são encerrados na hora, e ninguém abre outro. O que já foi salvo continua no workspace.",
     opening:
-      "Quem é dono de uma sandbox poderá editar o código dela numa aba do navegador. Cada editor é um ambiente a mais, com memória própria, sem os segredos nem os logins da sandbox. As extensões dele leem o código do projeto e saem pela mesma rede.",
+      "Quem é dono de uma sandbox poderá editar o código dela numa aba do navegador e enviar os commits, com as mesmas regras de branch. Cada editor é um ambiente a mais, com memória própria, sem os segredos nem os logins da sandbox. O código do projeto executa nele, sai pela mesma rede e alcança o git do repositório da sandbox.",
   },
   "sandbox.webEditorSeconds": {
     label: "Duração do editor no navegador",

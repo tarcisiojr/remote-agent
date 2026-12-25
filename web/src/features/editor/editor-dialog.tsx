@@ -69,7 +69,7 @@ function EditorPanel({ sandbox }: { sandbox: SandboxView }) {
       {showsWeb && (
         <Option
           title="No navegador"
-          about="Um editor completo em outra aba: arquivos, busca, completar código e commit. Não tem terminal e não roda o projeto; isso continua na sessão. Foi feito para a tela de um computador."
+          about="Um editor completo em outra aba: arquivos, busca, completar código, commit e envio do branch. Não tem terminal e não roda o projeto; isso continua na sessão. Foi feito para a tela de um computador."
         >
           <WebEditorPanel sandboxId={sandbox.id} data={web} on={browser.on} />
         </Option>

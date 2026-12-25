@@ -147,7 +147,7 @@ const EDITOR_TIME = {
 
 const WEB_EDITOR = {
   label: "Editor no navegador",
-  help: "O dono edita o código da sandbox em outra aba, sem terminal. Cada editor é um ambiente à parte, com memória própria e sem os segredos dela. Proibido, os abertos são encerrados na hora.",
+  help: "O dono edita o código da sandbox em outra aba e envia os commits, sem terminal. Cada editor é um ambiente à parte, com memória própria e sem os segredos dela. Proibido, os abertos são encerrados na hora.",
 }
 const WEB_EDITOR_TIME = {
   label: "Duração do editor no navegador",
