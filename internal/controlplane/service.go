@@ -48,6 +48,8 @@ type LiveSandbox struct {
 	// EditorSeenAt é quando a última delas fechou ou, se o Relay reiniciou depois, quando ele
 	// viu a sandbox pela primeira vez.
 	EditorSeenAt *time.Time `json:"editorSeenAt,omitempty"`
+	// WebEditor é o uso do editor no navegador. Quem sabe é a plataforma, e não o Relay.
+	WebEditor WebEditorActivity `json:"-"`
 }
 
 // LiveSource consulta o Relay.
@@ -99,9 +101,11 @@ type Config struct {
 	// BrowserImage é a imagem do navegador, montada nas sandboxes dos blueprints que o
 	// ligam; vazia, esta instalação não o oferece.
 	BrowserImage string
-	OrgContext   string        // instruções da empresa entregues a todo agente
-	MaxPerUser   int           // padrão de Limits.SandboxesPerUser
-	IdleTimeout  time.Duration // padrão de Limits.IdleSuspend
+	// WebEditorImage é a imagem do editor no navegador; vazia, esta instalação não o oferece.
+	WebEditorImage string
+	OrgContext     string        // instruções da empresa entregues a todo agente
+	MaxPerUser     int           // padrão de Limits.SandboxesPerUser
+	IdleTimeout    time.Duration // padrão de Limits.IdleSuspend
 	// AuditMinDays é o menor prazo que a organização pode dar à auditoria.
 	AuditMinDays int
 	// LostAfter é há quanto tempo a sandbox precisa estar sem conexão para se
@@ -233,6 +237,7 @@ type Service struct {
 	store      ServiceStore
 	prov       provider.Provider
 	live       LiveSource
+	webEditors WebEditors
 	rawLive    LiveSource // com as datas como a sandbox as disse
 	secrets    UserSecrets
 	accounts   *Accounts
@@ -291,12 +296,12 @@ func NewService(cfg Config, store ServiceStore, prov provider.Provider, live Liv
 	}
 	s := &Service{
 		cfg: cfg, store: store, prov: prov, secrets: secrets, accounts: NewAccounts(store, secrets, cfg.SCM), blueprints: blueprints, log: log,
-		now: time.Now, meter: noMeter{}, images: plainImages{}, network: openNetwork{}, staleAt: map[string]time.Time{},
+		now: time.Now, meter: noMeter{}, images: plainImages{}, network: openNetwork{}, webEditors: noWebEditors{}, staleAt: map[string]time.Time{},
 	}
 	s.branches = scm.NewDefaultBranches(func() time.Time { return s.now() })
 	if live != nil {
 		s.rawLive = live
-		s.live = pastOnly{live, func() time.Time { return s.now() }}
+		s.live = pastOnly{live, func() time.Time { return s.now() }, func(id string) WebEditorActivity { return s.webEditors.Activity(id) }}
 	}
 	return s
 }
@@ -919,6 +924,9 @@ func (s *Service) erase(ctx context.Context, sb Sandbox) {
 }
 
 func (s *Service) destroy(ctx context.Context, sb Sandbox) error {
+	if err := s.closeWebEditor(ctx, sb.ID, "a sandbox foi apagada"); err != nil {
+		return err // ele prende o volume
+	}
 	refs := []string{}
 	if sb.ProviderRef != "" {
 		refs = append(refs, sb.ProviderRef)

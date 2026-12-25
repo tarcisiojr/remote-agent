@@ -86,7 +86,9 @@ type Proxy struct {
 	proxy http.Handler
 	// guests confere quem usa o preview de um convite; nil não atende nenhum.
 	guests Guests
-	cookie string
+	// editors confere quem usa um editor no navegador, pelo id dele.
+	editors Check
+	cookie  string
 
 	mu      sync.Mutex
 	checked map[visit]time.Time
@@ -202,7 +204,11 @@ func (p *Proxy) allowed(ctx context.Context, key visit) (time.Time, error) {
 	if ok && now.Before(until) {
 		return until, nil
 	}
-	if err := p.check(ctx, key.Visitor, key.sandbox); err != nil {
+	check := p.check
+	if strings.HasPrefix(key.sandbox, cp.WebEditorPrefix) {
+		check = p.editors
+	}
+	if err := check(ctx, key.Visitor, key.sandbox); err != nil {
 		return time.Time{}, err
 	}
 	p.mu.Lock()

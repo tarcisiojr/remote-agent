@@ -51,6 +51,7 @@ var matrix = map[Action]struct{ team, personal string }{
 	KeepSandbox:    {owner, owner},
 	PreviewSandbox: {owner, owner},
 	ConnectEditor:  {owner, owner},
+	UseWebEditor:   {owner, owner},
 	ShareSession:   {owner, owner},
 	LendSession:    {owner, owner},
 	// Sem convite, ninguém: nem a dona, que tem o terminal dela.

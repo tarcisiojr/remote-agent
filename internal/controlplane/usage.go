@@ -41,7 +41,8 @@ func RunOf(sb Sandbox) (UsageRun, bool) {
 	case sb.OriginTask != "":
 		kind = UsageByTask
 	}
-	return UsageRun{SandboxID: sb.ID, OwnerID: sb.OwnerID, TeamID: sb.TeamID, Kind: kind, CPUs: sb.CPUs, MemoryMB: sb.MemoryMB}, sb.State == StateRunning
+	cpus, memoryMB := sb.withWebEditor()
+	return UsageRun{SandboxID: sb.ID, OwnerID: sb.OwnerID, TeamID: sb.TeamID, Kind: kind, CPUs: cpus, MemoryMB: memoryMB}, sb.State == StateRunning
 }
 
 // Amend corrige no trecho aberto o que só se soube depois de ele começar, e não
@@ -173,7 +174,10 @@ type UsageStore interface {
 	// SetSandboxResources guarda o que a sandbox reserva. Ligada, completa o trecho
 	// aberto que não os tinha, ou começa outro se eles mudaram.
 	SetSandboxResources(ctx context.Context, id string, cpus, memoryMB int) error
-	// StartUsage repara o uso quando a plataforma sobe e devolve a última batida
+	// SetWebEditorResources guarda o que o editor no navegador da sandbox reserva, que se
+	// soma ao dela.
+	SetWebEditorResources(ctx context.Context, id string, cpus, memoryMB int) error
+	// StartUsage repara o uso quando a plataforma sobe, sem nenhum editor, e devolve a última batida
 	// da vez anterior. O trecho de quem não está mais ligada termina nela.
 	StartUsage(ctx context.Context) (time.Time, error)
 	// EndRun termina em at o trecho aberto da sandbox, se há um; nunca antes de ele

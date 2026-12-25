@@ -123,6 +123,7 @@ var browserRoutes = []string{
 	// Passar um trabalho adiante, recebê-lo e ler o resumo dele.
 	"GET /sandboxes/{id}/handoff", "POST /sandboxes/{id}/handoff", "DELETE /sandboxes/{id}/handoff", "GET /sandboxes/{id}/brief", "GET /sandboxes/{id}/prompt",
 	"GET /handoffs", "POST /handoffs/{id}/accept", "POST /handoffs/{id}/refuse",
+	"GET /sandboxes/{id}/web-editor", "POST /sandboxes/{id}/web-editor", "DELETE /sandboxes/{id}/web-editor", "GET /web-editors/{id}/open",
 	"GET /sandboxes/{id}/editor", "POST /sandboxes/{id}/editor", "DELETE /sandboxes/{id}/editor/{accessId}",
 	"POST /editor/access", "DELETE /editor/access", "GET /editor/connect",
 	// Pôr agentes para trabalhar em paralelo com a conta da pessoa.
@@ -171,7 +172,7 @@ var browserRoutes = []string{
 	"PUT /budgets/price", "DELETE /budgets/price", "PUT /teams/{id}/budget", "DELETE /teams/{id}/budget",
 	// Configuração da plataforma.
 	"GET /agents", "PUT /agents", "DELETE /agents", "POST /agents/custom", "PUT /agents/custom/{id}", "DELETE /agents/custom/{id}",
-	"GET /limits", "PUT /limits", "DELETE /limits", "POST /limits/preview", "GET /retention", "PUT /retention", "POST /retention/preview", "GET /policy", "GET /policy/docker",
+	"GET /limits", "PUT /limits", "DELETE /limits", "POST /limits/preview", "GET /retention", "PUT /retention", "POST /retention/preview", "GET /policy", "GET /policy/docker", "GET /policy/web-editor",
 	"GET /network/hosts", "POST /network/hosts", "DELETE /network/hosts/{host}", "GET /network/blocks",
 	"GET /network/identity", "GET /network/requests", "POST /network/requests", "DELETE /network/requests/{id}", "POST /network/requests/{id}/approve", "POST /network/requests/{id}/reject",
 	"GET /network/grants", "DELETE /network/grants/{blueprint}/{host}", "GET /teams/{id}/network", "DELETE /teams/{id}/network/{host}", "GET /sandboxes/{id}/network",

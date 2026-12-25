@@ -203,6 +203,7 @@ func (s *Server) handleAgentConnect(w http.ResponseWriter, r *http.Request) {
 		conn.Close(websocket.StatusPolicyViolation, "hello inválido")
 		return
 	}
+	session.webEditor = claims.Kind == agenttoken.Editor
 	if old := s.hub.register(session); old != nil {
 		old.conn.Close(websocket.StatusGoingAway, "substituída por nova conexão")
 	}

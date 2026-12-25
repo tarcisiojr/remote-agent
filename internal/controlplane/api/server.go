@@ -35,6 +35,7 @@ import (
 	"remote-agents/internal/controlplane/themes"
 	"remote-agents/internal/controlplane/tokens"
 	"remote-agents/internal/controlplane/webcookie"
+	"remote-agents/internal/controlplane/webeditor"
 	"remote-agents/internal/controlplane/webhooks"
 	"remote-agents/internal/httpwatch"
 	"remote-agents/internal/ids"
@@ -93,6 +94,7 @@ type Services struct {
 	// Recordings grava as sessões e mostra as gravações.
 	Recordings *recordings.Service
 	Editor     *editor.Service
+	WebEditor  *webeditor.Service
 	Splits     *splits.Service
 }
 
@@ -113,6 +115,7 @@ type Server struct {
 	sharing    *sharing.Service
 	recordings *recordings.Service
 	editor     *editor.Service
+	webEditor  *webeditor.Service
 	splits     *splits.Service
 	auth       auth.Authenticator // nil se a instalação só tem login próprio
 	logins     *LoginRoutes
@@ -133,7 +136,7 @@ type Extension interface {
 
 // New cria o servidor da API.
 func New(cfg Config, services Services, authn auth.Authenticator, relay Relay, log *slog.Logger, ext ...Extension) *Server {
-	s := &Server{cfg: cfg, svc: services.Sandboxes, blueprints: services.Blueprints, memories: services.Memories, profiles: services.Profiles, sessions: services.Sessions, groups: services.Groups, directory: services.Directory, themes: services.Themes, teams: services.Teams, tokens: services.Tokens, webhooks: services.Webhooks, sharing: services.Sharing, recordings: services.Recordings, editor: services.Editor, splits: services.Splits, auth: authn, relay: relay, ext: ext, log: log, now: time.Now}
+	s := &Server{cfg: cfg, svc: services.Sandboxes, blueprints: services.Blueprints, memories: services.Memories, profiles: services.Profiles, sessions: services.Sessions, groups: services.Groups, directory: services.Directory, themes: services.Themes, teams: services.Teams, tokens: services.Tokens, webhooks: services.Webhooks, sharing: services.Sharing, recordings: services.Recordings, editor: services.Editor, webEditor: services.WebEditor, splits: services.Splits, auth: authn, relay: relay, ext: ext, log: log, now: time.Now}
 	if cfg.Preview != nil {
 		cfg.Preview.UseGuests(s.previewGuest)
 	}
@@ -155,6 +158,7 @@ func (s *Server) Handler() http.Handler {
 	s.shareRoutes(mux)
 	s.recordingRoutes(mux)
 	s.editorRoutes(mux)
+	s.webEditorRoutes(mux)
 	s.handoffRoutes(mux)
 	s.splitRoutes(mux)
 	s.blueprintRoutes(mux)

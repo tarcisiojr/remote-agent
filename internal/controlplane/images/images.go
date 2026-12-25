@@ -549,6 +549,8 @@ type Security struct {
 	Base cp.ImageView `json:"base"`
 	// Browser é a do navegador das sandboxes; ausente se a instalação não o oferece.
 	Browser *cp.ImageView `json:"browser,omitempty"`
+	// WebEditor é a do editor no navegador; ausente se a instalação não o oferece.
+	WebEditor *cp.ImageView `json:"webEditor,omitempty"`
 }
 
 // Security devolve a situação da verificação e da assinatura.
@@ -573,15 +575,21 @@ func (s *Service) Security(ctx context.Context, user cp.User) (Security, error) 
 		out.DBTriedAt, out.DBError = &db.tried, db.err
 	}
 	uses := []cp.ImageUse{{Kind: imagesign.KindBlueprint, Platform: true}}
-	if image := s.AgentImages[cp.BrowserImageID]; image != "" {
-		uses = append(uses, cp.BrowserImageUse(image))
+	var shown []**cp.ImageView
+	offered := func(image string, use func(string) cp.ImageUse, to **cp.ImageView) {
+		if image != "" {
+			uses, shown = append(uses, use(image)), append(shown, to)
+		}
 	}
+	offered(s.AgentImages[cp.BrowserImageID], cp.BrowserImageUse, &out.Browser)
+	offered(s.AgentImages[cp.WebEditorImageID], cp.WebEditorImageUse, &out.WebEditor)
 	views, err := s.Views(ctx, uses)
-	if err == nil {
-		out.Base = views[0]
+	if err != nil {
+		return out, err
 	}
-	if err == nil && len(views) > 1 {
-		out.Browser = &views[1]
+	out.Base = views[0]
+	for i, to := range shown {
+		*to = &views[i+1]
 	}
-	return out, err
+	return out, nil
 }

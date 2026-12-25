@@ -36,6 +36,7 @@
 // "agentd credential <socket> <operação>" é o git pedindo o token de agora.
 // "agentd logins <pasta>" diz de que conta é cada login guardado; só a plataforma o usa.
 // "agentd erase-login <pasta> <agente> <conta>" apaga um deles, se ainda é daquela conta.
+// "agentd web-editor" roda o editor no navegador, no ambiente à parte dele (ver runWebEditor).
 // "agentd hook <arquivo>" é chamado pelos hooks do Claude Code, para avisar a
 // plataforma de que uma sessão precisa da pessoa. Chamado de "git", ele é o git
 // das sessões do agente (agentd.RunGit), que usa "agentd commit-editor <arquivo>"
@@ -53,6 +54,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -115,7 +117,11 @@ func main() {
 		// A sandbox não deixa de subir por causa dos registros.
 		log.Warn("configuração dos registros ignorada", "erro", err)
 	}
-	if err := run(log); err != nil {
+	serve := run
+	if len(os.Args) == 2 && os.Args[1] == protocol.WebEditorCommand {
+		serve = runWebEditor
+	}
+	if err := serve(log); err != nil {
 		log.Error("agentd encerrado com erro", "erro", err)
 		os.Exit(1)
 	}
@@ -327,6 +333,35 @@ func run(log *slog.Logger) error {
 		saveWIP(log, workdir, sandboxID)
 	}
 	return runErr
+}
+
+// runWebEditor roda o editor no navegador até o prazo dele. Das variáveis acima, usa só as do
+// Relay, AGENTD_TOKEN, AGENTD_SANDBOX_ID (o id do editor), AGENTD_WORKDIR, AGENTD_GIT_* e:
+//
+//	AGENTD_EDITOR_SECONDS  por quanto tempo o editor vale
+func runWebEditor(log *slog.Logger) error {
+	seconds, err := strconv.Atoi(os.Getenv("AGENTD_EDITOR_SECONDS"))
+	if err != nil || seconds <= 0 {
+		return fmt.Errorf("prazo do editor inválido: %q", os.Getenv("AGENTD_EDITOR_SECONDS"))
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	// A plataforma o encerra antes; isto é para quando ela não estiver lá.
+	ctx, cancel := context.WithTimeout(ctx, time.Duration(seconds)*time.Second)
+	defer cancel()
+	home, err := os.MkdirTemp("", "editor-")
+	if err != nil {
+		return err
+	}
+	defer func() { _ = os.RemoveAll(home) }()
+	id := os.Getenv("AGENTD_SANDBOX_ID")
+	return agentd.ServeWebEditor(ctx, agentd.WebEditor{
+		Dir: protocol.WebEditorDir, Workdir: os.Getenv("AGENTD_WORKDIR"), Home: home, Port: protocol.WebEditorPort,
+		GitName: os.Getenv("AGENTD_GIT_NAME"), GitEmail: os.Getenv("AGENTD_GIT_EMAIL"), Log: log,
+	}, agentd.Config{
+		RelayURL: os.Getenv("AGENTD_RELAY_URL"), RelayCA: os.Getenv("AGENTD_RELAY_CA"), SandboxID: id, Version: version,
+		Identity: &agentd.Identity{SandboxID: id, BootToken: os.Getenv("AGENTD_TOKEN"), Log: log},
+	})
 }
 
 // claudeSessions acompanha o que cada sessão do Claude Code espera da pessoa,

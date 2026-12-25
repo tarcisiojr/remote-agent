@@ -62,7 +62,7 @@ func (p Policy) lifecycleOf(sb Sandbox, live LiveSandbox, connected, done bool, 
 		out.Awake = AwakeUnseen
 		return out
 	}
-	last, awake := p.lastUse(sb, live)
+	last, awake := p.lastUse(sb, live, now)
 	if out.Awake = awake; awake != "" {
 		return out
 	}
@@ -94,7 +94,7 @@ func (p Policy) keptUntil(sb Sandbox) time.Time {
 // lastUse é quando algo aconteceu pela última vez na sandbox e, se ela está em
 // uso agora, por quê. UpdatedAt cobre a que acabou de ser criada ou retomada e
 // ainda não tem sessões. O editor que fechou há pouco conta: a rede da pessoa pode ter caído.
-func (p Policy) lastUse(sb Sandbox, live LiveSandbox) (last time.Time, awake string) {
+func (p Policy) lastUse(sb Sandbox, live LiveSandbox, now time.Time) (last time.Time, awake string) {
 	last = sb.UpdatedAt
 	if live.Editors > 0 {
 		return last, AwakeEditor
@@ -102,6 +102,14 @@ func (p Policy) lastUse(sb Sandbox, live LiveSandbox) (last time.Time, awake str
 	// Com a regra desligada ninguém estava no editor, e o Relay que reinicia não adia nada.
 	if seen := live.EditorSeenAt; p.Sandbox.Editor.Value && seen != nil && seen.After(last) {
 		last = *seen
+	}
+	web := live.WebEditor
+	if web.Open && now.Sub(web.SeenAt) <= webEditorInUse {
+		return last, AwakeEditor
+	}
+	// Com a regra desligada, a plataforma que reinicia não adia nada.
+	if web.SeenAt.After(last) && (!web.Guessed || p.Sandbox.WebEditor.Value) {
+		last = web.SeenAt
 	}
 	for _, session := range live.Sessions {
 		switch {

@@ -64,6 +64,10 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		p.serveGuest(w, r, sandboxID, port)
 		return
 	}
+	editor := strings.HasPrefix(sandboxID, cp.WebEditorPrefix)
+	if editor && p.refuseEditor(w, r, port) {
+		return
+	}
 	if p.neighbor(r, sandboxID) {
 		Page(w, http.StatusForbidden, "A página de outro preview não pode usar esta aplicação.")
 		return
@@ -75,6 +79,10 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if ok {
 		until, err = p.allowed(r.Context(), key)
 		ok = !errors.Is(err, cp.ErrLoginEnded)
+	}
+	if editor && (!ok || err != nil) {
+		p.editorRefusal(w, r, sandboxID, err)
+		return
 	}
 	if !ok {
 		p.unknown(w, r, fmt.Sprintf(OpenPath, sandboxID, port), "Abra este endereço pela plataforma, no botão da porta na sandbox.")
@@ -182,8 +190,11 @@ func (p *Proxy) reverseProxy() http.Handler {
 		},
 		ErrorHandler: func(w http.ResponseWriter, r *http.Request, err error) {
 			message := "Nada respondeu nesta porta da sandbox. Confira se a aplicação está rodando."
-			if d, _ := r.Context().Value(targetKey{}).(dest); d.share != "" {
+			switch d, _ := r.Context().Value(targetKey{}).(dest); {
+			case d.share != "":
 				message = "A aplicação não está no ar. Quando ela voltar, recarregue esta página."
+			case d.editor():
+				message = "O editor não respondeu. Recarregue esta página em instantes."
 			}
 			Page(w, http.StatusBadGateway, message)
 		},
@@ -268,7 +279,7 @@ func cleanResponse(resp *http.Response) {
 	if h.Get("Referrer-Policy") != "no-referrer" {
 		h.Set("Referrer-Policy", "same-origin")
 	}
-	if d, _ := resp.Request.Context().Value(targetKey{}).(dest); d.share != "" {
+	if d, _ := resp.Request.Context().Value(targetKey{}).(dest); d.share != "" || d.editor() && !editorAsset(resp) {
 		h.Set("Cache-Control", "no-store") // não fica no navegador depois que o acesso acaba
 	}
 }

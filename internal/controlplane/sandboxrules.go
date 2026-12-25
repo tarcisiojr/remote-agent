@@ -10,7 +10,7 @@ import (
 
 // SandboxRules é o que a organização ou o time escolhe sobre as sandboxes. Campo
 // ausente herda: no time, da organização; na organização, o padrão, que permite, menos em
-// PublishPrints e Editor. O time só desliga e encurta. ConfirmLogin,
+// PublishPrints, Editor e WebEditor. O time só desliga, encurta e reduz. ConfirmLogin,
 // que protege, ele só liga.
 type SandboxRules struct {
 	// Docker deixa criar sandboxes de blueprints com Docker. As que já existem
@@ -33,6 +33,13 @@ type SandboxRules struct {
 	Editor *bool `json:"editor,omitempty"`
 	// EditorSeconds é por quanto tempo vale cada acesso.
 	EditorSeconds *int64 `json:"editorSeconds,omitempty"`
+	// WebEditor deixa a pessoa abrir o workspace da sandbox dela num editor no navegador, sem
+	// terminal. Também vem desligada, e não depende de Editor.
+	WebEditor *bool `json:"webEditor,omitempty"`
+	// WebEditorSeconds é por quanto tempo vale cada um.
+	WebEditorSeconds *int64 `json:"webEditorSeconds,omitempty"`
+	// WebEditorMemoryMB é a memória de cada um, fora a da sandbox.
+	WebEditorMemoryMB *int64 `json:"webEditorMemoryMb,omitempty"`
 	// ConfirmLogin pergunta à pessoa quando o login de um agente passa a ser de outra conta, e
 	// não liga sandbox nenhuma dela até a resposta. O time só a liga.
 	ConfirmLogin *bool `json:"confirmLogin,omitempty"`
@@ -50,6 +57,10 @@ type SandboxPolicy struct {
 
 	Editor        Toggle  `json:"editor"`
 	EditorSeconds Setting `json:"editorSeconds"`
+
+	WebEditor         Toggle  `json:"webEditor"`
+	WebEditorSeconds  Setting `json:"webEditorSeconds"`
+	WebEditorMemoryMB Setting `json:"webEditorMemoryMb"`
 	// ConfirmLogin diz se a troca de conta do login de um agente espera a pessoa.
 	ConfirmLogin Toggle `json:"confirmLogin"`
 }
@@ -63,11 +74,16 @@ func EffectiveSandbox(org SandboxRules, team *SandboxRules) SandboxPolicy {
 		value, origin := effective(standard, org, nil)
 		return onlyOff(Toggle{value, origin}, team)
 	}
-	seconds, origin := effective(int64(defaultEditorSeconds), org.EditorSeconds, nil)
+	size := func(standard int64, org, team *int64) Setting {
+		value, origin := effective(standard, org, nil)
+		return atMost(Setting{value, origin}, team)
+	}
 	confirm, from := effective(true, org.ConfirmLogin, nil)
 	return SandboxPolicy{
-		Editor: rule(false, org.Editor, team.Editor), EditorSeconds: atMost(Setting{seconds, origin}, team.EditorSeconds),
-		Docker: rule(true, org.Docker, team.Docker), Preview: rule(true, org.Preview, team.Preview), Browser: rule(true, org.Browser, team.Browser),
+		Editor: rule(false, org.Editor, team.Editor), EditorSeconds: size(defaultEditorSeconds, org.EditorSeconds, team.EditorSeconds),
+		WebEditor: rule(false, org.WebEditor, team.WebEditor), WebEditorSeconds: size(defaultWebEditorSeconds, org.WebEditorSeconds, team.WebEditorSeconds),
+		WebEditorMemoryMB: size(defaultWebEditorMemoryMB, org.WebEditorMemoryMB, team.WebEditorMemoryMB),
+		Docker:            rule(true, org.Docker, team.Docker), Preview: rule(true, org.Preview, team.Preview), Browser: rule(true, org.Browser, team.Browser),
 		PublishPrints: rule(false, org.PublishPrints, team.PublishPrints),
 		TeamVariables: rule(true, org.TeamVariables, team.TeamVariables),
 		TaskVariables: rule(true, org.TaskVariables, team.TaskVariables),

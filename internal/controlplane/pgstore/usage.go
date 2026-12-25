@@ -146,8 +146,17 @@ func stopTasks(ctx context.Context, tx pgx.Tx, triggerID string) error {
 
 // SetSandboxResources guarda o que a sandbox reserva.
 func (s *Store) SetSandboxResources(ctx context.Context, id string, cpus, memoryMB int) error {
+	return s.setResources(ctx, "cpus = $2, memory_mb = $3", id, cpus, memoryMB)
+}
+
+// SetWebEditorResources guarda o que o editor no navegador da sandbox reserva.
+func (s *Store) SetWebEditorResources(ctx context.Context, id string, cpus, memoryMB int) error {
+	return s.setResources(ctx, "web_editor_cpus = $2, web_editor_memory_mb = $3", id, cpus, memoryMB)
+}
+
+func (s *Store) setResources(ctx context.Context, set, id string, cpus, memoryMB int) error {
 	return s.inTx(ctx, func(tx pgx.Tx) error {
-		sb, err := scanSandbox(tx.QueryRow(ctx, "UPDATE sandboxes SET cpus = $2, memory_mb = $3 WHERE id = $1 RETURNING "+sandboxCols, id, cpus, memoryMB))
+		sb, err := scanSandbox(tx.QueryRow(ctx, "UPDATE sandboxes SET "+set+" WHERE id = $1 RETURNING "+sandboxCols, id, cpus, memoryMB))
 		if err != nil {
 			return err
 		}
@@ -163,6 +172,9 @@ func (s *Store) StartUsage(ctx context.Context) (last time.Time, err error) {
 		}
 		if _, err := tx.Exec(ctx, `UPDATE usage_runs r SET ended_at = greatest(started_at, $1) WHERE ended_at IS NULL
 			AND NOT EXISTS (SELECT 1 FROM sandboxes s WHERE s.id = r.sandbox_id AND s.state = 'running')`, last); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, "UPDATE sandboxes SET web_editor_cpus = 0, web_editor_memory_mb = 0 WHERE web_editor_cpus <> 0 OR web_editor_memory_mb <> 0"); err != nil {
 			return err
 		}
 		rows, err := tx.Query(ctx, "SELECT id FROM sandboxes WHERE state = 'running'")

@@ -274,6 +274,9 @@ type Sandbox struct {
 	// uso; 0 é "ainda não se sabe".
 	CPUs     int `json:"-"`
 	MemoryMB int `json:"-"`
+	// WebEditorCPUs e WebEditorMemoryMB são o que o editor no navegador aberto nela reserva.
+	WebEditorCPUs     int `json:"-"`
+	WebEditorMemoryMB int `json:"-"`
 	// Pinned impede a plataforma de apagá-la sozinha.
 	Pinned bool `json:"pinned,omitempty"`
 	// KeepOnUntil impede a suspensão por falta de uso até esta hora.

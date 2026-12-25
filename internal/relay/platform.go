@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"strings"
 
+	"remote-agents/internal/agenttoken"
 	"remote-agents/internal/logging"
 	"remote-agents/internal/protocol"
 )
@@ -69,6 +70,9 @@ func setGitSession(r *httputil.ProxyRequest) {
 // handlePlatform autentica o agente e encaminha a chamada em nome da sandbox dele.
 func (s *Server) handlePlatform(w http.ResponseWriter, r *http.Request) {
 	claims, err := s.identify(r)
+	if err == nil && claims.Kind == agenttoken.Editor {
+		err = errDenied // o ambiente do editor não fala pela sandbox
+	}
 	if err != nil {
 		if errors.Is(err, errDenied) {
 			// O git só envia a credencial depois deste cabeçalho.

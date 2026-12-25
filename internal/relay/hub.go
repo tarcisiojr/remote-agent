@@ -60,6 +60,9 @@ type agentSession struct {
 	features []string
 	// expires recebe a nova validade quando o agentd renova o token.
 	expires chan time.Time
+	// webEditor diz que é o ambiente de um editor no navegador, que não é uma sandbox: fica
+	// fora das listas.
+	webEditor bool
 }
 
 // streamHandoff entrega a conexão de dados do agentd ao handler que pediu o fluxo.
@@ -187,6 +190,9 @@ func (h *Hub) List() []SandboxInfo {
 	defer h.mu.Unlock()
 	out := make([]SandboxInfo, 0, len(h.agents))
 	for _, s := range h.agents {
+		if s.webEditor {
+			continue
+		}
 		info := s.info
 		info.Sessions = append([]protocol.SessionInfo{}, s.info.Sessions...)
 		info.Ports = append([]int(nil), s.info.Ports...)
@@ -204,7 +210,13 @@ func (h *Hub) List() []SandboxInfo {
 func (h *Hub) Count() int {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	return len(h.agents)
+	n := 0
+	for _, s := range h.agents {
+		if !s.webEditor {
+			n++
+		}
+	}
+	return n
 }
 
 // Has informa se há agentd conectado para a sandbox.

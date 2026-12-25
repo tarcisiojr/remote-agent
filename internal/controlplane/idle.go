@@ -53,7 +53,7 @@ func (s *Service) SuspendIdle(ctx context.Context) (int, error) {
 // idle informa se nada aconteceu na sandbox no tempo dado, e se ninguém mandou
 // mantê-la ligada.
 func (p Policy) idle(sb Sandbox, live LiveSandbox, after Setting, now time.Time) bool {
-	last, awake := p.lastUse(sb, live)
+	last, awake := p.lastUse(sb, live, now)
 	return awake == "" && !p.keptUntil(sb).After(now) && !last.After(now.Add(-time.Duration(after.Value)*time.Second))
 }
 

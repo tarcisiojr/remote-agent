@@ -209,7 +209,7 @@ func TestUsoComBancoForaDoAr(t *testing.T) {
 	for name, err := range map[string]error{
 		"TeamsTime": teamsErr, "SandboxTime": sandboxErr, "UsagePrice": priceErr, "TeamBudgets": budgetsErr, "MarkBudget": markErr,
 		"SetUsagePrice": s.SetUsagePrice(ctx, &cp.Price{}), "SetTeamBudget": storetest.GiveBudget(s, cp.TeamBudget{TeamID: "t1", Amount: 1}),
-		"StartUsage": startErr, "Usage": usageErr, "SetSandboxResources": s.SetSandboxResources(ctx, "x", 1, 1),
+		"StartUsage": startErr, "Usage": usageErr, "SetSandboxResources": s.SetSandboxResources(ctx, "x", 1, 1), "SetWebEditorResources": s.SetWebEditorResources(ctx, "x", 1, 1),
 		"EndRun": s.EndRun(ctx, "x", time.Now()), "BeatUsage": s.BeatUsage(ctx),
 	} {
 		if err == nil || errors.Is(err, cp.ErrNotFound) {

@@ -378,14 +378,16 @@ func uuidParam(n string) string {
 }
 
 const sandboxCols = `id, owner_id::text, title, title_by_user, blueprint, repo_url, branch, save_wip, state, provider_ref, last_error, created_at, updated_at, pool, coalesce(team_id, ''), origin_team, connection_id,
-	size, pinned, keep_on_until, keep_on_since, suspended_at, work, agreed_keep, delete_at, notice_at, notice_sent, origin_task, account_team, docker, cpus, memory_mb, image_digest, network_limit, network_limit_exact, browser, own_variables, freed_variables`
+	size, pinned, keep_on_until, keep_on_since, suspended_at, work, agreed_keep, delete_at, notice_at, notice_sent, origin_task, account_team, docker, cpus, memory_mb, image_digest, network_limit, network_limit_exact, browser, own_variables, freed_variables,
+	web_editor_cpus, web_editor_memory_mb`
 
 func scanSandbox(row pgx.Row) (cp.Sandbox, error) {
 	var sb cp.Sandbox
 	var state, work string
 	err := row.Scan(&sb.ID, &sb.OwnerID, &sb.Title, &sb.TitleByUser, &sb.Blueprint, &sb.RepoURL, &sb.Branch, &sb.SaveWIP, &state,
 		&sb.ProviderRef, &sb.LastError, &sb.CreatedAt, &sb.UpdatedAt, &sb.Pool, &sb.TeamID, &sb.OriginTeam, &sb.ConnectionID,
-		&sb.Size, &sb.Pinned, &sb.KeepOnUntil, &sb.KeepOnSince, &sb.SuspendedAt, &work, &sb.AgreedKeep, &sb.DeleteAt, &sb.NoticeAt, &sb.NoticeSent, &sb.OriginTask, &sb.AccountTeam, &sb.Docker, &sb.CPUs, &sb.MemoryMB, &sb.ImageDigest, &sb.NetworkLimit, &sb.NetworkLimitExact, &sb.Browser, &sb.OwnVariables, &sb.FreedVariables)
+		&sb.Size, &sb.Pinned, &sb.KeepOnUntil, &sb.KeepOnSince, &sb.SuspendedAt, &work, &sb.AgreedKeep, &sb.DeleteAt, &sb.NoticeAt, &sb.NoticeSent, &sb.OriginTask, &sb.AccountTeam, &sb.Docker, &sb.CPUs, &sb.MemoryMB, &sb.ImageDigest, &sb.NetworkLimit, &sb.NetworkLimitExact, &sb.Browser, &sb.OwnVariables, &sb.FreedVariables,
+		&sb.WebEditorCPUs, &sb.WebEditorMemoryMB)
 	sb.State, sb.Work = cp.SandboxState(state), cp.WorkState(work)
 	return sb, mapErr(err)
 }

@@ -81,6 +81,9 @@ type Config struct {
 	// Editor atende por SSH o editor da pessoa; nil, a sandbox não o aceita, e o Relay fica
 	// sabendo pelo hello.
 	Editor *EditorServer
+	// OnlyPort é a porta do editor no navegador, no ambiente dele: ali só ela é atendida, e
+	// não há sessões, anexos nem ferramentas. Zero é uma sandbox.
+	OnlyPort int
 }
 
 // Validate confere se a configuração está completa.
@@ -95,7 +98,7 @@ func (c Config) Validate() error {
 	if !protocol.ValidID(c.SandboxID) {
 		return fmt.Errorf("agentd: id de sandbox inválido: %q", c.SandboxID)
 	}
-	if c.AttachmentsDir == "" {
+	if c.AttachmentsDir == "" && c.OnlyPort == 0 {
 		return errors.New("agentd: diretório de anexos não configurado")
 	}
 	if c.Editor != nil && c.LocalPort == 0 {
@@ -183,6 +186,9 @@ func (a *Agent) connectOnce(ctx context.Context) error {
 	conn.SetReadLimit(controlReadLimit)
 
 	features := []string{protocol.FeatureSessionAgent, protocol.FeatureWatch, protocol.FeatureSuggest, protocol.FeatureDrive, protocol.FeatureAttachments}
+	if a.cfg.OnlyPort != 0 {
+		features = nil
+	}
 	if a.cfg.Browser != nil {
 		features = append(features, protocol.FeatureBrowser)
 	}
@@ -200,7 +206,9 @@ func (a *Agent) connectOnce(ctx context.Context) error {
 
 	connCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	go a.reportSessions(connCtx, conn)
+	if a.cfg.OnlyPort == 0 {
+		go a.reportSessions(connCtx, conn)
+	}
 	go a.presentToken(connCtx, conn)
 	go a.watchRelay(connCtx, conn)
 	// Um aviso pode ter se perdido enquanto não havia conexão.
@@ -255,6 +263,10 @@ func (a *Agent) presentToken(ctx context.Context, conn *websocket.Conn) {
 func (a *Agent) handleControl(ctx context.Context, conn *websocket.Conn, msg protocol.ControlMessage) {
 	if err := msg.Validate(); err != nil {
 		a.log.Warn("mensagem de controle ignorada", "erro", err)
+		return
+	}
+	if a.cfg.OnlyPort != 0 && (msg.Type != protocol.TypeOpenPort || msg.Port != a.cfg.OnlyPort) {
+		a.log.Warn("pedido que este ambiente não atende", "tipo", msg.Type)
 		return
 	}
 	switch msg.Type {

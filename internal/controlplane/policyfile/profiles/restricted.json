@@ -56,7 +56,10 @@
       "preview": false,
       "publishPrints": false,
       "taskVariables": false,
-      "teamVariables": false
+      "teamVariables": false,
+      "webEditor": false,
+      "webEditorMemoryMb": 2048,
+      "webEditorSeconds": 3600
     },
     "sharing": {
       "attachments": false,

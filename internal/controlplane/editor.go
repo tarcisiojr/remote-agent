@@ -18,7 +18,7 @@ func (r SandboxRules) Check() error {
 	if r.EditorSeconds != nil && (*r.EditorSeconds < MinEditorSeconds || *r.EditorSeconds > MaxEditorSeconds) {
 		return fmt.Errorf("%w: o acesso pelo editor vai de 15 minutos a 12 horas", ErrInvalidInput)
 	}
-	return nil
+	return r.checkWebEditor()
 }
 
 // EditorOffError recusa o editor onde as regras o desligam.

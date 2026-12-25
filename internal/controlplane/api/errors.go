@@ -145,6 +145,10 @@ func writeDomainError(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusConflict, "editor_connections", err.Error())
 	case errors.As(err, new(*cp.EditorOffError)):
 		writeError(w, http.StatusForbidden, "editor_not_allowed", err.Error())
+	case errors.As(err, new(*cp.WebEditorOffError)):
+		writeError(w, http.StatusForbidden, "web_editor_not_allowed", err.Error())
+	case errors.Is(err, cp.ErrNoWebEditor):
+		writeError(w, http.StatusConflict, "web_editor_unavailable", err.Error())
 	case errors.Is(err, cp.ErrEditorOutdated):
 		writeError(w, http.StatusConflict, "sandbox_outdated", err.Error())
 	case errors.Is(err, cp.ErrLoginEnded):

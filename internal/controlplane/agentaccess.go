@@ -400,6 +400,7 @@ const replacedNote = "O acesso desta sandbox à plataforma tinha vencido ou sido
 
 // discard retira o container que não serve mais. Os volumes ficam.
 func (s *Service) discard(ctx context.Context, sb Sandbox) error {
+	_ = s.closeWebEditor(ctx, sb.ID, "o ambiente da sandbox foi refeito")
 	for _, op := range []func(context.Context, string) error{s.prov.Stop, s.prov.Delete} {
 		if err := op(ctx, sb.ProviderRef); err != nil && !errors.Is(err, provider.ErrNotFound) {
 			return fmt.Errorf("retirando o ambiente sem acesso: %w", err)
@@ -411,6 +412,7 @@ func (s *Service) discard(ctx context.Context, sb Sandbox) error {
 // stop para o container e, com ele parado, recusa o que ele usava. Antes disso
 // não: ao receber o sinal, o agentd ainda envia o WIP.
 func (s *Service) stop(ctx context.Context, sb Sandbox) error {
+	_ = s.closeWebEditor(ctx, sb.ID, "a sandbox foi suspensa")
 	err := s.explainStop(ctx, sb, s.prov.Stop(ctx, sb.ProviderRef))
 	s.cutOff(ctx, sb.ID)
 	return err

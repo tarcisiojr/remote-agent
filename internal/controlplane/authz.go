@@ -162,6 +162,8 @@ const (
 	PreviewSandbox Action = "sandbox:preview"
 	// ConnectEditor abre a sandbox no editor da pessoa, com um shell. Nenhum token de API pode.
 	ConnectEditor Action = "sandbox:editor"
+	// UseWebEditor abre o workspace da sandbox no editor do navegador. Nenhum token de API pode.
+	UseWebEditor Action = "sandbox:web-editor"
 	// ChooseSandboxAccount troca a conta de código com que a sandbox age.
 	ChooseSandboxAccount Action = "sandbox:account"
 
@@ -328,6 +330,7 @@ var rules = map[Action][]Relation{
 	KeepSandbox:    {IsOwner},
 	PreviewSandbox: {IsOwner},
 	ConnectEditor:  {IsOwner},
+	UseWebEditor:   {IsOwner},
 	ShareSession:   {IsOwner},
 	WatchSession:   {IsGuest},
 	SuggestInput:   {IsSuggester},

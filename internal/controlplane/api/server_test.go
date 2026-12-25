@@ -178,6 +178,7 @@ func testServicesOn(prov provider.Provider, cfg cp.Config, db cp.Store, live cp.
 	return Services{
 		Sharing: shares, Recordings: recorder,
 		Splits:    splits.New(splits.Deps{Store: db, Sandboxes: svc, Blueprints: library, Sessions: &fakeSessionCmds{}, Log: log, Now: time.Now, SessionLink: func(id string) string { return "[Sessão](https://agentes.example.com/" + id + ")" }}),
+		WebEditor: fakeWebEditors(cfg, svc, access.NewSessions(db, svc, log).Check, log),
 		Editor:    editor.New(svc, echoSandbox{}, access.NewSessions(db, svc, log).Check, log),
 		Sandboxes: svc, Blueprints: blueprints.New(cfg, library, db, prov, svc, users, log),
 		Memories: memory.New(db, svc), Profiles: profiles.New(db, svc, library, nopApplier{}, log), Sessions: access.NewSessions(db, svc, log), Groups: access.NewGroups(db, svc, groups), Directory: scim.New(db, svc, log), Themes: themes.New(db, svc, log), Teams: groups, Tokens: tokens.New(db, svc, log),
@@ -198,10 +199,16 @@ func newHarnessWith(t *testing.T, cfg Config) harness {
 // newHarnessLive monta o harness com uma fonte das sandboxes ligadas no Relay.
 func newHarnessLive(t *testing.T, cfg Config, live cp.LiveSource) harness {
 	t.Helper()
+	return newHarnessOn(t, cfg, cp.Config{AgentKeys: agenttoken.Keys{Current: testKey}}, live)
+}
+
+// newHarnessOn é newHarnessLive com outra instalação.
+func newHarnessOn(t *testing.T, cfg Config, platform cp.Config, live cp.LiveSource) harness {
+	t.Helper()
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	store := memstore.New()
 	store.SSOIssuer = storetest.SSOIssuer
-	services := testServices(cp.Config{AgentKeys: agenttoken.Keys{Current: testKey}}, store, live, nil)
+	services := testServices(platform, store, live, nil)
 	svc := services.Sandboxes
 	relay := &fakeRelay{}
 	authn := auth.NewDev("/api/auth/callback")

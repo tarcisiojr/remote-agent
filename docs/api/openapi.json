@@ -4827,6 +4827,16 @@
                 "type": "null"
               }
             ]
+          },
+          "webEditor": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ImageView"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -9673,6 +9683,15 @@
           "editorSeconds": {
             "$ref": "#/components/schemas/Setting"
           },
+          "webEditor": {
+            "$ref": "#/components/schemas/Toggle"
+          },
+          "webEditorSeconds": {
+            "$ref": "#/components/schemas/Setting"
+          },
+          "webEditorMemoryMb": {
+            "$ref": "#/components/schemas/Setting"
+          },
           "confirmLogin": {
             "$ref": "#/components/schemas/Toggle"
           }
@@ -9686,6 +9705,9 @@
           "publishPrints",
           "editor",
           "editorSeconds",
+          "webEditor",
+          "webEditorSeconds",
+          "webEditorMemoryMb",
           "confirmLogin"
         ]
       },
@@ -9735,6 +9757,24 @@
             ]
           },
           "editorSeconds": {
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "webEditor": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
+          "webEditorSeconds": {
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "webEditorMemoryMb": {
             "type": [
               "null",
               "integer"
@@ -9794,6 +9834,24 @@
             ]
           },
           "editorSeconds": {
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "webEditor": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
+          "webEditorSeconds": {
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "webEditorMemoryMb": {
             "type": [
               "null",
               "integer"
@@ -13296,6 +13354,84 @@
           "items",
           "limit",
           "enabled"
+        ]
+      },
+      "WebEditorUse": {
+        "type": "object",
+        "properties": {
+          "editors": {
+            "type": "integer"
+          },
+          "missing": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "editors"
+        ]
+      },
+      "WebeditorEditor": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "url": {
+            "type": "string"
+          },
+          "expiresAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "reason": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "status"
+        ]
+      },
+      "WebeditorState": {
+        "type": "object",
+        "properties": {
+          "allowed": {
+            "$ref": "#/components/schemas/Toggle"
+          },
+          "seconds": {
+            "$ref": "#/components/schemas/Setting"
+          },
+          "memoryMb": {
+            "$ref": "#/components/schemas/Setting"
+          },
+          "idleSeconds": {
+            "type": "integer"
+          },
+          "missing": {
+            "type": "string"
+          },
+          "editor": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WebeditorEditor"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "allowed",
+          "seconds",
+          "memoryMb",
+          "idleSeconds"
         ]
       },
       "WebhookEvent": {
@@ -24743,6 +24879,50 @@
         ]
       }
     },
+    "/api/v1/policy/web-editor": {
+      "get": {
+        "description": "Só pelo navegador: não aceita token de API.",
+        "operationId": "getPolicyWebEditor",
+        "parameters": [
+          {
+            "description": "Só os deste time; sem ele, todos",
+            "in": "query",
+            "name": "teamId",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WebEditorUse"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Conta os editores no navegador abertos, que acabam se a regra os proibir",
+        "tags": [
+          "policy"
+        ]
+      }
+    },
     "/api/v1/print-audience": {
       "get": {
         "description": "Só pelo navegador: não aceita token de API.",
@@ -29747,6 +29927,124 @@
           }
         ],
         "summary": "Libera ao agente de uma tarefa uma variável do dono",
+        "tags": [
+          "sandboxes"
+        ]
+      }
+    },
+    "/api/v1/sandboxes/{id}/web-editor": {
+      "delete": {
+        "description": "Volta com o ambiente dele já apagado. O que foi salvo continua no workspace.\n\nSó pelo navegador: não aceita token de API.",
+        "operationId": "deleteSandboxesByIdWebEditor",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Encerra o editor no navegador da sandbox",
+        "tags": [
+          "sandboxes"
+        ]
+      },
+      "get": {
+        "description": "Só para quem é dono da sandbox. Diz também se as regras o deixam abrir e, no que acabou, o motivo.\n\nSó pelo navegador: não aceita token de API.",
+        "operationId": "getSandboxesByIdWebEditor",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WebeditorState"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Mostra o editor no navegador da sandbox",
+        "tags": [
+          "sandboxes"
+        ]
+      },
+      "post": {
+        "description": "Só para quem é dono da sandbox, com ela ligada. Ele começa em segundo plano: o `GET` diz quando está pronto. Se já há um aberto, devolve esse.\n\nSó pelo navegador: não aceita token de API.",
+        "operationId": "postSandboxesByIdWebEditor",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WebeditorEditor"
+                }
+              }
+            },
+            "description": "Accepted"
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Abre o editor no navegador da sandbox",
         "tags": [
           "sandboxes"
         ]
@@ -36591,6 +36889,42 @@
         "summary": "Apaga uma variável da pessoa num repositório",
         "tags": [
           "variables"
+        ]
+      }
+    },
+    "/api/v1/web-editors/{id}/open": {
+      "get": {
+        "description": "Responde páginas, e não JSON: é o navegador que o abre.\n\nSó pelo navegador: não aceita token de API.",
+        "operationId": "getWebEditorsByIdOpen",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "303": {
+            "description": "See Other"
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Endereço fixo de um editor no navegador",
+        "tags": [
+          "web-editors"
         ]
       }
     },

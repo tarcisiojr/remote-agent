@@ -217,15 +217,15 @@ var ruleLoosens = map[string]loosens{
 		}
 		return allows(to) && !allows(from)
 	},
-	"sandbox.editorSeconds": func(from, to TeamPolicy, team bool) bool {
-		size := func(p TeamPolicy) int64 {
-			if team && p.Sandbox.EditorSeconds == nil {
-				return MaxEditorSeconds
-			}
-			return EffectiveSandbox(p.Sandbox, nil).EditorSeconds.Value
+	"sandbox.editorSeconds": widens(func(r SandboxRules) *int64 { return r.EditorSeconds }, func(p SandboxPolicy) Setting { return p.EditorSeconds }),
+	"sandbox.webEditor": func(from, to TeamPolicy, team bool) bool {
+		allows := func(p TeamPolicy) bool {
+			return p.Sandbox.WebEditor == nil && team || p.Sandbox.WebEditor != nil && *p.Sandbox.WebEditor
 		}
-		return size(to) > size(from)
+		return allows(to) && !allows(from)
 	},
+	"sandbox.webEditorSeconds":  widens(func(r SandboxRules) *int64 { return r.WebEditorSeconds }, func(p SandboxPolicy) Setting { return p.WebEditorSeconds }),
+	"sandbox.webEditorMemoryMb": widens(func(r SandboxRules) *int64 { return r.WebEditorMemoryMB }, func(p SandboxPolicy) Setting { return p.WebEditorMemoryMB }),
 	// Guardar por mais tempo o que a tela mostrou abre.
 	"limits.printKeep": lasts(func(l TeamLimits) *int64 { return l.PrintKeep }, false),
 	// No time, não escolher é o mais aberto.
@@ -379,4 +379,18 @@ func lowers(effective func(GitPolicy) Level, chosen func(GitRules) *Level) loose
 		return effective(EffectiveGit(p.Git, nil)).rank()
 	}
 	return func(from, to TeamPolicy, team bool) bool { return rank(to, team) < rank(from, team) }
+}
+
+// widens é o tamanho de uma regra das sandboxes que abre ao crescer. No time, não escolher é deixar
+// o que a organização deixa.
+func widens(chosen func(SandboxRules) *int64, inForce func(SandboxPolicy) Setting) loosens {
+	return func(from, to TeamPolicy, team bool) bool {
+		size := func(p TeamPolicy) int64 {
+			if team && chosen(p.Sandbox) == nil {
+				return math.MaxInt64
+			}
+			return inForce(EffectiveSandbox(p.Sandbox, nil)).Value
+		}
+		return size(to) > size(from)
+	}
 }

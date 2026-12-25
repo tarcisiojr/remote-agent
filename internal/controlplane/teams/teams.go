@@ -131,8 +131,8 @@ type PolicyChange struct {
 	Sharing *cp.Sharing `json:"sharing,omitempty"`
 	// Git ausente fica como está; vazio, volta a herdar tudo.
 	Git *cp.GitRules `json:"git,omitempty"`
-	// Sandbox ausente fica como está; vazio, volta a herdar tudo, menos editor e editorSeconds.
-	// Esses dois, ausentes, ficam como estão, e com null voltam a herdar: quem não os conhece
+	// Sandbox ausente fica como está; vazio, volta a herdar tudo, menos as regras dos editores
+	// (editor, editorSeconds, webEditor, webEditorSeconds e webEditorMemoryMb). Essas, ausentes, ficam como estão, e com null voltam a herdar: quem não os conhece
 	// não reabre um time fechado.
 	Sandbox *cp.SandboxRules `json:"sandbox,omitempty"`
 	// Blueprints ausente fica como está; vazio, volta a herdar tudo.
@@ -148,8 +148,8 @@ type PolicyChange struct {
 	// Login é só da organização. Ausente fica como está; vazio, volta ao padrão.
 	Login *cp.LoginRules `json:"login,omitempty"`
 
-	// editorUnsaid e editorSecondsUnsaid dizem que o JSON trouxe sandbox sem esses campos.
-	editorUnsaid, editorSecondsUnsaid bool
+	// unsaid devolve às regras novas os campos dos editores que o JSON não trouxe em sandbox.
+	unsaid func(next *cp.SandboxRules, was cp.SandboxRules)
 }
 
 // UnmarshalJSON separa, nas regras do editor, o campo ausente do null.
@@ -161,13 +161,29 @@ func (c *PolicyChange) UnmarshalJSON(data []byte) error {
 		return err
 	}
 	var said struct {
-		Sandbox struct{ Editor, EditorSeconds json.RawMessage }
+		Sandbox struct {
+			Editor, EditorSeconds, WebEditor, WebEditorSeconds json.RawMessage
+			WebEditorMemoryMB                                  json.RawMessage `json:"webEditorMemoryMb"`
+		}
 	}
 	if err := json.Unmarshal(data, &said); err != nil {
 		return err
 	}
-	c.editorUnsaid, c.editorSecondsUnsaid = said.Sandbox.Editor == nil, said.Sandbox.EditorSeconds == nil
+	c.unsaid = func(next *cp.SandboxRules, was cp.SandboxRules) {
+		keep(said.Sandbox.Editor, &next.Editor, was.Editor)
+		keep(said.Sandbox.EditorSeconds, &next.EditorSeconds, was.EditorSeconds)
+		keep(said.Sandbox.WebEditor, &next.WebEditor, was.WebEditor)
+		keep(said.Sandbox.WebEditorSeconds, &next.WebEditorSeconds, was.WebEditorSeconds)
+		keep(said.Sandbox.WebEditorMemoryMB, &next.WebEditorMemoryMB, was.WebEditorMemoryMB)
+	}
 	return nil
+}
+
+// keep mantém em next o valor de antes, se o JSON não disse nada dele.
+func keep[T any](said json.RawMessage, next **T, was *T) {
+	if said == nil {
+		*next = was
+	}
 }
 
 func (c PolicyChange) apply(p cp.TeamPolicy) (cp.TeamPolicy, error) {
@@ -210,11 +226,8 @@ func (c PolicyChange) apply(p cp.TeamPolicy) (cp.TeamPolicy, error) {
 			return cp.TeamPolicy{}, err
 		}
 		next := *c.Sandbox
-		if c.editorUnsaid {
-			next.Editor = p.Sandbox.Editor
-		}
-		if c.editorSecondsUnsaid {
-			next.EditorSeconds = p.Sandbox.EditorSeconds
+		if c.unsaid != nil {
+			c.unsaid(&next, p.Sandbox)
 		}
 		p.Sandbox = next
 	}

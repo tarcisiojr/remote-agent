@@ -51,7 +51,7 @@ func Setup(t *testing.T, live cp.LiveSource, userSecrets cp.UserSecrets) Env {
 	db := memstore.New()
 	db.SSOIssuer = storetest.SSOIssuer
 	e := Env{Store: db, Prov: NewProvider(), Keys: secrets.NewStore(secrets.NewMemory())}
-	e.Build(config(), e.Store, e.Prov, live, userSecrets)
+	e.Build(Config(), e.Store, e.Prov, live, userSecrets)
 	ctx := context.Background()
 	e.Ana, _ = e.Store.UpsertUser(ctx, cp.User{Subject: "a", Email: "ana@x.com", Name: "Ana", Role: cp.RoleDev})
 	e.Bia, _ = e.Store.UpsertUser(ctx, cp.User{Subject: "b", Email: "bia@x.com", Name: "Bia", Role: cp.RoleDev})
@@ -72,7 +72,8 @@ func (e *Env) Connect(t *testing.T, secrets cp.UserSecrets) {
 	}
 }
 
-func config() cp.Config {
+// Config é a configuração de Setup.
+func Config() cp.Config {
 	return cp.Config{
 		AgentKeys: agenttoken.Keys{Current: Key}, AgentRelayURL: "ws://relay:8080", RelayCA: "ca-pem", RelayHost: "relay", EgressProxy: "http://egress:3128",
 		Network: "sbx-net", SandboxImage: "img:dev", OrgContext: "Siga o guia da empresa.", MaxPerUser: 2,
@@ -82,7 +83,7 @@ func config() cp.Config {
 // WithBuilder troca o provider por um que constrói imagens, sobre db.
 func (e *Env) WithBuilder(db cp.Store, build func(provider.BuildRequest, io.Writer) error) {
 	e.Builder = &Builder{Provider: e.Prov, Build: build}
-	e.Build(config(), db, e.Builder, nil, nil)
+	e.Build(Config(), db, e.Builder, nil, nil)
 }
 
 // Build troca os serviços por outros com estas dependências; os dados ficam.

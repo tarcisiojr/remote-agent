@@ -179,7 +179,7 @@ func (s *Server) closeWhenExpired(ctx context.Context, session *agentSession, cl
 		return time.After(expires.Add(agenttoken.Leeway).Sub(s.cfg.Now()))
 	}
 	var expired <-chan time.Time
-	if claims.Kind == agenttoken.Access {
+	if claims.Kind != agenttoken.Boot {
 		expired = left(claims.ExpiresAt)
 	}
 	for {
@@ -237,7 +237,7 @@ func (v *revocations) covers(c agenttoken.Claims) bool {
 	v.mu.Lock()
 	defer v.mu.Unlock()
 	before, ok := v.before[c.SandboxID]
-	return ok && c.Kind == agenttoken.Access && !c.IssuedAt.After(before)
+	return ok && c.Kind != agenttoken.Boot && !c.IssuedAt.After(before)
 }
 
 // callerIP é de onde veio a conexão. Um cabeçalho não serve: quem pede o escreve.

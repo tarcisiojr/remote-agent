@@ -23,7 +23,7 @@ func v1(k Keys, id string, exp time.Time) string {
 }
 
 func TestEmiteEVerifica(t *testing.T) {
-	for _, kind := range []Kind{Access, Boot} {
+	for _, kind := range []Kind{Access, Boot, Editor} {
 		tok, err := keys.Issue(kind, "sbx-a1", time.Hour, now)
 		if err != nil {
 			t.Fatal(err)
@@ -127,6 +127,9 @@ func TestEmissaoValidaAEntrada(t *testing.T) {
 		t.Errorf("credencial com id inválido: %v", err)
 	}
 	// Uma revogação é esquecida depois desse prazo: nada pode durar mais que ela.
+	if _, err := keys.Issue(Editor, "wed-1", MaxAccessTTL+time.Second, now); !errors.Is(err, ErrInvalid) {
+		t.Errorf("o do editor também tem prazo máximo: %v", err)
+	}
 	if _, err := keys.Issue(Access, "sbx", MaxAccessTTL+time.Second, now); !errors.Is(err, ErrInvalid) {
 		t.Errorf("validade longa demais: %v", err)
 	}

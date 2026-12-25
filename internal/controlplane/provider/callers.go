@@ -1,6 +1,7 @@
 package provider
 
 import (
+	"cmp"
 	"context"
 	"net/http"
 	"net/netip"
@@ -68,6 +69,10 @@ func (d *Docker) Endpoints(ctx context.Context, network string) ([]Endpoint, err
 		case c.Labels[labelPrefix+"instance"] == d.Instance && len(c.Names) > 0 && strings.TrimPrefix(c.Names[0], "/") == containerName(id):
 			e.Sandbox = id
 		}
+		// O editor no navegador sai com as regras da sandbox dele.
+		if editor := c.Labels[webEditorLabel]; editor != "" && c.Labels[labelPrefix+"instance"] == d.Instance && len(c.Names) > 0 && strings.TrimPrefix(c.Names[0], "/") == containerName(editor) {
+			e.Sandbox, e.Build = c.Labels[webEditorOfLabel], false
+		}
 		out = append(out, e)
 	}
 	return out, nil
@@ -104,7 +109,7 @@ func (k *Kubernetes) Endpoints(ctx context.Context, _ string) ([]Endpoint, error
 			}
 		}
 		_, build := p.Metadata.Labels[labelPrefix+"build"]
-		sandbox := p.Metadata.Labels[labelPrefix+"sandbox"]
+		sandbox := cmp.Or(p.Metadata.Labels[labelPrefix+"sandbox"], p.Metadata.Labels[webEditorOfLabel])
 		out = append(out, Endpoint{IPs: addresses(raw...), Sandbox: sandbox, Build: build && sandbox == "", Stopping: p.Metadata.DeletionTimestamp != ""})
 	}
 	return out, nil

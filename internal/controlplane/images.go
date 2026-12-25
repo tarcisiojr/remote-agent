@@ -44,6 +44,9 @@ func (u ImageUse) what() string {
 	if u.Platform && u.ID == BrowserImageID {
 		return "do navegador das sandboxes"
 	}
+	if u.Platform && u.ID == WebEditorImageID {
+		return "do editor no navegador"
+	}
 	if u.Kind == imagesign.KindAgent {
 		return "do agente " + u.ID
 	}
@@ -72,14 +75,14 @@ func (a Agent) ImageUse() ImageUse {
 const BrowserImageID = "browser"
 
 // PlatformImages são as imagens que vêm com a instalação e são montadas nas sandboxes: a
-// de cada agente e a do navegador.
+// de cada agente, a do navegador e a do editor.
 func (c Config) PlatformImages() map[string]string {
-	images := maps.Clone(c.AgentImages)
-	if c.BrowserImage != "" {
-		if images == nil {
-			images = map[string]string{}
+	images := map[string]string{}
+	maps.Copy(images, c.AgentImages)
+	for id, image := range map[string]string{BrowserImageID: c.BrowserImage, WebEditorImageID: c.WebEditorImage} {
+		if image != "" {
+			images[id] = image
 		}
-		images[BrowserImageID] = c.BrowserImage
 	}
 	return images
 }

@@ -771,6 +771,10 @@ func (f *Faulty) SetSandboxResources(ctx context.Context, id string, cpus, memor
 	return run(f, "SetSandboxResources", func() error { return f.Store.SetSandboxResources(ctx, id, cpus, memoryMB) })
 }
 
+func (f *Faulty) SetWebEditorResources(ctx context.Context, id string, cpus, memoryMB int) error {
+	return run(f, "SetWebEditorResources", func() error { return f.Store.SetWebEditorResources(ctx, id, cpus, memoryMB) })
+}
+
 func (f *Faulty) StartUsage(ctx context.Context) (time.Time, error) {
 	return query(f, "StartUsage", func() (time.Time, error) { return f.Store.StartUsage(ctx) })
 }

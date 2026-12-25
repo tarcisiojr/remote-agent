@@ -31,6 +31,7 @@ func TestDockerDizDeQuemECadaEndereco(t *testing.T) {
 			{"Names": []string{"/quirky_curie"}, "Labels": label("sbx-a", "acme"), "NetworkSettings": on("172.20.0.6")},
 			{"Names": []string{"/ra-sbx-b"}, "Labels": label("sbx-b", "outra"), "NetworkSettings": on("172.20.0.7")},
 			{"Names": []string{"/ra-sbx-c"}, "Labels": label("sbx-c", "acme"), "NetworkSettings": on("")},
+			{"Names": []string{"/ra-wed-1"}, "Labels": map[string]string{"remote-agents.web-editor": "wed-1", "remote-agents.web-editor-of": "sbx-a", "remote-agents.instance": "acme"}, "NetworkSettings": on("172.20.0.8")},
 		})
 	}))
 	defer ts.Close()
@@ -43,9 +44,10 @@ func TestDockerDizDeQuemECadaEndereco(t *testing.T) {
 	want := []Endpoint{
 		{IPs: []string{"172.20.0.4"}, Sandbox: "sbx-a"},
 		{IPs: []string{"172.20.0.5"}, Build: true},
-		{IPs: []string{"172.20.0.6"}}, // um Dockerfile com o rótulo de uma sandbox não vira ela
-		{IPs: []string{"172.20.0.7"}}, // de outra instalação
-		{Sandbox: "sbx-c"},            // ainda sem endereço
+		{IPs: []string{"172.20.0.6"}},                   // um Dockerfile com o rótulo de uma sandbox não vira ela
+		{IPs: []string{"172.20.0.7"}},                   // de outra instalação
+		{Sandbox: "sbx-c"},                              // ainda sem endereço
+		{IPs: []string{"172.20.0.8"}, Sandbox: "sbx-a"}, // o editor no navegador usa a rede da sandbox dele
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("veio %+v", got)

@@ -120,6 +120,7 @@ import (
 	"remote-agents/internal/controlplane/themes"
 	"remote-agents/internal/controlplane/tokens"
 	"remote-agents/internal/controlplane/variables"
+	"remote-agents/internal/controlplane/webeditor"
 	"remote-agents/internal/controlplane/webhooks"
 	"remote-agents/internal/logging"
 	"remote-agents/internal/metrics"
@@ -216,6 +217,7 @@ func run(log *slog.Logger) error {
 			return err
 		}
 	}
+	runner, _ := prov.(provider.WebEditorRunner)
 	prov = measures.Provider(prov) // depois de saber o tipo dele
 	agentImages, err := cp.ParseAgentImages(os.Getenv("CP_AGENT_IMAGES"))
 	if err != nil {
@@ -246,24 +248,25 @@ func run(log *slog.Logger) error {
 			gitlab.Provider(env("CP_GITLAB_URL", gitlab.PublicURL), gitlab.NewWithHTTP(codeClient(scm.GitLab))),
 			github.WithInstallations(github.Provider(env("CP_GITHUB_URL", github.PublicURL), hub), hub, references),
 		},
-		AgentKeys:     keys,
-		AgentTokenTTL: tokenTTL,
-		BootTokenTTL:  bootTTL,
-		RepeatLimit:   repeats,
-		AgentRelayURL: relayURL.String(),
-		RelayCA:       relayCA,
-		RelayHost:     relayURL.Hostname(),
-		Preview:       os.Getenv("CP_PREVIEW_DOMAIN") != "",
-		EgressProxy:   os.Getenv("CP_EGRESS_PROXY"),
-		Network:       env("CP_SANDBOX_NETWORK", "remote-agents-sandboxes"),
-		SandboxImage:  env("CP_SANDBOX_IMAGE", "remote-agents/sandbox:dev"),
-		AgentImages:   agentImages,
-		BrowserImage:  os.Getenv("CP_BROWSER_IMAGE"),
-		OrgContext:    catalog.OrgContext,
-		MaxPerUser:    limits.maxPerUser,
-		IdleTimeout:   limits.idleTimeout,
-		AuditMinDays:  limits.auditMinDays,
-		LostAfter:     limits.lostAfter,
+		AgentKeys:      keys,
+		AgentTokenTTL:  tokenTTL,
+		BootTokenTTL:   bootTTL,
+		RepeatLimit:    repeats,
+		AgentRelayURL:  relayURL.String(),
+		RelayCA:        relayCA,
+		RelayHost:      relayURL.Hostname(),
+		Preview:        os.Getenv("CP_PREVIEW_DOMAIN") != "",
+		EgressProxy:    os.Getenv("CP_EGRESS_PROXY"),
+		Network:        env("CP_SANDBOX_NETWORK", "remote-agents-sandboxes"),
+		SandboxImage:   env("CP_SANDBOX_IMAGE", "remote-agents/sandbox:dev"),
+		AgentImages:    agentImages,
+		BrowserImage:   os.Getenv("CP_BROWSER_IMAGE"),
+		WebEditorImage: os.Getenv("CP_WEB_EDITOR_IMAGE"),
+		OrgContext:     catalog.OrgContext,
+		MaxPerUser:     limits.maxPerUser,
+		IdleTimeout:    limits.idleTimeout,
+		AuditMinDays:   limits.auditMinDays,
+		LostAfter:      limits.lostAfter,
 	}
 	library := blueprints.NewLibrary(store, catalog.Blueprints, log)
 	svc := cp.NewService(cfg, store, prov, relay, userSecrets, library, log)
@@ -297,12 +300,19 @@ func run(log *slog.Logger) error {
 	}
 	blueprints := blueprints.New(cfg, library, store, prov, svc, userSecrets, log)
 	blueprints.UseMeter(measures)
+	sessions := access.NewSessions(store, svc, log)
+	webEditors := webeditor.New(webeditor.Deps{
+		Platform: svc, Runner: runner, Relay: editorRelay{relay, relayAccess}, Keys: cfg.AgentKeys, Login: sessions.Check, Log: log, Now: time.Now, After: time.After,
+	})
+	svc.UseWebEditors(webEditors)
+	sweepWebEditors(ctx, webEditors, log)
 	// O uso primeiro: ele precisa ver as sandboxes como a queda as deixou.
 	if err := errors.Join(svc.StartUsage(ctx), blueprints.Reconcile(ctx), svc.Reconcile(ctx), shares.Reconcile(ctx)); err != nil {
 		log.Warn("reconciliação inicial falhou", "erro", err)
 	}
 
 	go shares.Run(ctx)
+	go webEditors.Run(ctx)
 	go recorder.Run(ctx)
 	go imageService.Watch(ctx, time.Minute)
 	go imageService.WatchScans(ctx, time.Minute)
@@ -340,16 +350,19 @@ func run(log *slog.Logger) error {
 	}
 	logins := access.New(svc, store, userSecrets)
 	logins.Notify = svc.Notify
-	sessions := access.NewSessions(store, svc, log)
 	directory := scim.New(store, svc, log)
 	directory.Meter = measures
 	editors := editor.New(svc, relay, sessions.Check, log)
-	recheck := func(ctx context.Context) { editors.Recheck(); recheckSessions(ctx) }
+	recheck := func(ctx context.Context) { editors.Recheck(); webEditors.Recheck(); recheckSessions(ctx) }
 	previews := wireLogins(sessions, logins, directory, svc, recheck, relay, preview.Config{
 		Domain:   os.Getenv("CP_PREVIEW_DOMAIN"),
 		Secure:   os.Getenv("CP_SECURE_COOKIES") == "true",
 		Keys:     cfg.AgentKeys,
 		Platform: publicURL,
+	})
+	webEditors.Changed = previews.Recheck
+	previews.UseEditors(func(ctx context.Context, v preview.Visitor, id string) error {
+		return webEditors.Check(ctx, v.User, v.Login, id)
 	})
 	go sessions.Sweep(ctx, time.Minute)
 	if authn == nil {
@@ -393,7 +406,7 @@ func run(log *slog.Logger) error {
 		AllowedOrigins: split(os.Getenv("CP_ALLOWED_ORIGINS")),
 		SecureCookies:  os.Getenv("CP_SECURE_COOKIES") == "true",
 		Preview:        previews,
-	}, api.Services{Sandboxes: svc, Blueprints: blueprints, Memories: memory.New(store, svc), Profiles: profiles, Sessions: sessions, Groups: groups, Directory: directory, Themes: themes.New(store, svc, log), Teams: people, Sharing: shares, Recordings: recorder, Editor: editors, Splits: divided, Tokens: apiTokens, Webhooks: hooks}, authn, relay, log,
+	}, api.Services{Sandboxes: svc, Blueprints: blueprints, Memories: memory.New(store, svc), Profiles: profiles, Sessions: sessions, Groups: groups, Directory: directory, Themes: themes.New(store, svc, log), Teams: people, Sharing: shares, Recordings: recorder, Editor: editors, WebEditor: webEditors, Splits: divided, Tokens: apiTokens, Webhooks: hooks}, authn, relay, log,
 		api.HealthRoutes{Checker: sources.Health},
 		&api.Integrations{Secrets: userSecrets, Connections: accounts},
 		&api.VariableRoutes{Variables: vars},
@@ -417,7 +430,7 @@ func run(log *slog.Logger) error {
 	turn.retire()
 	drain, wait := turn.drain()
 	shutDown(log, httpSrv, drain, wait, together(accounts.Close, servers.Close),
-		stops(editors,
+		stops(editors, webEditors.Close,
 			conversations.Wait, // antes das tarefas: responde a quem já mandou uma mensagem
 			recorder.Wait,
 			automation.Wait, // antes do serviço: as tarefas abrem trabalho nele
@@ -429,6 +442,22 @@ func run(log *slog.Logger) error {
 // auditoria registra o fim enquanto o resto ainda atende.
 func stops(editors *editor.Service, waits ...func()) []func() {
 	return append([]func(){editors.Close}, waits...)
+}
+
+// editorRelay junta o que o editor no navegador usa do Relay: a porta e o corte do acesso.
+type editorRelay struct {
+	preview.Dialer
+	cp.AgentAccess
+}
+
+// sweepWebEditors apaga, na partida, os editores que sobraram da vez anterior: ninguém mais
+// responde por eles, e eles prenderiam os volumes das sandboxes.
+func sweepWebEditors(ctx context.Context, editors *webeditor.Service, log *slog.Logger) {
+	ctx, cancel := context.WithTimeout(ctx, time.Minute)
+	defer cancel()
+	if err := editors.Sweep(ctx); err != nil {
+		log.Warn("os editores de antes do reinício não foram todos apagados; a rotina tenta de novo", "erro", err)
+	}
 }
 
 // serve começa a atender: na porta que a reserva já tinha aberto, ou numa nova.

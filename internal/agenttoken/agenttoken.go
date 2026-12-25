@@ -57,6 +57,9 @@ const (
 	// Boot é o que vai no ambiente do container. Deixa de valer quando a sandbox
 	// renova: só serve a um agentd que não sabe renovar.
 	Boot Kind = "b"
+	// Editor é o do editor no navegador, com o id dele no lugar do da sandbox. Só abre a
+	// conexão com o Relay: não alcança as ferramentas, o git nem as variáveis dela.
+	Editor Kind = "e"
 )
 
 // Keys são as chaves da plataforma. Previous só confere, enquanto dura uma troca.
@@ -95,7 +98,7 @@ func (k Keys) Issue(kind Kind, sandboxID string, ttl time.Duration, now time.Tim
 	if !protocol.ValidID(sandboxID) {
 		return "", fmt.Errorf("%w: id de sandbox %q", ErrInvalid, sandboxID)
 	}
-	if kind == Access && ttl > MaxAccessTTL {
+	if kind != Boot && ttl > MaxAccessTTL {
 		return "", fmt.Errorf("%w: validade de %s, acima de %s", ErrInvalid, ttl, MaxAccessTTL)
 	}
 	payload := strings.Join([]string{
@@ -138,7 +141,7 @@ func (k Keys) Verify(token string, now time.Time) (Claims, error) {
 	case len(parts) == 7 && parts[0] == "v2":
 		issued, err := strconv.ParseInt(parts[4], 10, 64)
 		c = Claims{SandboxID: parts[3], Kind: Kind(parts[1]), IssuedAt: time.UnixMilli(issued)}
-		if expires = parts[5]; err != nil || c.Kind != Access && c.Kind != Boot {
+		if expires = parts[5]; err != nil || c.Kind != Access && c.Kind != Boot && c.Kind != Editor {
 			return Claims{}, ErrInvalid
 		}
 	// v1.<sandboxID>.<expiraEmUnix>.<assinatura>: só existe no ambiente das

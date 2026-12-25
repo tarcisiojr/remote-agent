@@ -12,6 +12,8 @@ import (
 type pastOnly struct {
 	LiveSource
 	now func() time.Time
+	// webEditor é cp.WebEditors.Activity.
+	webEditor func(sandboxID string) WebEditorActivity
 }
 
 // List devolve o que a fonte vê, com as datas corrigidas.
@@ -40,6 +42,7 @@ func (p pastOnly) List(ctx context.Context) ([]LiveSandbox, error) {
 			}
 		}
 		list[i].Sessions = sessions
+		list[i].WebEditor = p.webEditor(list[i].ID)
 		if seen := list[i].EditorSeenAt; seen != nil { // o relógio do Relay é outro
 			list[i].EditorSeenAt = new(past(*seen))
 		}

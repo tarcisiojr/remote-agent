@@ -104,6 +104,14 @@ func (s *Store) SetSandboxResources(_ context.Context, id string, cpus, memoryMB
 	return s.editSandbox(id, func(sb *cp.Sandbox) error { sb.CPUs, sb.MemoryMB = cpus, memoryMB; return nil })
 }
 
+// SetWebEditorResources guarda o que o editor no navegador da sandbox reserva.
+func (s *Store) SetWebEditorResources(_ context.Context, id string, cpus, memoryMB int) error {
+	return s.editSandbox(id, func(sb *cp.Sandbox) error {
+		sb.WebEditorCPUs, sb.WebEditorMemoryMB = cpus, memoryMB
+		return nil
+	})
+}
+
 // StartUsage repara o uso quando a plataforma sobe.
 func (s *Store) StartUsage(context.Context) (time.Time, error) {
 	s.mu.Lock()
@@ -116,7 +124,8 @@ func (s *Store) StartUsage(context.Context) (time.Time, error) {
 		}
 	}
 	for _, sb := range s.sandboxes {
-		s.syncRun(sb)
+		sb.WebEditorCPUs, sb.WebEditorMemoryMB = 0, 0
+		s.setSandbox(sb)
 	}
 	for id, u := range s.usage.tasks {
 		t, ok := s.tasks[id]

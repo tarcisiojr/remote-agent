@@ -86,6 +86,8 @@ type Kubernetes struct {
 	cfg    KubernetesConfig
 	client *http.Client
 	poll   time.Duration
+	// noRoom é quanto o editor espera por espaço no nó.
+	noRoom time.Duration
 	// lookup resolve um nome na rede do control plane.
 	lookup func(ctx context.Context, network, host string) ([]netip.Addr, error)
 	// registry é de quem usa o registry; parar o registry o pede só para si.
@@ -105,7 +107,7 @@ func NewKubernetes(cfg KubernetesConfig, client *http.Client) *Kubernetes {
 	if cfg.StartTimeout == 0 {
 		cfg.StartTimeout = 3 * time.Minute
 	}
-	return &Kubernetes{cfg: cfg, client: client, poll: 500 * time.Millisecond, lookup: net.DefaultResolver.LookupNetIP}
+	return &Kubernetes{cfg: cfg, client: client, poll: 500 * time.Millisecond, noRoom: webEditorNoRoom, lookup: net.DefaultResolver.LookupNetIP}
 }
 
 // NewKubernetesInCluster usa a service account do pod do control plane.
@@ -572,6 +574,15 @@ type podStatus struct {
 	}
 }
 
+// fatalWait diz se a espera de um container não se resolve sozinha.
+func fatalWait(reason string) bool {
+	switch reason {
+	case "ErrImagePull", "ImagePullBackOff", "InvalidImageName", "ErrImageNeverPull", "CreateContainerConfigError", "CrashLoopBackOff":
+		return true
+	}
+	return false
+}
+
 // waitReady espera o pod; erros que não se resolvem sozinhos falham na hora.
 func (k *Kubernetes) waitReady(ctx context.Context, ref string) error {
 	ctx, cancel := context.WithTimeout(ctx, k.cfg.StartTimeout)
@@ -599,8 +610,7 @@ func (k *Kubernetes) waitReady(ctx context.Context, ref string) error {
 		for _, c := range pod.Status.ContainerStatuses {
 			ready = ready && c.Ready
 			if w := c.State.Waiting; w != nil {
-				switch w.Reason {
-				case "ErrImagePull", "ImagePullBackOff", "InvalidImageName", "ErrImageNeverPull", "CreateContainerConfigError", "CrashLoopBackOff":
+				if fatalWait(w.Reason) {
 					return false, fmt.Errorf("a sandbox não iniciou: %s: %s", w.Reason, w.Message)
 				}
 			}

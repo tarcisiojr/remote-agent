@@ -30,6 +30,7 @@ func RunUsage(t *testing.T, newBench func(t *testing.T) UsageBench) {
 		"o que se apaga continua contado":  testUsageSurvivesDeletion,
 		"mudança de time":                  testUsageTeamChange,
 		"mudança de tamanho":               testUsageResize,
+		"EditorNoNavegador":                testUsageWebEditor,
 		"reserva e tarefa":                 testUsageKinds,
 		"tarefas":                          testUsageTasks,
 		"troca de sandbox":                 testUsageMove,
@@ -155,6 +156,9 @@ func testUsageTime(u *usageTest) {
 	sb, err := u.GetSandbox(ctx, "sbx-1")
 	if err != nil || sb.CPUs != 2 || sb.MemoryMB != 4096 {
 		u.Errorf("a sandbox guarda o que reservou: %+v %v", sb, err)
+	}
+	if err := u.SetWebEditorResources(ctx, "sbx-nenhuma", 1, 1); !errors.Is(err, cp.ErrNotFound) {
+		u.Errorf("editor de sandbox que não existe: %v", err)
 	}
 	if err := u.SetSandboxResources(ctx, "sbx-nenhuma", 1, 1); !errors.Is(err, cp.ErrNotFound) {
 		u.Errorf("sandbox inexistente: %v", err)
@@ -306,6 +310,28 @@ func testUsageResize(u *usageTest) {
 	u.must(u.SetSandboxResources(ctx, "sbx-1", 1, 1024)) // ligada: divide na hora
 	u.wait(time.Hour)
 	u.hours("mudou ligada", sum(u.read(cp.UsageQuery{}).Total), 3, 11, 21)
+}
+
+// O editor no navegador soma ao que a sandbox reserva enquanto está aberto.
+func testUsageWebEditor(u *usageTest) {
+	u.on(cp.Sandbox{ID: "sbx-1", OwnerID: u.ana})
+	u.wait(time.Hour)
+	u.must(u.SetWebEditorResources(ctx, "sbx-1", 2, 2048))
+	u.wait(time.Hour)
+	u.must(u.SetWebEditorResources(ctx, "sbx-1", 0, 0))
+	u.wait(time.Hour)
+	u.hours("com o editor por uma hora", sum(u.read(cp.UsageQuery{}).Total), 3, 8, 14)
+	// A partida começa sem editor nenhum.
+	u.must(u.SetWebEditorResources(ctx, "sbx-1", 2, 2048))
+	_, err := u.StartUsage(ctx)
+	u.must(err)
+	sb, err := u.GetSandbox(ctx, "sbx-1")
+	u.must(err)
+	if sb.WebEditorCPUs != 0 || sb.WebEditorMemoryMB != 0 || sb.CPUs != 2 {
+		u.Errorf("depois da partida: %+v", sb)
+	}
+	u.wait(time.Hour)
+	u.hours("depois da partida", sum(u.read(cp.UsageQuery{}).Total), 4, 10, 18)
 }
 
 func testUsageKinds(u *usageTest) {

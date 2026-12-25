@@ -604,33 +604,44 @@ func TestBaseDeFalhas(t *testing.T) {
 	}
 }
 
-// A imagem do navegador vem da instalação: as falhas dela aparecem e não a impedem.
-func TestFalhasDoNavegadorAparecem(t *testing.T) {
-	e, _ := scanned(t)
-	security := func() images.Security {
-		t.Helper()
-		s, err := e.Images.Security(t.Context(), e.Admin)
-		if err != nil {
-			t.Fatal(err)
-		}
-		return s
-	}
-	if s := security(); s.Browser != nil {
-		t.Fatalf("sem o navegador, não há o que mostrar: %+v", s.Browser)
-	}
-	digest := cptest.DigestOf("navegador")
-	e.prov.Push("remote-agents/browser:1", digest)
-	e.Images.AgentImages = cp.Config{BrowserImage: "remote-agents/browser:1"}.PlatformImages()
-	if s := security(); s.Browser == nil || s.Browser.Status != cp.ScanPending {
-		t.Fatalf("antes de verificar: %+v", s.Browser)
-	}
-	e.routines(t)
-	s := security()
-	if s.Browser == nil || s.Browser.Digest != digest || s.Browser.Status != cp.ScanDone || s.Browser.Base.Critical == 0 || s.Browser.BlockedReason != "" {
-		t.Fatalf("depois: %+v", s.Browser)
-	}
-	if image, err := e.Images.Resolve(t.Context(), cp.BrowserImageUse("remote-agents/browser:1"), cp.Rules{}); err != nil || image != "remote-agents/browser:1" {
-		t.Errorf("as falhas não impedem o navegador: %q %v", image, err)
+// As imagens do navegador e do editor vêm da instalação: as falhas delas aparecem e não as impedem.
+func TestFalhasDasImagensDaInstalacaoAparecem(t *testing.T) {
+	for name, c := range map[string]struct {
+		config cp.Config
+		use    func(string) cp.ImageUse
+		shown  func(images.Security) *cp.ImageView
+	}{
+		"navegador": {cp.Config{BrowserImage: "remote-agents/extra:1"}, cp.BrowserImageUse, func(s images.Security) *cp.ImageView { return s.Browser }},
+		"editor":    {cp.Config{WebEditorImage: "remote-agents/extra:1"}, cp.WebEditorImageUse, func(s images.Security) *cp.ImageView { return s.WebEditor }},
+	} {
+		t.Run(name, func(t *testing.T) {
+			e, _ := scanned(t)
+			view := func() *cp.ImageView {
+				t.Helper()
+				s, err := e.Images.Security(t.Context(), e.Admin)
+				if err != nil {
+					t.Fatal(err)
+				}
+				return c.shown(s)
+			}
+			if v := view(); v != nil {
+				t.Fatalf("sem a imagem, não há o que mostrar: %+v", v)
+			}
+			digest := cptest.DigestOf(name)
+			e.prov.Push("remote-agents/extra:1", digest)
+			e.Images.AgentImages = c.config.PlatformImages()
+			if v := view(); v == nil || v.Status != cp.ScanPending {
+				t.Fatalf("antes de verificar: %+v", v)
+			}
+			e.routines(t)
+			v := view()
+			if v == nil || v.Digest != digest || v.Status != cp.ScanDone || v.Base.Critical == 0 || v.BlockedReason != "" {
+				t.Fatalf("depois: %+v", v)
+			}
+			if image, err := e.Images.Resolve(t.Context(), c.use("remote-agents/extra:1"), cp.Rules{}); err != nil || image != "remote-agents/extra:1" {
+				t.Errorf("as falhas não impedem o uso: %q %v", image, err)
+			}
+		})
 	}
 }
 
