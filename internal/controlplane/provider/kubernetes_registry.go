@@ -122,7 +122,10 @@ func (k *Kubernetes) CompactRegistry(ctx context.Context, stopping func() error)
 	if err == nil {
 		err = k.waitFor(stop, "o registry parar", func() (bool, error) {
 			_, running, err := k.registryScale(stop)
-			return running == 0, err
+			if err != nil || running > 0 {
+				return false, err
+			}
+			return !k.registryAnswers(stop) && stop.Err() == nil, nil
 		})
 	}
 	// Ele volta mesmo se a parada falhou ou se o control plane está desligando.
@@ -142,21 +145,25 @@ func (k *Kubernetes) StartRegistry(ctx context.Context) error {
 			return err
 		}
 	}
-	return k.waitFor(ctx, "o registry responder", func() (bool, error) {
-		resp, err := k.registryCall(ctx, http.MethodGet, "/v2/")
-		if err != nil {
-			return false, nil // ainda não subiu
-		}
-		resp.Body.Close()
-		return resp.StatusCode == http.StatusOK, nil
-	})
+	return k.waitFor(ctx, "o registry responder", func() (bool, error) { return k.registryAnswers(ctx), nil })
+}
+
+func (k *Kubernetes) registryAnswers(ctx context.Context) bool {
+	resp, err := k.registryCall(ctx, http.MethodGet, "/v2/")
+	if err != nil {
+		return false
+	}
+	resp.Body.Close()
+	return resp.StatusCode == http.StatusOK
 }
 
 func (k *Kubernetes) scalePath() string {
 	return "/apis/apps/v1/namespaces/" + url.PathEscape(k.cfg.RegistryNamespace) + "/deployments/" + registryName + "/scale"
 }
 
-// registryScale são as réplicas pedidas e as que existem.
+// registryScale são as réplicas pedidas e as que existem. Um pod que está saindo já não conta,
+// mas ainda responde por um instante: quem espera a parada confere também com registryAnswers.
+// Senão, tomaria a resposta dele pela do pod novo e veria no disco o que ainda não foi coletado.
 func (k *Kubernetes) registryScale(ctx context.Context) (wanted, running int, err error) {
 	var scale struct{ Spec, Status struct{ Replicas int } }
 	err = k.do(ctx, http.MethodGet, k.scalePath(), nil, &scale)

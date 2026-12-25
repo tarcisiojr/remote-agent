@@ -18,6 +18,7 @@ O que muda para quem instala e usa o Remote Agents. O formato segue o [Keep a Ch
 ### Corrigido
 
 - **Duas sandboxes criadas ao mesmo tempo no Docker**, antes do primeiro login da pessoa: às vezes uma delas falhava com `file exists`.
+- **Recuperar o disco do registry no Kubernetes** às vezes terminava com o aviso de que ele "ainda guarda o que foi apagado", embora a coleta desse certo: a conferência ouvia o pod antigo, que ainda estava saindo.
 
 ### O que muda ao atualizar
 

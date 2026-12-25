@@ -25,6 +25,7 @@ type fakeRegistry struct {
 	calls     []string
 	fail      string // começo do caminho que responde 500
 	down      bool
+	leaving   int // pedidos que ainda atende depois de parado
 }
 
 func digestOfText(s string) string { return "sha256:" + fmt.Sprintf("%064x", len(s)) }
@@ -34,7 +35,9 @@ func (r *fakeRegistry) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 	defer r.mu.Unlock()
 	path := req.URL.Path
 	r.calls = append(r.calls, req.Method+" "+path)
-	if r.down || r.fail != "" && strings.HasPrefix(path, r.fail) {
+	if r.down && r.leaving > 0 {
+		r.leaving--
+	} else if r.down || r.fail != "" && strings.HasPrefix(path, r.fail) {
 		w.WriteHeader(http.StatusInternalServerError)
 		return
 	}
@@ -329,6 +332,19 @@ func TestRegistryParaEVolta(t *testing.T) {
 	}
 	if err := k.StartRegistry(ctx); err != nil {
 		t.Fatalf("sem a permissão, só espera ele responder: %v", err)
+	}
+}
+
+// O pod que está saindo some das réplicas antes de parar de responder. Religar nessa hora
+// faria a resposta dele passar pela do novo, com o disco ainda por coletar.
+func TestRegistryEsperaOPodAntigoCalar(t *testing.T) {
+	k, d := withDeployment(t)
+	d.registry.leaving = 3
+	if err := k.CompactRegistry(t.Context(), func() error { return nil }); err != nil || !slices.Equal(d.history, []string{"0", "1"}) {
+		t.Fatalf("parar e voltar: %v %v", err, d.history)
+	}
+	if d.registry.leaving > 0 {
+		t.Error("religou com o pod antigo ainda respondendo")
 	}
 }
 
