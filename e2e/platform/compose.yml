@@ -67,6 +67,7 @@ services:
       # Só o agente de mentira, que os testes cadastram.
       CP_AGENT_IMAGES: ""
       CP_BROWSER_IMAGE: ${BROWSER_IMAGE:-}
+      CP_WEB_EDITOR_IMAGE: ${WEB_EDITOR_IMAGE:-}
       CP_PREVIEW_DOMAIN: preview.localhost:${WEB_PORT}
       CP_GITLAB_URL: https://git.example.com
       CP_GITHUB_URL: https://github.example.com

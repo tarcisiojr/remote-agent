@@ -145,7 +145,7 @@ async function buildEditor() {
 
 /**
  * A base da imagem da sandbox demora e muda pouco: fica no Docker entre as
- * execuções, com o resumo do que a compõe no nome. Ela e o navegador são as únicas sobras, de propósito.
+ * execuções, com o resumo do que a compõe no nome. Ela, o navegador e o editor são as únicas sobras, de propósito.
  */
 async function buildSandboxBase(): Promise<string> {
   const certs = readdirSync(join(ROOT, "deploy/certs")).filter((f) => f.endsWith(".crt"))
@@ -170,13 +170,24 @@ async function buildBrowser(): Promise<string> {
   return tag
 }
 
-/** A imagem desta execução: a base mais o agentd recém-compilado. */
-async function buildSandbox(base: string): Promise<string> {
-  const tag = `${IMAGES}/sandbox:${id}`
+/** O editor no navegador sem o agentd, que também fica entre as execuções. */
+async function buildWebEditorBase(): Promise<string> {
+  const dockerfile = "deploy/images/web-editor.Dockerfile"
+  const parts = readdirSync(join(ROOT, "deploy/images/web-editor")).sort()
+  const hash = createHash("sha256")
+  for (const file of [dockerfile, ...parts.map((f) => `deploy/images/web-editor/${f}`)]) hash.update(file).update(readFileSync(join(ROOT, file)))
+  const tag = `${IMAGES}/web-editor-base:${hash.digest("hex").slice(0, 12)}`
+  if (!(await docker(["images", "-q", tag]))) await docker(["build", "--target", "base", "-t", tag, "-f", dockerfile, "."], { log: "web-editor.log" })
+  return tag
+}
+
+/** Uma imagem só desta execução: a base mais o agentd recém-compilado. */
+async function withAgentd(kind: "sandbox" | "web-editor", base: string): Promise<string> {
+  const tag = `${IMAGES}/${kind}:${id}`
   const labels = ["--label", `remote-agents.instance=${id}`]
-  const file = join(import.meta.dirname, "platform/sandbox.Dockerfile")
+  const file = join(import.meta.dirname, `platform/${kind}.Dockerfile`)
   await docker(["build", "-t", tag, ...labels, "--build-arg", `BASE=${base}`, "-f", file, join(platformDir, "bin")], {
-    log: "sandbox.log",
+    log: `${kind}.log`,
   })
   return tag
 }
@@ -289,6 +300,7 @@ async function removeDead() {
     docker(["network", "ls", "--format", project]),
     docker(["volume", "ls", "--format", project]),
     docker(["images", `${IMAGES}/sandbox`, "--format", "{{.Tag}}"]),
+    docker(["images", `${IMAGES}/web-editor`, "--format", "{{.Tag}}"]),
   ])
   const dead = lines(found.join("\n")).filter((run) => run.startsWith(`${MACHINE}-`) && !alive(run))
   // De trás para a frente, a segunda plataforma vem antes da primeira.
@@ -331,19 +343,25 @@ async function main(playwrightArgs: string[]) {
   }
   await removeDead()
   const backup = playwrightArgs.includes("backup.config.ts")
-  // Só os cenários de tests/plataforma usam o navegador da sandbox, que é grande.
+  // Só os cenários de tests/plataforma usam o navegador da sandbox e o editor, que são grandes.
   const projects = playwrightArgs.filter((arg) => arg.startsWith("--project="))
-  const browses = !backup && (projects.length === 0 || projects.some((arg) => arg !== "--project=geral"))
-  const [base, browser] = await together([
+  const extras = !backup && (projects.length === 0 || projects.some((arg) => arg !== "--project=geral"))
+  // No CI, o cenário @editor roda numa parte só dele: cada uma monta só o que usa.
+  const picks = (flag: string) => playwrightArgs[playwrightArgs.indexOf(flag) + 1] === "@editor" && playwrightArgs.includes(flag)
+  const withBrowser = extras && !picks("--grep")
+  const withEditor = extras && !picks("--grep-invert")
+  const [base, browser, editorBase] = await together([
     step("base da sandbox", buildSandboxBase),
-    !browses ? Promise.resolve("") : step("navegador das sandboxes", buildBrowser),
+    !withBrowser ? Promise.resolve("") : step("navegador das sandboxes", buildBrowser),
+    !withEditor ? Promise.resolve("") : step("base do editor no navegador", buildWebEditorBase),
     step("binários", () => buildBinaries(arch)),
     // O build da interface esvazia a pasta: o programa vai depois.
     step("interface", () => buildWeb().then(buildEditor)),
     step("navegador", () => run("pnpm", ["--dir", "e2e", "exec", "playwright", "install", "--only-shell", "chromium"], { log: "navegador.log" })),
     writeCertificate(),
   ])
-  const image = await step("imagem da sandbox", () => buildSandbox(base))
+  const image = await step("imagem da sandbox", () => withAgentd("sandbox", base))
+  const webEditor = withEditor ? await step("imagem do editor", () => withAgentd("web-editor", editorBase)) : ""
   await step("base de falhas", () => seedVulnerabilities(image))
   const port = await freePort()
   const url = `http://localhost:${port}`
@@ -355,6 +373,7 @@ async function main(playwrightArgs: string[]) {
     E2E_DIR: platformDir,
     SANDBOX_IMAGE: image,
     BROWSER_IMAGE: browser,
+    WEB_EDITOR_IMAGE: webEditor,
     METRICS_PORT: 9464,
     ...(backup ? {} : ROUTINES),
     LOG_FORMAT: "json",

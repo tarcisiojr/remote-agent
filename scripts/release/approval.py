@@ -21,7 +21,7 @@ WORKFLOW = ".github/workflows/ci.yml"
 # dão lugar a um só, pulado, e a execução não serve. O teste cobra a lista dos workflows.
 JOBS = {
     "Dependências e workflows", "O que mudou", "Go", "Web",
-    "E2E (geral)", "E2E (plataforma)", "E2E (backup)",
+    "E2E (geral)", "E2E (plataforma)", "E2E (editor)", "E2E (backup)",
     "Kubernetes / Chart", "Kubernetes / Atualização", "Kubernetes / Assinatura",
     "Kubernetes / Reserva (controlplane)", "Kubernetes / Reserva (relay)",
 }

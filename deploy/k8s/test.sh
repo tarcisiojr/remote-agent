@@ -6,7 +6,7 @@ CLUSTER=remote-agents-test
 . deploy/k8s/cluster.sh
 
 create_cluster
-kind load docker-image --name "$CLUSTER" remote-agents/sandbox:dev remote-agents/web:dev \
+kind load docker-image --name "$CLUSTER" remote-agents/sandbox:dev remote-agents/web:dev remote-agents/web-editor:dev \
   remote-agents/agent-claude:dev remote-agents/agent-opencode:dev \
   remote-agents-relay:latest remote-agents-egress:latest remote-agents-controlplane:latest
 prepare_platform
