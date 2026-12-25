@@ -2,6 +2,7 @@ package api
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"io"
 	"net/http"
@@ -77,12 +78,45 @@ func parseGitCall(r *http.Request, access cp.GitAccess) (gitCall, error) {
 	return call, nil
 }
 
-// gitProxy leva o git das sandboxes ao GitLab ou GitHub. A credencial é
-// acrescentada aqui e só no repositório da sandbox; nos demais do mesmo
+// gitAccess acha a credencial do pedido. O de um editor no navegador é o da sandbox dele,
+// enquanto ele estiver aberto; o cancelamento do contexto devolvido o segue.
+func (s *Server) gitAccess(r *http.Request) (cp.GitAccess, *http.Request, context.CancelFunc, error) {
+	id := r.Header.Get(protocol.EditorHeader)
+	if id == "" {
+		access, err := s.svc.AgentGit(r.Context(), r.Header.Get(protocol.SandboxHeader))
+		return access, r, func() {}, err
+	}
+	editor, err := s.webEditor.Git(r.Context(), id)
+	if err != nil {
+		return cp.GitAccess{}, r, func() {}, err
+	}
+	access, err := s.svc.AgentGit(r.Context(), editor.SandboxID)
+	access.Editor = cp.EditorGit{ID: id, OpenedBy: editor.OpenedBy}
+	ctx, cancel := context.WithCancelCause(r.Context())
+	go func() {
+		select {
+		case <-editor.Over:
+			cancel(errEditorOver)
+		case <-ctx.Done():
+		}
+	}()
+	return access, r.WithContext(ctx), func() { cancel(nil) }, err
+}
+
+// errEditorOver interrompe o git de um editor que acabou no meio do pedido.
+var errEditorOver = errors.New("o editor foi encerrado antes de o git terminar")
+
+// gitProxy leva o git das sandboxes, e o do editor no navegador delas, ao GitLab ou GitHub.
+// A credencial é acrescentada aqui e só no repositório da sandbox; nos demais do mesmo
 // servidor, a leitura é anônima e passa pelas listas da organização e do time.
 func (s *Server) gitProxy() http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		access, err := s.svc.AgentGit(r.Context(), r.Header.Get(protocol.SandboxHeader))
+		access, r, done, err := s.gitAccess(r)
+		defer done()
+		if off, is := errors.AsType[*cp.WebEditorOffError](err); is {
+			gitRefuse(w, http.StatusForbidden, off.Error())
+			return
+		}
 		if err != nil {
 			gitRefuse(w, http.StatusForbidden, s.agentError(r.Context(), r.Header.Get(protocol.SandboxHeader), err).Error())
 			return
@@ -90,6 +124,10 @@ func (s *Server) gitProxy() http.Handler {
 		call, err := parseGitCall(r, access)
 		if err != nil {
 			gitRefuse(w, http.StatusForbidden, err.Error())
+			return
+		}
+		if !call.own && access.Editor.ID != "" {
+			gitRefuse(w, http.StatusForbidden, "o editor no navegador só fala com o repositório desta sandbox")
 			return
 		}
 		if !call.own {
@@ -145,6 +183,10 @@ func (s *Server) gitProxy() http.Handler {
 				return explainUnauthorized(resp, call.own, access.Connection)
 			},
 			ErrorHandler: func(w http.ResponseWriter, _ *http.Request, err error) {
+				if context.Cause(r.Context()) == errEditorOver {
+					gitRefuse(w, http.StatusForbidden, errEditorOver.Error())
+					return
+				}
 				var stopped *scm.StoppedError
 				if errors.As(err, &stopped) { // o acesso acabou no meio do caminho
 					gitRefuse(w, http.StatusForbidden, s.agentError(r.Context(), access.SandboxID, stopped.Err).Error())
@@ -217,7 +259,8 @@ func (s *Server) checkPush(r *http.Request, access cp.GitAccess) (refusal func(h
 		what += " recusado" + refused.Note
 		refusal = func(w http.ResponseWriter) { refusePush(w, r, push, refused.Why) }
 	}
-	s.svc.AuditPush(ctx, access, r.Header.Get(protocol.SessionHeader), what)
+	// O pedido fica registrado mesmo que quem o fez já tenha ido embora.
+	s.svc.AuditPush(context.WithoutCancel(ctx), access, r.Header.Get(protocol.SessionHeader), what)
 	return refusal
 }
 

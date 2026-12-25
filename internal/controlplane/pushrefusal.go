@@ -50,7 +50,7 @@ func (s *Service) RefusePush(ctx context.Context, access GitAccess, push gitpush
 			return PushRefusal{Why: where + ", a plataforma precisa ler o push inteiro: envie menos branches e opções de cada vez, sem assinatura"}
 		}
 		if refused := push.Unsafe(); len(refused) > 0 {
-			return PushRefusal{Why: fmt.Sprintf("%s, o push não aceita a opção %s (só ci.skip, sem valor); para abrir o MR, use a ferramenta open_merge_request", where, refused[0])}
+			return PushRefusal{Why: fmt.Sprintf("%s, o push não aceita a opção %s (só ci.skip, sem valor); %s", where, refused[0], access.openMR())}
 		}
 	}
 	if !git.Guards(task) {
@@ -72,7 +72,7 @@ func (s *Service) RefusePush(ctx context.Context, access GitAccess, push gitpush
 		return PushRefusal{}
 	}
 	return PushRefusal{
-		Why:  fmt.Sprintf("%s não deixa publicar direto em %s; envie para outro branch e abra o MR com open_merge_request", from.who(), branch),
+		Why:  fmt.Sprintf("%s não deixa publicar direto em %s; envie para outro branch e %s", from.who(), branch, access.openMR()),
 		Note: ": branch protegido " + branch,
 	}
 }

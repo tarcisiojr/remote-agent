@@ -391,9 +391,20 @@ func (s *Service) annotated(ctx context.Context, sbs []Sandbox) func(sandboxID s
 	}
 }
 
-// AuditPush registra o push que a sandbox pediu; o servidor git ainda pode recusá-lo.
+// AuditPush registra o push que a sandbox, ou o editor no navegador dela, pediu; o servidor
+// git ainda pode recusá-lo.
 func (s *Service) AuditPush(ctx context.Context, access GitAccess, session, what string) {
-	s.Audit(ctx, access.Owner, "git.push", access.SandboxID, access.RepoURL+" "+what+" "+s.AuthorDetail(ctx, access.SandboxID, session)+TeamAccountNote(access.Connection))
+	actor, author := access.Owner, ""
+	if e := access.Editor; e.ID != "" {
+		// Nada do agente: quem envia pelo editor é a pessoa que o abriu. A tarefa é a da sandbox.
+		actor, author = e.OpenedBy, "pelo editor no navegador editor="+e.ID+" aberto_por="+e.OpenedBy.Email
+		if access.Task != "" {
+			author += " sandbox_da_tarefa=" + access.Task
+		}
+	} else {
+		author = s.AuthorDetail(ctx, access.SandboxID, session)
+	}
+	s.Audit(ctx, actor, "git.push", access.SandboxID, access.RepoURL+" "+what+" "+author+TeamAccountNote(access.Connection))
 }
 
 // AgentMergeRequest é o MR ou PR que o agente pede para abrir.

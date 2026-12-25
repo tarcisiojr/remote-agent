@@ -31,6 +31,7 @@ import (
 	"remote-agents/internal/controlplane/scm"
 	"remote-agents/internal/controlplane/secrets"
 	"remote-agents/internal/controlplane/variables"
+	"remote-agents/internal/controlplane/webeditor"
 )
 
 // fakeGitLabUsers são as pessoas de cada token que o GitLab simulado aceita.
@@ -185,6 +186,7 @@ type fullHarness struct {
 	logs      *strings.Builder
 	mcp       *mcpservers.Service
 	mcpNet    *mcpNet
+	webEditor *webeditor.Service
 }
 
 // connect conecta uma conta pela API, liberada para todos os repositórios se o
@@ -239,7 +241,7 @@ func newFullHarness(t *testing.T) fullHarness {
 	}))
 	t.Cleanup(ghServer.Close)
 	registry := scm.Registry{gitlab.Provider(glServer.URL, gl), github.Provider(ghServer.URL, github.NewWithHTTP(ghServer.Client()))}
-	services := testServices(cp.Config{AgentKeys: agenttoken.Keys{Current: testKey}, SCM: registry}, store, liveStore{store: store}, sec)
+	services := testServices(cp.Config{AgentKeys: agenttoken.Keys{Current: testKey}, SCM: registry, Preview: true, WebEditorImage: "editor:1"}, store, liveStore{store: store}, sec)
 	svc := services.Sandboxes
 	sessions := &fakeSessionCmds{}
 	auto := automation.New(automation.Deps{
@@ -258,7 +260,7 @@ func newFullHarness(t *testing.T) fullHarness {
 	)
 	ts := httptest.NewServer(handler(t, srv))
 	t.Cleanup(ts.Close)
-	return fullHarness{harness: harness{ts: ts, svc: svc, blueprints: services.Blueprints, memories: services.Memories, store: store, relay: relay, authn: authn}, gl: glServer, gh: ghServer, sessions: sessions, auto: auto, secrets: sec, lab: lab, logs: logs, rotations: rotations, mcp: servers, mcpNet: reach}
+	return fullHarness{harness: harness{ts: ts, svc: svc, blueprints: services.Blueprints, memories: services.Memories, store: store, relay: relay, authn: authn}, gl: glServer, gh: ghServer, sessions: sessions, auto: auto, secrets: sec, lab: lab, logs: logs, rotations: rotations, mcp: servers, mcpNet: reach, webEditor: services.WebEditor}
 }
 
 func TestSegredosPelaAPI(t *testing.T) {

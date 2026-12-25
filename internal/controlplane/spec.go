@@ -145,20 +145,32 @@ func (s *Service) userEnv(ctx context.Context, user User, sb Sandbox) (map[strin
 			}
 		}
 	}
-	if sb.RepoURL == "" {
-		return env, nil
+	host, err := s.gitHost(ctx, sb)
+	if err != nil {
+		return nil, err
 	}
-	// Só o endereço: o token fica no control plane, que o usa pela sandbox. Se
-	// falta escolher a conta, o git passa por lá do mesmo jeito e diz o motivo.
+	if host != "" {
+		env[gitHostEnv] = host
+	}
+	return env, nil
+}
+
+// gitHost é o servidor cujo git passa pela plataforma; vazio, nenhum. Só o endereço sai
+// daqui: o token fica no control plane, que o usa pela sandbox. Se falta escolher a conta,
+// o git passa por lá do mesmo jeito e diz o motivo.
+func (s *Service) gitHost(ctx context.Context, sb Sandbox) (string, error) {
+	if sb.RepoURL == "" {
+		return "", nil
+	}
 	var missing *AccountMissingError
 	_, err := s.accounts.SandboxConnection(ctx, sb)
 	if err != nil && !errors.As(err, &missing) {
-		return nil, err
+		return "", err
 	}
-	if !NoAccount(err) {
-		env[gitHostEnv] = scm.Host(sb.RepoURL)
+	if NoAccount(err) {
+		return "", nil
 	}
-	return env, nil
+	return scm.Host(sb.RepoURL), nil
 }
 
 // agentEnv configura o agentd e os agentes. Valores vazios ficam de fora.

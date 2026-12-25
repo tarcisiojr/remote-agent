@@ -326,6 +326,67 @@ func TestSoADonaUsaOEditor(t *testing.T) {
 	})
 }
 
+// O git vale com o editor pronto e só com ele: não conta como uso, e o fim o interrompe.
+func TestGitSoComOEditorAberto(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		s, w := newService()
+		defer s.Close()
+		w.hold = make(chan struct{})
+		starting, err := s.Open(t.Context(), ana, "sbx-1")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := s.Git(t.Context(), starting.ID); !errors.Is(err, cp.ErrConflict) {
+			t.Errorf("ainda iniciando: %v", err)
+		}
+		close(w.hold)
+		synctest.Wait()
+		seen := s.Activity("sbx-1").SeenAt
+		time.Sleep(time.Minute)
+		git, err := s.Git(t.Context(), starting.ID)
+		if err != nil || git.SandboxID != "sbx-1" || git.OpenedBy.ID != "ana" {
+			t.Fatalf("%+v %v", git, err)
+		}
+		if at := s.Activity("sbx-1").SeenAt; !at.Equal(seen) {
+			t.Errorf("o git contou como uso: %v e %v", seen, at)
+		}
+		if _, err := s.Git(t.Context(), "wed-outro"); !errors.As(err, new(*cp.WebEditorEndedError)) {
+			t.Errorf("um que não existe: %v", err)
+		}
+		for name, change := range map[string]func(){
+			"a regra desligada": func() { w.err = &cp.WebEditorOffError{Origin: cp.FromTeam} },
+			"sem resposta":      func() { w.err = errDown },
+			"outro time":        func() { w.team = "web" },
+		} {
+			w.set(change)
+			if _, err := s.Git(t.Context(), starting.ID); err == nil {
+				t.Errorf("%s: devia recusar", name)
+			}
+			w.set(func() { w.err, w.team = nil, "" })
+		}
+		select {
+		case <-git.Over:
+			t.Error("acabou antes da hora")
+		default:
+		}
+		w.set(func() { w.stopping = make(chan struct{}) }) // o ambiente demora a sair
+		done := make(chan error, 1)
+		go func() { done <- s.End(t.Context(), ana, "sbx-1") }()
+		synctest.Wait()
+		<-git.Over
+		if _, err := s.Git(t.Context(), starting.ID); !errors.As(err, new(*cp.WebEditorEndedError)) {
+			t.Errorf("saindo, já não vale: %v", err)
+		}
+		close(w.stopping)
+		if err := <-done; err != nil {
+			t.Fatal(err)
+		}
+		if _, err := s.Git(t.Context(), starting.ID); !errors.As(err, new(*cp.WebEditorEndedError)) {
+			t.Errorf("encerrado: %v", err)
+		}
+	})
+}
+
 func TestOQueDeixaDeValerEncerraNaHora(t *testing.T) {
 	for name, c := range map[string]struct {
 		change func(w *world)

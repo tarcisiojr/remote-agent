@@ -38,6 +38,23 @@ type GitAccess struct {
 	ReadOnly bool
 	// Task é a tarefa de que a sandbox nasceu; vazio, foi a pessoa que a abriu.
 	Task string
+	// Editor é o editor no navegador de que veio o pedido; vazio, ele veio da sandbox. As
+	// regras são as mesmas: mudam o texto da recusa e o registro.
+	Editor EditorGit
+}
+
+// EditorGit é um editor no navegador usando o git da sandbox dele.
+type EditorGit struct {
+	ID       string
+	OpenedBy User
+}
+
+// openMR diz a quem fez o push como abrir o MR.
+func (a GitAccess) openMR() string {
+	if a.Editor.ID != "" {
+		return "abra o MR na página da sessão"
+	}
+	return "abra o MR com open_merge_request"
 }
 
 // AgentGit acha a credencial do repositório da sandbox. Ela fica no control

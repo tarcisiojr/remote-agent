@@ -131,6 +131,7 @@ func TestAmbienteDoEditorNaoTemSegredo(t *testing.T) {
 	}
 	allowed := []string{
 		"AGENTD_RELAY_URL", "AGENTD_RELAY_CA", "AGENTD_SANDBOX_ID", "AGENTD_WORKDIR", "AGENTD_GIT_NAME", "AGENTD_GIT_EMAIL", "AGENTD_EDITOR_SECONDS",
+		"AGENTD_GIT_HOST", "AGENTD_REPO_URL",
 		"GOPROXY", "HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", "http_proxy", "https_proxy", "no_proxy",
 	}
 	for name, value := range spec.Env {
@@ -138,8 +139,22 @@ func TestAmbienteDoEditorNaoTemSegredo(t *testing.T) {
 			t.Errorf("não devia ir para o editor: %s=%s", name, value)
 		}
 	}
-	if spec.Env["AGENTD_SANDBOX_ID"] != "wed-1" || spec.Env["AGENTD_GIT_EMAIL"] != e.Ana.Email || spec.Env["AGENTD_EDITOR_SECONDS"] != "3600" {
+	if spec.Env["AGENTD_SANDBOX_ID"] != "wed-1" || spec.Env["AGENTD_GIT_EMAIL"] != e.Ana.Email || spec.Env["AGENTD_EDITOR_SECONDS"] != "3600" ||
+		spec.Env["AGENTD_GIT_HOST"] != "gitlab.example.com" || spec.Env["AGENTD_REPO_URL"] != sb.RepoURL {
 		t.Errorf("%v", spec.Env)
+	}
+	// Sem repositório, ou sem conta que o alcance, não há git a oferecer.
+	for _, repo := range []string{"", "https://github.com/acme/api.git"} {
+		e.Svc.Wait()
+		if err := e.Store.DeleteSandbox(ctx, sb.ID); err != nil {
+			t.Fatal(err)
+		}
+		other := cptest.RunningSandboxOn(t, e, e.Ana, repo)
+		sb = other
+		spec, err := e.Svc.WebEditorSpec(ctx, e.Ana.ID, other.ID, "wed-2")
+		if err != nil || spec.Env["AGENTD_GIT_HOST"]+spec.Env["AGENTD_REPO_URL"] != "" {
+			t.Errorf("%q: %v %v", repo, spec.Env, err)
+		}
 	}
 }
 

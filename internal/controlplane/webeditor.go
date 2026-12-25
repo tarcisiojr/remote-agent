@@ -111,8 +111,8 @@ func (s *Service) webEditorTerms(ctx context.Context, userID, sandboxID string) 
 }
 
 // WebEditorSpec descreve o ambiente do editor id na sandbox da pessoa. Vai o workspace, a rede
-// da sandbox e o nome de quem assina os commits; nada de login, segredo, variável da pessoa ou
-// credencial de git. Quem chama põe o token do Relay e o endereço.
+// da sandbox, o nome de quem assina os commits e o endereço do repositório; nada de login,
+// segredo, variável da pessoa ou credencial da conta de código. Quem chama põe o token do Relay.
 func (s *Service) WebEditorSpec(ctx context.Context, userID, sandboxID, id string) (provider.WebEditorSpec, error) {
 	sb, p, terms, err := s.webEditorTerms(ctx, userID, sandboxID)
 	if err == nil {
@@ -129,7 +129,14 @@ func (s *Service) WebEditorSpec(ctx context.Context, userID, sandboxID, id strin
 	if err != nil {
 		return provider.WebEditorSpec{}, err
 	}
+	host, err := s.gitHost(ctx, sb)
+	if err != nil {
+		return provider.WebEditorSpec{}, err
+	}
 	env := s.networkEnv()
+	if host != "" {
+		env[gitHostEnv], env["AGENTD_REPO_URL"] = host, sb.RepoURL
+	}
 	for name, value := range map[string]string{
 		"AGENTD_RELAY_URL": s.cfg.AgentRelayURL, "AGENTD_RELAY_CA": s.cfg.RelayCA, "AGENTD_SANDBOX_ID": id, "AGENTD_WORKDIR": s.cfg.WorkspaceMount,
 		"AGENTD_GIT_NAME": owner.Name, "AGENTD_GIT_EMAIL": owner.Email, "AGENTD_EDITOR_SECONDS": strconv.Itoa(int(terms.Lasts.Seconds())),

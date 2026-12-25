@@ -480,7 +480,10 @@ func (s *Store) DeleteTheme(_ context.Context, id string) error {
 	return nil
 }
 
-func (s *Store) AppendAudit(_ context.Context, e cp.AuditEntry) error {
+func (s *Store) AppendAudit(ctx context.Context, e cp.AuditEntry) error {
+	if err := ctx.Err(); err != nil { // como o banco: quem foi embora não grava
+		return err
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.appendAudit(e)

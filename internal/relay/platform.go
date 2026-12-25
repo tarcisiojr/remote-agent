@@ -58,20 +58,26 @@ func (s *Server) newPlatformProxy(raw string) (http.Handler, error) {
 
 // setGitSession informa a sessão do agente que chamou o git, que só tem o
 // usuário da credencial para dizê-la. Sem ela, a chamada veio de fora das
-// sessões: do próprio agentd ou de um shell aberto na sandbox.
+// sessões: do próprio agentd ou de um shell aberto na sandbox. O editor no navegador não fala
+// por uma sessão do agente, diga o que disser.
 func setGitSession(r *httputil.ProxyRequest) {
 	r.Out.Header.Del(protocol.SessionHeader)
+	if r.In.Header.Get(protocol.EditorHeader) != "" {
+		return
+	}
 	user, _, _ := r.In.BasicAuth()
 	if session, ok := strings.CutPrefix(user, protocol.GitSessionPrefix); ok && protocol.ValidID(session) {
 		r.Out.Header.Set(protocol.SessionHeader, session)
 	}
 }
 
-// handlePlatform autentica o agente e encaminha a chamada em nome da sandbox dele.
+// handlePlatform autentica o agente e encaminha a chamada em nome da sandbox dele. O editor no
+// navegador só passa no git, e em nome próprio: é o control plane que sabe de que sandbox ele é.
 func (s *Server) handlePlatform(w http.ResponseWriter, r *http.Request) {
 	claims, err := s.identify(r)
-	if err == nil && claims.Kind == agenttoken.Editor {
-		err = errDenied // o ambiente do editor não fala pela sandbox
+	editor := err == nil && claims.Kind == agenttoken.Editor
+	if editor && !strings.HasPrefix(r.URL.Path, protocol.AgentGitPath) {
+		err = errDenied
 	}
 	if err != nil {
 		if errors.Is(err, errDenied) {
@@ -86,6 +92,10 @@ func (s *Server) handlePlatform(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	r.Header.Set(protocol.SandboxHeader, claims.SandboxID)
+	r.Header.Del(protocol.EditorHeader)
+	if editor {
+		r.Header.Set(protocol.EditorHeader, claims.SandboxID)
+	}
 	if r.URL.Path == protocol.AgentVariablesPath || r.URL.Path == protocol.AgentProfilePath {
 		s.ask(w, r, claims)
 		return

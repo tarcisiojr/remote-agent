@@ -124,6 +124,7 @@ func (s *Server) handleRenew(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	r.Header.Set(protocol.SandboxHeader, id)
+	r.Header.Del(protocol.EditorHeader)
 	r.Body, r.ContentLength = io.NopCloser(bytes.NewReader(body)), int64(len(body))
 	s.platform.ServeHTTP(w, r)
 }

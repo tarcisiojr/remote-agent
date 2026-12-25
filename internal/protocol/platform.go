@@ -22,6 +22,9 @@ const (
 	BootIssuedParam = "issued"
 	// SandboxHeader informa ao control plane qual sandbox o Relay autenticou.
 	SandboxHeader = "X-Remote-Agents-Sandbox"
+	// EditorHeader diz que o git vem de um editor no navegador, e de qual. O Relay o tira do
+	// token e descarta o que vier no pedido.
+	EditorHeader = "X-Remote-Agents-Editor"
 	// SessionHeader diz de qual sessão vem a chamada do agente. Vem da própria
 	// sandbox (a variável SessionEnv), então só vale dentro dela.
 	SessionHeader = "X-Remote-Agents-Session"

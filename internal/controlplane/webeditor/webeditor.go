@@ -2,9 +2,10 @@
 // terminal (ADR 0068).
 //
 // O editor roda num ambiente à parte, ao lado do da sandbox: tem o workspace dela e nenhum
-// login, segredo ou credencial. Ele não publica porta. O agentd de dentro dele liga para o
-// Relay com um token próprio, e a pessoa chega por um endereço só daquele editor, atendido
-// pelo proxy de preview, que confere cada pedido em Check.
+// login, segredo ou credencial da conta de código. Ele não publica porta. O agentd de dentro
+// dele liga para o Relay com um token próprio, e a pessoa chega por um endereço só daquele
+// editor, atendido pelo proxy de preview, que confere cada pedido em Check. O git dele passa
+// pela plataforma, que confere cada pedido em Git.
 //
 // Há no máximo um por sandbox. O que se sabe dele fica na memória deste processo: um reinício
 // encerra os editores, e Sweep apaga o ambiente que tiver sobrado.
@@ -385,7 +386,18 @@ func (s *Service) Check(ctx context.Context, userID, loginID, id string) error {
 	if err != nil {
 		return err
 	}
-	terms, err := s.Platform.CheckWebEditor(ctx, userID, e.sandbox)
+	if err := s.confirm(ctx, e); err != nil {
+		return err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	e.seen = s.Now()
+	return nil
+}
+
+// confirm confere que o editor está pronto e ainda pode existir.
+func (s *Service) confirm(ctx context.Context, e *instance) error {
+	terms, err := s.Platform.CheckWebEditor(ctx, e.user.ID, e.sandbox)
 	if err != nil {
 		return err
 	}
@@ -399,8 +411,35 @@ func (s *Service) Check(ctx context.Context, userID, loginID, id string) error {
 	case !e.ready:
 		return fmt.Errorf("%w: o editor ainda está iniciando", cp.ErrConflict)
 	}
-	e.seen = s.Now()
 	return nil
+}
+
+// Git é o que o git de um editor alcança: o da sandbox dele.
+type Git struct {
+	SandboxID string
+	OpenedBy  cp.User
+	// Over se fecha com o fim do editor: o que estava em andamento para.
+	Over <-chan struct{}
+}
+
+// Git confere um pedido de git do editor id, que o Relay já autenticou. Não conta como uso: o
+// código do projeto também o chama, e manteria o editor aberto sem ninguém.
+func (s *Service) Git(ctx context.Context, id string) (Git, error) {
+	s.mu.Lock()
+	var e *instance
+	for _, open := range s.open {
+		if open.id == id {
+			e = open
+		}
+	}
+	s.mu.Unlock()
+	if e == nil {
+		return Git{}, &cp.WebEditorEndedError{Why: "ele não está mais aberto"}
+	}
+	if err := s.confirm(ctx, e); err != nil {
+		return Git{}, err
+	}
+	return Git{SandboxID: e.sandbox, OpenedBy: e.user, Over: e.over}, nil
 }
 
 // find acha o editor da pessoa pelo id. O que acabou diz o motivo só a ela.
