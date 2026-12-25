@@ -175,7 +175,7 @@ Os hooks do Claude Code que já avisam a plataforma (pergunta, aprovação, fim 
 
 O `agentd` responde `workspace` juntando o diário com o `git` do workspace: commits da branch desde a branch padrão do remoto (merge-base), arquivos alterados com `+`/`−` e os novos fora do git. Como o repositório é do agente, o `git` roda sem nada que o repositório possa executar (`core.fsmonitor`, hooks, `diff.external` e textconv desligados), não segue links simbólicos e só mostra o diff de arquivos da lista de mudados. Na interface, tudo o que vem da sandbox é texto.
 
-Outros processos opcionais na sandbox: `code-server` (IDE no navegador, sob demanda) e as portas da aplicação, que o dono abre no navegador pelo preview, sempre via Relay.
+Outros processos opcionais na sandbox: as portas da aplicação, que o dono abre no navegador pelo preview, sempre via Relay.
 
 ## Armazenamento
 

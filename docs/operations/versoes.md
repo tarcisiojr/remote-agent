@@ -7,13 +7,13 @@ Como instalar, conferir, atualizar e lançar uma versão do Remote Agents. O que
 | Item | Endereço |
 |---|---|
 | Chart Helm | `oci://ghcr.io/tarcisiojr/charts/remote-agents` |
-| Imagens `controlplane`, `relay`, `egress`, `web`, `sandbox` e `dockerd` | `ghcr.io/tarcisiojr/remote-agents/<imagem>:<versão>` |
+| Imagens `controlplane`, `relay`, `egress`, `web`, `sandbox`, `dockerd` e `web-editor` | `ghcr.io/tarcisiojr/remote-agents/<imagem>:<versão>` |
 
 As imagens são para `linux/amd64` e `linux/arm64`. O chart publicado aponta cada uma **por digest**: conferir o chart basta para saber exatamente o que vai rodar. Não há tag `latest`.
 
 **As imagens dos agentes não são publicadas.** O Claude Code é software proprietário, que o projeto não pode redistribuir; a do OpenCode segue a mesma regra, porque a plataforma não privilegia um agente. [Construa as suas](#imagens-dos-agentes).
 
-As imagens publicadas só levam software livre: Debian e Alpine, os binários do Docker, o mise, o nginx e o código deste repositório. A `dockerd` e a `sandbox` incluem programas sob GPL, sem alteração; o código-fonte deles está nos repositórios do [Debian](https://snapshot.debian.org) e do [Alpine](https://gitlab.alpinelinux.org/alpine/aports). A `web` leva também o [`ra-editor`](editor.md), o programa para a máquina das pessoas, coberto pela mesma assinatura.
+As imagens publicadas só levam software livre: Debian e Alpine, os binários do Docker, o mise, o nginx e o código deste repositório. A `dockerd` e a `sandbox` incluem programas sob GPL, sem alteração; o código-fonte deles está nos repositórios do [Debian](https://snapshot.debian.org) e do [Alpine](https://gitlab.alpinelinux.org/alpine/aports). A `web` leva também o [`ra-editor`](editor.md), o programa para a máquina das pessoas, coberto pela mesma assinatura. A `web-editor` leva o [editor no navegador](editor-no-navegador.md): o code-server (MIT), as extensões de Go e Python (MIT) e de Java (EPL-2.0, com um Java sob GPL-2.0 com a Classpath Exception), sem alteração além da retirada de partes, e o gopls (BSD). Os avisos estão na pasta `licenses` dela, com o endereço de cada código-fonte.
 
 ### Compatibilidade
 

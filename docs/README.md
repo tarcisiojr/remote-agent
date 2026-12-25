@@ -43,6 +43,7 @@ Plataforma para provisionar ambientes remotos (VMs e pods) e operar **clients de
 | [Rede](operations/rede.md) | A que destinos da internet as sandboxes chegam: a lista da organização, a de cada blueprint, os destinos de cada time, os pedidos e o que o cluster precisa garantir |
 | [Navegador da sandbox](operations/navegador.md) | O agente abre a aplicação, testa e tira prints: oferecer a imagem, ligar no blueprint, quem vê, publicar no MR e o que fica de fora |
 | [Editor na sua máquina](operations/editor.md) | Abrir a sandbox no VS Code, no Zed ou por SSH, cortar o acesso, o que liberar na rede e o que muda na máquina |
+| [Editor no navegador](operations/editor-no-navegador.md) | Editar e commitar o código da sandbox em outra aba, sem terminal: ligar, o que a instalação precisa, quando ele acaba, memória e segurança |
 | [Revisor de código](operations/revisor-de-codigo.md) | Pôr um agente para comentar MRs e PRs: ligar, pedir uma revisão, forks, limites e o que ele não garante |
 | [Correção do CI](operations/correcao-do-ci.md) | O agente corrige o CI que falhou no próprio MR ou PR: ligar, permissões do token, tentativas e quando ele para |
 | [Tarefas em espera](operations/tarefas-em-espera.md) | Por que uma tarefa espera, quem começa primeiro, o que é conferido, como tirar da fila e o prazo |

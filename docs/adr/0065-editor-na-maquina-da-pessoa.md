@@ -25,7 +25,7 @@ Isso abre um shell na sandbox a quem está fora do navegador, e liga um ambiente
 
 ## Alternativas consideradas
 
-- **Editor no navegador (`code-server`):** mais uma imagem grande para manter e corrigir, um servidor web dentro da sandbox servido por um domínio próprio, e só um editor. Continua no roadmap.
+- **Editor no navegador (`code-server`):** mais uma imagem grande para manter e corrigir, um servidor web dentro da sandbox servido por um domínio próprio, e só um editor. Veio depois, num ambiente à parte ([ADR 0068](0068-editor-no-navegador.md)).
 - **`sshd` na sandbox:** pede porta, chave e root, e tudo isso ficaria ao alcance do agente.
 - **Chave SSH da pessoa cadastrada na plataforma:** vale para sempre e para todas as sandboxes, e não acaba com o login.
 - **Túnel do próprio fabricante do editor:** passa o código por um serviço de fora e só serve a um editor.

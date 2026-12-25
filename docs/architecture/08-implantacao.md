@@ -119,7 +119,7 @@ Com `preview.domain`, o dono da sandbox abre no navegador as portas que o agente
 2. Aponte o DNS coringa (`*.preview.empresa-dev.com`) para o ingress e crie o Secret do certificado coringa em `preview.tlsSecret`.
 3. Se previews diferentes não devem se influenciar, use um domínio só para eles e peça a inclusão dele na [Public Suffix List](https://publicsuffix.org/). Sem isso, o script de um preview ainda grava cookies comuns que os outros recebem. A plataforma não lê nenhum deles com HTTPS ([ADR 0050](../adr/0050-preview-no-convite.md)).
 
-O mesmo domínio atende quem recebeu o preview numa sessão compartilhada, em `<convite>-<porta>.<domain>`. Um proxy seu na frente precisa mandar o domínio inteiro à interface, e não só os endereços que começam com `sbx-`.
+O mesmo domínio atende quem recebeu o preview numa sessão compartilhada, em `<convite>-<porta>.<domain>`. Um proxy seu na frente precisa mandar o domínio inteiro à interface, e não só os endereços que começam com `sbx-`. O [editor no navegador](../operations/editor-no-navegador.md) usa o mesmo domínio, em `<editor>-<porta>.<domain>`; sem ele, não é oferecido.
 
 No ambiente local o domínio é `preview.localhost:8090`; na VM de teste, `preview.localhost:8443`, pelo túnel.
 

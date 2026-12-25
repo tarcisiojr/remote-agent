@@ -88,7 +88,7 @@ Outras plataformas podem usar o mesmo Docker: o seu `make up` e outros `make e2e
 | Imagem da sandbox | tag com o nome da execução |
 | Segredos | gerados em `e2e/.run`; o `.env` do ambiente local não é lido |
 
-As únicas sobras são propositais: `remote-agents-e2e/sandbox-base`, a base da imagem da sandbox, e `remote-agents-e2e/browser`, o navegador dela, que aceleram as próximas execuções. No construtor clássico do Docker (sem o buildx), a etapa `mise` dela também fica, como imagem sem nome. Quando o Dockerfile muda, nascem outras; apague as antigas com `docker rmi`. Se uma execução for morta à força (`kill -9`), a próxima na mesma máquina recolhe o que ela deixou.
+As únicas sobras são propositais: `remote-agents-e2e/sandbox-base`, a base da imagem da sandbox, `remote-agents-e2e/browser`, o navegador dela, e `remote-agents-e2e/web-editor-base`, o editor no navegador, que aceleram as próximas execuções. No construtor clássico do Docker (sem o buildx), a etapa `mise` dela também fica, como imagem sem nome. Quando o Dockerfile muda, nascem outras; apague as antigas com `docker rmi`. Se uma execução for morta à força (`kill -9`), a próxima na mesma máquina recolhe o que ela deixou.
 
 ### Vários control planes no mesmo Docker
 

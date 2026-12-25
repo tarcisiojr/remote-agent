@@ -2,7 +2,7 @@
 
 O editor que você já usa abre a sandbox por SSH: os arquivos, o terminal, os testes e as extensões do projeto rodam nela, e não na sua máquina. O agente continua trabalhando ao lado.
 
-Foi testado com o `ssh` e o `sftp` do OpenSSH. **Com o VS Code e o Zed de verdade ainda não**, nem com os da JetBrains. No Windows o programa ainda não existe.
+Foi testado com o `ssh` e o `sftp` do OpenSSH. **Com o VS Code e o Zed de verdade ainda não**, nem com os da JetBrains. No Windows o programa ainda não existe. Quem não pode instalar nada usa o [editor no navegador](editor-no-navegador.md), com outra regra.
 
 ## Ligar na organização
 

@@ -4,9 +4,26 @@ O que muda para quem instala e usa o Remote Agents. O formato segue o [Keep a Ch
 
 ## [Não lançado]
 
+### Adicionado
+
+- **Editor de código no navegador**: a árvore de arquivos, a busca, a ajuda da linguagem em Go, Java, Python e TypeScript, e o commit em nome da pessoa, em outra aba e sem instalar nada. Não tem terminal, não roda o projeto e não envia ao servidor de código. Roda num ambiente à parte da sandbox, sem o login dos agentes, segredos, variáveis nem credencial de git, e só o dono o abre: [como usar](docs/operations/editor-no-navegador.md).
+- **Regras `sandbox.webEditor`, `sandbox.webEditorSeconds` e `sandbox.webEditorMemoryMb`**, em **Configurações → Segurança**. Vem desligado, com 8 horas de prazo e 2 GB de memória. O time só desliga, encurta ou reduz. Proibir encerra na hora os que estão abertos, e a tela diz antes quantos são.
+- **Imagem `web-editor`**, publicada, verificada e assinada com as outras. No Kubernetes, `images.web-editor` já aponta para ela.
+
+### Mudado
+
+- **Abrir no editor** reúne as duas formas, no navegador e na sua máquina, e aparece quando uma delas está ligada.
+
 ### Corrigido
 
 - **Duas sandboxes criadas ao mesmo tempo no Docker**, antes do primeiro login da pessoa: às vezes uma delas falhava com `file exists`.
+
+### O que muda ao atualizar
+
+- O editor no navegador precisa do [domínio de preview](docs/architecture/08-implantacao.md#preview-das-portas). Sem ele, a regra existe, e a tela diz o que falta.
+- Quem copia as imagens para um registry próprio precisa copiar também a `web-editor`, ou deixar `images.web-editor` vazio.
+- Quem liga `imageSignatures` com imagens próprias precisa de `images.web-editor` por digest, como as outras, ou vazio.
+- A memória do editor conta no painel de uso, no custo e no orçamento do time.
 
 ## [0.12.0] - 2026-12-24
 

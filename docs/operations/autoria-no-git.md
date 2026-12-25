@@ -4,7 +4,7 @@ O agente trabalha com a conta de git de quem é dono da sandbox: é ele o autor 
 
 | Caso | Quando | O que aparece |
 |---|---|---|
-| **A pessoa** | O que ela faz pela tela (abrir um MR, por exemplo) ou fora da plataforma | Nada |
+| **A pessoa** | O que ela faz pela tela (abrir um MR, por exemplo), no [editor da máquina](editor.md) ou [no navegador](editor-no-navegador.md), ou fora da plataforma | Nada |
 | **Assistido** | O agente, numa sessão que a pessoa abriu | O agente e o modo |
 | **Autônomo** | O agente, numa sessão que um gatilho, um agendamento ou um evento abriu | O agente, o modo, o que o acionou e quem autorizou |
 

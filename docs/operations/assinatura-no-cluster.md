@@ -4,7 +4,7 @@ Com `imageSignatures` ligado, o cluster só cria um pod da plataforma ou de uma 
 
 | Imagens | O que o cluster exige |
 |---|---|
-| Da plataforma: `controlplane`, `relay`, `egress`, `web`, `sandbox` e `dockerd` | Digest e assinatura |
+| Da plataforma: `controlplane`, `relay`, `egress`, `web`, `sandbox`, `dockerd` e `web-editor` | Digest e assinatura |
 | Construídas na instalação: blueprints com Dockerfile e agentes | Digest e o endereço do registry do cluster |
 | Dos agentes, do navegador, do verificador e do registry (`images.agents`, `images.browser`, `images.scanner` e `registry.image`), e as que você declarar | Digest e o repositório |
 | Qualquer outra | Recusada |
@@ -121,7 +121,7 @@ Copie com o [oras](https://oras.land/docs/installation) e **`-r`**, que leva jun
 
 ```bash
 VERSION=0.12.0
-for image in controlplane relay egress web sandbox dockerd; do
+for image in controlplane relay egress web sandbox dockerd web-editor; do
   oras cp -r ghcr.io/tarcisiojr/remote-agents/$image:$VERSION registry.example.com/remote-agents/$image:$VERSION
 done
 ```
