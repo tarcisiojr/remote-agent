@@ -6,7 +6,8 @@ O que muda para quem instala e usa o Remote Agents. O formato segue o [Keep a Ch
 
 ### Adicionado
 
-- **Editor de código no navegador**: a árvore de arquivos, a busca, a ajuda da linguagem em Go, Java, Python e TypeScript, e o commit em nome da pessoa, em outra aba e sem instalar nada. Não tem terminal, não roda o projeto e não envia ao servidor de código. Roda num ambiente à parte da sandbox, sem o login dos agentes, segredos, variáveis nem credencial de git, e só o dono o abre: [como usar](docs/operations/editor-no-navegador.md).
+- **Editor de código no navegador**: a árvore de arquivos, a busca, a ajuda da linguagem em Go, Java, Python e TypeScript, o commit em nome da pessoa e o envio e a atualização do branch, em outra aba e sem instalar nada. Não tem terminal e não roda o projeto. Roda num ambiente à parte da sandbox, sem o login dos agentes, segredos, variáveis nem o token da conta de código, e só o dono o abre: [como usar](docs/operations/editor-no-navegador.md).
+- **O envio pelo editor passa pela plataforma**, com as mesmas regras de branch do agente, só no repositório da sandbox e só com o editor aberto. Uma recusa mostra o motivo na tela, e a auditoria diz que o push saiu do editor e quem o abriu.
 - **Regras `sandbox.webEditor`, `sandbox.webEditorSeconds` e `sandbox.webEditorMemoryMb`**, em **Configurações → Segurança**. Vem desligado, com 8 horas de prazo e 2 GB de memória. O time só desliga, encurta ou reduz. Proibir encerra na hora os que estão abertos, e a tela diz antes quantos são.
 - **Imagem `web-editor`**, publicada, verificada e assinada com as outras. No Kubernetes, `images.web-editor` já aponta para ela.
 

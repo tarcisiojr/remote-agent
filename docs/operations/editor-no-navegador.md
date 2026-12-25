@@ -1,8 +1,8 @@
 # Editor no navegador
 
-Um editor de código em outra aba, ligado à sandbox: a árvore de arquivos, a busca, a ajuda da linguagem enquanto você digita e o commit. Não precisa instalar nada. O agente continua trabalhando ao lado.
+Um editor de código em outra aba, ligado à sandbox: a árvore de arquivos, a busca, a ajuda da linguagem enquanto você digita, o commit e o envio. Não precisa instalar nada. O agente continua trabalhando ao lado.
 
-**Não tem terminal, não roda nem depura o projeto e não envia ao servidor de código:** isso continua na sessão. Foi feito para a tela de um computador; num celular ele abre, mas não é o alvo. Quem prefere o próprio editor usa [o da sua máquina](editor.md).
+**Não tem terminal e não roda nem depura o projeto:** isso continua na sessão. Foi feito para a tela de um computador; num celular ele abre, mas não é o alvo. Quem prefere o próprio editor usa [o da sua máquina](editor.md).
 
 ## Ligar na organização
 
@@ -41,7 +41,7 @@ Na sessão, escolha **Abrir no editor** (`</>`, no alto), ou use o menu da sandb
 - **Use uma aba só.** Fechá-la não perde o que foi salvo; depois de um minuto, ao abrir de novo, a ajuda da linguagem recomeça.
 - **Se o agente mudar o arquivo aberto**, o editor mostra a versão nova. Se você tinha algo ainda não salvo nele, ele não grava por cima: mostra a comparação e você escolhe.
 - **O commit é seu**, com o seu nome e e-mail, sem a [marca do agente](autoria-no-git.md). Está em **Source Control**, na barra da esquerda.
-- **Para enviar, peça ao agente**, na sessão: "envie os commits deste branch". O envio sai pela plataforma, com as [regras de branch](politicas-de-seguranca.md).
+- **Enviar e atualizar também estão lá.** Veja [abaixo](#enviar-e-atualizar).
 - Os menus do editor estão em inglês.
 
 | Linguagem | Completar, ir à definição e quem chama | Hierarquia de tipos |
@@ -54,6 +54,21 @@ Na sessão, escolha **Abrir no editor** (`</>`, no alto), ou use o menu da sandb
 Outras linguagens abrem com cores, sem essa ajuda. As dependências são as que a sandbox já baixou: se algo aparece como não encontrado, peça ao agente para instalar as do projeto. Projetos Gradle abrem sem a ajuda do Java.
 
 Não há loja de extensões. As que vêm são estas, em versões fixas, e ninguém as troca pela tela.
+
+## Enviar e atualizar
+
+Depois do commit, o botão de **Source Control** vira **Publish Branch**, num branch novo, ou **Sync Changes**, num que o servidor já tem: ele atualiza e depois envia. **Pull** e **Push** estão no menu `…`, ao lado. O editor não busca sozinho o que há de novo: use **Fetch** ou **Pull**.
+
+- **A conta é a da sandbox**, sua ou do time, e o token dela não vai para o editor.
+- **Valem as mesmas [regras de branch](politicas-de-seguranca.md) do agente.** O branch padrão costuma ser protegido: crie outro (**Create Branch…**, no menu `…`, em **Branch**), publique-o e abra o MR na página da sessão. Os commits que você já fez vão junto.
+- **Uma recusa aparece num aviso do editor, com o motivo**, seja da plataforma ou do servidor de código.
+- **Se o branch mudou no servidor e aqui também**, sincronizar junta os dois lados com um commit de merge, sem reescrever os seus, e envia.
+- **Se os dois mudaram o mesmo trecho**, o editor avisa que há conflito, e nada é enviado. O arquivo aparece em **Merge Changes**: abra-o, escolha o que fica em cada marcação, use o **+** ao lado dele, faça o commit e sincronize de novo. Para desistir, há **Git: Abort Merge** na paleta (`F1`).
+- **Só o repositório da sandbox.** Submódulos não são atualizados: peça ao agente.
+- **Encerrar o editor interrompe um envio em andamento.** Se o servidor de código já o tinha recebido inteiro, ele vale: confira lá.
+- Uma sandbox que só lê o repositório continua só lendo, e a de uma [tarefa dividida](tarefas-divididas.md) só publica no branch da parte dela.
+
+Cada envio que chega às regras de branch, aceito ou recusado por elas, fica na [auditoria](autoria-no-git.md#até-onde-confiar) em `git.push`, com o seu nome e sem a marca do agente. O que é recusado antes disso não fica: sandbox só de leitura, regra do editor desligada ou editor já encerrado.
 
 ## Quando ele acaba
 
@@ -68,7 +83,7 @@ Não há loja de extensões. As que vêm são estas, em versões fixas, e ningu�
 
 A janela e o próprio endereço dizem o motivo.
 
-**Ao sair da plataforma, o acesso cai na hora**, mas o ambiente só se encerra depois de 15 minutos sem ninguém.
+**Ao sair da plataforma, o acesso à tela cai na hora**, mas o ambiente, com o acesso dele ao git, só se encerra depois de 15 minutos sem ninguém. Para cortar tudo na hora, encerre o editor.
 
 **Com o editor em uso, a sandbox não é suspensa por falta de uso.** Depois de encerrado, o prazo de inatividade conta do último uso. Se a plataforma reinicia, conta de quando ela voltou, onde a regra está ligada.
 
@@ -90,8 +105,9 @@ Duas abas do mesmo editor sobem a linguagem duas vezes, e em Java isso não cabe
 
 ## Segurança
 
-- **O editor não vê os seus segredos.** Ele roda num ambiente à parte, que recebe o workspace e mais nada: nem o login dos agentes, nem [variáveis](variaveis.md), nem credencial de git. Um segredo escrito num arquivo do workspace, porém, aparece nele, como apareceria ao agente.
-- **O código do projeto executa nele.** O servidor de cada linguagem e os hooks do git rodam o que está no repositório. O que esse código alcança é o que já alcançava na sandbox: os mesmos arquivos e a [mesma rede](rede.md), sem root.
+- **O editor não vê os seus segredos.** Ele roda num ambiente à parte, que recebe o workspace e mais nada: nem o login dos agentes, nem [variáveis](variaveis.md), nem o token da conta de código. Um segredo escrito num arquivo do workspace, porém, aparece nele, como apareceria ao agente.
+- **O código do projeto executa nele.** O servidor de cada linguagem e os hooks do git rodam o que está no repositório. O que esse código alcança é o que já alcançava na sandbox: os mesmos arquivos, a [mesma rede](rede.md) e o git do repositório dela, sem root. Ele pode, portanto, enviar um commit pelo acesso do editor, com as mesmas regras de branch, e o registro diz que saiu do editor que você abriu.
+- **O acesso ao git é só do editor.** Serve a um repositório, não abre nenhuma outra parte da plataforma e acaba com ele.
 - **A falta do terminal não é uma barreira.** Ela evita confusão. Quem contém o que roda ali é o ambiente.
 - **Só o dono da sandbox abre.** Quem administra, quem recebeu um convite e um token de API são recusados, e o endereço não serve a mais ninguém.
 - **Nenhuma porta fica aberta.** O editor liga para a plataforma, e não o contrário.
@@ -105,6 +121,8 @@ Duas abas do mesmo editor sobem a linguagem duas vezes, e em Java isso não cabe
 | "a máquina desta sandbox não tem memória ou processador livre" | Espere, ou peça a quem administra para reduzir a memória da regra |
 | "faltou memória" | Feche as outras abas do editor. Se continuar, o projeto pede mais: aumente a regra |
 | A ajuda da linguagem não aparece | Espere a primeira análise do projeto, que em Java leva perto de meio minuto num projeto pequeno. Confira se as dependências estão baixadas |
+| "push recusado: …" | O texto diz a regra. Num branch protegido, crie outro e publique-o |
+| Não há botão de publicar nem de sincronizar | A sandbox não tem repositório, ou nenhuma conta de código conectada é do servidor dele. Conecte a conta e abra outro editor. Sem ela, **Pull** e **Push** do menu vão direto ao servidor, sem credencial, e num repositório privado o editor diz que não conseguiu se autenticar |
 | O endereço não abre | O domínio de preview precisa chegar à interface, com certificado válido para `*.<domínio>` e WebSocket |
 
 O porquê do desenho está no [ADR 0068](../adr/0068-editor-no-navegador.md).

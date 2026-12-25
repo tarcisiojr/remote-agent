@@ -97,6 +97,7 @@ https://git.example.com/acme/api.git main 3f2a…..9c41… origem=tarefa tarefa=
 - `conduzida_por`, quando existe, traz o e-mail de quem o dono deixou digitar nessa sandbox. O servidor sabe sozinho.
 - `origem` e `tarefa` são o garantido; `sessão`, `modo` e `agente`, o informado. `sessão não informada` é o normal numa sandbox criada antes desta versão, num terminal aberto nela ou quando a plataforma salva o trabalho ao parar.
 - A origem fica gravada na sandbox: apagar o gatilho ou a tarefa não a muda. Só as sandboxes cujo gatilho foi apagado antes desta versão aparecem como `origem=pessoa`.
+- Um push do [editor no navegador](editor-no-navegador.md) não tem origem nem sessão do agente: traz `pelo editor no navegador editor=wed-… aberto_por=ana@example.com` e, se foi uma tarefa que abriu a sandbox, `sandbox_da_tarefa`. O garantido é de qual editor ele saiu e quem o abriu. O código do projeto também roda ali, e um hook do git deixado no repositório pode enviar sem a pessoa pedir.
 - O registro é do **pedido**. O servidor de código ainda pode recusá-lo, por exemplo num branch protegido.
 - Os branches que já existiam vêm primeiro. Num push com centenas deles, a lista é cortada (64 KB) e diz que foi.
 
