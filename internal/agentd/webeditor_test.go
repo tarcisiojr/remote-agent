@@ -2,14 +2,18 @@ package agentd
 
 import (
 	"context"
+	"encoding/pem"
 	"io"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -67,18 +71,122 @@ func TestEditorRecebeSoOQuePrecisa(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	seen := string(data)
+	seen := string(data) // tem o ambiente de quem roda o teste: não se imprime
 	for _, want := range []string{"HOME=" + home + "\n", "EXTENSIONS_GALLERY={}\n", "GIT_TERMINAL_PROMPT=0\n", "--bind-addr 127.0.0.1:13337", "--reconnection-grace-time 60", "\nAna\nana@example.com\n"} {
 		if !strings.Contains(seen, want) {
-			t.Errorf("falta %q em:\n%s", want, seen)
+			t.Errorf("o editor não recebeu %q", want)
 		}
 	}
 	if strings.Contains(seen, "AGENTD_") {
-		t.Errorf("o ambiente do agentd vazou:\n%s", seen)
+		t.Error("o ambiente do agentd vazou")
 	}
 	settings, _ := os.ReadFile(filepath.Join(home, "editor", "User", "settings.json"))
 	if !strings.Contains(string(settings), "afterDelay") || !strings.Contains(string(settings), filepath.Join(home, "maven.xml")) {
 		t.Errorf("configuração: %s", settings)
+	}
+	// Sem conta de código não há por onde enviar, e os botões somem.
+	const buttons = `"publish": false,
+    "sync": false`
+	if !strings.Contains(string(settings), buttons) || !strings.Contains(string(settings), `"git.enableStatusBarSync": false`) {
+		t.Errorf("botões sem conta: %s", settings)
+	}
+	e.GitHost = "gitlab.example.com"
+	if settings, err := e.settings(); err != nil || strings.Contains(string(settings), "git.") {
+		t.Errorf("com conta valem os da imagem: %v %s", err, settings)
+	}
+}
+
+// TestProcessoDoAgentd não é um teste: é o agentd que o git chama nos outros, neste binário.
+func TestProcessoDoAgentd(t *testing.T) {
+	if os.Getenv("RA_TEST_AGENTD") == "" {
+		t.Skip("só como processo de outro teste")
+	}
+	args := os.Args[slices.Index(os.Args, "--")+1:]
+	if args[0] == EditorPushCommand {
+		os.Exit(RunEditorPush(args[1:], os.Stdin, os.Stdout, os.Stderr))
+	}
+	if err := RunCredential(args[1], args[2], "", os.Stdout); err != nil {
+		os.Exit(1)
+	}
+	os.Exit(0)
+}
+
+// O git do editor passa pelo Relay com o token do editor, que não está em arquivo nem no
+// ambiente, e a configuração do repositório, que é também da sandbox, não muda.
+func TestGitDoEditorPassaPeloRelay(t *testing.T) {
+	quietToolchain(t)
+	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
+	const token = "tok-do-editor"
+	var mu sync.Mutex
+	var calls []string
+	relay := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		user, pass, ok := r.BasicAuth()
+		if !ok {
+			w.Header().Set("WWW-Authenticate", "Basic")
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		mu.Lock()
+		defer mu.Unlock()
+		calls = append(calls, user+":"+pass+"@"+r.URL.Path)
+		w.WriteHeader(http.StatusForbidden)
+	}))
+	defer relay.Close()
+	work := t.TempDir()
+	for _, args := range [][]string{{"init", "-q"}, {"-c", "user.name=a", "-c", "user.email=a@example.com", "commit", "-q", "--allow-empty", "-m", "x"}} {
+		if out, err := exec.Command("git", append([]string{"-C", work}, args...)...).CombinedOutput(); err != nil {
+			t.Fatalf("%v %s", err, out)
+		}
+	}
+	config := func() string { data, _ := os.ReadFile(filepath.Join(work, ".git", "config")); return string(data) }
+	before := config()
+	home, err := os.MkdirTemp("", "ed-") // o caminho de um socket é curto
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer os.RemoveAll(home)
+	out := filepath.Join(work, "visto")
+	dir := editorImage(t, `git=$(sed 's/.*"git.path":"\([^"]*\)".*/\1/' "$HOME/editor/Machine/settings.json")
+{ "$git" ls-remote https://gitlab.example.com/acme/api.git; "$git" push https://gitlab.example.com/acme/api.git HEAD:x; git config --global --list; } > "`+out+`" 2>&1
+env > "`+out+`-env"`)
+	if err := os.MkdirAll(filepath.Join(dir, "bin"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	agentd := "#!/bin/sh\nRA_TEST_AGENTD=1 exec '" + os.Args[0] + "' -test.run='^TestProcessoDoAgentd$' -- \"$@\"\n"
+	if err := os.WriteFile(filepath.Join(dir, "bin", "agentd"), []byte(agentd), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	ca := string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: relay.Certificate().Raw}))
+	e := WebEditor{Dir: dir, Workdir: work, Home: home, Port: 13337, GitName: "Ana", GitHost: "gitlab.example.com", RepoURL: "https://gitlab.example.com/acme/api.git", Log: discardLog}
+	err = ServeWebEditor(t.Context(), e, Config{
+		RelayURL: strings.Replace(relay.URL, "https", "wss", 1), RelayCA: ca, SandboxID: "wed-1", Version: "teste",
+		Identity: &Identity{SandboxID: "wed-1", BootToken: token, Log: discardLog},
+	})
+	if err == nil || !strings.Contains(err.Error(), "o editor parou") {
+		t.Fatalf("%v", err)
+	}
+	seen, _ := os.ReadFile(out)
+	mu.Lock()
+	defer mu.Unlock()
+	want := "sandbox:" + token + "@/v1/agent/git/gitlab.example.com/acme/api.git/info/refs"
+	if !slices.Equal(calls, []string{want, want}) {
+		t.Errorf("chamadas ao Relay: %v\n%s", calls, seen)
+	}
+	// O ambiente não é impresso: num teste, é o de quem o roda.
+	if env, err := os.ReadFile(out + "-env"); err != nil || strings.Contains(string(env), token) || strings.Contains(string(env), "AGENTD_") {
+		t.Errorf("o ambiente do editor tem o que é do agentd: %v", err)
+	}
+	if strings.Contains(string(seen), token) || !strings.Contains(string(seen), "pull.rebase=false") {
+		t.Errorf("o que o editor vê:\n%s", seen)
+	}
+	_ = filepath.WalkDir(home, func(path string, d os.DirEntry, _ error) error {
+		if data, _ := os.ReadFile(path); strings.Contains(string(data), token) {
+			t.Errorf("o token foi para %s", path)
+		}
+		return nil
+	})
+	if after := config(); after != before {
+		t.Errorf("a configuração do repositório mudou:\n%s", after)
 	}
 }
 

@@ -34,6 +34,7 @@
 //	AGENTD_SAVE_WIP         "true" envia o trabalho não commitado ao repositório ao parar
 //
 // "agentd credential <socket> <operação>" é o git pedindo o token de agora.
+// "agentd editor-push <git> push …" é o push do editor no navegador, com o motivo da recusa à vista.
 // "agentd logins <pasta>" diz de que conta é cada login guardado; só a plataforma o usa.
 // "agentd erase-login <pasta> <agente> <conta>" apaga um deles, se ainda é daquela conta.
 // "agentd web-editor" roda o editor no navegador, no ambiente à parte dele (ver runWebEditor).
@@ -90,6 +91,9 @@ func main() {
 			os.Exit(1)
 		}
 		return
+	}
+	if len(os.Args) > 2 && os.Args[1] == agentd.EditorPushCommand {
+		os.Exit(agentd.RunEditorPush(os.Args[2:], os.Stdin, os.Stdout, os.Stderr))
 	}
 	if len(os.Args) == 3 && os.Args[1] == protocol.LoginsCommand {
 		if err := agentd.RunLogins(os.Args[2], os.Stdout); err != nil {
@@ -336,7 +340,7 @@ func run(log *slog.Logger) error {
 }
 
 // runWebEditor roda o editor no navegador até o prazo dele. Das variáveis acima, usa só as do
-// Relay, AGENTD_TOKEN, AGENTD_SANDBOX_ID (o id do editor), AGENTD_WORKDIR, AGENTD_GIT_* e:
+// Relay, AGENTD_TOKEN, AGENTD_SANDBOX_ID (o id do editor), AGENTD_WORKDIR, AGENTD_REPO_URL, AGENTD_GIT_* e:
 //
 //	AGENTD_EDITOR_SECONDS  por quanto tempo o editor vale
 func runWebEditor(log *slog.Logger) error {
@@ -355,12 +359,16 @@ func runWebEditor(log *slog.Logger) error {
 	}
 	defer func() { _ = os.RemoveAll(home) }()
 	id := os.Getenv("AGENTD_SANDBOX_ID")
+	identity := &agentd.Identity{SandboxID: id, BootToken: os.Getenv("AGENTD_TOKEN"), Log: log}
+	if err := os.Unsetenv("AGENTD_TOKEN"); err != nil { // nada do que sai daqui o herda
+		return err
+	}
 	return agentd.ServeWebEditor(ctx, agentd.WebEditor{
 		Dir: protocol.WebEditorDir, Workdir: os.Getenv("AGENTD_WORKDIR"), Home: home, Port: protocol.WebEditorPort,
-		GitName: os.Getenv("AGENTD_GIT_NAME"), GitEmail: os.Getenv("AGENTD_GIT_EMAIL"), Log: log,
+		GitName: os.Getenv("AGENTD_GIT_NAME"), GitEmail: os.Getenv("AGENTD_GIT_EMAIL"),
+		GitHost: os.Getenv("AGENTD_GIT_HOST"), RepoURL: os.Getenv("AGENTD_REPO_URL"), Log: log,
 	}, agentd.Config{
-		RelayURL: os.Getenv("AGENTD_RELAY_URL"), RelayCA: os.Getenv("AGENTD_RELAY_CA"), SandboxID: id, Version: version,
-		Identity: &agentd.Identity{SandboxID: id, BootToken: os.Getenv("AGENTD_TOKEN"), Log: log},
+		RelayURL: os.Getenv("AGENTD_RELAY_URL"), RelayCA: os.Getenv("AGENTD_RELAY_CA"), SandboxID: id, Version: version, Identity: identity,
 	})
 }
 

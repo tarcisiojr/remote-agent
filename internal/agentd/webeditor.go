@@ -38,7 +38,13 @@ type WebEditor struct {
 	Port    int
 	// GitName e GitEmail são de quem abriu o editor: os commits saem em nome da pessoa.
 	GitName, GitEmail string
-	Log               *slog.Logger
+	// GitHost é o servidor cujo git passa pela plataforma, como na sandbox; vazio, o editor não
+	// envia nem busca. RepoURL é o repositório dela.
+	GitHost, RepoURL string
+	Log              *slog.Logger
+
+	// O Relay, a CA dele e o comando que dá ao git o acesso do editor (ServeWebEditor).
+	relayURL, relayCA, credential string
 }
 
 // Prepare cria a configuração do editor e do git. O ambiente do processo já precisa ser o
@@ -72,21 +78,34 @@ func (e WebEditor) Prepare(ctx context.Context) error {
 			return err
 		}
 	}
-	config := [][2]string{{"safe.directory", e.Workdir}}
-	if e.GitName != "" {
-		config = append(config, [2]string{"user.name", e.GitName})
+	if err := e.prepareGit(ctx); err != nil {
+		return err
 	}
-	if e.GitEmail != "" {
-		config = append(config, [2]string{"user.email", e.GitEmail})
+	return e.prepareGitCommand()
+}
+
+// prepareGit grava só no HOME do editor: a configuração do repositório é a mesma da sandbox.
+func (e WebEditor) prepareGit(ctx context.Context) error {
+	b := Bootstrap{
+		Workdir: e.Workdir, GitName: e.GitName, GitEmail: e.GitEmail, GitHost: e.GitHost, RepoURL: e.RepoURL,
+		RelayURL: e.relayURL, CredentialHelper: e.credential,
+		Git: func(ctx context.Context, dir string, _ []string, args ...string) (string, error) {
+			return ExecGit(ctx, dir, e.env(), args...)
+		},
 	}
-	for _, c := range config {
-		cmd := exec.CommandContext(ctx, "git", "config", "--global", c[0], c[1])
-		cmd.Env = e.env()
-		if out, err := cmd.CombinedOutput(); err != nil {
-			return fmt.Errorf("configurando o git: %w: %s", err, out)
+	if e.relayCA != "" {
+		b.RelayCAFile = filepath.Join(e.Home, "relay-ca.pem")
+		if err := os.WriteFile(b.RelayCAFile, []byte(e.relayCA), 0o600); err != nil {
+			return err
 		}
 	}
-	return nil
+	if err := b.configureGit(ctx); err != nil {
+		return err
+	}
+	// Sem dizer como juntar, o git recusa atualizar um branch com commits dos dois lados. O merge
+	// não reescreve os da pessoa, e um conflito fica à vista no editor.
+	_, err := b.Git(ctx, e.Workdir, nil, "config", "--global", "pull.rebase", "false")
+	return err
 }
 
 func (e WebEditor) mavenSettings() string { return filepath.Join(e.Home, "maven.xml") }
@@ -102,6 +121,10 @@ func (e WebEditor) settings() ([]byte, error) {
 		return nil, fmt.Errorf("lendo a configuração do editor: %w", err)
 	}
 	settings["java.configuration.maven.userSettings"] = e.mavenSettings()
+	if e.GitHost == "" { // não há por onde enviar: o botão só levaria a um erro
+		settings["git.enableStatusBarSync"] = false
+		settings["git.showActionButton"] = map[string]bool{"commit": true, "publish": false, "sync": false}
+	}
 	return json.MarshalIndent(settings, "", "  ")
 }
 
@@ -114,6 +137,8 @@ func (e WebEditor) env() []string {
 		"EXTENSIONS_GALLERY": "{}",
 		// Não há terminal para o git perguntar a senha, nem senha a dar.
 		"GIT_TERMINAL_PROMPT": "0",
+		// Nem onde escrever a mensagem de um merge: vale a do git.
+		"GIT_MERGE_AUTOEDIT": "no",
 	}
 	for _, name := range slices.Sorted(maps.Keys(own)) {
 		env = append(env, name+"="+own[name])
@@ -152,6 +177,15 @@ func (e WebEditor) Run(ctx context.Context) error {
 // ServeWebEditor prepara e roda o editor e o liga ao Relay, até ctx acabar ou o editor parar.
 func ServeWebEditor(ctx context.Context, e WebEditor, cfg Config) error {
 	cfg.OnlyPort = e.Port
+	if e.GitHost != "" {
+		// Só o git: as ferramentas da plataforma não são para o editor.
+		local := &LocalAccess{Identity: cfg.Identity, Socket: filepath.Join(e.Home, "git.sock"), Log: e.Log}
+		if err := local.startCredential(); err != nil {
+			return err
+		}
+		defer local.Close()
+		e.relayURL, e.relayCA, e.credential = cfg.RelayURL, cfg.RelayCA, CredentialHelper(e.agentd(), local.Socket)
+	}
 	agent, err := New(cfg, nil, nil, e.Log)
 	if err != nil {
 		return err
