@@ -5,6 +5,7 @@ import type { Api } from "../../support/api.ts"
 import { containerOf } from "../../support/access.ts"
 import { docker, sandboxResources } from "../../support/docker.ts"
 import { REPO_URL } from "../../support/platform.ts"
+import { commitMessage, fileIn, pushFile } from "../../support/scm.ts"
 import { expect, test } from "../../support/test.ts"
 import { expectConnected, openSection, openSession, signIn } from "../../support/ui.ts"
 
@@ -28,6 +29,23 @@ async function openEditor(app: Page): Promise<Page> {
   return tab
 }
 
+/** Commita tudo o que mudou, em Source Control. */
+async function commitAll(tab: Page, message: string) {
+  await tab.getByRole("treeitem", { name: /^Changes/ }).hover()
+  await tab.getByRole("button", { name: "Stage All Changes" }).first().click()
+  await expect(tab.getByRole("treeitem", { name: /^Staged Changes/ })).toBeVisible()
+  await tab.locator(".scm-editor").click()
+  await tab.keyboard.type(message)
+  await tab.keyboard.press("Control+Enter")
+}
+
+/** Roda um comando do editor pela paleta. */
+async function runCommand(tab: Page, name: string) {
+  await tab.keyboard.press("F1")
+  await tab.locator(".quick-input-widget input").first().fill(`>${name}`)
+  await tab.getByRole("option", { name: new RegExp(`^${name.replace(/[.]/g, "\\.")}`) }).first().click()
+}
+
 /** O que havia quando a sugestão não veio, para a falha se explicar sem o trace. */
 async function whyNoSuggestion(tab: Page, editor: string): Promise<string> {
   const shown = async (selector: string) => JSON.stringify((await tab.locator(selector).allInnerTexts()).join(" / ").slice(0, 600))
@@ -49,7 +67,7 @@ async function whyNoSuggestion(tab: Page, editor: string): Promise<string> {
 
 test.afterEach(({ admin }) => setRule(admin, null))
 
-test("o dono edita e commita no navegador, sem terminal, e a regra desligada encerra na hora", { tag: "@editor" }, async ({
+test("o dono edita, commita e envia no navegador, sem terminal, e a regra desligada encerra na hora", { tag: "@editor" }, async ({
   app,
   person,
   admin,
@@ -110,7 +128,7 @@ test("o dono edita e commita no navegador, sem terminal, e a regra desligada enc
     expect(HostConfig).toMatchObject({ Memory: 2 * 1024 ** 3, CapDrop: ["ALL"] })
     expect(Mounts.map((m) => `${m.Destination} ${m.RW}`).sort()).toEqual(["/home/dev/workspace true", "/opt/web-editor false"])
     const names = Config.Env.map((v) => v.split("=")[0])
-    expect(names.filter((n) => /CREDENTIAL|SECRET|KEY|USER_ENV|GIT_HOST|CLAUDE|ANTHROPIC/.test(n))).toEqual([])
+    expect(names.filter((n) => /CREDENTIAL|SECRET|KEY|USER_ENV|CLAUDE|ANTHROPIC/.test(n))).toEqual([])
     expect((await docker("exec", editor, "id", "-u")).trim()).not.toBe("0")
     const login = await docker("exec", editor, "sh", "-c", "find /home/dev -path /home/dev/workspace -prune -o -type f -newer /etc/hostname -print")
     expect(login, "nada foi posto fora do workspace").toBe("")
@@ -150,18 +168,79 @@ test("o dono edita e commita no navegador, sem terminal, e a regra desligada enc
 
   await test.step("o commit sai em nome da pessoa e aparece em Mudanças", async () => {
     await tab.getByRole("tab", { name: /^Source Control/ }).click()
-    await tab.getByRole("treeitem", { name: /^Changes/ }).hover()
-    await tab.getByRole("button", { name: "Stage All Changes" }).first().click()
-    await expect(tab.getByRole("treeitem", { name: /^Staged Changes/ })).toBeVisible()
-    await tab.locator(".scm-editor").click()
-    await tab.keyboard.type("feat: texto da tela")
-    await tab.keyboard.press("Control+Enter")
+    await commitAll(tab, "feat: texto da tela")
     await expect.poll(() => inside("git log -1 --format='%s|%ae|%b'")).toContain(`feat: texto da tela|${person.email}|`)
     expect(await inside("git log -1 --format=%B")).not.toMatch(/Co-authored-by|agent/i)
     await app.keyboard.press("Escape")
     await app.getByRole("button", { name: /^Mudanças/ }).click()
     await expect(app.getByRole("dialog", { name: "Mudanças" }).getByText(/feat: texto da tela/)).toBeVisible()
     await app.keyboard.press("Escape")
+  })
+
+  const branch = `ana/tela-${randomUUID().slice(0, 6)}`
+  // O nome acessível do botão é a dica dele, com o branch: procura-se pelo texto.
+  const action = (text: string) => tab.locator(".scm-view .monaco-button", { hasText: text })
+  const sync = async () => {
+    await action("Sync Changes").click()
+    const notice = tab.locator(".monaco-dialog-box")
+    await notice.getByRole("button", { name: "OK", exact: true }).click()
+    return notice
+  }
+  const pushes = async () => {
+    const { results } = await admin.send<{ results: { action: string; target: string; detail: string }[] }>("GET", "/api/v1/audit?_limit=200")
+    return results.filter((e) => e.action === "git.push" && e.target === id).map((e) => e.detail)
+  }
+
+  await test.step("o envio ao branch protegido é recusado, com o motivo na tela", async () => {
+    const notice = await sync()
+    await expect(notice).toContainText("não deixa publicar direto em main; envie para outro branch", { timeout: 30_000 })
+    await tab.keyboard.press("Escape")
+    await expect(notice).toBeHidden()
+    expect(await pushes()).toEqual([expect.stringMatching(/recusado: branch protegido main pelo editor no navegador/)])
+  })
+
+  await test.step("publica outro branch, em nome da pessoa, e traz o que chegou nele", async () => {
+    await runCommand(tab, "Git: Create Branch...")
+    await tab.locator(".quick-input-widget input").first().fill(branch)
+    await tab.keyboard.press("Enter")
+    await action("Publish Branch").click()
+    await expect.poll(() => fileIn("acme/api", branch, "tela.ts").catch(() => ""), { timeout: 30_000 }).toContain("boaNoite")
+    expect(await commitMessage("acme/api", branch)).toBe("feat: texto da tela")
+    const [last] = await pushes()
+    expect(last).toContain(`${branch} `)
+    expect(last).toContain(`pelo editor no navegador editor=wed-`)
+    expect(last).toContain(`aberto_por=${person.email}`)
+    expect(last).not.toMatch(/agente|sessão|modo=/)
+
+    await pushFile("acme/api", branch, "da-bia.txt", "veio do servidor")
+    await runCommand(tab, "Git: Pull")
+    await expect.poll(() => inside("cat da-bia.txt").catch(() => ""), { timeout: 30_000 }).toContain("veio do servidor")
+  })
+
+  await test.step("com commits dos dois lados, sincronizar junta e envia", async () => {
+    await pushFile("acme/api", branch, "da-bia-2.txt", "outro da Bia")
+    await inside("echo minha > da-ana.txt")
+    await commitAll(tab, "feat: arquivo da Ana")
+    await sync()
+    await expect.poll(() => fileIn("acme/api", branch, "da-ana.txt").catch(() => ""), { timeout: 30_000 }).toContain("minha")
+    expect(await fileIn("acme/api", branch, "da-bia-2.txt")).toContain("outro da Bia")
+    expect(await commitMessage("acme/api", branch)).toMatch(/^Merge branch/)
+  })
+
+  await test.step("no mesmo arquivo, o conflito fica à vista, e resolvido ele segue", async () => {
+    await pushFile("acme/api", branch, "da-ana.txt", "da Bia")
+    await inside("echo da Ana > da-ana.txt")
+    await commitAll(tab, "feat: muda o arquivo da Ana")
+    await sync()
+    await expect(tab.getByText(/merge conflicts/i).filter({ visible: true }).first()).toBeVisible({ timeout: 30_000 })
+    await expect(tab.getByRole("treeitem", { name: /^Merge Changes/ })).toBeVisible()
+    await inside("echo das duas > da-ana.txt")
+    await runCommand(tab, "Git: Stage All Merge Changes")
+    await expect(tab.getByRole("treeitem", { name: /^Staged Changes/ })).toBeVisible()
+    await tab.locator(".scm-editor").click()
+    await tab.keyboard.press("Control+Enter")
+    await sync()
+    await expect.poll(() => fileIn("acme/api", branch, "da-ana.txt"), { timeout: 30_000 }).toContain("das duas")
   })
 
   await test.step("quem administra vê quantos encerra, e a tela do dono diz o motivo", async () => {
