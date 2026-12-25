@@ -13,6 +13,7 @@ const { api, toast } = vi.hoisted(() => ({
     getOrganization: vi.fn(),
     getPolicy: vi.fn(),
     countDockerSandboxes: vi.fn(),
+    countWebEditors: vi.fn(),
     setOrganization: vi.fn(),
     updateTeam: vi.fn(),
     listImageExceptions: vi.fn(),
@@ -51,6 +52,7 @@ beforeEach(() => {
     ...effectiveRules(organization.policy, id ? team.policy : undefined),
   }))
   api.countDockerSandboxes.mockResolvedValue(0)
+  api.countWebEditors.mockResolvedValue({ editors: 0 })
   api.getApiTokenPolicy.mockResolvedValue({ enabled: true, maxDays: 90, loginDays: 30 })
   api.listChatAccounts.mockResolvedValue({ items: [], content: false })
   api.listImageExceptions.mockResolvedValue([])
@@ -110,6 +112,33 @@ it("proibir é na hora, e permitir de novo pede confirmação", async () => {
   await waitFor(() => expect(screen.getByLabelText("Docker")).toBeEnabled())
   await choose("Docker", "Padrão (permitido)")
   expect(await screen.findByText(/poderão rodar containers/)).toBeTruthy()
+})
+
+it("proibir o editor no navegador mostra, antes, quantos ele encerra", async () => {
+  organization.policy.sandbox = { webEditor: true }
+  api.countWebEditors.mockResolvedValue({ editors: 1 })
+  open(admin)
+  expect(await screen.findByText("1 editor aberto agora.")).toBeTruthy()
+  api.countWebEditors.mockResolvedValue({ editors: 2 })
+  await choose("Editor no navegador", "Padrão (proibido)")
+  const dialog = within(await screen.findByRole("alertdialog"))
+  expect(await dialog.findByText(/2 editores abertos agora\. Os editores abertos são encerrados na hora/)).toBeTruthy()
+  expect(api.setOrganization).not.toHaveBeenCalled()
+  await userEvent.click(dialog.getByRole("button", { name: "Cancelar" }))
+  await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull())
+  await choose("Editor no navegador", "Padrão (proibido)")
+  await userEvent.click(await screen.findByRole("button", { name: "Proibir e encerrar" }))
+  await waitFor(() => expect(organization.policy.sandbox).toEqual({ webEditor: undefined }))
+
+  await waitFor(() => expect(screen.getByLabelText("Editor no navegador")).toBeEnabled())
+  await choose("Editor no navegador", "Permitido")
+  expect(await screen.findByText(/sem os segredos nem os logins da sandbox/)).toBeTruthy()
+})
+
+it("diz o que falta na instalação para o editor no navegador, e quando não contou", async () => {
+  api.countWebEditors.mockResolvedValue({ editors: 0, missing: "domain" })
+  open(admin)
+  expect(await screen.findByText(/^Falta o domínio de preview/)).toBeTruthy()
 })
 
 it("acrescenta um branch e tira depois de confirmar; recusado, o texto fica", async () => {

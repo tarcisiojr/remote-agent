@@ -8,7 +8,7 @@ import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { AlertsPopover } from "@/features/alerts/alerts-popover"
 import { EditorButton } from "@/features/editor/editor-button"
-import { useEditors } from "@/features/editor/use-editors"
+import { useOpenInEditor } from "@/features/editor/use-editors"
 import type { useBrowserNotices } from "@/features/alerts/use-alert-notices"
 import { useProductName } from "@/features/auth/use-product-name"
 import { ChangesSheet } from "@/features/changes/changes-sheet"
@@ -109,7 +109,7 @@ export function AppHeader(props: AppHeaderProps) {
   }).data
   // Gravando, quem diz isso e para é a faixa acima do terminal.
   const canRecord = recordable && !!recording?.policy.enabled.value && !recording.current
-  const editors = useEditors(focused ? sandbox : null)
+  const editors = useOpenInEditor(focused ? sandbox : null)
   const available: HeaderAction[] = ["alerts", "overview", "shortcuts"]
   if (session) {
     available.push("changes")
@@ -128,7 +128,7 @@ export function AppHeader(props: AppHeaderProps) {
     if (canRecord) {
       available.push("record")
     }
-    // O mesmo, com uma máquina ligada à sandbox.
+    // O mesmo, com um editor em uso.
     if (editors.usable && editors.connected === 0) {
       available.push("editor")
     }
@@ -237,12 +237,13 @@ export function AppHeader(props: AppHeaderProps) {
                   state={recording}
                 />
               )}
-              {sandbox && editors.usable && (
+              {sandbox && (
                 <EditorButton
                   key={`editor/${sandbox.id}`}
                   ref={editor}
                   menu={hidden.includes("editor") ? menu : undefined}
                   sandbox={sandbox}
+                  usable={editors.usable}
                   connected={editors.connected}
                 />
               )}

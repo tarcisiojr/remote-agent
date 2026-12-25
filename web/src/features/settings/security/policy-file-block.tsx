@@ -6,7 +6,7 @@ import { toast } from "sonner"
 import { Button } from "@/components/ui/button"
 import { Spinner } from "@/components/ui/spinner"
 import { api, ApiError, type PolicyComparison, type PolicyProfile, type PolicySource } from "@/lib/api"
-import { dockerInUse } from "@/lib/policy-rules"
+import { dockerInUse, webEditorsNote } from "@/lib/policy-rules"
 import { queryKeys } from "@/lib/query-keys"
 import { toastError } from "@/lib/toast-error"
 import type { SettingsSectionId } from "../sections"
@@ -20,7 +20,7 @@ const PROFILES: { id: PolicyProfile; name: string; about: string }[] = [
     id: "restricted",
     name: "Restrito",
     about:
-      "Fecha Docker, preview, navegador, variáveis de time, revisor, convites, webhooks dos times, contas dos times e tokens de API, impede imagens não verificadas, encurta o login no navegador e exige segundo fator de quem entra com senha.",
+      "Fecha Docker, preview, navegador, editores, variáveis de time, revisor, convites, webhooks dos times, contas dos times e tokens de API, impede imagens não verificadas, encurta o login no navegador e exige segundo fator de quem entra com senha.",
   },
 ]
 
@@ -87,11 +87,18 @@ export function PolicyFileBlock({ onOpen }: { onOpen: (section: SettingsSectionI
     },
     onError: toastError("O arquivo não foi baixado"),
   })
-  const closesDocker = !!compared?.result.changes.some((c) => c.rule === "sandbox.docker" && c.to === false)
+  const closes = (rule: string) => !!compared?.result.changes.some((c) => c.rule === rule && c.to === false)
+  const closesDocker = closes("sandbox.docker")
   const docker = useQuery({
     queryKey: queryKeys.dockerSandboxes(""),
     queryFn: () => api.countDockerSandboxes(),
     enabled: closesDocker,
+  })
+  const closesWebEditor = closes("sandbox.webEditor")
+  const webEditors = useQuery({
+    queryKey: queryKeys.webEditors(""),
+    queryFn: () => api.countWebEditors(),
+    enabled: closesWebEditor,
   })
   const start = (name: string, source: PolicySource | File) => {
     apply.reset()
@@ -181,13 +188,12 @@ export function PolicyFileBlock({ onOpen }: { onOpen: (section: SettingsSectionI
           key={compared.id}
           name={compared.name}
           result={compared.result}
-          dockerNote={
-            closesDocker
-              ? docker.isError
-                ? "Não foi possível contar as sandboxes com Docker."
-                : dockerInUse(docker.data, false)
-              : undefined
-          }
+          inUse={{
+            "sandbox.docker": docker.isError
+              ? "Não foi possível contar as sandboxes com Docker."
+              : dockerInUse(docker.data, false),
+            "sandbox.webEditor": webEditorsNote(webEditors),
+          }}
           ended={compared.result.needsOwnFactor ? "factor" : endedBy(apply.error)}
           busy={busy}
           applying={apply.isPending}

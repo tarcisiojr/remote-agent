@@ -137,7 +137,7 @@ it("o editor aparece se a regra deixa, e não vai para o menu com uma máquina c
 
   editors.mockResolvedValue(state([access]))
   renderHeader(320)
-  expect(await screen.findByRole("button", { name: "Abrir no editor: 1 editor conectado" })).toBeTruthy()
+  expect(await screen.findByRole("button", { name: "Abrir no editor: 1 editor em uso" })).toBeTruthy()
   cleanup()
 
   editors.mockClear()
@@ -239,6 +239,36 @@ it("compartilhar abre pelo menu e fica à vista quando alguém está vendo", asy
   expect(await screen.findByRole("button", { name: "Sugestões (1)" })).toBeTruthy()
   await userEvent.click(await screen.findByRole("button", { name: "Compartilhar: Duda está acompanhando" }))
   expect(await screen.findByRole("dialog", { name: "Compartilhar sessão" })).toBeTruthy()
+})
+
+it("com a janela aberta, a regra desligada tira o botão e ainda diz por que o editor acabou", async () => {
+  const rule = (value: boolean) => ({
+    allowed: { value, origin: "organization" },
+    seconds: { value: 28_800, origin: "installation" },
+    memoryMb: { value: 2048, origin: "installation" },
+    idleSeconds: 900,
+  })
+  const get = vi.spyOn(api as { getWebEditor(): Promise<unknown> }, "getWebEditor")
+  get.mockResolvedValue({ ...rule(true), editor: { id: "wed-1", status: "ready", url: "/open" } })
+  vi.spyOn(api as { getSandboxEditors(): Promise<unknown> }, "getSandboxEditors").mockResolvedValue({
+    allowed: { value: false, origin: "organization" },
+    seconds: { value: 28_800, origin: "installation" },
+    accesses: [],
+    limit: 5,
+  })
+  renderHeader(1200)
+  await userEvent.click(await screen.findByRole("button", { name: "Abrir no editor: 1 editor em uso" }))
+  expect(await screen.findByRole("button", { name: "Encerrar o editor" })).toBeTruthy()
+  get.mockResolvedValue({ ...rule(false), editor: { id: "wed-1", status: "ended", reason: "a regra mudou" } })
+  const dialog = await screen.findByRole("dialog", { name: "Abrir no editor" })
+  await waitFor(
+    () => expect(within(dialog).getByRole("status")).toHaveTextContent("O editor foi encerrado: a regra mudou"),
+    {
+      timeout: 5_000,
+    }
+  )
+  await userEvent.keyboard("{Escape}")
+  await waitFor(() => expect(screen.queryByRole("button", { name: /^Abrir no editor/ })).toBeNull())
 })
 
 it("proibido e sem convites, não oferece compartilhar", async () => {

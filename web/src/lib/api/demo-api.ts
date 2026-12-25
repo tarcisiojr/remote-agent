@@ -80,6 +80,7 @@ import {
 } from "./demo-lifecycle"
 import { reaches } from "../network-hosts"
 import { demoEditor } from "./demo-editor"
+import { demoWebEditor } from "./demo-web-editor"
 import { demoCheck, demoFindings } from "./demo-images"
 import { demoQueue } from "./demo-queue"
 import { demoSplits } from "./demo-splits"
@@ -147,7 +148,7 @@ interface DemoSandbox extends DemoKeeping {
 const verbs = (kind: string, list: string) => list.split(" ").map((v) => `${kind}:${v}`)
 const SANDBOX_CAN = verbs(
   "sandbox",
-  "account activity cost delete editor handoff keep lend network open preview record rename resume share suspend variables variables_free view"
+  "account activity cost delete editor handoff keep lend network open preview record rename resume share suspend variables variables_free view web-editor"
 )
 /** Os quadros de qualquer repositório na demonstração. */
 const demoBoards = (repoUrl: string): BoardChoice[] => {
@@ -457,7 +458,7 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
       maintainersEdit: false,
       teamAccounts: true,
       git: { protectDefault: "tasks", protected: ["release/*"] },
-      sandbox: { editor: true },
+      sandbox: { editor: true, webEditor: true },
     },
   }
   const teams = new Map<string, { team: Omit<Team, "members" | "can">; members: TeamMember[] }>([
@@ -1688,6 +1689,9 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
     }
   )
 
+  const sandboxRules = (id: string) =>
+    effectiveRules(organization.policy, teams.get(find(id).teamId ?? "")?.team.policy).sandbox
+  const webEditors = demoWebEditor({ now, rules: sandboxRules })
   const api: PlatformApi = {
     ...profiles,
     ...demoVariables({
@@ -1697,10 +1701,8 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
         effectiveRules(organization.policy, teams.get(teamId ?? "")?.team.policy).sandbox.taskVariables.value,
       sandbox: (id) => find(id),
     }),
-    ...demoEditor({
-      now,
-      rules: (id) => effectiveRules(organization.policy, teams.get(find(id).teamId ?? "")?.team.policy).sandbox,
-    }),
+    ...demoEditor({ now, rules: sandboxRules }),
+    ...webEditors.api,
     ...budgets,
     ...demoRetention(),
     ...recordings.api,
@@ -1811,6 +1813,9 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
     async getPolicy(teamId) {
       const team = teamId ? findTeam(teamId).team.policy : undefined
       return { ...demoPolicy(limits, organization.policy, team), budget: await blockedBudget(teamId) }
+    },
+    async countWebEditors() {
+      return { editors: webEditors.open() }
     },
     async countDockerSandboxes() {
       return 0 // nenhum blueprint da demonstração tem Docker

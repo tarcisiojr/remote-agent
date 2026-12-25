@@ -348,6 +348,8 @@ export interface ImageSecurity {
   base: ImageCheck
   /** A imagem do navegador das sandboxes; ausente se a instalação não o oferece. */
   browser?: ImageCheck
+  /** A do editor no navegador, idem. */
+  webEditor?: ImageCheck
 }
 
 /** Uma imagem construída aqui que nada usa. */
@@ -434,6 +436,12 @@ export interface SandboxRules {
   editor?: boolean
   /** Por quanto tempo cada acesso do editor vale. O time só encurta. */
   editorSeconds?: number
+  /** A pessoa abre um editor de código numa aba, num ambiente à parte da sandbox. De fábrica, não. */
+  webEditor?: boolean
+  /** Por quanto tempo cada editor no navegador vale. O time só encurta. */
+  webEditorSeconds?: number
+  /** A memória de cada editor no navegador, em MB. O time só diminui. */
+  webEditorMemoryMb?: number
   /** Pergunta à pessoa quando o login de um agente muda de conta. De fábrica, sim; o time só liga. */
   confirmLogin?: boolean
 }
@@ -456,6 +464,36 @@ export interface SandboxEditors {
   /** Quantos acessos a sandbox pode ter. */
   limit: number
   accesses: EditorAccess[]
+}
+
+/** O que falta à instalação para oferecer o editor no navegador: o domínio de preview ou a imagem. */
+export type WebEditorMissing = "domain" | "image"
+
+export interface WebEditor {
+  id: string
+  status: "starting" | "ready" | "ended"
+  /** A página que leva ao editor pronto. */
+  url?: string
+  expiresAt?: string
+  /** Por que ele acabou. */
+  reason?: string
+}
+
+/** O editor no navegador de uma sandbox, e o que as regras deixam. */
+export interface SandboxWebEditor {
+  allowed: Setting<boolean>
+  seconds: Setting<number>
+  memoryMb: Setting<number>
+  /** Quanto ele espera sem ninguém antes de se encerrar. */
+  idleSeconds: number
+  missing?: WebEditorMissing
+  editor?: WebEditor
+}
+
+/** Quantos editores no navegador estão abertos agora. */
+export interface WebEditorUse {
+  editors: number
+  missing?: WebEditorMissing
 }
 
 export interface EditorCode {
@@ -3151,6 +3189,8 @@ export interface PlatformApi {
   getPolicy(teamId?: string): Promise<Policy>
   /** Quantas sandboxes têm Docker, e continuam com ele se for proibido. */
   countDockerSandboxes(teamId?: string): Promise<number>
+  /** Os editores no navegador abertos, que acabam se a regra os proibir. */
+  countWebEditors(teamId?: string): Promise<WebEditorUse>
   setLimits(limits: Limits): Promise<void>
   /** Volta aos padrões da instalação. */
   resetLimits(): Promise<void>
@@ -3602,6 +3642,11 @@ export interface PlatformApi {
   endEditor(sandboxId: string, id: string): Promise<void>
   /** O ra-editor que esta instalação oferece, com a soma de cada arquivo; vazio, nenhum. */
   listEditorDownloads(): Promise<EditorDownload[]>
+  /** O editor no navegador da sandbox (só o dono). */
+  getWebEditor(sandboxId: string): Promise<SandboxWebEditor>
+  /** Abre o editor em segundo plano, ou devolve o que já está aberto. */
+  openWebEditor(sandboxId: string): Promise<WebEditor>
+  endWebEditor(sandboxId: string): Promise<void>
   /** Link de um minuto que abre a porta da sandbox no navegador (só o dono). */
   openPreview(sandboxId: string, port: number): Promise<{ url: string }>
 }

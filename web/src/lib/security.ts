@@ -34,6 +34,9 @@ export const FACTORY = {
   publishPrints: false,
   editor: false,
   editorSeconds: 8 * HOUR,
+  webEditor: false,
+  webEditorSeconds: 8 * HOUR,
+  webEditorMemoryMb: 2048,
   confirmLogin: true,
   blockFrom: "critical",
   unfixed: false,
@@ -148,6 +151,15 @@ export function effectiveRules(org: Partial<TeamPolicy> = {}, team: Partial<Team
         chosen<number>(FACTORY.editorSeconds, org.sandbox?.editorSeconds),
         team.sandbox?.editorSeconds
       ),
+      webEditor: onlyOff(chosen<boolean>(FACTORY.webEditor, org.sandbox?.webEditor), team.sandbox?.webEditor === false),
+      webEditorSeconds: atMost(
+        chosen<number>(FACTORY.webEditorSeconds, org.sandbox?.webEditorSeconds),
+        team.sandbox?.webEditorSeconds
+      ),
+      webEditorMemoryMb: atMost(
+        chosen<number>(FACTORY.webEditorMemoryMb, org.sandbox?.webEditorMemoryMb),
+        team.sandbox?.webEditorMemoryMb
+      ),
       confirmLogin: onlyOn(
         chosen<boolean>(FACTORY.confirmLogin, org.sandbox?.confirmLogin),
         team.sandbox?.confirmLogin
@@ -229,6 +241,8 @@ export function looserThanFactory(rules: Rules): string[] {
       "Um agente pode trocar o login da pessoa pelo de outra conta sem ela ser perguntada.",
     sandbox.editor.value &&
       "As pessoas abrem as sandboxes delas no editor da própria máquina, e podem copiar os arquivos para ela.",
+    sandbox.webEditor.value &&
+      "As pessoas editam o código das sandboxes delas numa aba do navegador, num ambiente à parte.",
     boardMovers.value && "Um gatilho pode obedecer a qualquer pessoa que mova cartões no quadro.",
     sharing.outsideTeam.value && "Dá para convidar para uma sessão, ou passar um trabalho a, quem é de fora do time.",
     sharing.watch.value &&

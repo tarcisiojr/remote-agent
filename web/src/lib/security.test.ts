@@ -17,6 +17,19 @@ describe("o que vale", () => {
     ])
   })
 
+  it("o time desliga o editor no navegador, encurta o prazo e reduz a memória, e não abre nada", () => {
+    const { sandbox } = effectiveRules(
+      { sandbox: { webEditor: true } },
+      { sandbox: { webEditor: false, webEditorSeconds: 900, webEditorMemoryMb: 8192 } }
+    )
+    expect(sandbox.webEditor).toEqual({ value: false, origin: "team" })
+    expect(sandbox.webEditorSeconds).toEqual({ value: 900, origin: "team" })
+    expect(sandbox.webEditorMemoryMb.value).toBe(2048)
+    expect(effectiveRules({}, { sandbox: { webEditor: true } }).sandbox.webEditor.value).toBe(false)
+    expect(looserThanFactory(effectiveRules({ sandbox: { webEditor: true } }))).toEqual([
+      expect.stringContaining("numa aba do navegador"),
+    ])
+  })
   it("o time desliga o editor e encurta o acesso, e não abre nenhum dos dois", () => {
     const { sandbox } = effectiveRules(
       { sandbox: { editor: true, editorSeconds: 3600 } },
@@ -63,6 +76,9 @@ describe("o que vale", () => {
       publishPrints: { value: false, origin: "installation" },
       editor: { value: false, origin: "installation" },
       editorSeconds: { value: 28_800, origin: "installation" },
+      webEditor: { value: false, origin: "installation" },
+      webEditorSeconds: { value: 28_800, origin: "installation" },
+      webEditorMemoryMb: { value: 2048, origin: "installation" },
       confirmLogin: { value: true, origin: "installation" },
     })
     for (const rule of [

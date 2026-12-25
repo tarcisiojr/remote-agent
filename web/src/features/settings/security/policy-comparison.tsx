@@ -36,8 +36,8 @@ interface PolicyComparisonViewProps {
   /** Do perfil ou do arquivo. */
   name: string
   result: PolicyComparison
-  /** Quantas sandboxes têm Docker, se ele fecha. */
-  dockerNote?: string
+  /** O que há hoje nesta instalação que o fechamento de uma regra alcança, pelo nome dela. */
+  inUse: Record<string, string | undefined>
   /** Por que não dá mais para aplicar esta comparação. */
   ended?: keyof typeof ENDED
   busy: boolean
@@ -53,7 +53,7 @@ interface PolicyComparisonViewProps {
 export function PolicyComparisonView({
   name,
   result,
-  dockerNote,
+  inUse,
   ended,
   busy,
   applying,
@@ -88,7 +88,7 @@ export function PolicyComparisonView({
         changes={tightened}
         effect={({ rule }) => describeRule(rule).closing}
         note={blockedBlueprints > 0 ? blocked(blockedBlueprints) : undefined}
-        dockerNote={dockerNote}
+        inUse={inUse}
       />
       <Changes
         title="Mudam, sem um lado claro"
@@ -175,7 +175,7 @@ function Changes({
   changes,
   effect,
   note,
-  dockerNote,
+  inUse = {},
 }: {
   title: string
   icon: ReactNode
@@ -184,7 +184,7 @@ function Changes({
   effect: (change: PolicyChange) => string | undefined
   /** O que há hoje nesta instalação que as mudanças do grupo alcançam. */
   note?: string
-  dockerNote?: string
+  inUse?: PolicyComparisonViewProps["inUse"]
 }) {
   if (changes.length === 0) return null
   return (
@@ -207,9 +207,7 @@ function Changes({
                 <span className="font-medium">{valueOf(rule, to)}</span>
               </p>
               {text && <p className="max-w-[60ch] text-sm text-muted-foreground @2xl:col-start-1">{text}</p>}
-              {rule === "sandbox.docker" && dockerNote && (
-                <p className="max-w-[60ch] text-sm font-medium @2xl:col-start-1">{dockerNote}</p>
-              )}
+              {inUse[rule] && <p className="max-w-[60ch] text-sm font-medium @2xl:col-start-1">{inUse[rule]}</p>}
             </li>
           )
         })}

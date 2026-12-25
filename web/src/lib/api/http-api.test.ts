@@ -588,6 +588,8 @@ it("chama as rotas de acesso e de login", async () => {
   await api.getPolicy("time/1")
   await api.countDockerSandboxes()
   await api.countDockerSandboxes("time/1")
+  await api.countWebEditors()
+  await api.countWebEditors("time/1")
   await api.keepSandbox("sbx-1", { pinned: true })
   await api.getBlueprintNetwork("bp/1")
   await api.setBlueprintNetwork("bp-1", { hosts: [], revision: 2 })
@@ -646,6 +648,8 @@ it("chama as rotas de acesso e de login", async () => {
     "GET /api/v1/policy?teamId=time%2F1",
     "GET /api/v1/policy/docker",
     "GET /api/v1/policy/docker?teamId=time%2F1",
+    "GET /api/v1/policy/web-editor",
+    "GET /api/v1/policy/web-editor?teamId=time%2F1",
     "PATCH /api/v1/sandboxes/sbx-1",
     "GET /api/v1/blueprints/bp%2F1/network",
     "PUT /api/v1/blueprints/bp-1/network",
@@ -716,6 +720,9 @@ it("cuida da organização, dos times e dos membros", async () => {
     docker: false,
     editor: null,
     editorSeconds: 900,
+    webEditor: null,
+    webEditorSeconds: null,
+    webEditorMemoryMb: null,
   })
 })
 

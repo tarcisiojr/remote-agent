@@ -110,6 +110,8 @@ export const queryKeys = {
   sandboxesVariables: ["sandbox-variables"],
   sandboxEditors: (sandboxId: string) => ["sandbox-editors", sandboxId],
   editorDownloads: ["editor-downloads"],
+  webEditor: (sandboxId: string) => ["web-editor", sandboxId],
+  webEditors: (teamId: string) => ["web-editors", teamId],
   sandboxVariables: (sandboxId: string) => ["sandbox-variables", sandboxId],
   tasks: ["tasks"],
   teams: ["teams"],

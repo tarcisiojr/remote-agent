@@ -25,7 +25,7 @@ import {
 import { canChooseAccount, useSandboxAccounts } from "@/features/connections/use-connections"
 import { HandoffDialog } from "@/features/handoff/handoff-dialog"
 import { EditorDialog } from "@/features/editor/editor-dialog"
-import { useEditors } from "@/features/editor/use-editors"
+import { useOpenInEditor } from "@/features/editor/use-editors"
 import { BlockedHostsDialog, BlockedHostsItem } from "@/features/network/blocked-hosts"
 import { useHandoff } from "@/features/handoff/use-handoffs"
 import { useOrigin } from "@/features/teams/use-teams"
@@ -217,17 +217,13 @@ function HandoffItem({ sandbox, onSelect }: { sandbox: SandboxView; onSelect: ()
 }
 
 function EditorItem({ sandbox, onSelect }: { sandbox: SandboxView; onSelect: () => void }) {
-  const { usable, connected } = useEditors(sandbox)
+  const { usable, connected } = useOpenInEditor(sandbox)
   return (
     usable && (
       <DropdownMenuItem onClick={onSelect}>
         <CodeXmlIcon />
         Abrir no editor
-        {connected > 0 && (
-          <span className="ml-auto text-xs text-muted-foreground">
-            {connected === 1 ? "1 ligado" : `${connected} ligados`}
-          </span>
-        )}
+        {connected > 0 && <span className="ml-auto text-xs text-muted-foreground">{`${connected} em uso`}</span>}
       </DropdownMenuItem>
     )
   )

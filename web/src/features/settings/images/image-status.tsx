@@ -51,6 +51,14 @@ export function ImageStatus() {
               </Note>
             </Item>
           )}
+          {security.data.webEditor && (
+            <Item term="Editor no navegador">
+              {flaws(security.data.webEditor)}
+              <Note>
+                Vem com a plataforma. As falhas aparecem aqui, mas não o impedem. Atualizá-la é o que as corrige.
+              </Note>
+            </Item>
+          )}
           <Item term="Chave de assinatura">
             {security.data.signingKey ? (
               <>

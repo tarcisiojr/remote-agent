@@ -6,19 +6,23 @@ import { usePanel, type PanelProps } from "@/features/header/use-panel"
 import type { SandboxView } from "@/features/sessions/model"
 import { EditorDialog } from "./editor-dialog"
 
-/** Abre o passo a passo do editor, e mostra quantas máquinas estão conectadas à sandbox. */
+/**
+ * Mostra as formas de abrir a sandbox num editor, e quantos estão em uso. Sem nenhuma, só o
+ * botão some: com a janela aberta, a pessoa ainda lê por que o editor foi encerrado.
+ */
 export function EditorButton({
   ref,
   menu,
   sandbox,
+  usable,
   connected,
-}: PanelProps & { sandbox: SandboxView; connected: number }) {
+}: PanelProps & { sandbox: SandboxView; usable: boolean; connected: number }) {
   const [open, setOpen] = usePanel(ref)
-  const state = connected === 1 ? "1 editor conectado" : `${connected} editores conectados`
+  const state = connected === 1 ? "1 editor em uso" : `${connected} editores em uso`
   const label = connected > 0 ? `Abrir no editor: ${state}` : "Abrir no editor"
   return (
     <>
-      {!menu && (
+      {!menu && usable && (
         <Button
           variant="ghost"
           size="sm"

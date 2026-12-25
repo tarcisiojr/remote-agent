@@ -10,14 +10,16 @@ import { Spinner } from "@/components/ui/spinner"
 import type { SandboxView } from "@/features/sessions/model"
 import { copyText } from "@/features/settings/copy-row"
 import { LoadError } from "@/features/settings/load-error"
-import { api, type EditorAccess, type EditorCode, type SandboxEditors } from "@/lib/api"
+import { api, type EditorAccess, type EditorCode, type PolicyOrigin, type SandboxEditors } from "@/lib/api"
 import { formatDuration, formatUntil } from "@/lib/duration"
 import { queryKeys } from "@/lib/query-keys"
 import { toastError } from "@/lib/toast-error"
 import { accessText, connectCommand, editorCommands, installCommand, likelyDownload, systemName } from "./setup"
 import { useEditors } from "./use-editors"
+import { useWebEditor } from "./use-web-editor"
+import { WebEditorPanel } from "./web-editor-panel"
 
-/** O passo a passo para abrir a sandbox no editor da pessoa, e as máquinas já ligadas. */
+/** As formas de abrir a sandbox num editor: no navegador e na máquina da pessoa. */
 export function EditorDialog({
   sandbox,
   open,
@@ -36,8 +38,8 @@ export function EditorDialog({
         <DialogHeader>
           <DialogTitle>Abrir no editor</DialogTitle>
           <DialogDescription>
-            O editor da sua máquina abre <span className="break-words">“{sandbox.label}”</span> por SSH. Os arquivos, os
-            comandos e as extensões do projeto rodam na sandbox, com a rede dela.
+            Veja e mude os arquivos de <span className="break-words">“{sandbox.label}”</span>, também com o agente
+            trabalhando.
           </DialogDescription>
         </DialogHeader>
         {/* Montado a cada abertura: um código criado antes não volta. */}
@@ -48,27 +50,79 @@ export function EditorDialog({
 }
 
 function EditorPanel({ sandbox }: { sandbox: SandboxView }) {
-  const { query } = useEditors(sandbox, true)
-  const { data } = query
-  if (!data) {
-    return query.isError ? (
-      <LoadError what="os editores da sandbox" error={query.error} onRetry={() => void query.refetch()} />
-    ) : (
-      <Skeleton className="h-40 w-full" />
+  const machine = useEditors(sandbox, true)
+  const browser = useWebEditor(sandbox, true)
+  const asked = [machine.query, browser.query].filter((q) => q.fetchStatus !== "idle" || !q.isPending)
+  const failed = asked.find((q) => q.isError && !q.data)
+  if (failed) {
+    return (
+      <LoadError what="os editores da sandbox" error={failed.error} onRetry={() => asked.forEach((q) => q.refetch())} />
     )
   }
+  if (asked.some((q) => !q.data)) return <Skeleton className="h-40 w-full" />
+  const [data, web] = [machine.query.data, browser.query.data]
+  // Encerrado pela regra, a pessoa ainda lê por quê.
+  const showsWeb = !!web && ((browser.on && web.allowed.value) || !!web.editor)
+  const closed = (web ?? data)?.allowed
   return (
     <>
-      {data.accesses.length > 0 && <Accesses sandboxId={sandbox.id} accesses={data.accesses} />}
-      {data.allowed.value ? (
-        <Steps sandboxId={sandbox.id} data={data} />
-      ) : (
-        <p className="text-sm text-pretty">
-          {data.allowed.origin === "team" ? "O time" : "A organização"} não deixa abrir as sandboxes no editor. A regra
-          fica em Configurações, Segurança.
-        </p>
+      {showsWeb && (
+        <Option
+          title="No navegador"
+          about="Um editor completo em outra aba: arquivos, busca, completar código e commit. Não tem terminal e não roda o projeto; isso continua na sessão. Foi feito para a tela de um computador."
+        >
+          <WebEditorPanel sandboxId={sandbox.id} data={web} on={browser.on} />
+        </Option>
       )}
+      {machine.usable && data && (
+        <Option
+          title="Na sua máquina"
+          about="O editor que você já usa abre a sandbox por SSH. Os arquivos, os comandos e as extensões do projeto rodam nela, com a rede dela."
+        >
+          {data.accesses.length > 0 && <Accesses sandboxId={sandbox.id} accesses={data.accesses} />}
+          {data.allowed.value ? (
+            <Steps sandboxId={sandbox.id} data={data} />
+          ) : (
+            <NotAllowed origin={data.allowed.origin} />
+          )}
+        </Option>
+      )}
+      {!showsWeb &&
+        !machine.usable &&
+        (!browser.on ? (
+          <p className="text-sm text-pretty">Retome a sandbox para abrir um editor.</p>
+        ) : (
+          closed && <NotAllowed origin={closed.origin} />
+        ))}
     </>
+  )
+}
+
+function NotAllowed({ origin }: { origin: PolicyOrigin }) {
+  return (
+    <p className="text-sm text-pretty">
+      {origin === "team" ? "O time" : "A organização"} não deixa abrir as sandboxes no editor. A regra fica em
+      Configurações, Segurança.
+    </p>
+  )
+}
+
+/** Uma das formas de abrir a sandbox. */
+function Option({ title, about, children }: { title: string; about: string; children: ReactNode }) {
+  const id = useId()
+  return (
+    <section
+      aria-labelledby={id}
+      className="flex min-w-0 flex-col gap-3 border-t border-border pt-4 first-of-type:border-t-0 first-of-type:pt-0"
+    >
+      <div className="flex flex-col gap-1">
+        <h3 id={id} className="text-sm font-semibold">
+          {title}
+        </h3>
+        <p className="text-sm text-pretty text-muted-foreground">{about}</p>
+      </div>
+      {children}
+    </section>
   )
 }
 
@@ -83,9 +137,9 @@ function Accesses({ sandboxId, accesses }: { sandboxId: string; accesses: Editor
   const now = new Date()
   return (
     <section aria-labelledby={id} className="flex flex-col gap-1.5">
-      <h3 id={id} className="text-sm font-medium">
+      <h4 id={id} className="text-sm font-medium">
         Máquinas ligadas
-      </h3>
+      </h4>
       <ul aria-labelledby={id} className="flex flex-col divide-y divide-border border-y border-border">
         {accesses.map((access) => (
           <li key={access.id} className="flex items-center gap-3 py-2">
@@ -143,9 +197,9 @@ function Steps({ sandboxId, data }: { sandboxId: string; data: SandboxEditors })
 function Step({ n, title, children }: { n: number; title: string; children: ReactNode }) {
   return (
     <li className="flex min-w-0 flex-col gap-2">
-      <h3 className="text-sm font-medium">
+      <h4 className="text-sm font-medium">
         {n}. {title}
-      </h3>
+      </h4>
       {children}
     </li>
   )

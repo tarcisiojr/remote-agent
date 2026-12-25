@@ -142,7 +142,14 @@ async function listAll<T>(path: string, fetcher: typeof fetch): Promise<T[]> {
 /** Nas regras do editor, o campo ausente fica como está: para voltar a herdar, é preciso dizer. */
 const toSend = ({ sandbox, ...policy }: TeamPolicy) => ({
   ...policy,
-  sandbox: sandbox && { ...sandbox, editor: sandbox.editor ?? null, editorSeconds: sandbox.editorSeconds ?? null },
+  sandbox: sandbox && {
+    ...sandbox,
+    editor: sandbox.editor ?? null,
+    editorSeconds: sandbox.editorSeconds ?? null,
+    webEditor: sandbox.webEditor ?? null,
+    webEditorSeconds: sandbox.webEditorSeconds ?? null,
+    webEditorMemoryMb: sandbox.webEditorMemoryMb ?? null,
+  },
 })
 const team = (id: string) => `/v1/teams/${encodeURIComponent(id)}`
 const webhook = (id: string) => `/v1/webhooks/${encodeURIComponent(id)}`
@@ -243,6 +250,8 @@ export function createHttpApi(fetcher: typeof fetch = fetch): PlatformApi {
       const { sandboxes } = await request<{ sandboxes: number }>(`/v1/policy/docker${query}`, undefined, fetcher)
       return sandboxes
     },
+    countWebEditors: (teamId) =>
+      request(`/v1/policy/web-editor${teamId ? `?${new URLSearchParams({ teamId })}` : ""}`, undefined, fetcher),
     setLimits: (limits) => mutate("/v1/limits", "PUT", limits, fetcher),
     resetLimits: () => mutate("/v1/limits", "DELETE", undefined, fetcher),
     async getAccess() {
@@ -684,6 +693,9 @@ export function createHttpApi(fetcher: typeof fetch = fetch): PlatformApi {
     createEditorCode: (sandboxId) => mutate(`${sbx(sandboxId)}/editor`, "POST", undefined, fetcher),
     endEditor: (sandboxId, id) =>
       mutate(`${sbx(sandboxId)}/editor/${encodeURIComponent(id)}`, "DELETE", undefined, fetcher),
+    getWebEditor: (sandboxId) => request(`${sbx(sandboxId)}/web-editor`, undefined, fetcher),
+    openWebEditor: (sandboxId) => mutate(`${sbx(sandboxId)}/web-editor`, "POST", undefined, fetcher),
+    endWebEditor: (sandboxId) => mutate(`${sbx(sandboxId)}/web-editor`, "DELETE", undefined, fetcher),
     async listEditorDownloads() {
       const res = await fetcher("/downloads/SHA256SUMS")
       if (res.status === 404) return []

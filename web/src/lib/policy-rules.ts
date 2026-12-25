@@ -1,5 +1,6 @@
-import type { BlockFrom, Level, SecondFactorRule } from "./api/types"
+import type { BlockFrom, Level, SecondFactorRule, WebEditorMissing, WebEditorUse } from "./api/types"
 import { DAY, formatDuration } from "./duration"
+import { formatMemory } from "./lifecycle"
 
 /** Uma regra de segurança como a comparação de um perfil ou arquivo a mostra. */
 export interface PolicyRule {
@@ -133,6 +134,26 @@ export const POLICY_RULES: Record<string, PolicyRule> = {
     closing: "Vale também para os editores já ligados. Os que passaram do novo prazo caem na hora.",
     opening:
       "Uma máquina esquecida aberta, ou copiada, terá acesso à sandbox por mais tempo. Os editores já ligados ficam com o prazo que tinham.",
+  },
+  "sandbox.webEditor": {
+    label: "Editor no navegador",
+    value: allowed,
+    closing:
+      "Os editores abertos são encerrados na hora, e ninguém abre outro. O que já foi salvo continua no workspace.",
+    opening:
+      "Quem é dono de uma sandbox poderá editar o código dela numa aba do navegador. Cada editor é um ambiente a mais, com memória própria, sem os segredos nem os logins da sandbox. As extensões dele leem o código do projeto e saem pela mesma rede.",
+  },
+  "sandbox.webEditorSeconds": {
+    label: "Duração do editor no navegador",
+    value: formatDuration,
+    closing: "Vale também para os editores já abertos. Os que passaram do novo prazo são encerrados na hora.",
+    opening: "Cada editor poderá ficar aberto por mais tempo, ocupando memória. Os já abertos ficam com o prazo deles.",
+  },
+  "sandbox.webEditorMemoryMb": {
+    label: "Memória do editor no navegador",
+    value: formatMemory,
+    closing: "Vale para os próximos editores. Com pouca memória, completar código em projetos grandes pode falhar.",
+    opening: "Cada editor aberto reservará mais memória nas máquinas da instalação.",
   },
   "sandbox.teamVariables": {
     label: "Variáveis de time",
@@ -566,6 +587,20 @@ export function describeRule(rule: string): PolicyRule {
 export function openingOf(rule: string, to: unknown, from: unknown): string | undefined {
   const { opening } = describeRule(rule)
   return typeof opening === "function" ? opening(to as never, from as never) : opening
+}
+
+/** Quantos editores no navegador estão abertos: proibi-los encerra todos. */
+export function webEditorsNote({ data, isError }: { data?: WebEditorUse; isError: boolean }): string | undefined {
+  if (isError) return "Não foi possível contar os editores abertos."
+  if (!data) return undefined
+  if (data.editors === 0) return "Nenhum editor aberto agora."
+  return data.editors === 1 ? "1 editor aberto agora." : `${data.editors} editores abertos agora.`
+}
+
+/** O que falta para o editor no navegador funcionar nesta instalação, mesmo com a regra ligada. */
+export const WEB_EDITOR_MISSING: Record<WebEditorMissing, string> = {
+  domain: "Falta o domínio de preview na instalação: sem ele, o editor não abre.",
+  image: "Falta a imagem do editor na instalação: sem ela, ele não abre.",
 }
 
 /** Quantas sandboxes têm Docker: proibi-lo não o tira delas. */

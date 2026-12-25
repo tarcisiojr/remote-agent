@@ -7,7 +7,13 @@ import { renderWithQuery } from "@/test/render"
 import { PolicyFileBlock } from "./policy-file-block"
 
 const { api, toast } = vi.hoisted(() => ({
-  api: { comparePolicy: vi.fn(), applyPolicy: vi.fn(), exportPolicy: vi.fn(), countDockerSandboxes: vi.fn() },
+  api: {
+    comparePolicy: vi.fn(),
+    applyPolicy: vi.fn(),
+    exportPolicy: vi.fn(),
+    countDockerSandboxes: vi.fn(),
+    countWebEditors: vi.fn(),
+  },
   toast: { error: vi.fn(), success: vi.fn() },
 }))
 vi.mock("@/lib/api", async () => ({ ...(await import("@/lib/api/types")), api }))
@@ -32,6 +38,7 @@ beforeEach(() => {
   api.comparePolicy.mockResolvedValue(MIXED)
   api.applyPolicy.mockResolvedValue(MIXED)
   api.countDockerSandboxes.mockResolvedValue(3)
+  api.countWebEditors.mockResolvedValue({ editors: 2 })
 })
 
 const press = async (name: string | RegExp) => userEvent.click(await screen.findByRole("button", { name }))
@@ -107,6 +114,7 @@ it("diz quantos blueprints a regra nova impede, uma vez só, e quando não conto
   api.countDockerSandboxes.mockRejectedValue(new Error("fora do ar"))
   const images: PolicyComparison["changes"] = [
     { rule: "blueprints.blockFrom", from: "never", to: "medium", direction: "tightened" },
+    { rule: "sandbox.webEditor", from: true, to: false, direction: "tightened" },
     { rule: "blueprints.unverified", from: false, to: true, direction: "tightened" },
   ]
   api.comparePolicy.mockResolvedValue({ ...MIXED, changes: [MIXED.changes[0], ...images], blockedBlueprints: 2 })
@@ -114,6 +122,7 @@ it("diz quantos blueprints a regra nova impede, uma vez só, e quando não conto
   await press("Comparar com o Restrito")
   expect(await screen.findAllByText(/^2 blueprints em uso deixam de abrir sandboxes novas/)).toHaveLength(1)
   expect(await screen.findByText("Não foi possível contar as sandboxes com Docker.")).toBeTruthy()
+  expect(await screen.findByText("2 editores abertos agora.")).toBeTruthy()
 
   api.comparePolicy.mockResolvedValue({ ...MIXED, changes: images, blockedBlueprints: 1 })
   await press("Comparar com o Restrito")

@@ -23,7 +23,18 @@ import {
   type TeamPolicy,
 } from "@/lib/api"
 import { DAY, formatDuration, HOUR, MINUTE } from "@/lib/duration"
-import { BLOCK_NAMES, dockerInUse, idleLimit, LEVEL_NAMES, openingOf, SECOND_FACTOR_NAMES } from "@/lib/policy-rules"
+import { formatMemory } from "@/lib/lifecycle"
+import {
+  BLOCK_NAMES,
+  describeRule,
+  dockerInUse,
+  idleLimit,
+  LEVEL_NAMES,
+  openingOf,
+  SECOND_FACTOR_NAMES,
+  WEB_EDITOR_MISSING,
+  webEditorsNote,
+} from "@/lib/policy-rules"
 import { queryKeys } from "@/lib/query-keys"
 import { RECORDING_FACTORY } from "@/lib/recordings"
 import {
@@ -134,6 +145,23 @@ const EDITOR_TIME = {
   names: formatDuration,
 }
 
+const WEB_EDITOR = {
+  label: "Editor no navegador",
+  help: "O dono edita o código da sandbox em outra aba, sem terminal. Cada editor é um ambiente à parte, com memória própria e sem os segredos dela. Proibido, os abertos são encerrados na hora.",
+}
+const WEB_EDITOR_TIME = {
+  label: "Duração do editor no navegador",
+  help: "Passado o prazo, ele se encerra, e a pessoa abre outro. Sem uso, ele se encerra antes.",
+  steps: EDITOR_TIME.steps,
+  names: formatDuration,
+}
+const WEB_EDITOR_MEMORY = {
+  label: "Memória do editor no navegador",
+  help: "É o que cada editor reserva, fora a memória da sandbox, e conta no uso e no orçamento. Projetos grandes, sobretudo em Java, precisam de mais.",
+  steps: [1024, 2048, 3072, 4096, 8192],
+  names: formatMemory,
+}
+
 const FIX_SWITCHES = {
   enabled: {
     label: "Correção do CI",
@@ -224,6 +252,8 @@ export function EditableRules({
   counts: boolean
 }) {
   const refresh = useRefreshTeams()
+  /** A mudança que encerra os editores no navegador, até a pessoa ver quantos são. */
+  const [ending, setEnding] = useState<Partial<TeamPolicy>>()
   const [risk, setRisk] = useState<{ text: string; to: Partial<TeamPolicy>; focus?: HTMLElement | null }>()
   /** Para onde vai o foco ao confirmar, quando o botão que abriu o aviso some. */
   const focusNext = useRef<HTMLElement>(null)
@@ -250,6 +280,11 @@ export function EditableRules({
   const docker = useQuery({
     queryKey: queryKeys.dockerSandboxes(team?.id ?? ""),
     queryFn: () => api.countDockerSandboxes(team?.id),
+    enabled: counts,
+  })
+  const webEditors = useQuery({
+    queryKey: queryKeys.webEditors(team?.id ?? ""),
+    queryFn: () => api.countWebEditors(team?.id),
     enabled: counts,
   })
   const {
@@ -519,6 +554,35 @@ export function EditableRules({
     own: sandbox.editorSeconds,
     to: (value) => ({ sandbox: { ...sandbox, editorSeconds: value } }),
   })
+  const webEditorOn = policy.sandbox.webEditor.value
+  const webEditor = switchRule(WEB_EDITOR, {
+    rule: "sandbox.webEditor",
+    above: team ? base.sandbox.webEditor.value : FACTORY.webEditor,
+    setting: policy.sandbox.webEditor,
+    own: sandbox.webEditor,
+    to: (value) => ({ sandbox: { ...sandbox, webEditor: value } }),
+  })
+  const chooseWebEditor = (value: boolean | undefined) => {
+    if (!webEditorOn || (value ?? webEditor.above)) return webEditor.onChoose(value)
+    // Fechar encerra o que as pessoas têm aberto: quem fecha vê quantos são, contados agora.
+    void webEditors.refetch()
+    setEnding({ sandbox: { ...sandbox, webEditor: value } })
+  }
+  const webEditorTime = limitRule(WEB_EDITOR_TIME, {
+    rule: "sandbox.webEditorSeconds",
+    above: team ? base.sandbox.webEditorSeconds.value : FACTORY.webEditorSeconds,
+    setting: policy.sandbox.webEditorSeconds,
+    own: sandbox.webEditorSeconds,
+    to: (value) => ({ sandbox: { ...sandbox, webEditorSeconds: value } }),
+  })
+  const webEditorMemory = limitRule(WEB_EDITOR_MEMORY, {
+    rule: "sandbox.webEditorMemoryMb",
+    above: team ? base.sandbox.webEditorMemoryMb.value : FACTORY.webEditorMemoryMb,
+    setting: policy.sandbox.webEditorMemoryMb,
+    own: sandbox.webEditorMemoryMb,
+    to: (value) => ({ sandbox: { ...sandbox, webEditorMemoryMb: value } }),
+  })
+  const missing = webEditors.data?.missing
   const dockerOn = policy.sandbox.docker.value
   const own = git.protected ?? []
 
@@ -585,6 +649,15 @@ export function EditableRules({
           <ChoiceRule {...publishPrints} />
           <ChoiceRule {...editor} />
           <ChoiceRule {...editorTime} />
+          <ChoiceRule
+            {...webEditor}
+            onChoose={chooseWebEditor}
+            note={
+              missing ? WEB_EDITOR_MISSING[missing] : webEditorOn && counts ? webEditorsNote(webEditors) : undefined
+            }
+          />
+          <ChoiceRule {...webEditorTime} />
+          <ChoiceRule {...webEditorMemory} />
           <ChoiceRule
             label="Variáveis de time"
             help="As sandboxes de um time recebem as variáveis que os maintainers guardam nele. Proibido, as sessões novas abrem sem elas; as já abertas continuam com os valores até terminar."
@@ -674,6 +747,29 @@ export function EditableRules({
           </RuleList>
         </SettingsGroupBlock>
       )}
+      <AlertDialog open={!!ending} onOpenChange={(open) => !open && setEnding(undefined)}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Proibir o editor no navegador?</AlertDialogTitle>
+            <AlertDialogDescription>
+              {webEditors.isFetching ? "Contando os editores abertos…" : webEditorsNote(webEditors)}{" "}
+              {describeRule("sandbox.webEditor").closing} A mudança fica na auditoria.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancelar</AlertDialogCancel>
+            <AlertDialogAction
+              disabled={webEditors.isFetching}
+              onClick={() => {
+                if (ending) save.mutate(ending, { onSettled: () => void webEditors.refetch() })
+                setEnding(undefined)
+              }}
+            >
+              Proibir e encerrar
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
       <AlertDialog open={!!risk} onOpenChange={(open) => !open && setRisk(undefined)}>
         <AlertDialogContent finalFocus={takeFocus}>
           <AlertDialogHeader>
