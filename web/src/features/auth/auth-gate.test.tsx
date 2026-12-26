@@ -203,6 +203,7 @@ const openWriting = async () => {
   await userEvent.click(await screen.findByRole("button", { name: "Entrar de novo" }))
   return within(await screen.findByRole("dialog", { name: "Entre de novo para renovar o login" }))
 }
+const nextFrame = () => new Promise((done) => requestAnimationFrame(done))
 const draft = () => (screen.getByLabelText("Rascunho") as HTMLTextAreaElement).value
 
 it("do aviso, entra de novo por cima da tela, sem perder o que estava escrito", async () => {
@@ -210,6 +211,9 @@ it("do aviso, entra de novo por cima da tela, sem perder o que estava escrito", 
   expect(draft()).toBe("meia frase")
   // O aviso que abriu o login leva um instante para sair da tela.
   await waitFor(() => expect(screen.queryByText(/Seu login acaba às/)).toBeNull())
+  // Já fora da tela, o sonner ainda o dispensa pelo id até dois quadros depois, e levaria o novo junto.
+  await nextFrame()
+  await nextFrame()
   await userEvent.click(dialog.getByRole("button", { name: "Agora não" }))
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
   expect(draft()).toBe("meia frase")
