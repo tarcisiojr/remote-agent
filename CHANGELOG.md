@@ -4,6 +4,12 @@ O que muda para quem instala e usa o Remote Agents. O formato segue o [Keep a Ch
 
 ## [Não lançado]
 
+## [0.13.0] - 2026-12-26
+
+Dá para ver, editar, commitar e enviar o código pelo navegador, sem instalar nada.
+
+**O editor no navegador vem desligado**, e um administrador o liga em **Configurações → Segurança**. No Kubernetes, foi testado só em clusters descartáveis de um nó.
+
 ### Adicionado
 
 - **Editor de código no navegador**: a árvore de arquivos, a busca, a ajuda da linguagem em Go, Java, Python e TypeScript, o commit em nome da pessoa e o envio e a atualização do branch, em outra aba e sem instalar nada. Não tem terminal e não roda o projeto. Roda num ambiente à parte da sandbox, sem o login dos agentes, segredos, variáveis nem o token da conta de código, e só o dono o abre: [como usar](docs/operations/editor-no-navegador.md).
@@ -454,7 +460,8 @@ A primeira versão. A plataforma funciona no ambiente local e no Kubernetes, mas
 
 - Uma sandbox com mais de 30 dias deixava de conectar para sempre, no Docker e no Kubernetes. Agora ela continua conectada, e as que já tinham parado voltam ao retomar.
 
-[Não lançado]: https://github.com/tarcisiojr/remote-agents/compare/v0.12.0...main
+[Não lançado]: https://github.com/tarcisiojr/remote-agents/compare/v0.13.0...main
+[0.13.0]: https://github.com/tarcisiojr/remote-agents/compare/v0.12.0...v0.13.0
 [0.12.0]: https://github.com/tarcisiojr/remote-agents/compare/v0.11.0...v0.12.0
 [0.11.0]: https://github.com/tarcisiojr/remote-agents/compare/v0.10.0...v0.11.0
 [0.10.0]: https://github.com/tarcisiojr/remote-agents/compare/v0.9.0...v0.10.0
